@@ -3153,3 +3153,6 @@ body:has(.reminder-launcher:not([hidden])) .main::after{content:'';display:block
 .quote-filter-grid input, .quote-filter-grid select { min-width: 0; width: 100%; }
 @media (max-width: 850px) { .quote-filter-grid { grid-template-columns: repeat(2, minmax(0, 1fr)); } }
 @media (max-width: 480px) { .quote-filter-grid { grid-template-columns: minmax(0, 1fr); } }
+
+/* Keep the VAT qualifier on its own intact line in quotation price headings. */
+#quote-form #line-head .quote-vat-label { display: block; white-space: nowrap; overflow-wrap: normal; word-break: normal; }
