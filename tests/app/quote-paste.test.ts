@@ -11,7 +11,7 @@ const blankSource=source.slice(source.indexOf('const defaultLineDiscount ='),sou
 function fixture(){
  let id=0;
  const ctx:any={editor:{defaultDiscount:15,discountMode:'percent',brandDiscounts:null},state:{policies:[{id:'retail',name:'Giá lẻ +VAT'}]},uid:()=>String(++id),PACKAGING_DEFAULT:'Thùng carton',
-  location:{hash:'#/quotes/new'},currentPolicy:()=> 'retail',priceOf:(p:any,id:string)=>p.prices?.[id]??null,netPrice,customerDiscount,brandDiscountKey,isManager:()=>false,
+  location:{hash:'#/quotes/new'},quotePolicy:()=> 'retail',priceOf:(p:any,id:string)=>p.prices?.[id]??null,netPrice,customerDiscount,brandDiscountKey,isManager:()=>false,
   defaultCostDiscount:()=>50,purchasePrice:(price:number,d:number)=>price*(1-d/100),savableImage:()=>true,toast:()=>{}};
  runInNewContext(parseSource+blankSource+rowSource+'\nthis.parseNum=parseNum;this.blankRow=blankRow;this.rowFromProduct=rowFromProduct;',ctx);
  const product={sku:'00123',name:'Bộ trà',unit:'Bộ',brand:'MINHLONG',pattern:'Sen',taxable:true,taxOut:8,prices:{retail:108000},imageUrl:'https://example.com/tea.jpg',perCarton:12,cartonWeight:8,cartonLength:40,cartonWidth:30,cartonHeight:20};

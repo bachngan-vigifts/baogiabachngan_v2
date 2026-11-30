@@ -29,7 +29,7 @@ function harness(){
 test('one details control covers loaded, filtered and newly loaded rows without fetches or resetting quantities',async()=>{
  const h=harness(),{c,$,run}=h;
  Object.assign(c,{state:{policies:[{id:'retail',name:'Retail'}],holdsLoaded:false},editor:{rows:[],type:'B2B'},catalog:{items:Array.from({length:55},(_,i)=>({sku:'SKU'+i,name:'Name '+i}))},
-  currentPolicy:()=> 'retail',esc:String,fmtNum:String,thumb:()=>'',stockText:String,incomingCell:()=>'',pickerStockColumns:()=>({}),pickerProductDetails:(p:any)=>'<span>'+p.sku+'</span>',pickerPolicyOptions(){},
+  quotePolicy:()=> 'retail',esc:String,fmtNum:String,thumb:()=>'',stockText:String,incomingCell:()=>'',pickerStockColumns:()=>({}),pickerProductDetails:(p:any)=>'<span>'+p.sku+'</span>',pickerPolicyOptions(){},
   searchCatalog:(items:any[],opts:any)=>items.filter(p=>p.sku.includes(opts.q)),pickerOptions:()=>({q:$('#picker-search').value}),
   pickerQuery:()=>'',applyCatalogMeta(){},api:async()=>{c.requests++;return{products:[{sku:'REMOTE',name:'Remote'}],total:1};},requests:0});
  run("let pickerItems=[],pickerTotal=0,pickerReq=0,pickerGeneration=0,editorLoadSequence=0,pickerShown=20,pickerAdded=0,pickerTimer,pickerScrollTimer;let pickerDetailsExpanded=false;const pickerRowState=new Map();const isSaleEditor=()=>true;");
