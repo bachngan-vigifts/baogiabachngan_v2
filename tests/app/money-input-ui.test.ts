@@ -22,13 +22,13 @@ test('ô tiền kiểu chữ được đánh dấu rõ data-money="1"', () => {
 test('các ô tiền còn sót đã bật data-money="1": phiếu thu, phí giao, cước, giới hạn công nợ, đợt trả NCC, HĐ kế toán', () => {
   const html = read('index.html');
   for (const re of [/<input name="amount" inputmode="numeric" data-money="1" required>/, /<input name="shippingFee" inputmode="numeric" data-money="1">/,
-    /<input id="ship-rate" type="number" min="0" step="any" inputmode="numeric" data-money="1">/, /<input id="ship-extra" type="number" min="0" step="any" inputmode="numeric" data-money="1">/]) assert.match(html, re);
+    /<input id="ship-rate" type="number" min="0" step="any" inputmode="decimal" data-money="1" data-money-decimal="1">/, /<input id="ship-extra" type="number" min="0" step="any" inputmode="decimal" data-money="1" data-money-decimal="1">/]) assert.match(html, re);
   // Code vẫn đọc ô gốc qua parseNum / Number(): giá trị gửi lên là số chưa định dạng như trước.
   assert.match(read('app.js'), /amount: parseNum\(f\.amount\.value\)/);
   assert.match(read('app.js'), /shippingFee: parseNum\(f\.shippingFee\.value\) \|\| 0/);
   assert.match(read('customer-form-fields.js'), /if \(name === 'creditLimit'\) input\.setAttribute\('data-money', '1'\);/);
   assert.match(read('purchases.js'), /placeholder: 'Số tiền' \}\), dd = input\('date', s\.dueDate \|\| ''\); a\.dataset\.money = '1';/);
-  assert.match(read('accounting.js'), /key === "netValue" \? ' data-money="1"' : ""/);
+  assert.match(read('accounting.js'), /key === "netValue" \? ' data-money="1" data-money-decimal="integer"' : ""/);
   // Ô % (cọc theo %, CK %) không bật.
   assert.doesNotMatch(html, /name="depositRate"[^>]*data-money/);
 });
