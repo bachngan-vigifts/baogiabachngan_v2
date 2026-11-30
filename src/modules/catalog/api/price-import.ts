@@ -46,7 +46,7 @@ export function registerPriceImportRoutes(router:Router<StaffEnv>){
   if(!parsed.success)throw new AppError(400,'File không hợp lệ: tối đa 1.000 SKU, giá không âm, thuế từ 0 đến 100.');
   const input=parsed.data;
   if(action==='preview'){
-   const p=await plan(c.env.db,input);return json({version:p.version,rows:input.rows.length,cells:p.cells.length,samples:p.cells.slice(0,100)});
+   const p=await plan(c.env.db,input);return json({version:p.version,rows:input.rows.length,cells:p.cells.length,samples:p.cells});
   }
   if(!input.version)throw new AppError(400,'Cần xem trước trước khi cập nhật.');
   const actor=(c.state.session as SessionState).member.id;

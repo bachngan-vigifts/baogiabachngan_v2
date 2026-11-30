@@ -30,5 +30,11 @@ test('price import validates permissions and all rows, previews without writes, 
  const prices=await f.db.select().from(productPrices).where(eq(productPrices.sku,'00123'));
  assert.equal(prices.find(p=>p.policyId==='retail')!.price,0);assert.equal(prices.find(p=>p.policyId==='retail-vat')!.price,108000);
  assert.equal((await f.call('/admin/product-prices/apply',f.mgr,'POST',{...input,version:preview.data.version})).status,409);
+ const fresh=await f.call('/admin/product-prices/preview',f.mgr,'POST',input);
+ await f.db.update(productPrices).set({price:123}).where(eq(productPrices.sku,'00123'));
+ assert.equal((await f.call('/admin/product-prices/apply',f.mgr,'POST',{...input,version:fresh.data.version})).status,409,'external price change invalidates full snapshot');
+ await f.db.insert(products).values(Array.from({length:101},(_,i)=>({sku:'PAGE-'+i,name:'Page '+i,updatedAt:new Date().toISOString()})));
+ const many={filename:'101.xlsx',rows:Array.from({length:101},(_,i)=>({sku:'PAGE-'+i,prices:{retail:i===100?999999:1},tax:{}}))};
+ const all=await f.call('/admin/product-prices/preview',f.mgr,'POST',many);assert.equal(all.status,200);assert.equal(all.data.samples.length,101);assert.equal(all.data.samples[100].after,999999);
  const logs=await f.db.select().from(auditLogs).where(eq(auditLogs.action,'price-import'));assert.equal(logs.length,1);assert.match(logs[0]!.data,/gia.xlsx/);
 });

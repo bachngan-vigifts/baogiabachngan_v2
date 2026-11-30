@@ -50,7 +50,7 @@ export async function openPriceImport({api,esc,onChanged,templateOnly=false}){
  dlg.innerHTML=`<div class="modal-head"><h2>Cập nhật giá bằng Excel</h2><button class="icon-btn" data-close aria-label="Đóng">×</button></div><div class="modal-body"><p>Ô trống giữ nguyên · 0 cập nhật về 0 · Tối đa 1.000 SKU. SKU cần định dạng Văn bản để giữ số 0 đầu mã. Không tự quy đổi giá khi đổi thuế.</p><button class="btn secondary" data-template>Tải file mẫu Excel</button><label>File Excel<input type="file" accept=".xlsx,.xls" data-file></label><p role="alert" data-error></p><div data-preview></div></div><div class="modal-foot"><button class="btn secondary" data-review disabled>Xem trước</button><button class="btn primary" data-apply disabled>Xác nhận cập nhật</button></div>`;
  document.body.append(dlg);const $=s=>dlg.querySelector(s);let input=null,version=null,busy=false;
  const invalidate=()=>{version=null;$('[data-apply]').disabled=true;$('[data-preview]').innerHTML='';};
- function lock(v){busy=v;dlg.querySelectorAll('button,input').forEach(el=>el.disabled=v);if(!v){$('[data-review]').disabled=!input;$('[data-apply]').disabled=!version;}}
+ function lock(v){busy=v;dlg.querySelectorAll('button,input,select').forEach(el=>el.disabled=v);if(!v){$('[data-review]').disabled=!input;$('[data-apply]').disabled=!version;}}
  $('[data-close]').onclick=()=>{if(!busy)dlg.close();};dlg.oncancel=e=>{if(busy)e.preventDefault();};dlg.onclose=()=>dlg.remove();
  $('[data-template]').onclick=()=>download().catch(e=>$('[data-error]').textContent=e.message);
  $('[data-file]').onchange=async e=>{
@@ -64,15 +64,23 @@ export async function openPriceImport({api,esc,onChanged,templateOnly=false}){
    if(ws['!rows']?.some(r=>r?.hidden))throw Error('File có dòng ẩn. Hiện các dòng để kiểm tra trước khi nhập.');
    input={filename:file.name,rows:parsePrices(x.utils.sheet_to_json(ws,{header:1,raw:true,defval:null}),policies)};
    $('[data-error]').textContent=`Đã đọc ${input.rows.length} SKU. Bấm Xem trước để đối chiếu.`;
-  }catch(e){$('[data-error]').textContent=e.message;}finally{lock(false);}
+  }catch(e){invalidate();$('[data-error]').textContent=e.message;}finally{lock(false);}
  };
  $('[data-review]').onclick=async()=>{
   invalidate();lock(true);try{
    const p=await api('/admin/product-prices/preview','POST',input);version=p.version;
    const labels=Object.fromEntries(taxColumns);const format=v=>typeof v==='boolean'?(v?'Có':'Không'):v??'Chưa có';
-   $('[data-preview]').innerHTML=`<p>${p.rows} SKU · ${p.cells} ô cập nhật. Hiển thị tối đa 100 ô.</p><div class="table-wrap"><table class="data-table"><thead><tr><th>SKU</th><th>Cột</th><th>Trước</th><th>Sau</th></tr></thead><tbody>${p.samples.map(r=>`<tr>${[r.sku,labels[r.field]||r.field,format(r.before),format(r.after)].map((v,i)=>`<td data-label="${['SKU','Cột','Trước','Sau'][i]}">${esc(v)}</td>`).join('')}</tr>`).join('')}</tbody></table></div>`;
+   if(p.samples.length!==p.cells)throw Error('Bản so sánh chưa đầy đủ. Xem trước lại trước khi cập nhật.');
+   const pages=Math.ceil(p.cells/100);
+   const taxWarning=p.samples.some(r=>r.field==='taxBasis'&&r.before!==r.after)?'<p role="note">Đổi chính sách giá đã/chưa bao gồm thuế: giá lưu trong bảng có thể giữ nguyên, nhưng giá trên báo giá mới khi thêm sản phẩm có thể thay đổi do cách tách VAT. Hệ thống không tự quy đổi các bảng giá. Kiểm tra chính sách thuế và giá trước khi xác nhận.</p>':'';
+   $('[data-preview]').innerHTML=`<p>${p.rows} SKU · ${p.cells} ô cập nhật. Có thể xem toàn bộ thay đổi theo trang.</p>${taxWarning}<label>Trang xem trước<select data-preview-page>${Array.from({length:pages},(_,i)=>`<option value="${i}">Trang ${i+1}/${pages} · Ô ${i*100+1}–${Math.min((i+1)*100,p.cells)}</option>`).join('')}</select></label><div class="table-wrap"><table class="data-table"><thead><tr><th>SKU</th><th>Cột</th><th>Trước</th><th>Sau</th></tr></thead><tbody data-preview-rows></tbody></table></div>`;
+   const draw=()=>{
+    const offset=Number($('[data-preview-page]').value)*100;
+    $('[data-preview-rows]').innerHTML=p.samples.slice(offset,offset+100).map(r=>`<tr>${[r.sku,labels[r.field]||r.field,format(r.before),format(r.after)].map((v,i)=>`<td data-label="${['SKU','Cột','Trước','Sau'][i]}">${esc(v)}</td>`).join('')}</tr>`).join('');
+   };
+   $('[data-preview-page]').onchange=draw;draw();
    $('[data-error]').textContent='Kiểm tra giá và thuế trước khi xác nhận.';
-  }catch(e){$('[data-error]').textContent=e.message;}finally{lock(false);}
+  }catch(e){invalidate();$('[data-error]').textContent=e.message;}finally{lock(false);}
  };
  $('[data-apply]').onclick=async()=>{if(busy||!version)return;lock(true);try{
   const p=await api('/admin/product-prices/apply','POST',{...input,version});input=null;version=null;$('[data-preview]').innerHTML='';$('[data-error]').textContent=`Đã cập nhật ${p.rows} SKU.`;onChanged();
