@@ -64,6 +64,26 @@ try{
  await page.evaluate(()=>{document.querySelector('#external').value=123.5;});
  assert.equal(await page.evaluate(()=>document.activeElement.id),'external','giữ focus khi code gán phần thập phân vào ô đang sửa');
  await page.locator('#external-label').click();assert.equal(await page.evaluate(()=>document.activeElement.id),'external','nhãn rời phải focus ô gốc sau khi bỏ proxy');
+ // Các ô vừa bật data-money="1" (#899): ô chữ phiếu thu/phí giao, ô số step="any" (cước, phụ phí, đợt trả NCC, HĐ kế toán).
+ await page.evaluate(()=>{const f=document.querySelector('#f');f.insertAdjacentHTML('beforeend','<label>Số tiền (đ)<input name="payAmount" id="pay-amount" inputmode="numeric" data-money="1" required></label><label>Phụ phí (đ)<input id="ship-extra" name="shipExtra" type="number" min="0" step="any" inputmode="numeric" data-money="1"></label>');});
+ await page.evaluate(()=>new Promise(r=>requestAnimationFrame(()=>requestAnimationFrame(r))));
+ // parseNum giống app.js: đọc "1.500.000" và "1500000" ra cùng một số.
+ const parseNum=s=>page.evaluate(id=>{let t=String(document.getElementById(id).value??'').trim().replace(/[\s₫%]|đ|vnd/gi,'');if(!t)return 0;if(t.includes(','))t=t.replace(/\./g,'').replace(',','.');else if(/^\d{1,3}(\.\d{3})+$/.test(t))t=t.replace(/\./g,'');return /^-?\d*\.?\d+$/.test(t)?Number(t):NaN;},s);
+ const pay=page.getByLabel('Số tiền (đ)',{exact:true});
+ await page.evaluate(()=>{document.getElementById('pay-amount').value='1.500.000';});
+ assert.equal(await pay.inputValue(),'1.500.000','số gợi ý từ code hiện có dấu');assert.equal(await parseNum('pay-amount'),1500000,'chưa sửa: giá trị gửi lên giữ nguyên');
+ await pay.fill('');await pay.type('2500000');assert.equal(await pay.inputValue(),'2.500.000');
+ assert.equal(await page.evaluate(()=>document.getElementById('pay-amount').value),'2500000');assert.equal(await parseNum('pay-amount'),2500000,'gõ mới: gửi đúng số');
+ await pay.fill('1.234.567đ');assert.equal(await pay.inputValue(),'1.234.567','dán số có dấu');assert.equal(await parseNum('pay-amount'),1234567);
+ await pay.fill('');assert.equal(await page.evaluate(()=>document.getElementById('pay-amount').value),'','xoá hết: ô trống');assert.equal(await parseNum('pay-amount'),0);
+ const extra=page.getByLabel('Phụ phí (đ)',{exact:true});let changed=0;await page.exposeFunction('extraChanged'+width,()=>changed++).catch(()=>{});
+ await page.evaluate(w=>document.getElementById('ship-extra').addEventListener('change',()=>window['extraChanged'+w]()),width);
+ await extra.fill('35000');await extra.blur();assert.equal(await extra.inputValue(),'35.000','ô step="any" có data-money vẫn chấm');
+ assert.equal(await page.evaluate(()=>Number(document.getElementById('ship-extra').value)),35000,'Number(ô gốc) đúng số');
+ await page.evaluate(()=>{document.getElementById('ship-extra').value=1250.5;});assert.equal(await extra.inputValue(),'1250.5','giá trị lẻ có sẵn giữ nguyên, không nhân lên');
+ assert.equal(await page.evaluate(()=>document.getElementById('ship-extra').value),'1250.5');
+ assert.equal(await pay.getAttribute('inputmode'),'numeric','bàn phím số trên điện thoại');
+ if(width===390)assert.equal(await pay.evaluate(n=>getComputedStyle(n).fontSize),'16px','ô nhập 16px trên điện thoại');
  console.log('ok money-input '+width);await page.close();
  }
 }finally{await browser.close();server.close();}
