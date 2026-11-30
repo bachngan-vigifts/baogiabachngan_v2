@@ -434,8 +434,8 @@
           <div class="table-wrap"><table class="data-table ship-table"><thead><tr><th>Mã / sản phẩm</th><th>Số lượng</th><th>SP/thùng</th><th>Kg/thùng đầy</th><th>Dài (cm)</th><th>Rộng (cm)</th><th>Cao (cm)</th></tr></thead><tbody id="ship-rows"></tbody></table></div>
           <div class="form-grid ship-rates">
             <label>Hệ số quy đổi cm³/kg<input id="ship-divisor" type="number" min="1" step="any" inputmode="decimal"></label>
-            <label>Cước nhập tay (đ/kg)<input id="ship-rate" type="number" min="0" step="any" inputmode="numeric" data-money="1"></label>
-            <label>Phụ phí (đ)<input id="ship-extra" type="number" min="0" step="any" inputmode="numeric" data-money="1"></label>
+            <label>Cước nhập tay (đ/kg)<input id="ship-rate" type="number" min="0" step="any" inputmode="decimal" data-money="1" data-money-decimal="1"></label>
+            <label>Phụ phí (đ)<input id="ship-extra" type="number" min="0" step="any" inputmode="decimal" data-money="1" data-money-decimal="1"></label>
           </div>
           <p class="muted small">Kg tính cước mỗi dòng = số thùng lẻ × số lớn hơn giữa kg/thùng và Dài × Rộng × Cao / hệ số. Hệ số mặc định 5.000; chỉnh theo nhà vận chuyển. Nhập đơn giá 0đ và điền cước trọn gói vào Phụ phí (ví dụ 100.000đ). Cước dự toán không cộng vào tiền báo giá.</p>
           <p class="ship-summary" id="ship-summary"></p>
