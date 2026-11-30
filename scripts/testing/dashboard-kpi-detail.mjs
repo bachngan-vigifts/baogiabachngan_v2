@@ -25,7 +25,7 @@ try{for(const width of [1440,390]){
   const dialog=page.locator('.dash-kpi-popup');await dialog.locator('tbody tr').first().waitFor();
   assert.equal(await dialog.locator('tbody tr').count(),1);assert.match(await dialog.textContent(),/Tổng CRM hiện tại/);
   assert.ok(await dialog.evaluate(n=>n.getBoundingClientRect().width<=innerWidth));
-  await page.screenshot({path:out+'/'+width+'-'+part.key+'.png'});await dialog.getByRole('button',{name:'Đóng',exact:true}).click();assert.equal(await dialog.count(),0);
+  await page.screenshot({path:out+'/'+width+'-'+part.key+'.png'});await dialog.getByRole('button',{name:'Đóng',exact:true}).click();await dialog.waitFor({state:'detached'});
  }
  assert.deepEqual(errors,[]);console.log('PASS '+width+'px: all four KPI buttons open current source rows, close correctly, no JS errors');await context.close();
 
