@@ -1,3 +1,4 @@
+import {revenueAttribution} from './revenue-attribution.ts';
 import {and,eq,gte,lt,inArray,asc} from 'drizzle-orm';
 import type {AnyDb} from '../../../core/db/client.ts';
 import {salesOrders,salesOrderLines,salesContracts} from '../schema.ts';
@@ -10,10 +11,11 @@ export async function kpiNetRevenue(db:AnyDb,from:string,next:string,approvedOnl
  const ids=orders.map(r=>r.o.id),out=new Map<string,{netRevenue:number;netRevenueIssues:number}>();
  if(!ids.length)return out;
  const [lines,contracts]=await Promise.all([db.select().from(salesOrderLines).where(inArray(salesOrderLines.orderId,ids)).orderBy(asc(salesOrderLines.lineNo)),db.select({orderId:salesContracts.orderId,status:salesContracts.status}).from(salesContracts).where(inArray(salesContracts.orderId,ids))]);
+ const attribution=await revenueAttribution(db,ids);
  for(const {o,quote} of orders){
   if(approvedOnly&&!['confirmed','delivering','delivered'].includes(o.status))continue;
   if(!debtCounts(o.status,contracts.find(k=>k.orderId===o.id&&k.status!=='cancelled')?.status))continue;
-  const m=out.get(o.ownerId)||{netRevenue:0,netRevenueIssues:0};let commission=0,valid=Number.isFinite(o.subtotal);
+  let commission=0,valid=Number.isFinite(o.subtotal);
   if(o.channel==='crm'){
    let rows:QuoteRow[]=[];try{const doc=JSON.parse(quote||'null');if(Array.isArray(doc?.rows))rows=doc.rows.filter((r:QuoteRow)=>String(r.name||'').trim()&&Number(r.qty)>0);}catch{}
    const orderLines=lines.filter(l=>l.orderId===o.id);
@@ -30,9 +32,12 @@ export async function kpiNetRevenue(db:AnyDb,from:string,next:string,approvedOnl
     commission+=commissionOf({...r,price:Math.max(0,l.unitPrice-(o.quoteType==='HRC'?0:Number(r.printFee||0))),discount:0,qty:l.qty});
    }
   }else if(o.channel!=='pos')valid=false;
-  details?.push({id:o.id,ownerId:o.ownerId,amount:valid?o.subtotal-commission:null});
+  for(const ownerId of attribution.get(o.id)||[]){
+  const m=out.get(ownerId)||{netRevenue:0,netRevenueIssues:0};
+  details?.push({id:o.id,ownerId,amount:valid?o.subtotal-commission:null});
   if(valid)m.netRevenue+=o.subtotal-commission;else m.netRevenueIssues++;
-  out.set(o.ownerId,m);
+  out.set(ownerId,m);
+  }
  }
  return out;
 }

@@ -1,3 +1,4 @@
+import {revenueAttribution} from './revenue-attribution.ts';
 import {kpiNetRevenue} from './kpi-net-revenue.ts';
 import {and,eq,gte,lt,inArray,or,sql} from 'drizzle-orm';
 import type {CrmFactsOf,ContractFact} from '../../../core/contracts/sales-payroll.ts';
@@ -18,9 +19,10 @@ export const salesPayrollFacts:CrmFactsOf=async(db,month,previous=[],lock=false,
  // KPI counts each approved CRM order once, including orders with an unsigned HĐKT.
  // Use the order date for both forms: issuing/signing an HĐKT later cannot count the same sale in another month.
  // Keep the contract facts below on signedDate: star/liquidation rewards have their own eligibility rules.
- const countQuery=db.select({ownerId:salesOrders.ownerId}).from(salesOrders).where(and(eq(salesOrders.channel,'crm'),
+ const countQuery=db.select({id:salesOrders.id,ownerId:salesOrders.ownerId}).from(salesOrders).where(and(eq(salesOrders.channel,'crm'),
   gte(salesOrders.orderDate,from),lt(salesOrders.orderDate,next),inArray(salesOrders.status,['confirmed','delivering','delivered'])));
- for(const o of await(lock?countQuery.for('share'):countQuery))member(o.ownerId).contracts++;
+ const counted=await(lock?countQuery.for('share'):countQuery),attribution=await revenueAttribution(db,counted.map(o=>o.id));
+ for(const o of counted)for(const id of attribution.get(o.id)||[])member(id).contracts++;
  // Thưởng sao còn tính trên đơn hàng CRM đã duyệt không có HĐKT (tháng = ngày đơn). Đơn có HĐKT tính theo HĐKT, không tính hai lần.
  const previousOrders=previous.filter(id=>id.startsWith(ORDER)).map(id=>id.slice(ORDER.length));
  const orderQuery=db.select().from(salesOrders).where(and(eq(salesOrders.channel,'crm'),
@@ -29,6 +31,8 @@ export const salesPayrollFacts:CrmFactsOf=async(db,month,previous=[],lock=false,
  const orders=await(lock?orderQuery.for('share'):orderQuery);
  const contracts:ContractFact[]=[...orders.map(o=>({docType:'order' as const,contractId:ORDER+o.id,contractNo:o.orderNo,customerName:o.customerName,ownerId:o.ownerId,signedDate:o.orderDate,subtotal:o.subtotal,
   status:'signed',orderStatus:o.status,liquidatedAt:null,liquidationValid:false,revision:o.revision})),...rows.map(({k,o})=>({docType:'contract' as const,contractId:k.id,contractNo:k.contractNo,customerName:o.customerName,ownerId:o.ownerId,signedDate:k.signedDate,subtotal:o.subtotal,status:k.status,orderStatus:o.status,liquidatedAt:liquidated.get(k.id)?.at||null,liquidationValid:liquidated.get(k.id)?.valid||false,revision:k.revision}))];
+ const rewardOrders=[...orders,...rows.map(r=>r.o)],rewardAttribution=await revenueAttribution(db,rewardOrders.map(o=>o.id));
+ for(const fact of contracts){const orderId=fact.docType==='order'?fact.contractId.slice(ORDER.length):rows.find(r=>r.k.id===fact.contractId)?.o.id;fact.rewardEligible=!!orderId&&!!rewardAttribution.get(orderId)?.includes(fact.ownerId);}
  for(const [id,net]of await kpiNetRevenue(db,from,next,options?.approvedOnly))Object.assign(member(id),net);
  return{members,contracts};
 };

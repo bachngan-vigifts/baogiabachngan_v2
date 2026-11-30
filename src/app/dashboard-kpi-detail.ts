@@ -1,3 +1,4 @@
+import {revenueAttribution} from '../modules/sales/api/revenue-attribution.ts';
 import {and,eq,gte,lt,inArray} from 'drizzle-orm';
 import type {DashboardKpiDetailOf,DashboardKpiDetailRow} from '../core/contracts/dashboard-kpi.ts';
 import {dashboardKpiOf} from './dashboard-kpi.ts';
@@ -21,7 +22,8 @@ export const dashboardKpiDetailOf:DashboardKpiDetailOf=async(db,month,memberId,m
   const names=new Map((ids.length?await db.select({id:customers.id,name:customers.name}).from(customers).where(inArray(customers.id,ids)):[]).map(c=>[c.id,c.name]));
   for(const a of facts.rows)if(facts.marks.get(a.id)?.counted)rows.push({id:a.id,date:a.occurredAt,label:a.content,customer:names.get(a.customerId)||a.customerId,amount:1,href:'#/customers/'+encodeURIComponent(a.customerId),note:facts.marks.get(a.id)!.reason});
  }else{
-  const orders=await db.select().from(salesOrders).where(and(eq(salesOrders.ownerId,memberId),gte(salesOrders.orderDate,from),lt(salesOrders.orderDate,next)));
+  const candidates=await db.select().from(salesOrders).where(and(gte(salesOrders.orderDate,from),lt(salesOrders.orderDate,next)));
+  const attribution=await revenueAttribution(db,candidates.map(o=>o.id)),orders=candidates.filter(o=>attribution.get(o.id)?.includes(memberId));
   const ids=orders.map(o=>o.id),contracts=ids.length?await db.select().from(salesContracts).where(inArray(salesContracts.orderId,ids)):[];
   const details:{id:string;ownerId:string;amount:number|null}[]=[];
   if(metric==='revenue'&&member.revenueBasis==='net-revenue')await kpiNetRevenue(db,from,next,member.approvedOnly,undefined,details);

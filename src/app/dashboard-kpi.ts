@@ -25,7 +25,7 @@ export const dashboardKpiOf: DashboardKpiOf = async (db, month, memberIds) => {
   for (const row of board.rows) {
     if(!row.member.active||!['sale','sale-admin','manager'].includes(row.member.positionId??''))continue;
     const trackingOnly=row.member.positionId==='sale-admin',fact=trackingFacts?.members.get(row.member.id);
-    const trackingInput={...row.input,kpiNewCustomers:fact?.newCustomers??0,kpiTransactions:fact?.transactions??0,kpiContracts:fact?.contracts??0,kpiRevenue:trackingNet?fact?.netRevenue??0:row.input.revenue??row.systemRevenue,kpiOverride:null};
+    const trackingInput={...row.input,kpiNewCustomers:fact?.newCustomers??0,kpiTransactions:fact?.transactions??0,kpiContracts:fact?.contracts??0,kpiRevenue:trackingNet?fact?.netRevenue??0:row.systemRevenue,kpiOverride:null};
     const view = (trackingOnly?{...row.calc,status:'estimate' as const,kpi:computeKpiCv(trackingInput,board.params,kpiTargetsOf(board.params,row.profile),row.systemRevenue,appsheetKpiApplies(board.params,month)?'appsheet':'legacy'),salesCrm:undefined}:payslipView(row)) as ReturnType<typeof payslipView> & {
       calculationContext?: { params?: PayrollParams; profile?: KpiTargetProfile & { fixedKpi?: number | null }; input?: PayrollInput; systemRevenue?: number };
     };

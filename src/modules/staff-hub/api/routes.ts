@@ -1,3 +1,4 @@
+import {revenueAttribution} from '../../sales/api/revenue-attribution.ts';
 import type {WarehouseBonusOf} from '../../../core/contracts/warehouse-bonus.ts';
 import type { WeeklyReportPointsOf } from '../../../core/contracts/weekly-report.ts';
 import type {TeamRevenueOf,CrmFactsOf} from '../../../core/contracts/sales-payroll.ts';
@@ -49,11 +50,12 @@ export async function memberRevenues(db: AnyDb, months: readonly string[]) {
     .from(salesOrders).where(and(gte(salesOrders.orderDate, from), lt(salesOrders.orderDate, to)));
   const contracts = orders.length ? await db.select({ orderId: salesContracts.orderId, status: salesContracts.status }).from(salesContracts)
     .where(inArray(salesContracts.orderId, orders.map(o => o.id))) : [];
+  const attribution=await revenueAttribution(db,orders.map(o=>o.id));
   const out = new Map<string, Record<string, number>>();
   for (const o of orders) {
     const k = contracts.find(x => x.orderId === o.id && x.status !== 'cancelled'), m = monthOf(o.orderDate);
     if (!months.includes(m) || !debtCounts(o.status, k?.status)) continue;
-    const rec = out.get(o.ownerId) ?? {}; rec[m] = (rec[m] ?? 0) + o.total; out.set(o.ownerId, rec);
+    for(const id of attribution.get(o.id)||[]){const rec = out.get(id) ?? {}; rec[m] = (rec[m] ?? 0) + o.total; out.set(id, rec);}
   }
   return out;
 }
