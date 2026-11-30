@@ -3064,7 +3064,7 @@ function searchProducts(input) {
     pItems = found; pIndex = pItems.length ? 0 : -1;
     if (!pItems.length) { hideProductSuggest(); return; }
     pSuggest.innerHTML = pItems.map((p, i) => {
-      const price = productPrice(p);
+      const price = priceOf(p, quotePolicy());
       return `<li role="option" data-i="${i}" aria-selected="${i === pIndex}"><span class="prod-opt">${thumb(p)}<span class="prod-text"><b>${esc(p.name)}</b><small>${esc([p.sku, p.brand, p.unit].filter(Boolean).join(' · '))} · tồn ${fmtNum(availableStock(p))}</small></span><span class="price">${price === null ? '' : money(price)}</span></span></li>`;
     }).join('');
     pSuggest.hidden = false; placeProductSuggest();

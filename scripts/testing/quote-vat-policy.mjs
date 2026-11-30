@@ -38,6 +38,25 @@ try{for(const width of [1440,390]){
  await page.locator('#picker-dialog [data-close]').first().click();
  assert.equal(await page.locator('#line-list [data-k=price]').first().inputValue(),'100.000');
  assert.equal(await page.locator('#line-list .line-total').first().getAttribute('data-label'),'Thành tiền (-VAT)');
+ // Direct SKU autocomplete must use the same policy as the inserted row.
+ const sku=page.locator('#line-list [data-k=sku]').first();await sku.fill('00123');
+ await page.locator('#product-suggest li').first().waitFor();
+ assert.equal((await page.locator('#product-suggest .price').first().innerText()).replace(/\D/g,''),'100000');
+ await sku.press('Enter');
+ assert.equal(await page.locator('#line-list [data-k=price]').first().inputValue(),'100.000');
  await mkdir('/tmp/quote-vat-review',{recursive:true});await page.screenshot({path:'/tmp/quote-vat-review/'+width+'.png'});
+ // Catalogue retains its VAT policy; quick-create resolves the quote policy.
+ const catalogue=await context.newPage();await catalogue.goto(origin+'/#/products');
+ await catalogue.locator('#product-policy option[value="retail-vat"]').waitFor({state:'attached'});
+ if(width<500)await catalogue.locator('#view-products .crm-inline-filter-toggle').click();
+ await catalogue.locator('#product-policy').selectOption('retail-vat');
+ await catalogue.locator('[data-quote-product="00123"]').click();
+ await catalogue.waitForURL('**/#/quotes/new');
+ assert.equal(await catalogue.locator('#line-list [data-k=price]').first().inputValue(),'100.000');
+ // Bulk quick-create follows the same rule and leaves the catalogue policy available.
+ const bulk=await context.newPage();await bulk.goto(origin+'/#/products');
+ await bulk.locator('[data-select="00123"]').check();
+ await bulk.locator('#product-to-quote').click();await bulk.waitForURL('**/#/quotes/new');
+ assert.equal(await bulk.locator('#line-list [data-k=price]').first().inputValue(),'100.000');
  assert.deepEqual(errors,[]);console.log(JSON.stringify({width,vatLabels:true,retailVatExcluded:true,netPrice:100000}));await context.close();
 }}finally{await browser.close();server.close();await f.client.close();}
