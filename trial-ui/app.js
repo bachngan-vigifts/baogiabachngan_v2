@@ -1,3 +1,4 @@
+import {openPriceImport} from './product-price-import.js';
 import { initSapoBrowserConnect } from './sapo-browser-connect.js';
 import {openSaleAdminHandoff} from './sale-admin-handoff.js';
 import {initQrPhoneReceiver} from './pos-qr-phone.js';
@@ -2894,9 +2895,10 @@ async function openProductExport() {
   dlg.showModal();
 }
 $('#product-export').addEventListener('click', openProductExport);
-$('#product-actions').addEventListener('click', e => {
+$('#view-products').addEventListener('click', e => {
   const action = e.target.closest('[data-product-action]')?.dataset.productAction;
-  if (action === 'value' || action === 'audit') productActions().report(action);
+  if(action === 'prices' || action === 'price-template')openPriceImport({api,esc,templateOnly:action==='price-template',onChanged:()=>{catalog.checkedAt=0;catalog.items=null;loadProducts();loadCatalogSnapshot();}}).catch(ex=>toast(ex.message,'err'));
+  else if (action === 'value' || action === 'audit') productActions().report(action);
   else if (action === 'sapo-stock') openSapoStockImport({ api, isManager, toast, onChanged: () => { catalog.checkedAt = 0; catalog.items = null; loadProducts(); loadCatalogSnapshot(); } }).catch(ex => toast(ex.message, 'err'));
   else if (action === 'stock' || action === 'packing') productActions().openImport(action).catch(ex => toast(ex.message, 'err'));
 });
