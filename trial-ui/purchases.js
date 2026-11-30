@@ -943,7 +943,7 @@ export function initPurchases({ api, root, toast, confirmBox, money, go, today, 
     const g = el('div', 'form-grid two pur-pay'); g.append(field('Cọc', mode0), field('Giá trị cọc', depVal), field('Hạn cọc', depDue));
     const bal = v.schedules.find(s => s.kind === 'balance'), balDue = input('date', bal?.dueDate || ''); g.append(field('Hạn trả phần còn lại', balDue));
     const inst = el('div', 'pur-installments');
-    const addInst = (s = {}) => { const r = el('div', 'pur-inst'), a = input('number', s.amount ?? '', { min: '0', step: 'any', placeholder: 'Số tiền' }), dd = input('date', s.dueDate || ''); a.addEventListener('input', recalc); r.append(a, dd, btn('×', 'icon-btn', () => { r.remove(); recalc(); })); inst.append(r); };
+    const addInst = (s = {}) => { const r = el('div', 'pur-inst'), a = input('number', s.amount ?? '', { min: '0', step: 'any', placeholder: 'Số tiền' }), dd = input('date', s.dueDate || ''); a.dataset.money = '1'; a.addEventListener('input', recalc); r.append(a, dd, btn('×', 'icon-btn', () => { r.remove(); recalc(); })); inst.append(r); };
     v.schedules.filter(s => s.kind === 'installment').forEach(addInst);
     pay.append(g, el('h4', '', 'Trả nhiều đợt (tuỳ chọn)'), inst, btn('+ Thêm đợt trả', 'btn secondary small', () => addInst()));
     const toggle = () => { depVal.disabled = depDue.disabled = mode0.value === 'none'; recalc(); };
