@@ -3,7 +3,7 @@ const source=readFileSync(new URL('../../trial-ui/app.js',import.meta.url),'utf8
 const save=source.slice(source.indexOf('let quoteCarePrompt;'),source.indexOf("qf.addEventListener('submit'",source.indexOf('let quoteCarePrompt;')));
 function harness(){
  const elements:Record<string,any>={},requests:any[]=[],offers:any[]=[],toasts:string[]=[];
- const el=(key:string)=>elements[key]||=( {textContent:'',hidden:key==='#conflict-banner',disabled:false,scrollIntoView(){}} );
+ const el=(key:string)=>elements[key]||=( {textContent:'',hidden:key==='#conflict-banner',disabled:false,valid:true,validationMessage:'Cước không hợp lệ',checkValidity(){return this.valid;},focus(){this.focused=true;},scrollIntoView(){}} );
  const data={quoteNo:'BG-TEST',customerId:'c1',customer:'Khách kiểm thử',rows:[{name:'Ly',price:100,qty:1}]};
  const ctx:any={$:el,$$:()=>[],editorLoadSequence:1,location:{hash:'#/quotes/q1'},editor:{id:'q1',revision:1,base:data,approval:{status:'draft'},dirty:true},
   isManager:()=>true,can:()=>true,collectQuote:()=>data,validateQuote:()=>'',qf:{querySelector:()=>null},
@@ -26,4 +26,8 @@ test('Reminder failure never reports a saved quote as failed or opens quote-conf
 });
 test('Failed validation/save or response belonging to an abandoned editor never opens a care popup',async()=>{
  for(const mode of ['validation','save','navigation']){const h=harness();if(mode==='validation')h.ctx.validateQuote=()=> 'Thiếu thông tin';if(mode==='save')h.ctx.api=async()=>{throw Error('Save failed');};if(mode==='navigation')h.ctx.api=async()=>{h.ctx.location.hash='#/customers';return{id:'q1',revision:2,data:{quoteNo:'BG-TEST'}};};await h.ctx.saveForTest({promptCare:true});assert.equal(h.offers.length,0,mode);}
+});
+
+test('Invalid shipping blocks persistence and care without bypassing the validation guard',async()=>{
+ for(const id of ['#ship-rate','#ship-extra']){const h=harness();h.el(id).valid=false;await h.ctx.saveForTest({promptCare:true});assert.equal(h.requests.length,0);assert.equal(h.offers.length,0);assert.equal(h.el(id).focused,true);assert.deepEqual(h.toasts,['Cước không hợp lệ']);}
 });

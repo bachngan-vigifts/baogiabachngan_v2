@@ -22,7 +22,7 @@ const paste=async (el,text)=>el.evaluate((e,text)=>{const d=new DataTransfer();d
 try{for(const width of [1440,390]){
  const q=await f.call('/quotes',f.mgr,'POST',{type:'HRC',date:'2026-11-30',customer:'Fixture',quoteNo:'DEC-'+width,vat:8,rows:[{sku:'00123',name:'Fixture',qty:1,price:1000,perCarton:1,cartonWeight:20,cartonLength:10,cartonWidth:10,cartonHeight:10}]});assert.equal(q.status,201);
  const context=await browser.newContext({viewport:{width,height:900}});await context.route('**/*',r=>r.request().url().startsWith(origin+'/')?r.continue():r.abort());await context.addInitScript(({token,user})=>{localStorage.setItem('bn-api-region-manual-off','1');localStorage.setItem('bn-v2-session',token);localStorage.setItem('bn-v2-session-profile',JSON.stringify({session:token,user}));},{token,user});
- const page=await context.newPage();await page.goto(origin+'/#/quotes/'+q.data.id);await page.locator('#shipping-card').evaluate(e=>e.open=true);
+ const page=await context.newPage();await page.goto(origin+'/#/quotes/'+q.data.id);await page.locator('#line-list tr[data-i="0"]').waitFor();await page.locator('#shipping-card').evaluate(e=>e.open=true);
  const rate=page.locator('#ship-rate').locator('..').locator('[data-money-proxy]'),extra=page.locator('#ship-extra').locator('..').locator('[data-money-proxy]');
  for(const input of [rate,extra]){
   await clear(input);await input.pressSequentially('1500.5');assert.equal(await input.inputValue(),'1500.5');await input.press('Tab');assert.equal(await input.inputValue(),'1.500,5');
@@ -32,6 +32,16 @@ try{for(const width of [1440,390]){
  await clear(extra);await extra.pressSequentially('0.5');await extra.press('Tab');assert.equal((await page.locator('#ship-fee').innerText()).replace(/\D/g,''),'30011');
  const saved=page.waitForResponse(r=>r.url().includes('/quotes/'+q.data.id)&&r.request().method()==='PUT');await page.keyboard.press('Control+s');await saved;
  const data=(await f.call('/quotes/'+q.data.id,f.mgr)).data.data;assert.equal(data.shipping.rate,1500.5);assert.equal(data.shipping.extra,0.5);
+ await page.reload();await page.locator('#line-list tr[data-i="0"]').waitFor();await page.locator('#shipping-card').evaluate(e=>e.open=true);await rate.waitFor();
+ // Save before blur: first PUT must contain the value currently being typed.
+ for(const [input,key,value,shortcut] of [[rate,'rate',2876.25,'Control+s'],[extra,'extra',4321.75,'Meta+s']]){
+  await clear(input);await input.pressSequentially(String(value));assert.equal(await input.evaluate(e=>document.activeElement===e),true);
+  const firstPut=page.waitForRequest(r=>r.url().includes('/quotes/'+q.data.id)&&r.method()==='PUT');
+  const done=page.waitForResponse(r=>r.url().includes('/quotes/'+q.data.id)&&r.request().method()==='PUT');
+  await page.keyboard.press(shortcut);const request=await firstPut;assert.equal(request.postDataJSON().data?.shipping?.[key]??request.postDataJSON().shipping?.[key],value,'first PUT uses focused '+key);
+  assert.equal((await done).status(),200);assert.equal((await f.call('/quotes/'+q.data.id,f.mgr)).data.data.shipping[key],value);
+  await page.reload();await page.locator('#line-list tr[data-i="0"]').waitFor();await page.locator('#shipping-card').evaluate(e=>e.open=true);await page.locator('#ship-'+key).waitFor({state:'attached'});assert.equal(Number(await page.locator('#ship-'+key).inputValue()),value);
+ }
  await clear(rate);await paste(rate,'1,2,3');assert.equal(await page.locator('#ship-rate').inputValue(),'');assert.equal(await rate.evaluate(e=>e.checkValidity()),false);assert.match(await page.locator('#ship-rate').locator('..').innerText(),/không hợp lệ/);
  let writes=0;page.on('request',r=>{if(r.method()==='PUT'&&r.url().includes('/quotes/'+q.data.id))writes++;});await page.keyboard.press('Control+s');await page.evaluate(()=>new Promise(r=>requestAnimationFrame(()=>requestAnimationFrame(r))));assert.equal(writes,0,'invalid pasted amount cannot save old/incorrect shipping');
  const acc=await context.newPage(),ledgerPayloads=[];acc.on('request',r=>{if(r.method()==='POST'&&r.url().endsWith('/documents'))ledgerPayloads.push(r.postDataJSON());});await acc.goto(origin+'/#/accounting');
