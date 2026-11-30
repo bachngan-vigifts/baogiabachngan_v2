@@ -1500,7 +1500,7 @@ function lineHead() {
   const mode = modes.size > 1 ? 'mixed' : [...modes][0] || editor.discountMode || 'percent';
   const disc = `<span class="disc-head">CK (F6)<select id="discount-mode" aria-label="Đơn vị chiết khấu cả cột">${mode === 'mixed' ? '<option value="mixed" selected disabled>Nhiều loại</option>' : ''}<option value="percent" ${mode === 'percent' ? 'selected' : ''}>%</option><option value="amount" ${mode === 'amount' ? 'selected' : ''}>đ/SP</option></select></span>`;
   const hrc = editor.type === 'HRC';
-  return `<tr><th class="col-idx">STT</th><th class="col-img">Hình ảnh</th><th class="col-product">${hrc ? 'Sản phẩm / Mã hàng' : 'Tên hàng / Mã hàng'}</th><th class="col-unit">ĐVT</th><th class="col-qty">Số lượng</th><th class="col-price">Đơn giá</th><th class="col-disc">${disc}</th>${hrc ? '' : '<th class="col-print">Phí in (F7)</th>'}<th class="col-after right">${hrc ? 'Đơn giá CK' : 'Giá sau CK'}</th><th class="col-total right">Thành tiền</th>${showCostCols() ? '<th class="col-pd">Giá nhập / CK mua</th><th class="col-cost right">Giá nhập</th>' : ''}<th class="col-act"><span class="sr-only">Xoá</span></th></tr>`;
+  return `<tr><th class="col-idx">STT</th><th class="col-img">Hình ảnh</th><th class="col-product">${hrc ? 'Sản phẩm / Mã hàng' : 'Tên hàng / Mã hàng'}</th><th class="col-unit">ĐVT</th><th class="col-qty">Số lượng</th><th class="col-price">Đơn giá (-VAT)</th><th class="col-disc">${disc}</th>${hrc ? '' : '<th class="col-print">Phí in (F7)</th>'}<th class="col-after right">${hrc ? 'Đơn giá CK' : 'Giá sau CK'} (-VAT)</th><th class="col-total right">Thành tiền (-VAT)</th>${showCostCols() ? '<th class="col-pd">Giá nhập / CK mua</th><th class="col-cost right">Giá nhập</th>' : ''}<th class="col-act"><span class="sr-only">Xoá</span></th></tr>`;
 }
 function packingSpec(r) {
   const n = v => Number(v).toLocaleString('vi-VN', { maximumFractionDigits: 3 }), parts = [];
@@ -1533,11 +1533,11 @@ function lineCell(r, i) {
     </td>
     <td class="col-unit" data-label="ĐVT"><input class="plain" data-k="unit" value="${esc(r.unit)}" placeholder="—" maxlength="40" aria-label="Đơn vị tính dòng ${i + 1}"></td>
     <td class="col-qty" data-label="Số lượng">${n('qty', 'Số lượng')}</td>
-    <td class="col-price" data-label="Đơn giá"><div class="unit-field">${n('price', 'Đơn giá')}<b>đ</b></div></td>
+    <td class="col-price" data-label="Đơn giá (-VAT)"><div class="unit-field">${n('price', 'Đơn giá')}<b>đ</b></div></td>
     <td class="col-disc" data-label="CK (F6)">${manual ? '' : `<div class="unit-field">${n('discount', 'Chiết khấu')}<b>${r.discountType === 'amount' ? 'đ' : '%'}</b></div>`}</td>
     ${hrc ? '' : `<td class="col-print" data-label="Phí in (F7)">${manual ? '' : `<div class="unit-field">${n('printFee', 'Phí in')}<b>đ</b></div>`}</td>`}
-    <td class="col-after num-cell" data-label="${hrc ? 'Đơn giá CK' : 'Giá sau CK'}"></td>
-    <td class="line-total" data-label="Thành tiền"></td>
+    <td class="col-after num-cell" data-label="${hrc ? 'Đơn giá CK' : 'Giá sau CK'} (-VAT)"></td>
+    <td class="line-total" data-label="Thành tiền (-VAT)"></td>
     ${showCostCols() ? `<td class="col-pd" data-label="Giá nhập / CK mua"><select data-cost-mode aria-label="Cách nhập giá vốn dòng ${i + 1}"><option value="discount"${costMode === 'discount' ? ' selected' : ''}>CK mua vào %</option><option value="manual"${costMode === 'manual' ? ' selected' : ''}>Giá trực tiếp</option></select><div class="unit-field"><input class="num-input" inputmode="text" data-k="purchaseCost" value="${Number.isFinite(costValue) ? fmtNum(costValue, 2) : ''}" placeholder="${costMode === 'manual' ? 'VD: 160k' : 'VD: 58%'}" aria-label="Giá nhập hoặc CK mua dòng ${i + 1}"><b data-cost-unit>${costMode === 'manual' ? 'đ' : '%'}</b></div></td><td class="col-cost num-cell" data-label="Giá nhập"></td>` : ''}
     <td class="line-actions"><button type="button" class="icon-btn danger" data-del title="Xoá dòng" aria-label="Xoá dòng ${i + 1}">×</button></td>
   </tr>`;
@@ -2652,6 +2652,9 @@ $('#print-quote').addEventListener('click', () => {
 const POLICY_KEY = 'bn-price-policy';
 let preferredPolicy = '';
 try { preferredPolicy = localStorage.getItem(POLICY_KEY) || ''; } catch { /* bỏ qua */ }
+// Sapo/import policy IDs vary; exclude retail VAT by normalized name only for quotes.
+const quotePolicies = () => state.policies.filter(p => !/^gia(ban)?levat$/.test(String(p.name || '').normalize('NFD').replace(/[\u0300-\u036f]/g, '').toLowerCase().replace(/[^a-z0-9]/g, '')));
+const quotePolicy = () => (quotePolicies().find(p => p.id === preferredPolicy) || quotePolicies()[0])?.id || '';
 const currentPolicy = () => (state.policies.find(p => p.id === preferredPolicy) || state.policies[0])?.id || '';
 /** Giá theo bảng giá đang chọn; nếu trống thì lấy bảng giá đầu tiên có giá. */
 const priceOf = (p, policyId) => {
@@ -2956,7 +2959,7 @@ async function loadBrandDiscounts({ strict = false } = {}) {
  * Trả null (kèm thông báo) nếu bảng giá chưa có giá hoặc sản phẩm chịu thuế mà chưa có thuế đầu ra.
  */
 function rowFromProduct(p, { allowMissingPrice = false } = {}) {
-  const policy = state.policies.find(x => x.id === currentPolicy()), raw = priceOf(p, currentPolicy());
+  const policy = state.policies.find(x => x.id === quotePolicy()), raw = priceOf(p, quotePolicy());
   if (raw === null && !allowMissingPrice) { toast(`${p.sku}: bảng giá "${policy?.name || ''}" chưa có giá. Chọn bảng giá khác.`, 'err'); return null; }
   if (p.taxable && !Number.isFinite(p.taxOut)) { toast(`${p.sku}: chưa có thuế đầu ra. Cập nhật thuế trên Sapo trước.`, 'err'); return null; }
   const tax = p.taxable ? p.taxOut : 0;
@@ -3124,7 +3127,7 @@ async function showIncoming(sku) {
 }
 /** Bộ lọc giống "Tìm nhanh sản phẩm" của web cũ: phạm vi theo loại báo giá, nhóm, khoảng giá theo chính sách đang chọn. */
 function pickerQuery(offset) {
-  const v = id => $(id).value.trim(), params = new URLSearchParams({ limit: '20', offset: String(offset), q: v('#picker-search'), policy: currentPolicy() });
+  const v = id => $(id).value.trim(), params = new URLSearchParams({ limit: '20', offset: String(offset), q: v('#picker-search'), policy: quotePolicy() });
   if (!$('#picker-all').checked) params.set('scope', editor.type === 'VIGIFTS' ? 'other' : 'minhlong');
   if (v('#picker-group')) params.set('group', v('#picker-group'));
   if (v('#picker-min')) params.set('min', v('#picker-min'));
@@ -3132,8 +3135,8 @@ function pickerQuery(offset) {
   return params;
 }
 function pickerPolicyOptions() {
-  $('#picker-policy').innerHTML = state.policies.map(p => `<option value="${esc(p.id)}">${esc(p.name)}</option>`).join('');
-  $('#picker-policy').value = currentPolicy();
+  $('#picker-policy').innerHTML = quotePolicies().map(p => `<option value="${esc(p.id)}">${esc(p.name)}</option>`).join('');
+  $('#picker-policy').value = quotePolicy();
 }
 // ----- Danh mục tải sẵn về trình duyệt (như web cũ): gõ là lọc ngay, không phải hỏi máy chủ mỗi lần.
 const IDB = { db: 'bn-catalog', store: 'snapshot', key: 'current' };
@@ -3187,7 +3190,7 @@ function loadCatalogSnapshot({ maxAgeMs = 120000 } = {}) {
 let pickerShown = 20;
 function pickerOptions() {
   const v = id => $(id).value.trim();
-  return { q: v('#picker-search'), group: v('#picker-group'), policy: currentPolicy(), min: v('#picker-min'), max: v('#picker-max'),
+  return { q: v('#picker-search'), group: v('#picker-group'), policy: quotePolicy(), min: v('#picker-min'), max: v('#picker-max'),
     scope: $('#picker-all').checked ? '' : editor.type === 'VIGIFTS' ? 'other' : 'minhlong' };
 }
 async function loadPicker(more = false) {
@@ -3236,7 +3239,7 @@ function renderPicker(observedAt, min, max) {
   if (state.holdsLoaded && editor.id && pickerItems.some(p => (state.holds.get(p.sku) || []).some(h => h.quoteId === editor.id && h.qty > 0))) $('#picker-snapshot').textContent += ' Có thể bán gồm phần báo giá này đang giữ.';
   // Background stock refresh / pagination must preserve quantities and open details.
   const inQuote = new Set(editor.rows.map(r => r.sku).filter(Boolean));
-  const policy = state.policies.find(x => x.id === currentPolicy());
+  const policy = state.policies.find(x => x.id === quotePolicy());
   $('#picker-list').innerHTML = pickerItems.map((p, i) => {
     const view = pickerRowState.get(p.sku), expanded = pickerDetailsExpanded, has = inQuote.has(p.sku), quantities = pickerStockColumns(p);
     return `<li data-i="${i}" data-sku="${esc(p.sku)}" class="picker-product ${has ? 'added' : ''} ${expanded ? 'is-expanded' : ''}">
@@ -3260,7 +3263,7 @@ function renderPicker(observedAt, min, max) {
   $('#picker-more-row').hidden = pickerItems.length >= pickerTotal;
 }
 function pickerProductDetails(p) {
-  const policy = state.policies.find(x => x.id === currentPolicy()), price = productPrice(p), quantities = pickerStockColumns(p);
+  const policy = state.policies.find(x => x.id === quotePolicy()), price = priceOf(p, quotePolicy()), quantities = pickerStockColumns(p);
   const included = /VAT/i.test(policy?.name || '') || p.taxBasis === 'Giá đã bao gồm thuế';
   const vat = p.taxable ? (Number.isFinite(p.taxOut) ? `VAT ${p.taxOut}%` : 'Chưa có thuế đầu ra') : 'Không áp dụng thuế';
   return `${thumb(p)}<div><strong>${esc(p.name)}</strong>

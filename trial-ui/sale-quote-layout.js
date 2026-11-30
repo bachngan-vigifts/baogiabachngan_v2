@@ -7,7 +7,7 @@ export function saleDesignProblem(data) {
 }
 export function saleLineHead() {
   const classes = ['col-idx', 'col-img', 'col-product', 'col-qty', 'col-average', 'col-price', 'col-print', 'col-total'];
-  return '<tr>' + SALE_LAYOUT_COLUMNS.map((s, i) => `<th class="${classes[i]}">${s}</th>`).join('') + '</tr>';
+  return '<tr>' + SALE_LAYOUT_COLUMNS.map((s, i) => `<th class="${classes[i]}">${s}${[5, 7].includes(i) ? ' (-VAT)' : ''}</th>`).join('') + '</tr>';
 }
 /** Only customer-visible product notes; keep private catalogue and costing fields out of exports. */
 export function saleProductDescription(row) {
@@ -34,9 +34,9 @@ export function saleLineCell(r, i, {esc, fmtNum, image, average}) {
     <td class="col-product" data-label="Tên sản phẩm"><input class="name-input" data-k="name" value="${esc(r.name || '')}" maxlength="4000" placeholder="Tên sản phẩm…" aria-label="Tên sản phẩm dòng ${i + 1}">${quoteProductLink(r.sku, esc)}${specs}</td>
     <td class="col-qty" data-label="SL">${input('qty', 'Số lượng')}</td>
     <td class="col-average" data-label="Giá trung bình đề xuất">${average(r.sku)}</td>
-    <td class="col-price" data-label="Giá bán">${input('price', 'Giá bán')}</td>
+    <td class="col-price" data-label="Giá bán (-VAT)">${input('price', 'Giá bán')}</td>
     <td class="col-print" data-label="Phí in">${input('printFee', 'Phí in')}</td>
-    <td class="line-total col-total" data-label="Thành tiền"></td></tr>`;
+    <td class="line-total col-total" data-label="Thành tiền (-VAT)"></td></tr>`;
 }
 
 /** Keep URLs below proxy/header limits even for a 300-line quote; never issue one request per product. */
