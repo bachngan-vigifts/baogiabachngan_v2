@@ -1,3 +1,4 @@
+import {registerPriceImportRoutes} from './price-import.ts';
 import { registerBarcodeImportRoutes } from './barcode-import.ts';
 import { catalogStockHooks, effectiveCatalogStock, hiddenStockWarehouses } from './stock-source.ts';
 import { and, asc, count, eq, inArray, isNull, notInArray, or, sql, type SQL } from 'drizzle-orm';
@@ -146,6 +147,7 @@ export function registerCatalogRoutes(router: Router<StaffEnv>) {
   registerProductLinkRoutes(router); // tạo nhanh sản phẩm từ link website ngoài (chỉ đọc, điền sẵn)
   registerBarcodeImportRoutes(router);
   registerProductActionRoutes(router);
+  registerPriceImportRoutes(router);
   /**
    * Bản chụp toàn bộ danh mục cho "Tìm nhanh sản phẩm" lọc ngay trên trình duyệt như web cũ (`GET /api/staff/catalog` bản cũ).
    * `?v=<phiên bản đang có>`: nếu chưa đổi thì chỉ trả `{ version, unchanged: true }`.
