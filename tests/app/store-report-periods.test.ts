@@ -42,14 +42,18 @@ test('báo cáo tuần: chỉ tiêu lấy đúng nguồn đã cấu hình, tách
   assert.match(d.facts.target.reason, /cấu hình/);
   assert.equal(d.facts.restock.configured, false, 'chưa có ngưỡng: báo chưa cấu hình');
   // Cấu hình nguồn doanh số cửa hàng: quầy này là cửa hàng Lock.
-  const path = '/hr/team-revenue-sources/' + f.month, version = ok(await f.call(path, f.mgr)).version;
+  // Báo cáo tuần lấy chỉ tiêu theo tháng của ngày cuối tuần. Tuần vắt sang tháng sau (vd. thứ Hai 30/11)
+  // thì doanh số xét chỉ tiêu là của tháng sau; bill kiểm thử bán hôm nay nên khi đó bằng 0.
+  const targetMonth = new Date(Date.parse(monday + 'T00:00:00Z') + 6 * 86400_000).toISOString().slice(0, 7);
+  const path = '/hr/team-revenue-sources/' + targetMonth, version = ok(await f.call(path, f.mgr)).version;
   const [reg] = await f.db.select().from(posShifts).where(eq(posShifts.id, f.shift.id));
   await f.db.insert((await import('../../src/modules/sales/pos-schema.ts')).posRegisters).values({ ...(await f.db.select().from((await import('../../src/modules/sales/pos-schema.ts')).posRegisters))[0]!, id: 'ml-reg', name: 'ML' });
   ok(await f.call(path, f.mgr, 'PUT', { version, bnRegisterId: 'ml-reg', lockRegisterId: reg!.registerId, bonusMode: 'tiers', reason: 'Kiểm thử nguồn' }));
   d = await f.draft('weekly', monday);
   assert.equal(d.facts.target.configured, true); assert.equal(d.facts.target.target, 300_000_000);
   assert.equal(d.facts.revenue, 194_400, 'doanh thu POS của báo cáo gồm VAT');
-  assert.equal(d.facts.target.pos, 180_000, 'doanh số xét chỉ tiêu dùng giá trước VAT');
+  assert.equal(d.facts.target.month, targetMonth);
+  assert.equal(d.facts.target.pos, targetMonth === f.month ? 180_000 : 0, 'doanh số xét chỉ tiêu dùng giá trước VAT, theo tháng của ngày cuối tuần');
   assert.equal(d.facts.target.rate, 0); assert.ok(Array.isArray(d.facts.target.tiers));
   // Ngưỡng tồn: chỉ Manager đặt; mã lạ bị từ chối.
   assert.equal((await f.call('/store/restock-rules', f.emp, 'PUT', { registerId: f.registerId, rules: [{ sku: '00123', minQty: 50 }] })).status, 403);
