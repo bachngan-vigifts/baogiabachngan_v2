@@ -20,7 +20,8 @@ export async function sourceAssignmentFixture(){
  const sync=ok(await f.call('/warehouse-workspace/source-sync',f.cookies.mgr,'POST',{type:'packing',id:'source-slip'}));
  assert.equal(sync.taskIds.length,1);const id=sync.taskIds[0];
  const options=()=>f.call('/warehouse-workspace/assignment-options?taskId='+id,f.cookies.mgr).then(ok);
- const dueAt=new Date(Date.now()+86400000).toISOString();
+ // Hạn ngày mai, nhưng không vượt sang tháng sau (giờ VN): bảng kho tính điểm theo tháng hiện tại.
+ const vnMonth=(ms:number)=>new Date(ms+7*3600000).toISOString().slice(0,7),dueAt=new Date(vnMonth(Date.now()+86400000)===vnMonth(Date.now())?Date.now()+86400000:Date.now()+600000).toISOString();
  const request=async(mode='single')=>{const o=await options(),members=mode==='single'?[{memberId:o.recommended,part:'Kiểm đếm và bàn giao',standardMinutes:30,units:1}]:o.people.map((p:any)=>({memberId:p.id,part:p.id==='wh'?'Soạn hàng':'Đóng gói',standardMinutes:20,units:1}));return{mode,leadId:o.recommended,members,taskRevision:o.tasks[0].taskRevision,dueAt,reason:'Định mức và hạn phần việc đã duyệt'};};
  const assign=(body:any,cookie=f.cookies.mgr)=>f.call('/warehouse-workspace/'+id+'/assign',cookie,'POST',body);
  const row=async(id:string)=>(await f.db.select().from(runs).where(eq(runs.taskId,id)))[0]!;
