@@ -9,7 +9,9 @@ const el = (tag, cls, text) => { const n = document.createElement(tag); if (cls)
 const FIELDS = [['name', 'Tên nhà cung cấp *', 180], ['taxCode', 'Mã số thuế', 40], ['phone', 'Điện thoại', 40], ['email', 'Email chung', 254], ['address', 'Địa chỉ', 1000], ['note', 'Ghi chú', 2000]];
 
 export function initSuppliers({ api, root, toast, confirmBox, canLinkAccounts = () => true, identity = () => '' }) {
-  let rows = [], current = null, candidates = null, req = 0, detailReq=0, accountingPanel=null;
+  let rows = [], current = null, candidates = null, req = 0, detailReq=0, accountingPanel=null, embed=null;
+  // A caller's popup can host this same "add supplier" drawer; it moves back here when closed.
+  const finishEmbed = value => { if (!embed) return; const e = embed; embed = null; root.append(shade, drawer); e.resolve(value); };
   const page = el('div', 'sup-page');
   const head = el('div', 'page-head'), titles = el('div');
   titles.append(el('span', 'eyebrow', 'Mua hàng'), el('h1', '', 'Nhà cung cấp'), el('p', 'muted', 'Danh bạ NCC, email nhận đơn đặt hàng và tài khoản NCC đăng nhập (Manager và Kế toán). NCC đã có đơn không xoá được – chuyển "Ngừng hoạt động".'));
@@ -58,7 +60,7 @@ export function initSuppliers({ api, root, toast, confirmBox, canLinkAccounts = 
   }
 
   // ---- Bảng sửa
-  const closeEditor = () => { detailReq++;accountingPanel?.close();accountingPanel=null;drawer.replaceChildren();drawer.hidden = true; shade.hidden = true; current = null; };
+  const closeEditor = () => { detailReq++;accountingPanel?.close();accountingPanel=null;drawer.replaceChildren();drawer.hidden = true; shade.hidden = true; current = null; finishEmbed(null); };
   async function openEditor(id) {
     const n=++detailReq,who=identity();accountingPanel?.close();
     try {
@@ -181,6 +183,7 @@ export function initSuppliers({ api, root, toast, confirmBox, canLinkAccounts = 
           if (canLinkAccounts() && want.join() !== had.join()) { d = await api('/suppliers/' + encodeURIComponent(s.id) + '/accounts', 'PUT', { memberIds: want }); candidates = null; }
         }
         toast(isNew ? 'Đã thêm nhà cung cấp.' : 'Đã lưu nhà cung cấp.');
+        if (isNew && embed) { const e = embed; embed = null; closeEditor(); root.append(shade, drawer); e.resolve(d.supplier); return; }
         if (!candidates && canLinkAccounts()) candidates = (await api('/supplier-account-candidates')).accounts;
         current = d; renderEditor(); load();
       } catch (e2) { err.textContent = e2.message || 'Không lưu được.'; save.disabled = false; }
@@ -194,6 +197,8 @@ export function initSuppliers({ api, root, toast, confirmBox, canLinkAccounts = 
       info.onclick=()=>{form.hidden=false;host.hidden=true;drawer.classList.remove('sup-finance-active');};finance.onclick=()=>{form.hidden=true;host.hidden=false;drawer.classList.add('sup-finance-active');host.querySelector('[data-open-accounting]')?.click();};
     }
   }
-  document.addEventListener('keydown', e => { if (e.key === 'Escape' && !drawer.hidden) closeEditor(); });
-  return { close:()=>{req++;closeEditor();rows=[];candidates=null;renderList();}, load, openNew: () => openEditor(null), open: openEditor };
+  document.addEventListener('keydown', e => { if (e.key === 'Escape' && !drawer.hidden) { if (embed) e.preventDefault(); closeEditor(); } });
+  /** Opens the existing new-supplier form inside `host` (e.g. an open modal); resolves the created supplier or null. */
+  const createIn = host => new Promise(resolve => { finishEmbed(null); embed = { resolve }; host.append(shade, drawer); openEditor(null).then(() => { if (drawer.hidden) finishEmbed(null); }); });
+  return { createIn, close:()=>{req++;closeEditor();rows=[];candidates=null;renderList();}, load, openNew: () => openEditor(null), open: openEditor };
 }
