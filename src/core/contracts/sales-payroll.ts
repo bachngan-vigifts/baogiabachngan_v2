@@ -8,6 +8,7 @@ export type CrmFactsOf=(db:AnyDb,month:string,previousContractIds?:readonly stri
 export type NewCustomerFactsOf=(db:AnyDb,from:string,next:string)=>Promise<Map<string,number>>;
 
 export interface TeamRevenueFacts {
+ bonuses?:Record<'bn'|'lock',{fund:number;rate:number;totalWeight:number;shares:{id:string;weight:number;amount:number}[]}>;
  policyMonth:string;bonusMode:'threshold'|'tiers';target:number;
  bn:{crm:number;pos:number;revenue:number;issues:number;registerId:string};
  lock:{crm:number;pos:number;revenue:number;issues:number;registerId:string};

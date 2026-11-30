@@ -372,7 +372,7 @@ export function initDashboard({ api, root, isManager, canOpenQuotes = () => fals
       tile('DS chung cửa hàng', compact(st.revenue), `${money(st.revenue)} · CRM ${compact(st.crm)} + POS ${compact(st.pos)}`, 'is-hero'),
       tile('Chỉ tiêu tháng', compact(st.target), money(st.target)),
       tile('Tỷ lệ đạt', kpiPercent(ratio), ratio >= 1 ? 'Đã vượt chỉ tiêu' : `Còn thiếu ${money(Math.max(0, st.target - st.revenue))}`),
-      tile('Mức thưởng đang đạt', st.rate > 0 ? rateText(st.rate) : 'Chưa đạt', st.rate > 0 ? `≈ ${money(st.bonusPerPerson)}/người (chia ${st.split})` : nextTier ? `Mốc đầu: ${money(nextTier.at)}` : ''),
+      tile('Quỹ thưởng cửa hàng', money(st.bonusFund ?? Math.round(st.revenue * st.rate)), `${rateText(st.rate)} × doanh số thực tế · Quỹ chung`),
       tile('Mốc tiếp theo', nextTier ? `+${compact(nextTier.at - st.revenue)}` : 'Đã đạt hết', nextTier ? `${nextTier.strict ? 'Vượt' : 'Đạt'} ${money(nextTier.at)} → thưởng ${rateText(nextTier.rate)}` : 'Đã đạt mốc cao nhất'),
       ...(forecast != null ? [tile('Dự báo cuối tháng', compact(forecast), `Theo nhịp ${day}/${days} ngày · ${kpiPercent(st.target ? forecast / st.target : 0)} chỉ tiêu`)] : []));
     // Thanh tiến độ: vạch tại từng mốc thưởng; thang tới max(mốc cao nhất × 1,1, DS).
@@ -382,34 +382,37 @@ export function initDashboard({ api, root, isManager, canOpenQuotes = () => fals
     fill.style.width = Math.min(100, st.revenue / top * 100) + '%'; bar.append(fill);
     for (const t of st.tiers) { const mark = node('span', null, 'dash-store-mark' + (hit(t) ? ' is-done' : '')); mark.style.left = (t.at / top * 100) + '%'; mark.title = `${money(t.at)} → ${rateText(t.rate)}`; bar.append(mark); }
     const tierTable = node('table', null, 'dash-kpi-table dash-store-tiers'), th = node('thead'), hr = node('tr'), tb = node('tbody');
-    for (const h of ['Mốc thưởng', 'DS cần đạt', 'Tỷ lệ thưởng', 'Thưởng tối thiểu / người', 'Trạng thái']) hr.append(node('th', h));
+    for (const h of ['Mốc thưởng', 'DS cần đạt', 'Tỷ lệ thưởng', 'Quỹ thưởng tại mốc', 'Trạng thái']) hr.append(node('th', h));
     th.append(hr); tierTable.append(th);
     st.tiers.forEach((t, i) => {
       const tr = node('tr', null, hit(t) ? 'is-done' : '');
       tr.append(node('td', `Mốc ${i + 1} · ${t.strict ? 'trên' : 'từ'} ${kpiPercent(st.target ? t.at / st.target : 0)} chỉ tiêu`), node('td', money(t.at)), node('td', rateText(t.rate) + ' DS'),
-        node('td', money(Math.round(t.at * t.rate / st.split))), node('td', hit(t) ? 'Đã đạt' : `Còn ${money(Math.max(0, t.at - st.revenue))}${t.strict ? ' (phải vượt)' : ''}`));
+        node('td', money(Math.round(t.at * t.rate)) + (t.strict ? ' (*)' : '')), node('td', hit(t) ? 'Đã đạt' : `Còn ${money(Math.max(0, t.at - st.revenue))}${t.strict ? ' (phải vượt)' : ''}`));
       tb.append(tr);
     });
     tierTable.append(tb);
     const tierScroll = node('div', null, 'revenue-table-scroll'); tierScroll.append(tierTable);
     const people = node('table', null, 'dash-kpi-table dash-store-people'), ph = node('thead'), phr = node('tr'), pb = node('tbody');
-    for (const h of ['Nhân viên', 'DS CRM', 'DS POS', 'Tổng', 'Đóng góp', 'So chỉ tiêu']) phr.append(node('th', h));
+    for (const h of ['Nhân viên', 'DS CRM', 'DS POS', 'Tổng', 'Đóng góp', 'So chỉ tiêu', 'Hệ số hưởng', 'Phân bổ từ quỹ chung']) phr.append(node('th', h));
     ph.append(phr); people.append(ph);
     for (const m of st.members) {
       const tr = node('tr', null, m.id === x.me ? 'is-me' : ''), name = node('td');
       name.append(document.createTextNode(m.name + (m.active ? '' : ' (nghỉ)')));
       if (m.storeManager) name.append(node('span', 'CHT', 'dash-pill'));
       tr.append(name, node('td', money(m.crm)), node('td', money(m.pos)), node('td', money(m.total)),
-        node('td', st.revenue > 0 ? kpiPercent(m.total / st.revenue) : '—'), node('td', st.target > 0 ? kpiPercent(m.total / st.target) : '—'));
+        node('td', st.revenue > 0 ? kpiPercent(m.total / st.revenue) : '—'), node('td', st.target > 0 ? kpiPercent(m.total / st.target) : '—'), node('td', m.bonusWeight ? String(m.bonusWeight).replace('.', ',') : '—'), node('td', m.bonusWeight ? money(m.bonusAmount) : 'Không thuộc danh sách hưởng'));
       pb.append(tr);
     }
-    if (!st.members.length) { const tr = node('tr'), td = node('td', 'Chưa có nhân viên trong cửa hàng.'); td.colSpan = 6; tr.append(td); pb.append(tr); }
-    const sum = node('tr', null, 'is-total'); sum.append(node('td', 'Cả cửa hàng'), node('td', money(st.crm)), node('td', money(st.pos)), node('td', money(st.revenue)), node('td', '100%'), node('td', kpiPercent(ratio))); pb.append(sum);
+    if (!st.members.length) { const tr = node('tr'), td = node('td', 'Chưa có nhân viên trong cửa hàng.'); td.colSpan = 8; tr.append(td); pb.append(tr); }
+    const sum = node('tr', null, 'is-total'); sum.append(node('td', 'Cả cửa hàng'), node('td', money(st.crm)), node('td', money(st.pos)), node('td', money(st.revenue)), node('td', '100%'), node('td', kpiPercent(ratio)), node('td', String(st.totalWeight ?? '—').replace('.', ',')), node('td', money(st.bonusFund ?? Math.round(st.revenue * st.rate)))); pb.append(sum);
     people.append(pb);
     const peopleScroll = node('div', null, 'revenue-table-scroll'); peopleScroll.append(people);
     const notes = node('ul', null, 'dash-kpi-notes');
-    notes.append(node('li', `Thưởng DS cửa hàng = DS chung × tỷ lệ mốc đạt, chia đều ${st.split} người. Dưới mốc 1 không thưởng. Tạm tính – số chốt theo phiếu lương.`),
+    notes.append(node('li', `Quỹ thưởng CHUNG cửa hàng = doanh số thực tế × tỷ lệ mốc đạt. Dưới 85% không thưởng; từ 85% đến dưới 100%: 0,5%; từ 100% đến hết 120%: 1%; trên 120%: 1,5%.`),
+      node('li', '(*) Mốc trên 120% chỉ áp dụng khi vượt; số quỹ tại mốc là minh họa, quỹ thực tế tính trên doanh số thực tế.'),
+      node('li', `Phân bổ từ quỹ chung theo hệ số CHT 1,5; NVBH 1,0. Tổng hệ số ${String(st.totalWeight ?? '—').replace('.', ',')}. Người hưởng theo hồ sơ lương của tháng; mở ca bán hộ không tự được hưởng. Làm tròn từng đồng, phần dư ưu tiên phần lẻ lớn nhất để tổng khớp quỹ. Tạm tính; phiếu đã chốt giữ nguyên.`),
       node('li', 'DS CRM: đơn đã duyệt của nhân viên thuộc cửa hàng (cùng cách tính bảng lương). DS POS: đơn bán quầy, chia theo người mở ca.'));
+    if (!st.totalWeight) notes.append(node('li', 'Chưa có người đủ điều kiện hưởng: quỹ chưa được phân bổ. Kiểm tra nhóm lương và quyền hưởng thưởng.', 'error'));
     if (st.issues) notes.append(node('li', `Còn ${st.issues} đơn chưa đối chiếu – doanh số có thể thay đổi.`, 'error'));
     box.append(tiles, bar, node('h4', 'Các mốc thưởng', 'dash-store-sub'), tierScroll, node('h4', 'Doanh số từng nhân viên', 'dash-store-sub'), peopleScroll, notes);
     return box;
