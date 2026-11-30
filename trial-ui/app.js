@@ -2080,7 +2080,9 @@ async function refreshPurchaseCosts({ onlyMissing = false, approval = false } = 
     catch { /* Review can use the product information already saved on each row. */ }
     if(editor.id!==targetId || editor.revision!==targetRevision || editor.rows!==sourceRows)return false;
     btn.textContent='Đang kiểm tra CK…';
-    const edits=await reviewPurchaseCosts(sourceRows,found,{onlyMissing,approval,sale:isSaleEditor()});
+    // Supplier directory needs the same suppliers.edit permission the server checks; the quote still stores plain text.
+    const suppliers=isSaleEditor()&&canEditSuppliers()?{list:()=>api('/suppliers?active=1').then(d=>d.suppliers),detail:id=>api('/suppliers/'+encodeURIComponent(id)),create:host=>suppliersView().createIn(host)}:null;
+    const edits=await reviewPurchaseCosts(sourceRows,found,{onlyMissing,approval,sale:isSaleEditor(),suppliers});
     if(!edits)return false;
     if(editor.id!==targetId || editor.revision!==targetRevision || editor.rows!==sourceRows)throw new Error('Báo giá đang xem đã thay đổi. Vui lòng kiểm tra CK lại.');
     for(const entry of edits){applyPurchaseCost(sourceRows[entry.index],entry);if(entry.supplierInfo!==undefined)sourceRows[entry.index].supplierInfo=entry.supplierInfo;}

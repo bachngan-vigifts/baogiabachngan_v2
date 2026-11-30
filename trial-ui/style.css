@@ -2079,12 +2079,43 @@ tr.care-overdue td:first-child { box-shadow: inset 3px 0 0 var(--red); }
 .purchase-cost-table{width:100%;min-width:760px;border-collapse:collapse}
 .purchase-cost-table th,.purchase-cost-table td{padding:12px;border-bottom:1px solid var(--line,#dce4ee);vertical-align:top}
 .purchase-cost-table th{position:sticky;top:0;background:#f4f7fb;z-index:1;text-align:left}
-.purchase-cost-table td:first-child{width:36%;min-width:220px;overflow-wrap:anywhere}
+.purchase-cost-table td:first-child{width:24%;min-width:180px;overflow-wrap:anywhere}
 .purchase-cost-product-name{display:block;margin:5px 0;line-height:1.4}
 .purchase-cost-table input{width:130px;max-width:100%}
 .purchase-cost-table select{min-width:140px}
 .purchase-cost-table td:last-child strong{display:block;margin-bottom:6px;color:#12854f}
 .purchase-cost-table .num-cell{white-space:nowrap;text-align:right}
+/* Thông tin NCC (Báo giá Sale): cột đủ rộng, ô cao ~3 dòng, tự giãn theo nội dung, kéo dọc được. */
+.purchase-cost-table td.purchase-cost-supplier{width:30%;min-width:280px}
+.purchase-cost-table .purchase-cost-supplier textarea{display:block;box-sizing:border-box;width:100%;min-height:88px;max-height:240px;resize:vertical;field-sizing:content;contain:inline-size;line-height:1.4}
+.purchase-cost-supplier-pick{margin-bottom:8px;contain:inline-size}
+.purchase-cost-supplier-row{display:flex;gap:6px}
+.purchase-cost-supplier-row input{flex:1;min-width:0;width:auto;max-width:none}
+.purchase-cost-supplier-add{flex:none;white-space:nowrap}
+.purchase-cost-supplier-list{list-style:none;margin:4px 0 0;padding:4px;max-height:232px;overflow-y:auto;border:1px solid var(--line);border-radius:var(--radius-sm,8px);background:var(--surface);box-shadow:var(--shadow)}
+.purchase-cost-supplier-list li{display:flex;justify-content:space-between;gap:8px;padding:8px 10px;border-radius:6px;cursor:pointer;overflow-wrap:anywhere}
+.purchase-cost-supplier-list li small{flex:none}
+.purchase-cost-supplier-list li:hover,.purchase-cost-supplier-list li[aria-selected=true]{background:var(--bg)}
+.purchase-cost-supplier-list .purchase-cost-supplier-empty{cursor:default;display:block}
+@media (max-width:640px){
+  .purchase-cost-table-wrap{max-height:none;overflow:visible;border:0}
+  .purchase-cost-table{min-width:0}
+  .purchase-cost-table thead{position:absolute;width:1px;height:1px;overflow:hidden;clip:rect(0 0 0 0)}
+  .purchase-cost-table,.purchase-cost-table tbody,.purchase-cost-table tr,.purchase-cost-table td{display:block;width:auto;min-width:0}
+  .purchase-cost-table tr{margin-bottom:12px;padding:4px 12px;border:1px solid var(--line);border-radius:10px;background:var(--surface)}
+  .purchase-cost-table td,.purchase-cost-table td:first-child,.purchase-cost-table td.purchase-cost-supplier{width:auto;min-width:0;padding:8px 0;border-bottom:1px solid var(--line)}
+  .purchase-cost-table td:last-child{border-bottom:0}
+  .purchase-cost-table td:not(:first-child)::before{display:block;margin-bottom:4px;font-size:13px;color:var(--muted)}
+  .purchase-cost-table td:nth-child(2)::before{content:"Chế độ"}
+  .purchase-cost-table td:nth-child(3)::before{content:"CK / giá nhập"}
+  .purchase-cost-table td:nth-child(4)::before{content:"Giá nhập mỗi SP"}
+  .purchase-cost-table td:nth-child(5)::before{content:"CK gợi ý"}
+  .purchase-cost-table td:nth-child(6)::before{content:"Thông tin NCC *"}
+  .purchase-cost-table .num-cell{text-align:left}
+  .purchase-cost-table :is(input,select,textarea){width:100%;min-width:0}
+  .purchase-cost-supplier-add{min-height:44px}
+  .purchase-cost-supplier-list li{min-height:44px;align-items:center;box-sizing:border-box}
+}
 
 .web-order-financials{margin:14px 0;padding:14px;border:1px solid #dce5ee;border-radius:12px;background:#f8fafc}
 .web-order-financials h3{margin:0 0 10px;font-size: var(--text-body)}

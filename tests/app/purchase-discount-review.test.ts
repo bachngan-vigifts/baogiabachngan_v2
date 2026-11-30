@@ -2,7 +2,7 @@ import {test} from 'node:test';
 import assert from 'node:assert/strict';
 import {defaultCostDiscount} from '../../src/modules/quotes/domain/quote-math.ts';
 // @ts-expect-error Native browser module.
-import {purchaseCostReviewRows,missingPurchaseCost} from '../../trial-ui/purchase-cost-review.js';
+import {purchaseCostReviewRows,missingPurchaseCost,supplierInfoText} from '../../trial-ui/purchase-cost-review.js';
 
 test('Hoàng Cung / Đài Các mặc định 27%, nhận tên có/không dấu và pattern; các nhóm cũ giữ nguyên',()=>{
   for(const p of [{brand:'MINH LONG',name:'Bộ trà Hoàng Cung'},{brand:'MINH LONG',name:'Bộ trà 1.3 L Đài các T.tri hoa'},{name:'DAI CAC'},{pattern:'HOANG CUNG'},{name:'Đài Các - Trắng'}])assert.equal(defaultCostDiscount(p),27,JSON.stringify(p));
@@ -29,4 +29,10 @@ test('Thông tin SKU mới vẫn giữ CK của dòng cũ; SKU lặp được ch
 test('approval only requests missing active costs, preserving explicit zero and unused rows',()=>{
  const rows=[{name:'Missing',qty:2},{name:'Zero',qty:1,costPrice:0},{name:'Ready',qty:4,costPrice:150000},{name:'Unused',qty:0},{name:'Negative qty',qty:-1},{qty:1},{name:'Legacy',qty:1,costPrice:1000}];
  assert.deepEqual(rows.map(missingPurchaseCost),[true,false,false,false,false,false,false]);
+});
+
+test('supplier picker writes plain text (name, contact, phone) into the existing supplierInfo field', () => {
+  assert.equal(supplierInfoText({id:'s1',name:'Công ty Minh Long',phone:'0281111111'},[{kind:'cc',name:'',email:'a@b.vn',phone:''},{kind:'order',name:'Chị Lan',phone:'0901111111'}]),'Công ty Minh Long · Liên hệ: Chị Lan · ĐT: 0901111111');
+  assert.equal(supplierInfoText({id:'s2',name:'Gốm Sứ Bình Dương',phone:'0274222222'}),'Gốm Sứ Bình Dương · ĐT: 0274222222');
+  assert.equal(supplierInfoText({id:'s3',name:'NCC chỉ có tên'},[]),'NCC chỉ có tên');
 });
