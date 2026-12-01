@@ -38,3 +38,16 @@ test('new GHN payout drafts use exact outstanding debt without requiring an auto
  for(const outstanding of [0,99999,null])assert.throws(()=>ghnSettlementDraft(rows,[[{...c,outstanding}]]));
  assert.throws(()=>ghnSettlementDraft(rows,[[{...c,paymentReviewRequired:true}]]));
 });
+
+test('payout draft keeps an unlinked POS deposit separate and supports mixed legacy/new orders',()=>{
+ const rows=parseGhnSettlementRows('DEP123\t60000\t5000\t55000\nOLD123\t100000\t0\t100000',155000);
+ const deposit={id:'deposit',source:'pos_transfer',amount:40000};
+ const fresh={targetId:'new',ghnCode:'DEP123',outstanding:60000,existingPayments:[deposit]};
+ const old={targetId:'old',ghnCode:'OLD123',outstanding:0,existingPayments:[{id:'legacy',source:'ghn_cod',reference:'OLD123',amount:100000}]};
+ const lines=ghnSettlementDraft(rows,[[fresh],[old]]);
+ assert.equal(lines[0].existingPaymentId,'');assert.equal(lines[1].existingPaymentId,'legacy');
+ assert.equal(lines[0].amount,55000);assert.equal(lines[0].ghnFee,5000);
+ assert.deepEqual(fresh.existingPayments,[deposit]);
+ assert.equal(allocationTotals({remaining:155000},lines).valid,true);
+ assert.throws(()=>parseGhnSettlementRows('DEP123\t60000\t5000\t55000\nOLD123\t100000\t0\t100000',154000),/Tổng thực nhận/);
+});

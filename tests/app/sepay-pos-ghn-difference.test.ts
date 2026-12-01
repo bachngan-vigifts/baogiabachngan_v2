@@ -76,19 +76,68 @@ test('GHN delivered waits for periodic bank payout: two orders, explicit fees, a
   const made=await f.call('/pos/checkout',f.emp,'POST',f.cart(shift.id,{pricePolicyId:'retail',rows:[{sku:'00123',qty:1,discountType:'percent',discountValue:0}],fulfillmentMode:'cod',delivery:{address:'123 Test',receiverName:'Test',receiverPhone:'0901234567',plannedDate:'2026-11-27',ghnProvinceId:202,ghnDistrictId:1442,ghnWardCode:'20101',ghnWeight:800}}));
   assert.equal(made.status,201,JSON.stringify(made.data));ids.push(made.data.id);
  }
- const e=await f.incoming('GHN periodic payout',190000),path=`/sepay/transactions/${e.id}/allocations`;
- const body={clientKey:crypto.randomUUID(),expectedRevision:0,lines:ids.map(targetId=>({targetId,amount:95000,ghnFee:5000,expectedAmount:100000}))};
+ const e=await f.incoming('CTCP DICH VU GIAO HANG NHANH-TEST periodic payout',195000),path=`/sepay/transactions/${e.id}/allocations`;
+ const body={clientKey:crypto.randomUUID(),expectedRevision:0,lines:ids.map((targetId,i)=>({targetId,amount:i===0?95000:100000,ghnFee:i===0?5000:0,expectedAmount:100000,ghnCode:'PERIOD'+i,ghnPayoutConfirmed:true}))};
  assert.equal((await f.call(path,f.mgr,'POST',body)).status,409,'not delivered yet');
  await syncPosLockGhn(f.env);
  assert.equal((await f.db.select().from(customerPayments)).length,0,'delivery is not bank payment');
  for(const id of ids)assert.equal((await netReceivables(f.db,[id],'2026-11-27')).get(id)!.balance,100000);
+ const bad=await f.incoming('Khach chuyen tien GHN',195000);
+ assert.equal((await f.call(`/sepay/transactions/${bad.id}/allocations`,f.mgr,'POST',body)).status,409,'customer transfer is not GHN payout');
+ for(const patch of [{ghnCode:'WRONG'},{ghnCode:''},{ghnPayoutConfirmed:false}]){
+  assert.equal((await f.call(path,f.mgr,'POST',{...body,lines:[{...body.lines[0],...patch},body.lines[1]]})).status,409);
+ }
+ assert.equal((await f.db.select().from(customerPayments)).length,0,'failed evidence checks create nothing');
  for(let i=0;i<2;i++){
   const result=await f.call(path,f.mgr,'POST',body);assert.equal(result.status,200,JSON.stringify(result.data));
  }
  const payments=await f.db.select().from(customerPayments);
- assert.equal(payments.length,4);assert.equal(payments.filter(p=>p.paymentSource==='sepay_allocation').reduce((n,p)=>n+p.amount,0),190000);
- assert.equal(payments.filter(p=>p.paymentSource==='ghn_fee_offset').reduce((n,p)=>n+p.amount,0),10000);
+ assert.equal(payments.length,3);assert.equal(payments.filter(p=>p.paymentSource==='sepay_allocation').reduce((n,p)=>n+p.amount,0),195000);
+ assert.equal(payments.filter(p=>p.paymentSource==='ghn_fee_offset').reduce((n,p)=>n+p.amount,0),5000);
  for(const id of ids)assert.equal((await netReceivables(f.db,[id],'2026-11-27')).get(id)!.balance,0);
- const other=await f.incoming('second payout',190000);
+ const summary=(await f.call(path,f.mgr)).data;
+ assert.deepEqual(summary.allocations.map((a:any)=>a.ghnCode).sort(),['PERIOD0','PERIOD1']);
+ assert.ok(summary.allocations.every((a:any)=>a.settlementKind==='ghn_cod'));
+ assert.ok(payments.filter(p=>p.paymentSource==='sepay_allocation').every(p=>p.reference.includes('PERIOD')));
+ const other=await f.incoming('second payout',195000);
  assert.equal((await f.call(`/sepay/transactions/${other.id}/allocations`,f.mgr,'POST',{...body,clientKey:crypto.randomUUID()})).status,409);
+});
+
+test('ordinary POS transfer still links its existing receipt without GHN payout evidence',async()=>{
+ const f=await setupSepay(),shift=await f.open();
+ const o=await f.order('POS_ORDINARY',{channel:'pos',shiftId:shift.id});
+ const id=crypto.randomUUID();
+ await f.db.insert(customerPayments).values({id,orderId:o.id,customerId:f.customerId,amount:100000,method:'transfer',paymentSource:'pos_transfer',paidAt:'2026-11-08',createdBy:'emp',createdAt:'2026-11-08T00:00:00Z'});
+ const e=await f.incoming('Customer transfer',100000);
+ const result=await f.call(`/sepay/transactions/${e.id}/allocations`,f.mgr,'POST',{clientKey:crypto.randomUUID(),expectedRevision:0,lines:[{targetId:o.id,existingPaymentId:id,amount:100000}]});
+ assert.equal(result.status,200,JSON.stringify(result.data));
+ assert.equal((await f.db.select().from(customerPayments)).length,1);
+});
+
+test('mixed GHN payout: preserve unlinked POS deposit and legacy receipt, settle only remaining COD once',async()=>{
+ const f=await setupSepay(),shift=await f.open();
+ const fresh=await f.order('DEPOSIT_GHN',{channel:'pos',shiftId:shift.id,fulfillmentMode:'cod',status:'delivered'});
+ const old=await f.order('LEGACY_GHN',{channel:'pos',shiftId:shift.id,fulfillmentMode:'cod',status:'delivered'});
+ for(const [o,code,cod] of [[fresh,'DEP123',60000],[old,'OLD123',100000]] as const){
+  await f.db.insert(deliveries).values({id:crypto.randomUUID(),deliveryNo:code,createdBy:'emp',orderId:o.id,status:'delivered',carrier:'GHN',trackingCode:code,codAmount:cod,plannedDate:'2026-11-08',createdAt:f.stamp,updatedAt:f.stamp});
+ }
+ await f.db.insert(customerPayments).values([
+  {id:'deposit',orderId:fresh.id,customerId:f.customerId,amount:40000,method:'transfer',paymentSource:'pos_transfer',paidAt:'2026-11-08',createdBy:'emp',createdAt:f.stamp},
+  {id:'legacy',orderId:old.id,customerId:f.customerId,amount:100000,method:'other',paymentSource:'ghn_cod',reference:'OLD123',paidAt:'2026-11-08',createdBy:'emp',createdAt:f.stamp},
+ ]);
+ const before=await f.db.select().from(customerPayments);
+ const e=await f.incoming('CTCP DICH VU GIAO HANG NHANH-TEST',155000),path=`/sepay/transactions/${e.id}/allocations`;
+ const body={clientKey:crypto.randomUUID(),expectedRevision:0,lines:[
+  {targetId:fresh.id,amount:55000,ghnFee:5000,expectedAmount:60000,ghnCode:'DEP123',ghnPayoutConfirmed:true},
+  {targetId:old.id,amount:100000,existingPaymentId:'legacy',expectedAmount:100000},
+ ]};
+ for(let i=0;i<2;i++){const r=await f.call(path,f.mgr,'POST',body);assert.equal(r.status,200,JSON.stringify(r.data));}
+ const after=await f.db.select().from(customerPayments);
+ assert.equal(after.length,4);
+ for(const p of before)assert.deepEqual(after.find(x=>x.id===p.id),p);
+ assert.equal(after.find(p=>p.paymentSource==='sepay_allocation')!.amount,55000);
+ assert.equal(after.find(p=>p.paymentSource==='ghn_fee_offset')!.amount,5000);
+ assert.equal((await netReceivables(f.db,[fresh.id],'2026-11-08')).get(fresh.id)!.balance,0);
+ const summary=(await f.call(path,f.mgr)).data;
+ assert.equal(summary.remaining,0);assert.ok(summary.allocations.every((a:any)=>a.paymentId!=='deposit'));
 });

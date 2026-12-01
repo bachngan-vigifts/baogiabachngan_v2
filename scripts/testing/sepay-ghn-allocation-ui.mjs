@@ -84,15 +84,15 @@ try {
       const api=async(path,method,body)=>{
         if(method){window.sent.push(body);return {};}
         if(path==='/me')return {user:{id:'fixture'}};
-        if(path.includes('allocation-candidates'))return {candidates:[{targetId:'new-pos',orderNo:'NEW-POS',total:100000,paid:0,outstanding:100000,ghnCode:'NEW123',existingPayments:[]}],hasMore:false};
-        if(path.endsWith('/allocations'))return {amount:95000,allocated:0,remaining:95000,revision:0,allocations:[]};
+        if(path.includes('allocation-candidates'))return {candidates:[{targetId:'new-pos',orderNo:'NEW-POS',total:100000,paid:40000,outstanding:60000,ghnCode:'NEW123',existingPayments:[{id:'deposit',source:'pos_transfer',amount:40000}]}],hasMore:false};
+        if(path.endsWith('/allocations'))return {amount:55000,allocated:0,remaining:55000,revision:0,allocations:[]};
         return {transaction:{content:'CTCP DICH VU GIAO HANG NHANH-TEST',transferType:'in',status:'unmatched'}};
       };
       const {initSepayAllocations}=await import('/module.js');
       window.ui=initSepayAllocations({api,root:document.querySelector('#root'),go(){}});
       await window.ui.show('fixture');
     });
-    await page.locator('[data-ghn-import] textarea').fill('NEW123\t100000\t5000\t95000');
+    await page.locator('[data-ghn-import] textarea').fill('NEW123\t60000\t5000\t55000');
     await page.locator('[data-ghn-import] input[type=checkbox]').check();
     await page.locator('[data-ghn-import] button').click();
     assert.equal(await page.evaluate(()=>window.sent.length),0,'import never records payment');
@@ -100,7 +100,7 @@ try {
     await page.locator('[data-verified]').check();
     await page.locator('[data-confirm]').click();
     const sent=await page.evaluate(()=>window.sent[0].lines[0]);
-    assert.equal(sent.existingPaymentId,undefined);assert.equal(sent.amount,95000);assert.equal(sent.ghnFee,5000);
+    assert.equal(sent.ghnCode,'NEW123');assert.equal(sent.ghnPayoutConfirmed,true);assert.equal(sent.existingPaymentId,undefined);assert.equal(sent.amount,55000);assert.equal(sent.ghnFee,5000);
   }
   console.log('PASS: GHN select → review → fixture POST, ordinary/deselect/zero fee, history shortage/full/overage/no fee');
 } finally {
