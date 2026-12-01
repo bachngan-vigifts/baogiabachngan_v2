@@ -21,8 +21,9 @@ test('delivery preparation starts three days before and disappears after deliver
  const rows=await RULES.orderDue!(f.db,'2026-12-01');assert.ok(rows.some(r=>r.sourceId===near.id));assert.ok(!rows.some(r=>r.sourceId===far.id));
  await f.db.update(salesOrders).set({status:'delivered'}).where(eq(salesOrders.id,near.id));
  assert.ok(!(await RULES.orderDue!(f.db,'2026-12-01')).some(r=>r.sourceId===near.id));
- assert.ok((await liquidationTasks(f.db)).some(r=>r.sourceId===near.id));
+ assert.ok(!(await liquidationTasks(f.db)).some(r=>r.sourceId===near.id));
  await f.db.execute(sql`create table order_liquidation_requests(order_id text, status text)`);
+ assert.ok((await liquidationTasks(f.db)).some(r=>r.sourceId===near.id));
  await f.db.execute(sql`insert into order_liquidation_requests values (${near.id},'approved')`);
  assert.ok(!(await liquidationTasks(f.db)).some(r=>r.sourceId===near.id));
 

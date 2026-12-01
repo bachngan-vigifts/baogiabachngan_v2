@@ -177,6 +177,7 @@ export function initTasks({ api: rawApi, toast, confirmBox = async t => confirm(
       return `<div class="task-group g-${k}" data-cat="${k}"><button type="button" class="task-group-btn" data-collapse="${k}" aria-expanded="${!shut}"><span class="task-group-caret" aria-hidden="true">▾</span>${label}<span class="task-group-n">${items.length}</span>${st.groupBy === 'category' && late ? `<span class="task-group-late">${late} quá hạn</span>` : ''}</button></div>`
         + (shut ? '' : items.map(row).join(''));
     }).join('');
+    if(st.groupBy==='daily')q('#tasks-list').insertAdjacentHTML('beforeend',`<nav class="task-daily-pages" aria-label="Trang công việc hằng ngày"><button type="button" class="btn secondary" data-daily-page="${Math.max(0,(st.dailyOffset||0)-500)}" ${!st.dailyOffset?'disabled':''}>← Trước</button><span>Trang ${Math.floor((st.dailyOffset||0)/500)+1}</span><button type="button" class="btn secondary" data-daily-page="${(st.dailyOffset||0)+500}" ${!st.dailyHasMore?'disabled':''}>Sau →</button></nav>`);
     q('#tasks-empty').hidden = st.list.length > 0;
     const total = st.dueCounts?.total ?? st.list.length;
     q('#tasks-count').textContent = `Hiển thị ${st.list.length} / ${total} việc${st.view === 'mine' ? ' của bạn' : ''}`;
@@ -258,6 +259,7 @@ export function initTasks({ api: rawApi, toast, confirmBox = async t => confirm(
     } else { accountingMode = false; if (accountingEntry) accountingEntry.hidden = true; }
     accountingBoard?.hide();
     if (s) st.summary = s;
+    st.dailyOffset=d.offset||0;st.dailyHasMore=!!d.hasMore;
     if (st.view === 'colleagues' && !d.canViewColleagues) st.view = 'mine';
     st.list = d.tasks; st.dueCounts = d.dueCounts || null;
     if (!quick.elements.assigneeId.options.length) quick.elements.assigneeId.innerHTML = personOptions(userId(), isManager());
@@ -280,7 +282,7 @@ export function initTasks({ api: rawApi, toast, confirmBox = async t => confirm(
     } catch { /* bỏ qua: mở trang sẽ tải như thường */ }
   }
 
-  async function load(focusId, query = '') {
+  async function load(focusId, query = '', dailyOffset=0) {
     const homeParams=new URLSearchParams(query);
     if(homeParams.get('home')==='1'){
       st.view=isManager()&&homeParams.get('view')==='all'?'all':'mine';st.tab='tasks';st.status='open';
@@ -301,7 +303,7 @@ export function initTasks({ api: rawApi, toast, confirmBox = async t => confirm(
     void people().then(() => { if (request === loadSequence) fillFilters(); });
     if (st.view === 'unassigned' && !isManager()) st.view = 'mine';
     const params = new URLSearchParams({ view: st.view, status: st.status });
-    if(st.groupBy==='daily')params.set('board','daily');
+    if(st.groupBy==='daily'){params.set('board','daily');params.set('offset',String(dailyOffset));}
     if (st.due) params.set('due', st.due);
     if (st.priority) params.set('priority', st.priority); if (st.source) params.set('source', st.source);
     if (st.assignee) params.set('assignee', st.assignee); if (st.search) params.set('q', st.search);
@@ -545,6 +547,7 @@ export function initTasks({ api: rawApi, toast, confirmBox = async t => confirm(
     if (e.target.matches('[data-toggle]')) update(r.dataset.task, { status: e.target.checked ? 'done' : 'todo' }, e.target.checked ? 'Đã hoàn thành ✓' : 'Mở lại việc.');
   });
   q('#tasks-list').addEventListener('click', e => {
+    const page=e.target.closest('[data-daily-page]');if(page){void load(undefined,'',Number(page.dataset.dailyPage));return;}
     const fold = e.target.closest('[data-collapse]');
     if (fold) { const k = fold.dataset.collapse; st.collapsed.has(k) ? st.collapsed.delete(k) : st.collapsed.add(k); renderList(); return; }
     const r = e.target.closest('[data-task]'); if (!r) return;

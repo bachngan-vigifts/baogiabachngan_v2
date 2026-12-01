@@ -12,7 +12,7 @@ export async function liquidationTasks(db:StaffEnv['db']):Promise<AutoTask[]> {
  const approved=new Set<string>();
  if(schema?.contract){const results=await db.select({id:sql<string>`k.order_id`}).from(sql`contract_liquidation_requests r join sales_contracts k on k.id=r.contract_id`).where(sql`r.status='approved'`);for(const r of results)approved.add(r.id);}
  if(schema?.order){const results=await db.select({id:sql<string>`order_id`}).from(sql`order_liquidation_requests`).where(sql`status='approved'`);for(const r of results)approved.add(r.id);}
- return rows.filter(({o})=>!approved.has(o.id)).map(({o,k})=>{
+ return rows.filter(({o,k})=>(k?!!schema?.contract:!!schema?.order)&&!approved.has(o.id)).map(({o,k})=>{
   const ref=docRef(o.id,o.orderNo,k?.contractNo);
   return {autoKey:'liquidation:'+o.id,source:k?'contract':'order',sourceId:o.id,title:`Thanh lý ${ref.label} – ${o.customerName}`,
    description:'Đã giao hàng. Kiểm tra công nợ, hóa đơn, hồ sơ bàn giao và chuẩn bị đề nghị thanh lý. Chỉ hoàn thành khi thanh lý được duyệt.',

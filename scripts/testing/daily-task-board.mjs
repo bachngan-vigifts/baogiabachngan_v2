@@ -1,3 +1,5 @@
+import {sql} from 'drizzle-orm';
+import {tasks} from '../../src/modules/tasks/schema.ts';
 import assert from "node:assert/strict";
 import { createServer } from "node:http";
 import { readFile, mkdir, writeFile } from "node:fs/promises";
@@ -12,7 +14,9 @@ const in3=new Date(Date.parse(today+'T00:00:00Z')+3*86400000).toISOString().slic
 const a=await f.order('DAILY-PREPARE',{expectedDeliveryDate:in3});
 await f.order('DAILY-LIQUIDATION',{status:'delivered',invoiceStatus:'requested',invoiceRequestedAt:f.stamp});
 await f.db.insert(deliveries).values({id:'daily-delivery',orderId:a.id,deliveryNo:'GIAO-DAILY',plannedDate:today,status:'in_transit',createdBy:'mgr',createdAt:f.stamp,updatedAt:f.stamp});
+await f.db.execute(sql`create table order_liquidation_requests(order_id text,status text)`);
 await f.call('/tasks?refresh=1&view=all',f.mgr);
+await f.db.insert(tasks).values(Array.from({length:501},(_,i)=>({id:'page-fixture-'+i,autoKey:'invoice:page-fixture-'+i,source:'invoice',title:i===0?'OLD-URGENT-2020':'PAGE-FIXTURE-'+i,assigneeId:'emp',priority:i===0?'urgent':'normal',dueDate:i===0?'2020-01-01':'2030-01-01',createdAt:i===0?'2020-01-01T00:00:00Z':f.stamp,updatedAt:f.stamp})));
 const server = createServer(async (req, res) => {
   try {
     const u = new URL(req.url, "http://local");
@@ -47,7 +51,13 @@ try {
   await page.locator('[data-cat="liquidation"]').waitFor();
   assert.equal(await page.locator('#tasks-list [data-cat]').count(),5);
   const text=await page.locator('#tasks-list').innerText();
-  assert.match(text,/DAILY-PREPARE/);assert.match(text,/GIAO-DAILY/);assert.match(text,/DAILY-LIQUIDATION/);
+  assert.match(text,/DAILY-PREPARE/);assert.match(text,/GIAO-DAILY/);assert.match(text,/OLD-URGENT-2020/);
+  await page.locator('[data-daily-page="500"]').click();
+  await page.getByText('Trang 2',{exact:true}).waitFor();
+  assert.match(await page.locator('#tasks-list').innerText(),/DAILY-LIQUIDATION/);
+  await page.locator('[data-daily-page="0"]').click();
+  await page.getByText('Trang 1',{exact:true}).waitFor();
+  assert.match(await page.locator('#tasks-list').innerText(),/OLD-URGENT-2020/);
   assert.match(text,/Kế toán/);assert.match(text,/trước 3 ngày/);
   await page.screenshot({path:out+'/'+width+'.png',fullPage:true});
   assert.equal(await page.evaluate(()=>document.documentElement.scrollWidth<=innerWidth+1),true);assert.deepEqual(errors,[]);
