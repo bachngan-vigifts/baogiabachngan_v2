@@ -86,3 +86,14 @@ test('manager only, inactive before the cutover month or when switched off, and 
  assert.equal(JSON.stringify(await f.db.select().from(salesOrders)),before);
  assert.equal((await deliveredRevenue(f.db,'2026-12')).active,false);
 });
+
+test('Overview shows the delivered-date comparison next to current numbers, scoped like the rest of the dashboard',async()=>{
+ const f=await seed();await f.crm('ov');await f.ship('ov','l-ov',10,'delivered','2026-12-05');
+ await f.order('ov-counter',{channel:'pos',shiftId:f.shift.id,status:'delivered',orderDate:'2026-12-04',subtotal:10_000_000,total:10_800_000});
+ const store=await f.call('/dashboard/store?month=2026-12',f.mgr);assert.equal(store.status,200,JSON.stringify(store.data));
+ const lock=store.data.stores.find((s:any)=>s.key==='lock');assert.deepEqual(lock.delivered,{revenue:10_000_000,crm:0,pos:10_000_000,from:'2026-12'});
+ const kpi=await f.call('/dashboard/kpi?from=2026-12&to=2026-12&month=2026-12',f.emp);assert.equal(kpi.status,200,JSON.stringify(kpi.data));
+ const own=(kpi.data.members??kpi.data.rows??[]).find((m:any)=>m.id==='emp');assert.ok(own,JSON.stringify(kpi.data).slice(0,300));
+ assert.deepEqual(own.delivered,{amount:95_000_000,pending:0,issues:0,from:'2026-12'});
+ const nov=await f.call('/dashboard/store?month=2026-11',f.mgr);assert.equal(nov.data.stores.find((s:any)=>s.key==='lock').delivered,null);
+});
