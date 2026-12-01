@@ -59,7 +59,7 @@ export async function deliveredRevenue(db:AnyDb,month:string):Promise<DeliveredR
   db.select({memberId:hrSalaryProfiles.memberId,payrollGroup:hrSalaryProfiles.payrollGroup}).from(hrSalaryProfiles).where(lte(hrSalaryProfiles.effectiveMonth,month)).orderBy(desc(hrSalaryProfiles.effectiveMonth)),
   // Đơn sau mốc, tạo trước hết tháng đang xem (đơn tạo sau tháng không thể giao trong tháng).
   db.select({id:salesOrders.id,orderNo:salesOrders.orderNo,channel:salesOrders.channel,ownerId:salesOrders.ownerId,status:salesOrders.status,orderDate:salesOrders.orderDate,subtotal:salesOrders.subtotal,shiftId:salesOrders.shiftId})
-   .from(salesOrders).where(and(inArray(salesOrders.channel,['crm','pos']),gte(salesOrders.orderDate,cutFrom),lt(salesOrders.orderDate,next),inArray(salesOrders.status,[...ACTIVE]))),
+   .from(salesOrders).where(and(inArray(salesOrders.channel,['crm','pos']),gte(salesOrders.orderDate,cutFrom),lt(salesOrders.orderDate,next),inArray(salesOrders.status,[...ACTIVE,'cancelled']))),
  ]);
  const admins=new Set(staff.filter(s=>s.positionId==='sale-admin').map(s=>s.id));
  const groupOf=new Map<string,string>();for(const p of profiles)if(!groupOf.has(p.memberId))groupOf.set(p.memberId,p.payrollGroup);
@@ -84,23 +84,34 @@ export async function deliveredRevenue(db:AnyDb,month:string):Promise<DeliveredR
  for(const o of orders){
   const channel=o.channel as 'crm'|'pos',net=channel==='crm'?(crmNet.has(o.id)?crmNet.get(o.id)!:null):o.subtotal;
   const own=linesOf.get(o.id)??[],trips=shipmentsOf.get(o.id)??[],done=trips.filter(s=>s.status==='delivered');
+  const issue=(reason:string)=>issues.push({orderId:o.id,orderNo:o.orderNo,reason});
+  // Đơn huỷ không ghi nhận; hàng đã giao trên đơn huỷ phải xử lý bằng phiếu trả hoặc mở lại đơn → báo để đối chiếu.
+  if(o.status==='cancelled'){if(done.length)issue('Đơn đã huỷ nhưng có chuyến giao thành công: không ghi nhận, cần lập phiếu trả hoặc kiểm tra lại đơn.');continue;}
   const register=channel==='pos'?registerOf.get(o.shiftId??'')??'':'';
   const group:DeliveredEvent['group']=channel==='crm'?memberGroup(o.ownerId):config&&register===config.bnRegisterId?'bn':config&&register===config.lockRegisterId?'lock':null;
-  const push=(kind:DeliveredEventKind,refId:string,date:string,share:number)=>{if(date>=from&&date<next)events.push({orderId:o.id,orderNo:o.orderNo,channel,ownerId:o.ownerId,kind,refId,date,amount:net===null?null:Math.round(net*share),group});};
-  let shippedShare=0;
-  for(const s of done){
-   const day=vietnamDay(s.deliveredAt);if(!day){issues.push({orderId:o.id,orderNo:o.orderNo,reason:'Chuyến giao đã giao nhưng thiếu ngày giao.'});continue;}
-   const share=deliveredShare(own,shippedOf.get(s.id)??[]);shippedShare+=share;push('delivery',s.id,day,share);
-  }
+  const total=net===null?null:Math.round(net);
+  // Chia theo lũy kế để tổng các đợt đúng bằng giá trị đơn (không lệch đồng do làm tròn) và không vượt 100%.
+  let cum=0;
+  const recognise=(kind:DeliveredEventKind,refId:string,date:string,share:number)=>{
+   const take=Math.max(0,Math.min(share,1-cum)),amount=total===null?null:Math.round(total*Math.min(1,cum+take))-Math.round(total*cum);
+   cum+=take;if(date>=from&&date<next)events.push({orderId:o.id,orderNo:o.orderNo,channel,ownerId:o.ownerId,kind,refId,date,amount,group});return take<share-1e-9;
+  };
+  const dated=done.flatMap(s=>{const day=vietnamDay(s.deliveredAt);if(!day){issue('Chuyến giao đã giao nhưng thiếu ngày giao.');return [];}
+   // Ngày giao nhập trước ngày đơn: ghi nhận vào ngày đơn để không rơi vào tháng trước mốc hoặc tháng đã chốt.
+   if(day<o.orderDate){issue(`Ngày giao ${day} trước ngày đơn ${o.orderDate}: ghi nhận vào ngày đơn.`);return [{s,day:o.orderDate}];}
+   return [{s,day}];}).sort((a,b)=>a.day.localeCompare(b.day)||a.s.id.localeCompare(b.s.id));
+  let over=false;for(const {s,day} of dated)over=recognise('delivery',s.id,day,deliveredShare(own,shippedOf.get(s.id)??[]))||over;
+  if(over)issue('Số lượng đã giao vượt số lượng đơn: chỉ ghi nhận tối đa giá trị đơn.');
   // POS bán tại quầy: không có chuyến giao, khách nhận ngay → ngày bán.
-  if(channel==='pos'&&o.status==='delivered'&&!trips.length){shippedShare=1;push('counter',o.id,o.orderDate,1);}
-  if(channel==='crm'&&o.status==='delivered'&&!done.length)issues.push({orderId:o.id,orderNo:o.orderNo,reason:'Đơn CRM đã giao nhưng không có chuyến giao ghi ngày giao.'});
+  if(channel==='pos'&&o.status==='delivered'&&!trips.length)recognise('counter',o.id,o.orderDate,1);
+  if(o.status==='delivered'&&trips.length&&!done.length)issue(`Đơn ${channel==='pos'?'POS':'CRM'} đã giao nhưng không có chuyến giao thành công: chưa ghi nhận.`);
+  if(channel==='crm'&&o.status==='delivered'&&!trips.length)issue('Đơn CRM đã giao nhưng không có chuyến giao ghi ngày giao.');
   for(const r of (returnsOf.get(o.id)??[]).filter(r=>r.requestContext==='after_delivery'&&['approved','processing','completed'].includes(r.status))){
    const day=vietnamDay(r.approvedAt);if(!day||!(day>=from&&day<next))continue;
    const ratio=o.subtotal>0&&net!==null?net/o.subtotal:1;
    events.push({orderId:o.id,orderNo:o.orderNo,channel,ownerId:o.ownerId,kind:'return',refId:r.id,date:day,amount:net===null?null:-Math.round(r.subtotal*ratio),group});
   }
-  if(channel==='crm'&&o.status!=='delivered'&&net!==null&&!admins.has(o.ownerId))pendingBy.set(o.ownerId,(pendingBy.get(o.ownerId)||0)+Math.max(0,Math.round(net*(1-Math.min(1,shippedShare)))));
+  if(channel==='crm'&&o.status!=='delivered'&&total!==null&&!admins.has(o.ownerId))pendingBy.set(o.ownerId,(pendingBy.get(o.ownerId)||0)+Math.max(0,total-Math.round(total*Math.min(1,cum))));
  }
  // Sale: chỉ người phụ trách đơn CRM, trừ Sale Admin (giữ cách cũ).
  const [oldNet,team]=await Promise.all([kpiNetRevenue(db,from,next,true),teamPayrollBreakdown(db,month)]);

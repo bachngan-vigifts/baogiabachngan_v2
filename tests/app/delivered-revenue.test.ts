@@ -97,3 +97,32 @@ test('Overview shows the delivered-date comparison next to current numbers, scop
  assert.deepEqual(own.delivered,{amount:95_000_000,pending:0,issues:0,from:'2026-12'});
  const nov=await f.call('/dashboard/store?month=2026-11',f.mgr);assert.equal(nov.data.stores.find((s:any)=>s.key==='lock').delivered,null);
 });
+
+// Rà lỗ hổng (01/12/2026): mỗi ca dưới đây phải hỏng trên bản #908 và đạt sau khi sửa.
+test('loophole: a delivery dated before the order date is recognised on the order date, never in an earlier month',async()=>{
+ const f=await seed();await f.crm('backdated',10,{orderDate:'2026-12-03'});await f.ship('backdated','l-backdated',10,'delivered','2026-11-25');
+ const d=await report(f);assert.deepEqual(d.events.filter((e:any)=>e.orderId==='backdated').map((e:any)=>[e.date,e.amount]),[['2026-12-03',95_000_000]]);
+ assert.ok(d.issues.some((i:any)=>i.orderId==='backdated'&&/trước ngày đơn/.test(i.reason)));
+});
+test('loophole: inconsistent trips cannot recognise more than the whole order; split trips add up to the order net exactly',async()=>{
+ const f=await seed();
+ await f.crm('over');await f.ship('over','l-over',10,'delivered','2026-12-05');await f.ship('over','l-over',10,'delivered','2026-12-06');
+ await f.crm('thirds',3);await f.db.update(salesOrderLines).set({amount:100_000_001}).where(eq(salesOrderLines.id,'l-thirds'));await f.db.update(salesOrders).set({subtotal:100_000_001}).where(eq(salesOrders.id,'thirds'));
+ for(const day of ['2026-12-07','2026-12-08','2026-12-09'])await f.ship('thirds','l-thirds',1,'delivered',day);
+ const d=await report(f),sum=(id:string)=>d.events.filter((e:any)=>e.orderId===id).reduce((s:number,e:any)=>s+e.amount,0);
+ assert.equal(sum('over'),95_000_000,'never above the order net');assert.ok(d.issues.some((i:any)=>i.orderId==='over'&&/vượt/.test(i.reason)));
+ // Net = 100.000.001 − hoa hồng 5% × (10tr × 3) = 98.500.001; ba đợt 1/3 phải cộng lại đúng số này.
+ assert.equal(sum('thirds'),98_500_001,'thirds add up to the order net, no lost or extra đồng');
+ assert.deepEqual(d.events.filter((e:any)=>e.orderId==='thirds').map((e:any)=>e.amount),[32_833_334,32_833_333,32_833_334]);
+});
+test('loophole: delivered POS orders without a successful trip and cancelled orders with delivered goods are reported, not silently dropped',async()=>{
+ const f=await seed();
+ await f.order('pos-failed',{channel:'pos',shiftId:f.shift.id,status:'delivered',orderDate:'2026-12-04',subtotal:5_000_000,total:5_400_000});
+ await f.db.insert(salesOrderLines).values({id:'l-pos-failed',orderId:'pos-failed',lineNo:1,sku:'00123',name:'Sản phẩm',qty:1,unitPrice:5_000_000,amount:5_000_000});
+ await f.ship('pos-failed','l-pos-failed',1,'failed',null);
+ await f.crm('cancel-after',10,{status:'cancelled'});await f.ship('cancel-after','l-cancel-after',4,'delivered','2026-12-05');
+ const d=await report(f);
+ assert.ok(d.issues.some((i:any)=>i.orderId==='pos-failed'),JSON.stringify(d.issues));
+ assert.ok(d.issues.some((i:any)=>i.orderId==='cancel-after'&&/huỷ/.test(i.reason)),JSON.stringify(d.issues));
+ assert.ok(!d.events.some((e:any)=>e.orderId==='cancel-after'),'a cancelled order earns nothing until goods are returned or the order is reopened');
+});
