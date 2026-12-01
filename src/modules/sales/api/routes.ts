@@ -1,3 +1,4 @@
+import {registerOrderLiquidationRoutes,assertNoOrderLiquidationHistory} from './order-liquidation.ts';
 import {assertSalePurchasing,missingSalePurchasing} from '../../quotes/domain/sale-template.ts';
 import {registerContractSourceRoutes} from './contract-template-sources.ts';
 import {registerSaleAdminHandoff,supportOrderScope,handlesQuote} from './sale-admin-handoff.ts';
@@ -470,6 +471,7 @@ export function registerSalesRoutes(router: Router<StaffEnv>, options: { purchas
   registerCrmReturnRoutes(router, loadOrder);
   registerCashCollectionRoutes(router,loadOrder,async(db,id)=>(await receivableOf(db,[id])).get(id)?.balance||0);
   registerContractLiquidationRoutes(router,loadOrder);
+  registerOrderLiquidationRoutes(router,loadOrder);
   registerContractTemplateRoutes(router);
   registerContractSourceRoutes(router,loadOrder);
   /** Claw báo kết quả sau khi n8n tạo đơn Sapo; dùng cùng Bearer SAPO_SYNC_TOKEN, không dùng phiên trình duyệt. */
@@ -959,6 +961,7 @@ export function registerSalesRoutes(router: Router<StaffEnv>, options: { purchas
       if (locked?.status !== 'cancelled') throw new AppError(409, 'Đơn không còn ở trạng thái đã huỷ.');
       await assertNoReturnActivity(tx, order.id);
       await assertNoLiquidationHistory(tx,order.id);
+      await assertNoOrderLiquidationHistory(tx,order.id);
       const [cashHistory]=await tx.select({id:cashCollections.id}).from(cashCollections).where(eq(cashCollections.orderId,order.id)).limit(1);
       if(cashHistory)throw new AppError(409,'Đơn có lịch sử tiền mặt nhân viên giữ; giữ chứng từ để đối soát, không xoá.','ORDER_HAS_HISTORY');
       const [ledger] = await tx.select({ id: stockMoves.id }).from(stockMoves).where(sql`
