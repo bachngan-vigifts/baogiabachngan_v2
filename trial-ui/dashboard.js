@@ -262,6 +262,7 @@ export function initDashboard({ api, root, isManager, canOpenQuotes = () => fals
     note(m.source === 'crm' ? 'KH mới: hồ sơ đã duyệt trong kỳ, tính cho người tạo, không cần đơn hàng. Giao dịch lấy tự động từ CRM. Đơn hàng / HĐKT: mỗi đơn đã duyệt tính một lần theo ngày đơn, kể cả HĐKT chưa ký.' : 'KH mới, giao dịch, số đơn hàng / HĐKT theo số nhập trên bảng lương.');
     if(m.revenueIssues)note(`Có ${m.revenueIssues} đơn chưa đủ căn cứ hoa hồng để tính doanh số net. Số đã xác minh chưa bao gồm các đơn này; không phải doanh số thực tế bằng 0.`);
     if (m.crmPreview != null) note(`KPI tính từ CRM (đối chiếu, chưa áp dụng): ${kpiPercent(m.crmPreview)}.`);
+    if (m.delivered) note(`Doanh số theo ngày giao thành công (đối chiếu, chưa áp vào lương, đơn từ tháng ${m.delivered.from}): ${money(m.delivered.amount)}; đã duyệt, chờ giao ${money(m.delivered.pending)}${m.delivered.issues ? `; ${m.delivered.issues} lần giao chưa đối chiếu hoa hồng` : ''}.`);
     if (m.merchDays || m.tripDays) note(`Đã cộng quy đổi ${m.merchDays} ngày làm hàng, ${m.tripDays} ngày công tác.`);
     box.append(scroll, notes); return box;
   }
@@ -374,7 +375,8 @@ export function initDashboard({ api, root, isManager, canOpenQuotes = () => fals
       tile('Tỷ lệ đạt', kpiPercent(ratio), ratio >= 1 ? 'Đã vượt chỉ tiêu' : `Còn thiếu ${money(Math.max(0, st.target - st.revenue))}`),
       tile('Quỹ thưởng cửa hàng', money(st.bonusFund ?? Math.round(st.revenue * st.rate)), `${rateText(st.rate)} × doanh số thực tế · Quỹ chung`),
       tile('Mốc tiếp theo', nextTier ? `+${compact(nextTier.at - st.revenue)}` : 'Đã đạt hết', nextTier ? `${nextTier.strict ? 'Vượt' : 'Đạt'} ${money(nextTier.at)} → thưởng ${rateText(nextTier.rate)}` : 'Đã đạt mốc cao nhất'),
-      ...(forecast != null ? [tile('Dự báo cuối tháng', compact(forecast), `Theo nhịp ${day}/${days} ngày · ${kpiPercent(st.target ? forecast / st.target : 0)} chỉ tiêu`)] : []));
+      ...(forecast != null ? [tile('Dự báo cuối tháng', compact(forecast), `Theo nhịp ${day}/${days} ngày · ${kpiPercent(st.target ? forecast / st.target : 0)} chỉ tiêu`)] : []),
+      ...(st.delivered ? [tile('Theo ngày giao (đối chiếu)', compact(st.delivered.revenue), `${money(st.delivered.revenue)} · CRM ${compact(st.delivered.crm)} + POS ${compact(st.delivered.pos)} · chưa áp vào thưởng`)] : []));
     // Thanh tiến độ: vạch tại từng mốc thưởng; thang tới max(mốc cao nhất × 1,1, DS).
     const top = Math.max(st.target, ...st.tiers.map(t => t.at), st.revenue) * 1.1 || 1;
     const bar = node('div', null, 'dash-store-bar'), fill = node('i', null, reached.length ? 'is-on' : '');
