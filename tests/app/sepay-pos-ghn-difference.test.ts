@@ -141,3 +141,42 @@ test('mixed GHN payout: preserve unlinked POS deposit and legacy receipt, settle
  const summary=(await f.call(path,f.mgr)).data;
  assert.equal(summary.remaining,0);assert.ok(summary.allocations.every((a:any)=>a.paymentId!=='deposit'));
 });
+
+test('two waybills on one order: another bank event cannot reuse an active waybill; void permits reuse',async()=>{
+ const f=await setupSepay(),shift=await f.open();
+ const o=await f.order('TWO_GHN',{channel:'pos',shiftId:shift.id,fulfillmentMode:'cod',status:'delivered',total:200000,subtotal:200000});
+ for(const code of ['SHIP_A','SHIP_B'])await f.db.insert(deliveries).values({id:crypto.randomUUID(),deliveryNo:code,createdBy:'emp',orderId:o.id,status:'delivered',carrier:'GHN',trackingCode:code,codAmount:100000,plannedDate:'2026-11-08',createdAt:f.stamp,updatedAt:f.stamp});
+ const incoming=()=>f.incoming('CTCP DICH VU GIAO HANG NHANH-TEST',95000);
+ const a=await incoming(),b=await incoming(),duplicate=await incoming();
+ const path=(id:string)=>`/sepay/transactions/${id}/allocations`;
+ const body=(code:string,revision=0)=>({clientKey:crypto.randomUUID(),expectedRevision:revision,lines:[{targetId:o.id,amount:95000,ghnFee:5000,expectedAmount:100000,ghnCode:code,ghnPayoutConfirmed:true}]});
+ assert.equal((await f.call(path(a.id),f.mgr,'POST',body('SHIP_A'))).status,200);
+ assert.equal((await netReceivables(f.db,[o.id],'2026-11-08')).get(o.id)!.balance,100000);
+ const blocked=await f.call(path(duplicate.id),f.mgr,'POST',body('SHIP_A'));
+ assert.equal(blocked.status,409);assert.match(blocked.data.error,/Vận đơn GHN đã/);
+ assert.equal((await f.db.select().from(customerPayments)).length,2,'duplicate transaction rolls back all receipts');
+ assert.equal((await f.call(path(b.id),f.mgr,'POST',body('SHIP_B'))).status,200);
+ const summary=(await f.call(path(a.id),f.mgr)).data;
+ const undo=await f.call(path(a.id)+'/'+summary.allocations[0].id+'/void',f.mgr,'POST',{expectedRevision:summary.revision,reason:'Fixture đối soát lại'});
+ assert.equal(undo.status,200,JSON.stringify(undo.data));
+ assert.equal((await netReceivables(f.db,[o.id],'2026-11-08')).get(o.id)!.balance,100000);
+ const again=await f.call(path(duplicate.id),f.mgr,'POST',body('SHIP_A'));
+ assert.equal(again.status,200,JSON.stringify(again.data));
+ assert.equal((await netReceivables(f.db,[o.id],'2026-11-08')).get(o.id)!.balance,0);
+});
+
+test('legacy COD allocation without comparison metadata still reserves its waybill',async()=>{
+ const {sepayAllocationBatches}=await import('../../src/modules/sales/sepay-allocation-schema.ts');
+ const f=await setupSepay(),shift=await f.open();
+ const o=await f.order('LEGACY_RESERVED',{channel:'pos',shiftId:shift.id,fulfillmentMode:'cod',status:'delivered',total:200000,subtotal:200000});
+ await f.db.insert(deliveries).values({id:'legacy-shipment',deliveryNo:'LEGACY_SHIP',createdBy:'emp',orderId:o.id,status:'delivered',carrier:'GHN',trackingCode:'LEGACY_SHIP',codAmount:100000,plannedDate:'2026-11-08',createdAt:f.stamp,updatedAt:f.stamp});
+ await f.db.insert(customerPayments).values({id:'old-cod',orderId:o.id,deliveryId:'legacy-shipment',customerId:f.customerId,amount:100000,method:'other',paymentSource:'ghn_cod',reference:'LEGACY_SHIP',paidAt:'2026-11-08',createdBy:'emp',createdAt:f.stamp});
+ const old=await f.incoming('CTCP DICH VU GIAO HANG NHANH-OLD',100000);
+ const r=await f.call(`/sepay/transactions/${old.id}/allocations`,f.mgr,'POST',{clientKey:crypto.randomUUID(),expectedRevision:0,lines:[{targetId:o.id,amount:100000,existingPaymentId:'old-cod'}]});
+ assert.equal(r.status,200,JSON.stringify(r.data));
+ await f.db.update(sepayAllocationBatches).set({result:'{}'});
+ const incoming=await f.incoming('CTCP DICH VU GIAO HANG NHANH-NEW',100000);
+ const duplicate=await f.call(`/sepay/transactions/${incoming.id}/allocations`,f.mgr,'POST',{clientKey:crypto.randomUUID(),expectedRevision:0,lines:[{targetId:o.id,amount:100000,ghnCode:'LEGACY_SHIP',ghnPayoutConfirmed:true}]});
+ assert.equal(duplicate.status,409);assert.match(duplicate.data.error,/Vận đơn GHN đã/);
+ assert.equal((await f.db.select().from(customerPayments)).length,1);
+});

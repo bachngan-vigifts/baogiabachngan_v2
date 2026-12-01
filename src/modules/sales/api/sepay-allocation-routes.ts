@@ -166,6 +166,20 @@ export function registerSepayAllocationRoutes(router:Router<StaffEnv>){
      }
     }
     if(!carrierCode&&r.ghnFee&&r.amount+r.ghnFee>r.expectedAmount)fail('Tiền ngân hàng nhận + phí GHN vượt số COD của đơn; kiểm tra lại phí GHN.',400);
+    if(carrierCode){
+     // cashLock serializes allocation/void writes. Match persisted waybill evidence,
+     // including legacy allocations whose COD receipt carries the reference.
+     const code=carrierCode.trim().toUpperCase();
+     const usedWaybill=await tx.select({id:allocations.id}).from(allocations)
+      .innerJoin(batches,eq(batches.id,allocations.batchId)).leftJoin(payments,eq(payments.id,allocations.paymentId))
+      .where(and(eq(allocations.orderId,orderId!),isNull(allocations.voidedAt),or(
+       sql`exists(select 1 from jsonb_array_elements(coalesce(nullif(${batches.result},'')::jsonb->'comparisons','[]'::jsonb)) item where item->>'allocationId'=${allocations.id} and upper(trim(item->>'ghnCode'))=${code})`,
+       and(eq(payments.paymentSource,'ghn_cod'),sql`upper(trim(${payments.reference}))=${code}`)
+      ))).limit(1);
+     const linkedLegacy=await tx.select({id:bank.id}).from(bank).innerJoin(payments,eq(payments.id,bank.paymentId))
+      .where(and(eq(payments.orderId,orderId!),eq(payments.paymentSource,'ghn_cod'),isNull(payments.voidedAt),sql`upper(trim(${payments.reference}))=${code}`)).limit(1);
+     if(usedWaybill.length||linkedLegacy.length)fail('Vận đơn GHN đã được đối soát trong giao dịch khác. Gỡ phân bổ hợp lệ trước khi đối soát lại.');
+    }
     comparisons.push({...(carrierCode?{settlementKind:'ghn_cod' as const,ghnCode:carrierCode}:{}),allocationId:aid,expectedAmount:r.expectedAmount,amount:r.amount,ghnFee:r.ghnFee,replacedPaymentId});
     await tx.insert(allocations).values({id:aid,batchId:id,targetKey:webOrderId?'web:'+webOrderId:'order:'+orderId,orderId,webOrderId,amount:r.amount,targetTotal:total,paymentId,createdReceipt,ghnFee:r.ghnFee,feePaymentId,createdAt:at});
    }

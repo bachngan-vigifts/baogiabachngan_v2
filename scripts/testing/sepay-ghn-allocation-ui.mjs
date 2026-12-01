@@ -66,13 +66,13 @@ try {
   await page.locator('[data-confirm]').click();
   assert.equal(await page.evaluate(() => window.sent[0].lines[0].expectedAmount), 100000);
   await setup({ history: [
-    { targetNo: 'SHORT', expectedAmount: 100000, amount: 90000, ghnFee: 5000, difference: -5000 },
-    { targetNo: 'FULL', expectedAmount: 100000, amount: 95000, ghnFee: 5000, difference: 0 },
+    { targetNo: 'SHORT', settlementKind:'ghn_cod',ghnCode:'OLD',createdReceipt:false,expectedAmount: 100000, amount: 90000, ghnFee: 5000, difference: -5000 },
+    { targetNo: 'FULL', settlementKind:'ghn_cod',ghnCode:'NEW',createdReceipt:true,expectedAmount: 100000, amount: 95000, ghnFee: 5000, difference: 0 },
     { targetNo: 'OVER', expectedAmount: 100000, amount: 100000, ghnFee: 5000, difference: 5000 },
     { targetNo: 'ORDINARY', expectedAmount: 100000, amount: 90000, ghnFee: 0, difference: -10000 },
   ] });
   const rows = await page.locator('.sa-history').allTextContents();
-  assert.match(rows[0], /Chênh thiếu 5\.000/);
+  assert.match(rows[0], /GHN chuyển thiếu 5\.000/);assert.match(rows[0],/Gắn phiếu cũ, giữ nguyên công nợ/);assert.match(rows[1],/Đã ghi thu và cấn giảm công nợ/);assert.doesNotMatch(rows[1],/giữ nguyên công nợ/);
   assert.doesNotMatch(rows[1], /Chênh/);
   assert.match(rows[2], /Chênh dư 5\.000/);
   assert.match(rows[3], /Chênh thiếu 10\.000/);
