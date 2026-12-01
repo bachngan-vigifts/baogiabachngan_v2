@@ -6,12 +6,13 @@ import {sepayPaymentAllocations as allocationLines,sepayAllocationBatches as all
 import {sepayEntityMap} from '../domain/sepay-entities.ts';
 import {defaultSepayCrmAccount} from '../domain/sepay-crm-account.ts';
 import {sepayManualAccountApproved} from './sepay-manual-account.ts';
-import {validWebSepay} from './web-sepay-evidence.ts';
+import {webSepayPaidAt,validWebSepay} from './web-sepay-evidence.ts';
 import {previewNearbySepay} from './sepay-proximity-store.ts';
 import { customers } from '../../customers/schema.ts';
 import {WEB_PAYMENT_BLOCKED_STATUSES} from '../domain/web-order-outcome.ts';
 import {isLockWebQrPayment} from './sepay-web-store.ts';
 import {webStoreOrders as web,posRegisters as webRegisters,posRegisters} from '../pos-schema.ts';
+import {webOrderPayment} from '../domain/web-order-payment.ts';
 import {webDocumentStatus} from './web-order-documents.ts';
 import {
   type SQLWrapper,
@@ -365,7 +366,17 @@ export function registerSepayPageRoutes(router: Router<StaffEnv>): void {
           q ? matchAllWords(foldSql(web.orderNo,web.crmOrderNo,web.customerName,web.phone),q) : undefined,
         )))
         .orderBy(asc(sql`search_rank`),desc(sql`created_at`),desc(sql`id`)).limit(limit+1).offset(offset);
-      return json({orders:rows.slice(0,limit).map(({searchRank: _rank,...row}) => row),hasMore:rows.length>limit,offset,limit,...sepayWebOrderScopeInfo(member(c))});
+      const page=rows.slice(0,limit);
+      const debts=await netReceivables(c.env.db,page.filter(r=>r.kind!=='web').map(r=>r.id),day);
+      const webIds=page.filter(r=>r.kind==='web').map(r=>r.id.slice(4));
+      const webRows=webIds.length?await c.env.db.select({o:web,evidence:webSepayPaidAt()}).from(web).where(inArray(web.id,webIds)):[];
+      const webDebts=new Map(webRows.map(({o,evidence})=>[o.id,webOrderPayment(o,evidence)]));
+      const found=page.map(({searchRank: _rank,...row})=>{
+        const debt=row.kind==='web'?webDebts.get(row.id.slice(4)):debts.get(row.id);
+        const outstanding=debt ? ('balance' in debt?debt.balance:debt.outstanding) : null;
+        return {...row,paid:debt?.paid??null,outstanding};
+      });
+      return json({orders:p.get('unsettled')==='1'?found.filter(r=>r.outstanding===null||r.outstanding>0):found,hasMore:rows.length>limit,offset,limit,...sepayWebOrderScopeInfo(member(c))});
     },
     "business",
   );
