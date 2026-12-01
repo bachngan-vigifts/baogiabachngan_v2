@@ -64,12 +64,14 @@ test('bảng công việc: việc tự sinh từ báo giá / đơn / HĐKT tự 
   let mine = (await call('/tasks?refresh=1', emp)).data.tasks;
   const plan = mine.find((t: any) => t.source === 'delivery');
   assert.ok(plan && plan.link === `#/contracts/${o.data.id}` && plan.title.includes(k.data.contractNo) && !plan.title.includes('DH_'), JSON.stringify(mine));
-  // Lên lịch giao → việc lên lịch tự xong; còn việc "Ký HĐKT".
+  // Lên lịch giao → việc lên lịch tự xong; còn ký HĐKT và xác nhận phiếu giao.
   await call('/deliveries', emp, 'POST', { orderId: o.data.id, plannedDate: '2030-01-10' });
   mine = (await call('/tasks?refresh=1', emp)).data.tasks;
-  assert.deepEqual(mine.map((t: any) => t.source).sort(), ['contract']);
+  assert.deepEqual(mine.map((t: any) => t.source).sort(), ['contract','delivery']);
+  assert.ok(mine.some((t:any)=>t.dailyKind==='delivery'&&t.completionFromSource));
+  assert.ok(!mine.some((t:any)=>t.id===plan.id),'việc lên lịch đã tự đóng');
   // Nhân viên tự nâng mức ưu tiên việc tự sinh; không đổi được tên.
-  const sign = mine[0];
+  const sign = mine.find((t:any)=>t.source==='contract');
   assert.equal((await call('/tasks/' + sign.id, emp, 'PUT', { priority: 'urgent', title: 'x' })).status, 200);
   const sign2 = (await call('/tasks/' + sign.id, emp)).data.task;
   assert.deepEqual([sign2.priority, sign2.title === sign.title], ['urgent', true]);

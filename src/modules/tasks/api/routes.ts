@@ -1,3 +1,4 @@
+import {dailyTaskKind,DAILY_PREFIXES} from '../domain/daily-board.ts';
 import {canUsePurchasing} from '../../suppliers/domain/purchasing.ts';
 import {purchaseTaskScope,purchaseTaskProjection,purchaseTaskTitle} from './purchase-scope.ts';
 import {warehouseAssignmentHooks} from '../../../core/contracts/warehouse-source.ts';
@@ -308,6 +309,7 @@ export function registerTaskRoutes(router: Router<StaffEnv>, deps: { assertMutab
     const due = p.get('due') || '', today = vietnamDate().iso;
     if (due && !['overdue', 'today', 'week', 'upcoming', 'none'].includes(due)) throw new AppError(400, 'Bộ lọc hạn công việc không hợp lệ.');
     const where: (SQL | undefined)[] = [visible(c), viewCond(c, view)];
+    if(p.get("board")==="daily")where.push(or(...DAILY_PREFIXES.map(prefix=>like(tasks.autoKey,prefix+"%"))));
     // Người nhận: id nhân viên · team:<nhóm> (nhóm chưa ai nhận) · none (chưa giao).
     const assignee = str(p.get('assignee'), 80);
     if (assignee === 'none') where.push(and(isNull(tasks.assigneeId), isNull(tasks.assigneePosition)));
@@ -335,7 +337,7 @@ export function registerTaskRoutes(router: Router<StaffEnv>, deps: { assertMutab
     const counts = await c.env.db.select({ taskId: taskComments.taskId, n: sql<number>`count(*)` }).from(taskComments)
       .where(rows.length ? inArray(taskComments.taskId, rows.map(r => r.id)) : sql`false`).groupBy(taskComments.taskId);
     const sorted = rows;
-    return json({ today, syncedAt: new Date().toISOString(), dueCounts, canViewColleagues: !!peerPos(c), tasks: sorted.map(t => ({ ...forViewer(c, t), auto: !!t.autoKey, autoKey: undefined, assigneeName: name(t.assigneeId), teamName: teamName(t.assigneePosition), canClaim: inMyTeam(c, t) || (m.role === 'manager' && teamOpen(t)), creatorName: t.createdBy ? name(t.createdBy) : 'Hệ thống',
+    return json({ today, syncedAt: new Date().toISOString(), dueCounts, canViewColleagues: !!peerPos(c), tasks: sorted.map(t => ({ ...forViewer(c, t), dailyKind:dailyTaskKind(t.autoKey), auto: !!t.autoKey, autoKey: undefined, assigneeName: name(t.assigneeId), teamName: teamName(t.assigneePosition), canClaim: inMyTeam(c, t) || (m.role === 'manager' && teamOpen(t)), creatorName: t.createdBy ? name(t.createdBy) : 'Hệ thống',
       completedByName: name(t.completedBy), comments: canComment(c, t) ? Number(counts.find(x => x.taskId === t.id)?.n ?? 0) : 0, due: dueBucket(t.dueDate, today),
       canManage: canManage(c, t), canDelete: !t.autoKey && canManage(c, t), viewOnly: !involved(c, t) })) });
   }, 'business');
@@ -473,7 +475,7 @@ export function registerTaskRoutes(router: Router<StaffEnv>, deps: { assertMutab
     const ids = [t.assigneeId, t.createdBy, t.completedBy].filter(Boolean) as string[];
     const people = ids.length ? await c.env.db.select({ id: employees.id, name: employees.name }).from(employees).where(inArray(employees.id, ids)) : [];
     const name = (id: string | null) => id ? people.find(x => x.id === id)?.name ?? '' : '';
-    return json({ task: { ...forViewer(c, t), auto: !!t.autoKey, autoKey: undefined, assigneeName: name(t.assigneeId), teamName: teamName(t.assigneePosition), canClaim: inMyTeam(c, t) || (me(c).role === 'manager' && teamOpen(t)), creatorName: t.createdBy ? name(t.createdBy) : 'Hệ thống',
+    return json({ task: { ...forViewer(c, t), dailyKind:dailyTaskKind(t.autoKey), auto: !!t.autoKey, autoKey: undefined, assigneeName: name(t.assigneeId), teamName: teamName(t.assigneePosition), canClaim: inMyTeam(c, t) || (me(c).role === 'manager' && teamOpen(t)), creatorName: t.createdBy ? name(t.createdBy) : 'Hệ thống',
       completedByName: name(t.completedBy), due: dueBucket(t.dueDate, vietnamDate().iso), canManage: canManage(c, t), canDelete: !t.autoKey && canManage(c, t), viewOnly: !involved(c, t) } });
   }, 'business');
 
