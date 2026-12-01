@@ -1,0 +1,40 @@
+# Chẩn đoán webhook đơn web Lock → CRM (CHỈ ĐỌC): danh sách đơn (số, trạng thái, ngày), webhook, cron hosting.
+# Không in thông tin khách, khoá hay URL nhận webhook. Chạy tay: Actions → Chẩn đoán webhook đơn web Lock.
+name: Chẩn đoán webhook đơn web Lock
+on:
+  workflow_dispatch:
+    inputs:
+      from:
+        description: Lấy đơn tạo từ ngày (YYYY-MM-DD)
+        required: false
+        default: '2026-11-25'
+permissions:
+  contents: read
+concurrency: web-lock-webhook
+jobs:
+  check:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+      - name: Đọc đơn, webhook và cron
+        env:
+          FROM: ${{ inputs.from }}
+          WC_BASE_URL: ${{ secrets.WC_BASE_URL }}
+          WC_CONSUMER_KEY: ${{ secrets.WC_CONSUMER_KEY }}
+          WC_CONSUMER_SECRET: ${{ secrets.WC_CONSUMER_SECRET }}
+          CPANEL_BASE_URL: ${{ secrets.CPANEL_BASE_URL }}
+          CPANEL_USERNAME: ${{ secrets.CPANEL_USERNAME }}
+          CPANEL_API_TOKEN: ${{ secrets.CPANEL_API_TOKEN }}
+          LOCKNLOCK_DOCROOT: ${{ secrets.LOCKNLOCK_DOCROOT }}
+        run: node scripts/maintenance/web-lock-webhook-check.mjs
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: web-lock-webhook-check
+          path: web-lock-webhook-check.json
+          retention-days: 3
+          if-no-files-found: ignore
