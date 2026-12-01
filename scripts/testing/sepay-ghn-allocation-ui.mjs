@@ -32,6 +32,7 @@ try {
     }, { hint, bank, history });
   }
   await setup();
+  await page.locator('.sa-paid-receipts summary').click();
   await page.locator('[data-add]').click();
   await page.locator('[data-receipt]').selectOption('cod');
   assert.equal(await page.locator('[data-amount]').inputValue(), '95000');
@@ -44,6 +45,7 @@ try {
   const payload = await page.evaluate(() => window.sent[0].lines[0]);
   assert.deepEqual(payload, { targetId: 'pos-1', amount: 95000, expectedAmount: 100000, ghnFee: 5000, differenceConfirmed: true, existingPaymentId: 'cod', paymentReviewed: false });
   // Switching to an ordinary receipt clears the GHN fee; deselection cannot submit.
+  await page.locator('.sa-paid-receipts summary').click();
   await page.locator('[data-add]').click();
   await page.locator('[data-receipt]').selectOption('cod');
   await page.locator('[data-receipt]').selectOption('ordinary');
@@ -55,6 +57,7 @@ try {
   const draft = await page.evaluate(() => JSON.parse(sessionStorage.getItem('bn-sepay-allocation:fixture:fixture')).lines[0]);
   assert.equal(draft.expectedAmount, 0);
   await setup({ hint: 0, bank: 100000 });
+  await page.locator('.sa-paid-receipts summary').click();
   await page.locator('[data-add]').click();
   await page.locator('[data-receipt]').selectOption('cod');
   assert.equal(await page.locator('[data-review]').isEnabled(), true);
