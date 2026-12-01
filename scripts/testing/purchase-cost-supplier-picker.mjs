@@ -32,15 +32,15 @@ try{for(const [width,height] of [[1440,900],[1366,768],[390,844]]){
  const page=await browser.newPage({viewport:{width,height}}),errors=[];page.on('pageerror',e=>errors.push(e.message));
  await page.goto('http://127.0.0.1:'+server.address().port+'/');await page.waitForFunction(()=>window.ready);await page.evaluate(()=>{window.start();});
  const dialog=page.locator('.purchase-cost-dialog[open]');await dialog.waitFor();
- const pick=n=>dialog.getByRole('combobox',{name:'Chọn NCC đang có dòng '+n}),info=n=>dialog.getByRole('textbox',{name:'Thông tin NCC dòng '+n});
+ const pick=n=>dialog.getByRole('combobox',{name:'Chọn NCC đang có dòng '+n}),info=n=>pick(n);
  // Supplier list is loaded once for all rows.
  await pick(1).fill('minh');await dialog.getByRole('option',{name:/Công ty Minh Long/}).waitFor();
  assert.equal(await page.evaluate(()=>calls.filter(c=>c.path.startsWith('/suppliers?')).length),1);
  if(width!==1366)await page.screenshot({path:`${out}/list-open-${width}.png`});
  await pick(1).press('ArrowDown');await pick(1).press('Enter');
- await page.waitForFunction(()=>document.activeElement?.getAttribute('aria-label')==='Thông tin NCC dòng 1');
- assert.equal(await info(1).inputValue(),'Công ty Minh Long · Liên hệ: Chị Lan · ĐT: 0901111111');
- await info(1).press('End');await info(1).pressSequentially(' (giao kho Q7)');
+ await page.waitForFunction(()=>document.querySelector('[aria-label="Chọn NCC đang có dòng 1"]').validationMessage==='');
+ assert.equal(await dialog.locator('textarea').count(),0);
+ assert.equal(await info(1).inputValue(),'Công ty Minh Long');
  // Escape on an open list closes only the list.
  await pick(2).fill('gốm');await dialog.getByRole('option',{name:/Gốm Sứ Bình Dương/}).waitFor();await pick(2).press('Escape');
  assert.equal(await dialog.getByRole('listbox').count(),0);assert.equal(await dialog.isVisible(),true);
@@ -56,16 +56,16 @@ try{for(const [width,height] of [[1440,900],[1366,768],[390,844]]){
  await add.click();await drawer.waitFor();await drawer.locator('[name=name]').fill('NCC Mới Tạo '+width);await drawer.locator('[name=phone]').fill('0987654321');
  if(width!==1366)await page.screenshot({path:`${out}/add-drawer-${width}.png`});
  await drawer.getByRole('button',{name:'Thêm nhà cung cấp'}).click();await drawer.waitFor({state:'detached'});
- assert.equal(await info(3).inputValue(),'NCC Mới Tạo '+width+' · ĐT: 0987654321');assert.equal(await dialog.isVisible(),true);
+ assert.equal(await info(3).inputValue(),'NCC Mới Tạo '+width);assert.equal(await dialog.isVisible(),true);
  assert.equal(await page.locator('#view-suppliers > .sup-drawer').count(),1,'drawer moves back to the suppliers page');
  // Layout: no horizontal scroll; supplier box wide enough and not clipped.
- const m=await page.evaluate(()=>{const wrap=document.querySelector('.purchase-cost-table-wrap'),ta=[...document.querySelectorAll('.purchase-cost-supplier textarea')];return {wrapScroll:wrap.scrollWidth>wrap.clientWidth+1,pageScroll:document.documentElement.scrollWidth>innerWidth,widths:ta.map(t=>Math.round(t.getBoundingClientRect().width)),clipped:ta.some(t=>t.scrollHeight>t.clientHeight+1),font:getComputedStyle(ta[0]).fontSize,addH:Math.round(document.querySelector('.purchase-cost-supplier-add').getBoundingClientRect().height)};});
- assert.equal(m.wrapScroll,false);assert.equal(m.pageScroll,false);assert.equal(m.clipped,false);assert.ok(Math.min(...m.widths)>=(width>640?240:300),'supplier box width '+m.widths);
+ const m=await page.evaluate(()=>{const wrap=document.querySelector('.purchase-cost-table-wrap'),ta=[...document.querySelectorAll('.purchase-cost-supplier input[role=combobox]')];return {wrapScroll:wrap.scrollWidth>wrap.clientWidth+1,pageScroll:document.documentElement.scrollWidth>innerWidth,widths:ta.map(t=>Math.round(t.getBoundingClientRect().width)),clipped:ta.some(t=>t.scrollHeight>t.clientHeight+1),font:getComputedStyle(ta[0]).fontSize,addH:Math.round(document.querySelector('.purchase-cost-supplier-add').getBoundingClientRect().height)};});
+ assert.equal(m.wrapScroll,false);assert.equal(m.pageScroll,false);assert.equal(m.clipped,false);assert.ok(Math.min(...m.widths)>=(width>640?120:160),'supplier box width '+m.widths);
  if(width<=640){assert.equal(m.font,'16px');assert.ok(m.addH>=44);}
  for(const n of [1,2,3])await dialog.getByRole('textbox',{name:'CK hoặc giá nhập dòng '+n}).fill('30');
  await dialog.getByRole('button',{name:'Lưu giá mua & duyệt',exact:true}).click();await page.waitForFunction(()=>window.result);
  const sent=await page.evaluate(()=>window.result.map(r=>r.supplierInfo));
- assert.deepEqual(sent,['Công ty Minh Long · Liên hệ: Chị Lan · ĐT: 0901111111 (giao kho Q7)','NCC lẻ chị Hoa 0912 345 678','NCC Mới Tạo '+width+' · ĐT: 0987654321']);
+ assert.deepEqual(sent,['Công ty Minh Long · Liên hệ: Chị Lan · ĐT: 0901111111','NCC lẻ chị Hoa 0912 345 678','NCC Mới Tạo '+width+' · ĐT: 0987654321']);
  assert.ok(await page.evaluate(()=>window.result.every(r=>!('supplierId' in r))));
  assert.deepEqual(errors,[]);results.push({width,...m});await page.close();
 }}finally{await browser.close();server.close();}
