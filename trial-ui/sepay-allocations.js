@@ -80,9 +80,11 @@ function ghnSettlementDraft(rows, results) {
     const receipts = (c.existingPayments || []).filter(p =>
       p.source === "ghn_cod" && String(p.reference || "").trim().toUpperCase() === r.code
     );
-    if (receipts.length !== 1 || receipts[0].amount !== r.cod || targets.has(c.targetId)) throw Error(`Vận đơn ${r.code}: phiếu COD không khớp hoặc trùng đơn. Cần kiểm tra thủ công.`);
+    const legacy = receipts.length === 1 && receipts[0].amount === r.cod;
+    const unpaid = receipts.length === 0 && !(c.existingPayments || []).length && Number.isSafeInteger(c.outstanding) && c.outstanding === r.cod;
+    if ((!legacy && !unpaid) || targets.has(c.targetId)) throw Error(`Vận đơn ${r.code}: phiếu COD không khớp hoặc trùng đơn. Cần kiểm tra thủ công.`);
     targets.add(c.targetId);
-    return {...c, ghnCode:r.code, cap:r.cod, expectedAmount:r.cod, amount:r.net, ghnFee:r.fee, existingPaymentId:receipts[0].id, paymentReviewed:false};
+    return {...c, ghnCode:r.code, cap:r.cod, expectedAmount:r.cod, amount:r.net, ghnFee:r.fee, existingPaymentId:legacy ? receipts[0].id : "", paymentReviewed:false};
   });
 }
 function initSepayAllocations({ api, root, go, canOpenOrders = () => true }) {
@@ -165,7 +167,7 @@ function initSepayAllocations({ api, root, go, canOpenOrders = () => true }) {
   function ghnImport() {
     if (!isGhnSettlementMemo(event?.content) || event?.transferType !== "in") return "";
     if (summary.remaining !== summary.amount || summary.allocations?.length || summary.needsReview || !["unmatched", "review"].includes(event.status)) return "";
-    return `<section class="card"><h2>Chi tiết phiên COD GHN</h2><p>Đối chiếu đúng phiên và tài khoản nhận trên GHN. Dán 4 cột từ Excel, không dán tiêu đề: mã vận đơn, COD, phí đã trừ, thực nhận. Nhập 0 nếu không có phí.</p><p class="muted">Chỉ tạo nháp cho phiên khớp đủ tiền và có đúng phiếu “GHN đã thu COD”. Phiên có điều chỉnh riêng cần xử lý thủ công. Chưa ghi thu khi tạo nháp.</p><form data-ghn-import><label>Chi tiết phiên (phân cách bằng tab)<textarea name="rows" rows="4" maxlength="12000" required></textarea></label><label class="sp-check"><input type="checkbox" required>Tôi xác nhận file là của đúng khoản GHN chuyển đang mở.</label><button class="btn secondary" ${lines.length || stale || pending || voidPending || busy ? "disabled" : ""}>Ghép vận đơn vào nháp</button></form>${importNotice ? `<p role="status">${esc(importNotice)}</p>` : ""}</section>`;
+    return `<section class="card"><h2>Chi tiết phiên COD GHN</h2><p>Đối chiếu đúng phiên và tài khoản nhận trên GHN. Dán 4 cột từ Excel, không dán tiêu đề: mã vận đơn, COD, phí đã trừ, thực nhận. Nhập 0 nếu không có phí.</p><p class="muted">Chỉ tạo nháp cho phiên khớp đủ tiền và khớp công nợ hoặc phiếu “GHN đã thu COD” cũ. Phiên có điều chỉnh riêng cần xử lý thủ công. Chưa ghi thu khi tạo nháp.</p><form data-ghn-import><label>Chi tiết phiên (phân cách bằng tab)<textarea name="rows" rows="4" maxlength="12000" required></textarea></label><label class="sp-check"><input type="checkbox" required>Tôi xác nhận file là của đúng khoản GHN chuyển đang mở.</label><button class="btn secondary" ${lines.length || stale || pending || voidPending || busy ? "disabled" : ""}>Ghép vận đơn vào nháp</button></form>${importNotice ? `<p role="status">${esc(importNotice)}</p>` : ""}</section>`;
   }
   async function importGhn(form) {
     if (busy || lines.length || stale || pending || voidPending || !summary || event?.transferType !== "in" ||

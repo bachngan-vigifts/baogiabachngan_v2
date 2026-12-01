@@ -140,7 +140,10 @@ export function registerSepayAllocationRoutes(router:Router<StaffEnv>){
       }
       }
      }else{
-      if(o!.channel!=='crm')fail(o!.fulfillmentMode==='cod'?'Đơn POS giao COD chưa có phiếu "GHN đã thu COD"; đồng bộ trạng thái GHN trước khi đối soát.':'Đơn POS chỉ gắn phiếu thu đã có; không tạo thu trùng.');
+      if(o!.channel!=='crm'){
+       const [shipment]=await tx.select({id:deliveries.id}).from(deliveries).where(and(eq(deliveries.orderId,orderId),eq(deliveries.status,'delivered'),sql`upper(trim(${deliveries.carrier}))='GHN'`,sql`trim(${deliveries.trackingCode})<>''`)).limit(1);
+       if(o!.fulfillmentMode!=='cod'||!shipment)fail('Đơn POS chỉ tạo phiếu từ đối soát khi GHN đã giao; các đơn khác phải gắn phiếu thu đã có.');
+      }
       const d=(await netReceivables(tx,[orderId],vietnamDate().iso)).get(orderId);if(!d||r.expectedAmount>d.balance)fail('Số nhận vượt còn nợ của đơn.');
       paymentId=crypto.randomUUID();createdReceipt=true;
       await tx.insert(payments).values({id:paymentId,orderId,customerId:o!.customerId,amount:r.amount,paidAt:sepayPaidDate(e.transactionAt),method:'transfer',paymentSource:'sepay_allocation',requestKey:'sepay-allocation:'+aid,reference:'SePay '+e.providerId,note:'Phân bổ giao dịch '+e.id,createdBy:who(c).id,createdAt:at});

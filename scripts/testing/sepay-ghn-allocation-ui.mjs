@@ -77,6 +77,31 @@ try {
   assert.match(rows[2], /Chênh dư 5\.000/);
   assert.match(rows[3], /Chênh thiếu 10\.000/);
   assert.match(await page.locator('.muted').innerText(), /không ghi thêm tiền thu/);
+  for (const width of [1366,390]) {
+    await page.setViewportSize({width,height:844});
+    await page.evaluate(async()=>{
+      window.ui?.close();sessionStorage.clear();window.sent=[];
+      const api=async(path,method,body)=>{
+        if(method){window.sent.push(body);return {};}
+        if(path==='/me')return {user:{id:'fixture'}};
+        if(path.includes('allocation-candidates'))return {candidates:[{targetId:'new-pos',orderNo:'NEW-POS',total:100000,paid:0,outstanding:100000,ghnCode:'NEW123',existingPayments:[]}],hasMore:false};
+        if(path.endsWith('/allocations'))return {amount:95000,allocated:0,remaining:95000,revision:0,allocations:[]};
+        return {transaction:{content:'CTCP DICH VU GIAO HANG NHANH-TEST',transferType:'in',status:'unmatched'}};
+      };
+      const {initSepayAllocations}=await import('/module.js');
+      window.ui=initSepayAllocations({api,root:document.querySelector('#root'),go(){}});
+      await window.ui.show('fixture');
+    });
+    await page.locator('[data-ghn-import] textarea').fill('NEW123\t100000\t5000\t95000');
+    await page.locator('[data-ghn-import] input[type=checkbox]').check();
+    await page.locator('[data-ghn-import] button').click();
+    assert.equal(await page.evaluate(()=>window.sent.length),0,'import never records payment');
+    await page.locator('[data-review]').click();
+    await page.locator('[data-verified]').check();
+    await page.locator('[data-confirm]').click();
+    const sent=await page.evaluate(()=>window.sent[0].lines[0]);
+    assert.equal(sent.existingPaymentId,undefined);assert.equal(sent.amount,95000);assert.equal(sent.ghnFee,5000);
+  }
   console.log('PASS: GHN select → review → fixture POST, ordinary/deselect/zero fee, history shortage/full/overage/no fee');
 } finally {
   await browser.close();

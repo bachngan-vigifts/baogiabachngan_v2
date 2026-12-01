@@ -29,3 +29,12 @@ test('only exact unambiguous existing COD receipts become a draft; no fee hints 
  assert.throws(()=>ghnSettlementDraft(rows,[[a],[{...b,existingPayments:[{...b.existingPayments[0],amount:39999}]}]]),/không khớp/);
  assert.throws(()=>ghnSettlementDraft(rows,[[a],[{...b,existingPayments:[]}]]),/không khớp/);
 });
+
+test('new GHN payout drafts use exact outstanding debt without requiring an automatic receipt',()=>{
+ const rows=parseGhnSettlementRows('NEW123\t100000\t5000\t95000',95000);
+ const c={targetId:'new',ghnCode:'NEW123',outstanding:100000,existingPayments:[]};
+ const [line]=ghnSettlementDraft(rows,[[c]]);
+ assert.equal(line.existingPaymentId,'');assert.equal(line.amount,95000);assert.equal(line.ghnFee,5000);
+ for(const outstanding of [0,99999,null])assert.throws(()=>ghnSettlementDraft(rows,[[{...c,outstanding}]]));
+ assert.throws(()=>ghnSettlementDraft(rows,[[{...c,paymentReviewRequired:true}]]));
+});
