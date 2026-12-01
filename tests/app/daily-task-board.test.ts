@@ -16,6 +16,7 @@ test('daily board has five groups, keeps responsibilities and excludes closed/ot
 });
 test('delivery preparation starts three days before and disappears after delivery',async()=>{
  const f=await setupSepay(),near=await f.order('DAILY_NEAR'),far=await f.order('DAILY_FAR');
+ await f.db.execute(sql`drop table if exists order_liquidation_requests cascade`); // start from the pre-rollout database (no liquidation table)
  await f.db.update(salesOrders).set({expectedDeliveryDate:'2026-12-04'}).where(eq(salesOrders.id,near.id));
  await f.db.update(salesOrders).set({expectedDeliveryDate:'2026-12-05'}).where(eq(salesOrders.id,far.id));
  const rows=await RULES.orderDue!(f.db,'2026-12-01');assert.ok(rows.some(r=>r.sourceId===near.id));assert.ok(!rows.some(r=>r.sourceId===far.id));
