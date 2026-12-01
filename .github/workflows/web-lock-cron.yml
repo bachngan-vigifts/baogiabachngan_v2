@@ -1,0 +1,32 @@
+# Cron hosting chạy hàng đợi WordPress của web Lock (gửi webhook đơn sang CRM chạy trong hàng đợi này).
+# list: chỉ xem. add: thêm 1 dòng "php wp-cron.php" mỗi 5 phút nếu chưa có dòng chạy 1–5 phút. Không xoá dòng nào.
+name: Cron hàng đợi web Lock
+on:
+  workflow_dispatch:
+    inputs:
+      mode:
+        description: list = chỉ xem; add = thêm cron 5 phút nếu thiếu
+        required: true
+        default: list
+        type: choice
+        options: [list, add]
+permissions:
+  contents: read
+concurrency: web-lock-webhook
+jobs:
+  cron:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+      - name: Cron hosting
+        env:
+          MODE: ${{ inputs.mode }}
+          CPANEL_BASE_URL: ${{ secrets.CPANEL_BASE_URL }}
+          CPANEL_USERNAME: ${{ secrets.CPANEL_USERNAME }}
+          CPANEL_API_TOKEN: ${{ secrets.CPANEL_API_TOKEN }}
+          LOCKNLOCK_DOCROOT: ${{ secrets.LOCKNLOCK_DOCROOT }}
+        run: node scripts/maintenance/web-lock-cron.mjs

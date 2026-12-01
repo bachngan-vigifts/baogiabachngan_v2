@@ -1,0 +1,35 @@
+# Gửi lại đơn web Lock bị thiếu sang CRM qua chính webhook "Cập nhật đơn" (CRM ghi theo mã đơn, không tạo trùng).
+# dry = chỉ liệt kê; apply = gửi. Chỉ gửi đúng danh sách ID đơn nhập vào (tối đa 200).
+name: Gửi lại đơn web Lock thiếu sang CRM
+on:
+  workflow_dispatch:
+    inputs:
+      order_ids:
+        description: ID đơn WooCommerce, cách nhau bằng dấu phẩy
+        required: true
+      mode:
+        description: dry = chạy thử; apply = gửi thật
+        required: true
+        default: dry
+        type: choice
+        options: [dry, apply]
+permissions:
+  contents: read
+concurrency: web-lock-webhook
+jobs:
+  resend:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+      - name: Gửi lại đơn
+        env:
+          MODE: ${{ inputs.mode }}
+          ORDER_IDS: ${{ inputs.order_ids }}
+          WC_BASE_URL: ${{ secrets.WC_BASE_URL }}
+          WC_CONSUMER_KEY: ${{ secrets.WC_CONSUMER_KEY }}
+          WC_CONSUMER_SECRET: ${{ secrets.WC_CONSUMER_SECRET }}
+        run: node scripts/maintenance/web-lock-order-resend.mjs
