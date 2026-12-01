@@ -8,6 +8,7 @@ export interface ParamField { key: string; group: string; label: string; value: 
 
 export const PARAM_FIELDS = [
   {key:'appsheetKpiFrom',group:'KPI công việc – Sale',label:'Tháng áp dụng KPI chuẩn AppSheet (YYYYMM; 0 = chính sách cũ)',value:0,kind:'number',note:'Trần 10/30/10%, chỉ ngày làm hàng cộng bù; doanh số chưa VAT trừ hoa hồng; cùng điểm cho lương và xếp hạng.'},
+  {key:'deliveredRevenueFrom',group:'Doanh số theo ngày giao',label:'Tháng bắt đầu tính DS theo ngày giao thành công (YYYYMM; 0 = tắt)',value:202612,kind:'number',note:'Đang chạy song song để đối chiếu, chưa áp vào phiếu lương. Đơn có ngày đơn trước tháng này giữ cách tính cũ.'},
   {key:'saleKpiNetFrom',group:'Thưởng KPI Sale — doanh số net',label:'Tháng áp dụng doanh số net (YYYYMM; 0 = chính sách cũ)',value:202610,kind:'number'},
   {key:'saleKpiNetLowRate',group:'Thưởng KPI Sale — doanh số net',label:'Thưởng từ 60% đến dưới 90%',value:0.005,kind:'percent'},
   {key:'saleKpiNetHighRate',group:'Thưởng KPI Sale — doanh số net',label:'Thưởng từ 90% đến hết 120%',value:0.01,kind:'percent'},
@@ -129,6 +130,7 @@ export function validateParams(input: unknown): string | null {
   for(let i=2;i<=5;i++)if(values[('contractStar'+i+'From') as ParamKey]<=values[('contractStar'+(i-1)+'From') as ParamKey])return 'Cận sao phải tăng dần.';
   if(values.appsheetKpiFrom!==0&&!/^\d{4}(0[1-9]|1[0-2])$/.test(String(values.appsheetKpiFrom)))return 'Tháng áp dụng KPI AppSheet nhập YYYYMM hoặc 0.';
   if(values.saleKpiNetFrom!==0&&!/^\d{4}(0[1-9]|1[0-2])$/.test(String(values.saleKpiNetFrom)))return 'Tháng áp dụng doanh số net nhập YYYYMM hoặc 0.';
+  if(values.deliveredRevenueFrom!==0&&!/^\d{4}(0[1-9]|1[0-2])$/.test(String(values.deliveredRevenueFrom)))return 'Tháng bắt đầu DS theo ngày giao nhập YYYYMM hoặc 0.';
   return null;
 }
 
