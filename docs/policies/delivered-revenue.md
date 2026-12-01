@@ -15,6 +15,10 @@ Anh Thái chốt ngày 01/12/2026. Bản hiện tại (PR 1) **chạy song song 
 - **Sale:** người phụ trách đơn CRM. **Sale Admin giữ cách cũ** (theo ngày đơn, khi là người tạo đơn hoặc được giao hỗ trợ).
 - **NVBH:** CRM của nhân viên thuộc bảng lương cửa hàng (ML / Lock) + POS của quầy được cấu hình cho cửa hàng.
 - **Giao trễ:** mặc định theo ngày giao thực tế. Manager được ghi nhận tay sang tháng khác (PR 2).
+- **Chống sai số (rà ngày 01/12/2026):**
+  - Ngày giao nhập trước ngày đơn: ghi nhận vào ngày đơn và báo ở mục cần kiểm tra (không để rơi vào tháng trước mốc hoặc tháng đã chốt).
+  - Các đợt giao chia theo lũy kế: tổng các đợt đúng bằng giá trị đơn, không lệch đồng do làm tròn, và không vượt 100% kể cả khi dữ liệu giao vượt số lượng đơn (có báo).
+  - Đơn POS / CRM đã giao nhưng không có chuyến giao thành công, và đơn đã huỷ nhưng có hàng đã giao: không ghi nhận, liệt kê ở mục cần kiểm tra để xử lý (lập phiếu trả hoặc kiểm tra lại đơn).
 - **Đã duyệt, chờ giao:** phần giá trị đơn CRM sau mốc chưa có chuyến giao thành công nào.
 
 ## Chưa có trong PR 1
