@@ -3156,3 +3156,5 @@ body:has(.reminder-launcher:not([hidden])) .main::after{content:'';display:block
 
 /* Keep the VAT qualifier on its own intact line in quotation price headings. */
 #quote-form #line-head .quote-vat-label { display: block; white-space: nowrap; overflow-wrap: normal; word-break: normal; }
+
+.task-daily-pages{display:flex;align-items:center;justify-content:space-between;gap:12px;flex-wrap:wrap;padding:16px 0}

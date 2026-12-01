@@ -29,6 +29,10 @@ export const TASK_UI = {
   /** Thẻ hạn (giá trị `due` gửi máy chủ). */
   dueCards: [['overdue', 'Quá hạn', 'cần xử lý ngay'], ['today', 'Đến hạn hôm nay', 'trong ngày'], ['week', 'Sắp tới', '7 ngày tới'], ['none', 'Chưa đặt hạn', 'nên đặt hạn']],
 };
+export const DAILY_GROUPS=[['prepare','Chuẩn bị giao hàng trước 3 ngày · NV phụ trách / Sale Admin'],['delivery','Phiếu giao chưa xác nhận · Người giao / Kho'],['liquidation','Đơn hàng / HĐKT chưa thanh lý · NV phụ trách'],['debt','Công nợ đến hạn · NV phụ trách / Kế toán'],['invoice','Hóa đơn chưa xuất · Kế toán']];
+export function groupDailyTasks(list) {
+ return DAILY_GROUPS.map(([key,label])=>[key,label,list.filter(t=>t.dailyKind===key&&!isClosed(t)).sort((a,b)=>String(a.dueDate||'9999').localeCompare(String(b.dueDate||'9999')))]);
+}
 const DUE_LABEL = { overdue: 'Quá hạn', today: 'Hôm nay', week: '7 ngày tới', upcoming: 'Sắp tới', none: 'Chưa đặt hạn' };
 const isClosed = t => t.status === 'done' || t.status === 'cancelled';
 /** Chia việc theo nhóm việc; trong nhóm: việc mở trước, rồi việc sinh sau (mới tạo) lên trên cùng. */
@@ -76,7 +80,7 @@ export function initTasks({ api: rawApi, toast, confirmBox = async t => confirm(
   const api = (path, method = 'GET', body) => { if (method !== 'GET') cache.clear(); return rawApi(path, method, body); };
   const root = document.getElementById('view-tasks'), q = s => root.querySelector(s);
   const st = { view: 'mine', status: 'open', priority: '', source: '', assignee: '', search: '', due: '', people: null, list: [], tab: 'tasks', kind: '', approvals: null,
-    summary: null, dueCounts: null, collapsed: new Set(), groupBy: store.get('bn-tasks-group') === 'category' ? 'category' : 'due', selected: '', refresh: false };
+    summary: null, dueCounts: null, collapsed: new Set(), groupBy: ['category','daily'].includes(store.get('bn-tasks-group')) ? store.get('bn-tasks-group') : 'due', selected: '', refresh: false };
   let approvalPending = null, approvalError = false, approvalOwner = userId();
   let searchTimer, loadSequence = 0, accountingMode, accountingBoard, accountingEntry, panelTask = null;
   const wide = () => !!globalThis.matchMedia?.('(min-width: 1280px)').matches;
@@ -167,12 +171,13 @@ export function initTasks({ api: rawApi, toast, confirmBox = async t => confirm(
   }
   function renderList() {
     root.dataset.resultCount=String(st.dueCounts?.total??st.list.length);
-    const groups = st.groupBy === 'category' ? groupTasks(st.list) : groupByDue(st.list);
+    const groups = st.groupBy === 'daily' ? groupDailyTasks(st.list) : st.groupBy === 'category' ? groupTasks(st.list) : groupByDue(st.list);
     q('#tasks-list').innerHTML = groups.map(([k, label, items]) => {
       const late = items.filter(t => t.due === 'overdue' && !isClosed(t)).length, shut = st.collapsed.has(k);
       return `<div class="task-group g-${k}" data-cat="${k}"><button type="button" class="task-group-btn" data-collapse="${k}" aria-expanded="${!shut}"><span class="task-group-caret" aria-hidden="true">▾</span>${label}<span class="task-group-n">${items.length}</span>${st.groupBy === 'category' && late ? `<span class="task-group-late">${late} quá hạn</span>` : ''}</button></div>`
         + (shut ? '' : items.map(row).join(''));
     }).join('');
+    if(st.groupBy==='daily')q('#tasks-list').insertAdjacentHTML('beforeend',`<nav class="task-daily-pages" aria-label="Trang công việc hằng ngày"><button type="button" class="btn secondary" data-daily-page="${Math.max(0,(st.dailyOffset||0)-500)}" ${!st.dailyOffset?'disabled':''}>← Trước</button><span>Trang ${Math.floor((st.dailyOffset||0)/500)+1}</span><button type="button" class="btn secondary" data-daily-page="${(st.dailyOffset||0)+500}" ${!st.dailyHasMore?'disabled':''}>Sau →</button></nav>`);
     q('#tasks-empty').hidden = st.list.length > 0;
     const total = st.dueCounts?.total ?? st.list.length;
     q('#tasks-count').textContent = `Hiển thị ${st.list.length} / ${total} việc${st.view === 'mine' ? ' của bạn' : ''}`;
@@ -254,6 +259,7 @@ export function initTasks({ api: rawApi, toast, confirmBox = async t => confirm(
     } else { accountingMode = false; if (accountingEntry) accountingEntry.hidden = true; }
     accountingBoard?.hide();
     if (s) st.summary = s;
+    st.dailyOffset=d.offset||0;st.dailyHasMore=!!d.hasMore;
     if (st.view === 'colleagues' && !d.canViewColleagues) st.view = 'mine';
     st.list = d.tasks; st.dueCounts = d.dueCounts || null;
     if (!quick.elements.assigneeId.options.length) quick.elements.assigneeId.innerHTML = personOptions(userId(), isManager());
@@ -269,13 +275,14 @@ export function initTasks({ api: rawApi, toast, confirmBox = async t => confirm(
     void loadApprovals();
     if (cache.size) return;
     const params = new URLSearchParams({ view: st.view, status: st.status });
+    if(st.groupBy==='daily')params.set('board','daily');
     try {
       const [d, s] = await Promise.all([rawApi('/tasks?' + params), rawApi('/tasks/summary')]);
       if (!cache.has(params.toString())) cache.set(params.toString(), { d, s });
     } catch { /* bỏ qua: mở trang sẽ tải như thường */ }
   }
 
-  async function load(focusId, query = '') {
+  async function load(focusId, query = '', dailyOffset=0) {
     const homeParams=new URLSearchParams(query);
     if(homeParams.get('home')==='1'){
       st.view=isManager()&&homeParams.get('view')==='all'?'all':'mine';st.tab='tasks';st.status='open';
@@ -296,6 +303,7 @@ export function initTasks({ api: rawApi, toast, confirmBox = async t => confirm(
     void people().then(() => { if (request === loadSequence) fillFilters(); });
     if (st.view === 'unassigned' && !isManager()) st.view = 'mine';
     const params = new URLSearchParams({ view: st.view, status: st.status });
+    if(st.groupBy==='daily'){params.set('board','daily');params.set('offset',String(dailyOffset));}
     if (st.due) params.set('due', st.due);
     if (st.priority) params.set('priority', st.priority); if (st.source) params.set('source', st.source);
     if (st.assignee) params.set('assignee', st.assignee); if (st.search) params.set('q', st.search);
@@ -527,7 +535,7 @@ export function initTasks({ api: rawApi, toast, confirmBox = async t => confirm(
   });
   q('#tasks-group').addEventListener('click', e => {
     const b = e.target.closest('[data-group]'); if (!b) return;
-    st.groupBy = b.dataset.group; store.set('bn-tasks-group', st.groupBy); st.collapsed.clear(); renderList();
+    const prior=st.groupBy; st.groupBy = b.dataset.group; store.set('bn-tasks-group', st.groupBy); st.collapsed.clear(); if(st.groupBy==='daily'){st.status='open';st.due='';st.source='';fillFilters();} if(prior==='daily'||st.groupBy==='daily')load();else renderList();
   });
   q('#tasks-approvals').addEventListener('click', e => {
     if (e.target.closest('[data-retry-approvals]')) { void loadApprovals(true); renderApprovals(); return; }
@@ -539,6 +547,7 @@ export function initTasks({ api: rawApi, toast, confirmBox = async t => confirm(
     if (e.target.matches('[data-toggle]')) update(r.dataset.task, { status: e.target.checked ? 'done' : 'todo' }, e.target.checked ? 'Đã hoàn thành ✓' : 'Mở lại việc.');
   });
   q('#tasks-list').addEventListener('click', e => {
+    const page=e.target.closest('[data-daily-page]');if(page){void load(undefined,'',Number(page.dataset.dailyPage));return;}
     const fold = e.target.closest('[data-collapse]');
     if (fold) { const k = fold.dataset.collapse; st.collapsed.has(k) ? st.collapsed.delete(k) : st.collapsed.add(k); renderList(); return; }
     const r = e.target.closest('[data-task]'); if (!r) return;
