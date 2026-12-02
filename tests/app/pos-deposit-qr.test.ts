@@ -54,3 +54,16 @@ test('QR cọc hết hạn: replay cùng key khôi phục mã cũ, gia hạn có
  assert.equal((await hook()).status,200);assert.equal((await f.call('/pos/checkout',f.emp,'POST',checkout)).status,201);
  assert.equal((await f.db.select().from(customerPayments)).length,1);
 });
+
+test('deposit QR rejects missing customer explicitly only when key has no persisted request',async()=>{
+ const f=await setup(),shift=await f.open(),body={...f.cart(shift.id),depositAmount:50000};
+ const invalid={...body,customerId:''};
+ const rejected=await f.call('/pos/qr',f.emp,'POST',invalid);
+ assert.equal(rejected.status,400);assert.equal(rejected.data.code,'POS_DEPOSIT_QR_NOT_CREATED');
+ assert.match(rejected.data.error,/khách hàng/);assert.equal((await f.db.select().from(posPaymentRequests)).length,0);
+ const made=await f.call('/pos/qr',f.emp,'POST',body);assert.equal(made.status,200);
+ const known=await f.call('/pos/qr',f.emp,'POST',invalid);
+ assert.equal(known.status,400);assert.notEqual(known.data.code,'POS_DEPOSIT_QR_NOT_CREATED');
+ const replay=await f.call('/pos/qr',f.emp,'POST',body);assert.equal(replay.data.id,made.data.id);
+ assert.equal((await f.db.select().from(posPaymentRequests)).length,1);
+});

@@ -1260,6 +1260,8 @@ export function registerPosRoutes(router: Router<StaffEnv>) {
         key = posKey(b.key);
       const result = await c.env.db.transaction(async (tx) => {
         await cashLock(tx);
+        const [existing] = await tx.select().from(posPaymentRequests).where(eq(posPaymentRequests.requestKey, key));
+        try {
         const s = await saleShiftOf(tx, m, posText(b.shiftId), true);
         assertOpen(s, m);
         if (s.registerId !== posText(b.registerId)) throw new AppError(400, 'Quầy không khớp ca.');
@@ -1272,7 +1274,6 @@ export function registerPosRoutes(router: Router<StaffEnv>) {
         const codDepositAmount=b.depositAmount===undefined?null:posMoney(b.depositAmount,'Tiền cọc');
         if(codDepositAmount!==null&&(codDepositAmount<=0||codDepositAmount>calc.total||calc.exchange.amount))throw new AppError(400,'Tiền cọc phải lớn hơn 0, không vượt tổng đơn và không dùng tiền đổi hàng.');
         const qrAmount=codDepositAmount??calc.payable;
-        const [existing] = await tx.select().from(posPaymentRequests).where(eq(posPaymentRequests.requestKey, key));
         if (existing) {
           if (existing.shiftId !== s.id || existing.fingerprint !== calc.fingerprint || existing.amount!==qrAmount || (JSON.parse(existing.cart).codDepositAmount??null)!==codDepositAmount)
             throw new AppError(409, 'Yêu cầu đã gắn giỏ hàng khác.');
@@ -1299,6 +1300,13 @@ export function registerPosRoutes(router: Router<StaffEnv>) {
             })
             .returning();
         return { request: request!, register: calc.register };
+        } catch(error) {
+          // The transaction rolls back. Only an absent key plus a definitive business
+          // rejection permits the deposit UI to discard its saved creation attempt.
+          if(b.depositAmount!==undefined&&!existing&&error instanceof AppError&&[400,409].includes(error.status))
+            throw new AppError(error.status,error.message,'POS_DEPOSIT_QR_NOT_CREATED');
+          throw error;
+        }
       });
       const {request:r,register:w}=result;
       return json(qrView(r,qrBank(r.cart)??w));

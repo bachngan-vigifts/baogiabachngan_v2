@@ -1,7 +1,7 @@
 /** Deposit QR identity survives expiry and uncertain responses; renewal never changes its reference. */
 export function depositQrControls({el,button,modal,api,money,input,method,confirmed,total,payload,owner,changed,restore=null}) {
   const box=el('div','pos-deposit-controls'),presets=el('div','pos-deposit-presets'),status=el('p','pos-note');
-  let request=restore?.id?{...restore,paid:false}:null,attempt=restore?.creationAttempt??null,state='unknown',creating=false,polling=false,disposed=false,qrModal=null;
+  let request=restore?.id?{...restore,paid:false}:null,attempt=restore?.creationAttempt??null,state='unknown',creating=false,polling=false,disposed=false,qrModal=null,lastError='';
   const identity=()=>JSON.stringify({owner:owner(),cart:payload(),total:total(),amount:Number(input.value)});
   let lastIdentity=identity();
   const matches=()=>request&&request.identity===identity();
@@ -53,7 +53,7 @@ export function depositQrControls({el,button,modal,api,money,input,method,confir
   }
   const create=button('Tạo / gửi mã thanh toán','btn secondary',async()=>{
     if(method.value!=='transfer'||creating||!valid()||!sameOwner()||(matches()&&request.paid)||state==='blocked')return;
-    creating=true;refresh();
+    creating=true;lastError='';refresh();
     try{
       if(!request){
         // Persist before the request so a lost response (including reload) retries the SAME key/body.
@@ -66,7 +66,12 @@ export function depositQrControls({el,button,modal,api,money,input,method,confir
       if(!matches())return;
       if(result==='expired')verifyExpired(d);
       else if(result==='waiting')await showQr(d);
-    }catch(e){state='unknown';status.textContent=e.message||'Chưa rõ kết quả tạo mã. Kiểm tra lại, không yêu cầu khách trả lần nữa.';}
+    }catch(e){
+      state='unknown';
+      if(!request&&e.code==='POS_DEPOSIT_QR_NOT_CREATED'){
+        attempt=null;lastError=e.message||'Chưa tạo được QR. Kiểm tra thông tin rồi thử lại.';changed();
+      }else lastError=e.message||'Chưa rõ kết quả tạo mã. Kiểm tra lại, không yêu cầu khách trả lần nữa.';
+    }
     finally{creating=false;refresh();}
   });
   function refresh(){
@@ -76,7 +81,8 @@ export function depositQrControls({el,button,modal,api,money,input,method,confir
     const current=identity();if(current!==lastIdentity){confirmed.checked=!!(matches()&&request.paid&&method.value==='transfer');lastIdentity=current;}
     create.disabled=creating||!valid()||!sameOwner()||!!(matches()&&request.paid)||state==='blocked';
     create.textContent=matches()&&request.paid?'Đã nhận tiền cọc':request&&(state!=='waiting'||Date.parse(request.expiresAt)<=Date.now())?'Kiểm tra trạng thái QR':attempt&&!request?'Kiểm tra kết quả tạo QR':'Tạo / gửi mã thanh toán';
-    if(request&&!matches())status.textContent=request.paid?'QR cũ đã nhận tiền. Khôi phục giỏ cũ hoặc đối soát; không thu lại.':'Giỏ hoặc tiền cọc đã đổi. Khôi phục giỏ cũ hoặc đối soát QR trước; không tạo khoản thu thứ hai.';
+    if(lastError&&!request)status.textContent=lastError+(attempt?' · Chưa rõ kết quả; kiểm tra lại cùng mã, không yêu cầu khách chuyển thêm.':'');
+    else if(request&&!matches())status.textContent=request.paid?'QR cũ đã nhận tiền. Khôi phục giỏ cũ hoặc đối soát; không thu lại.':'Giỏ hoặc tiền cọc đã đổi. Khôi phục giỏ cũ hoặc đối soát QR trước; không tạo khoản thu thứ hai.';
     else if(state==='blocked')status.textContent='QR đã được dùng hoặc cần đối soát. Không yêu cầu khách chuyển lại.';
     else if(request&&state==='paid')status.textContent='SePay đã xác nhận tiền cọc.';
     else if(request&&state==='unknown')status.textContent='Không kiểm tra được trạng thái QR. Không yêu cầu khách chuyển thêm; kiểm tra lại khi có kết nối.';
