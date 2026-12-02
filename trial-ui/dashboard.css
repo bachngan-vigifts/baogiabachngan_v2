@@ -198,3 +198,5 @@ circle.dash-dot { fill: #2a78d6; stroke: var(--surface); stroke-width: 2; pointe
 .dash-kpi-detail-table tr{display:table-row!important}
 .dash-kpi-detail-table :is(th,td){display:table-cell!important}
 .dash-kpi-detail-table a{color:#0065cc;text-decoration:underline}
+
+.dash-export{display:flex;flex-wrap:wrap;gap:8px;align-items:center;flex-basis:100%;border:1px solid var(--line,#dce4ec);border-radius:8px;background:var(--surface,#fff);padding:12px}.dash-export [role="status"]{font-size:12px;flex-basis:100%}

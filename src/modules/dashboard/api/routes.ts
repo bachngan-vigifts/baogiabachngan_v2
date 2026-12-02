@@ -1,3 +1,4 @@
+import {registerDashboardExport} from './export.ts';
 import {sha256Hex} from '../../staff/domain/session.ts';
 import type {DashboardReportScoresOf} from '../../../core/contracts/report-scores.ts';
 import { and, asc, count, desc, eq, exists, gte, inArray, isNull, lt, max, ne, or, sql } from 'drizzle-orm';
@@ -31,6 +32,7 @@ const blank = () => ({ actual: 0, orders: 0, expected: 0, pipeline: 0, consultin
 
 /** Only GET. All totals are DB aggregates; no limit on source orders/activities. */
 export function registerDashboardRoutes(router: Router<StaffEnv>, deps: { kpiOf?: DashboardKpiOf; kpiDetailOf?:DashboardKpiDetailOf; storeOf?: DashboardStoreOf; reportScoresOf?:DashboardReportScoresOf } = {}) {
+  registerDashboardExport(router);
   /**
    * Điểm KPI Sale một tháng (mặc định tháng cuối kỳ) – tách khỏi /dashboard/revenue để trang doanh số không chờ phần tính lương.
    * Cùng bộ lọc / quyền với doanh số; KPI người khác chỉ Manager xem (như phiếu lương). Quyền "Doanh số toàn công ty" không mở KPI người khác.
