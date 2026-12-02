@@ -25,15 +25,17 @@ export function depositQrControls({el,button,modal,api,money,input,method,confir
     if(method.value!=='transfer'||!matches()||state!=='waiting'||Date.parse(d.expiresAt)<=Date.now())return;
     const m=modal('QR thanh toán tiền cọc'),image=el('img','pos-qr');image.src=d.url;image.alt='QR chuyển khoản tiền cọc';
     const message=el('p','pos-note','SePay sẽ tự xác nhận khi tiền vào đúng tài khoản, nội dung và số tiền.'),target=el('select');target.setAttribute('aria-label','Cửa hàng nhận QR tiền cọc');
-    m.body.append(el('h3','',money(d.amount)),image,el('p','',d.content),message,target);
+    m.dlg.className += ' pos-deposit-qr-modal';
+    message.setAttribute('role','status');
+    m.body.append(el('strong','pos-deposit-qr-amount',money(d.amount)),image,el('p','pos-deposit-qr-reference',d.content),message,target);
     let options;try{options=await api('/pos/qr/'+d.id+'/share-options');for(const o of options.options)target.append(Object.assign(el('option','',o.name),{value:o.id}));if(options.chooseStore)target.prepend(Object.assign(el('option','','Chọn cửa hàng nhận QR'),{value:'',selected:true}));target.hidden=!options.chooseStore;}catch(e){message.textContent=e.message;}
     if(disposed||!matches()||request!==d||state!=='waiting'||Date.parse(d.expiresAt)<=Date.now()){m.close();return;}
-    const send=button('Gửi QR sang điện thoại NVBH','btn secondary',async()=>{
+    const send=button('Gửi QR sang điện thoại NVBH','btn primary',async()=>{
       send.disabled=true;try{if(!matches()||request!==d||!target.value||await check(d)!=='waiting')return;
         await api('/pos/qr/'+d.id+'/share','POST',{targetRegisterId:target.value,key:crypto.randomUUID()});message.textContent='Đã gửi QR tiền cọc tới điện thoại NVBH.';
       }catch(e){message.textContent=e.message;}finally{send.disabled=false;}
     });send.disabled=!options?.options.length;
-    m.body.append(send,button('Đóng','btn secondary',()=>m.close()));qrModal=m;m.show();
+    m.body.append(send);qrModal=m;m.show();
   }
   function verifyExpired(d){
     const m=modal('Kiểm tra tiền cọc trước khi dùng lại QR'),label=el('label','pos-note'),verified=el('input');verified.type='checkbox';
