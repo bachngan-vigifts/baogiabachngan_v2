@@ -160,6 +160,7 @@ test('thử pooler có kiểm soát: chỉ lượt có x-db-pool: pooler dùng p
   assert.deepEqual(await (await h.request('GET', '/health', { 'x-db-pool': 'pooler' })).json(), { ok: true, databaseMode: 'transaction-pooler-canary' });
   const preflight = await h.request('OPTIONS');
   assert.match(preflight.headers.get('access-control-allow-headers') || '', /x-db-pool/);
+  assert.equal(preflight.headers.get('access-control-max-age'), '7200', 'trình duyệt nhớ preflight 2 giờ, bớt lượt gọi OPTIONS');
   // Không có secret thử: header bị bỏ qua.
   const off = await harness();
   assert.match((await off.request('GET', '/api/staff/tasks', { 'x-db-pool': 'pooler' })).headers.get('server-timing') || '', /dbmode;desc="direct"/);
