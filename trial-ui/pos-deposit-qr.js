@@ -85,6 +85,7 @@ export function depositQrControls({el,button,modal,api,money,input,method,confir
     finally{creating=false;refresh();}
   });
   function refresh(){
+    status.className='pos-note'+(lastError&&!request?' pos-deposit-error':'');
     create.hidden=method.value!=='transfer';
     box.className='pos-deposit-controls'+(create.hidden?' is-cash':'');
     if(create.hidden&&qrModal?.dlg.open)qrModal.close();

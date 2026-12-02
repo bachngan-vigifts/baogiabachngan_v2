@@ -319,6 +319,7 @@ body:has(#view-pos:not([hidden]) .pos-show-menu) .sidebar {
   font-size: var(--text-small);
   color: #66768d;
 }
+.pos-note.pos-deposit-error { color: #b3261e; }
 .pos-warning {
   background: #fff2d9;
   padding: 12px;
