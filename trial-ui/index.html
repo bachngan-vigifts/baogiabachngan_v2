@@ -597,7 +597,8 @@
     <section class="view" id="view-contracts" hidden>
       <div class="page-head">
         <div><span class="eyebrow">Bán hàng</span><h1>Hợp đồng kinh tế</h1><p class="muted">HĐKT lập từ báo giá đã duyệt; số HĐKT cấp tự động theo pháp nhân như web cũ.</p></div>
-        <button type="button" class="btn-add" id="contracts-new" title="Lập HĐKT từ báo giá đã duyệt" aria-label="Lập HĐKT"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M5 12h14"/><path d="M12 5v14"/></svg><span>Lập HĐKT</span></button>
+        <div class="row-gap"><button type="button" class="btn secondary" id="contracts-export" title="Xuất danh sách HĐKT theo bộ lọc đang chọn">↓ Xuất Excel</button>
+        <button type="button" class="btn-add" id="contracts-new" title="Lập HĐKT từ báo giá đã duyệt" aria-label="Lập HĐKT"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M5 12h14"/><path d="M12 5v14"/></svg><span>Lập HĐKT</span></button></div>
       </div>
       <div class="orders-status-tabs chips" id="contracts-status-tabs" role="group" aria-label="Lọc trạng thái HĐKT">
         <button type="button" class="chip active" data-status="" aria-pressed="true">Tất cả</button><button type="button" class="chip" data-status="unsubmitted" aria-pressed="false">Nháp</button><button type="button" class="chip" data-status="draft" aria-pressed="false">Chờ duyệt</button><button type="button" class="chip" data-status="confirmed" aria-pressed="false">Đã duyệt</button><button type="button" class="chip" data-status="delivering" aria-pressed="false">Đang giao</button><button type="button" class="chip" data-status="delivered" aria-pressed="false">Hoàn thành</button><button type="button" class="chip" data-status="cancelled" aria-pressed="false">Đã huỷ</button>
