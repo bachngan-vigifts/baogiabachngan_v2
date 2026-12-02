@@ -109,6 +109,13 @@ test('POS search ranks available selling stock before pagination, including rese
  assert.equal((await f.call(url+'&offset=1',f.emp)).data.products[0].sku,'LHC32-C');
  assert.equal((await f.call(url+'&offset=2',f.emp)).data.products[0].sku,'LHC32-A');
  const exact=await f.call('/pos/catalog?registerId='+f.registerId+'&q=LHC32-A&scan=1',f.emp);assert.equal(exact.data.exactSku,'LHC32-A');assert.equal(exact.data.products[0].available,0);
+ await postMoves(f.db as never,'mgr',[{sku:'LHC32-C',warehouseId:'pos-wh',qty:-5,kind:'adjust',refType:'adjustment',refId:'rank-change'}]);
+ const moved=await f.call(url+'&offset=1&searchVersion='+encodeURIComponent(first.data.searchVersion),f.emp);
+ assert.equal(moved.data.searchRestart,true,'changed ordering must restart instead of skipping a product');
+ await f.db.delete(stockMoves).where(eq(stockMoves.warehouseId,'pos-wh'));
+ const unopened=await f.call(url,f.emp);assert.equal(unopened.data.products[0].sku,'LHC32-A','positive stock B is not promoted in an unopened warehouse');
+ assert.equal(unopened.data.products[0].stockStatus,'unopened');
+
 });
 
 test('stock-first ranking follows background reservations and does not promote unknown or unopened stock',async()=>{
