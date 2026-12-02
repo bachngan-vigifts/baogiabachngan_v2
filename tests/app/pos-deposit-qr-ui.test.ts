@@ -3,7 +3,7 @@ import {test} from 'node:test';
 import assert from 'node:assert/strict';
 import {depositQrControls} from '../../trial-ui/pos-deposit-qr.js';
 class E{children=[];listeners={};value='';checked=false;disabled=false;isConnected=true;open=false;textContent='';append(...n){this.children.push(...n)}setAttribute(){}prepend(n){this.children.unshift(n)}addEventListener(k,f){this.listeners[k]=f}async click(){if(!this.disabled)await this.listeners.click?.()} }
-function setupUi(t,{restore=null,lost=false,expired=false,rejection=null}={}){
+function setupUi(t,{restore=null,lost=false,expired=false,rejection=null,shareOptions=null}={}){
  let tick; t.mock.method(globalThis,'setInterval',f=>{tick=f;return 1});t.mock.method(globalThis,'clearInterval',()=>{});
  const old=globalThis.document;globalThis.document={createTextNode:s=>s};t.after(()=>globalThis.document=old);
  const input=new E();input.value='300';const method=new E(),confirmed=new E(),dialogs=[],calls=[];
@@ -13,7 +13,7 @@ function setupUi(t,{restore=null,lost=false,expired=false,rejection=null}={}){
  const el=(tag,cls='',text='')=>Object.assign(new E(),{tag,className:cls,textContent:text});
  const button=(text,cls,fn)=>{const e=el('button',cls,text);e.listeners.click=fn;return e};
  const modal=()=>{const m={body:new E(),dlg:new E(),show(){m.dlg.open=true},close(){m.dlg.open=false}};dialogs.push(m);return m};
- const api=async(path,verb='GET',body)=>{calls.push({path,verb,body});if(path==='/pos/qr'){if(rejection&&first){first=false;throw rejection;}if(lost&&first){first=false;throw Error('lost ack')}return {...d};}if(path.endsWith('/status')){if(fail)throw Error('offline');return result}if(path.endsWith('/renew')){assert.equal(body.confirmedUnpaid,true);d={...d,expiresAt:new Date(Date.now()+60000).toISOString()};return d}if(path.endsWith('/share-options'))return {options:[]};throw Error(path)};
+ const api=async(path,verb='GET',body)=>{calls.push({path,verb,body});if(path==='/pos/qr'){if(rejection&&first){first=false;throw rejection;}if(lost&&first){first=false;throw Error('lost ack')}return {...d};}if(path.endsWith('/status')){if(fail)throw Error('offline');return result}if(path.endsWith('/renew')){assert.equal(body.confirmedUnpaid,true);d={...d,expiresAt:new Date(Date.now()+60000).toISOString()};return d}if(path.endsWith('/share-options'))return shareOptions ? await shareOptions : {options:[]};throw Error(path)};
  const ui=depositQrControls({el,button,modal,api,money:String,input,method,confirmed,total:()=>1000,payload:()=>({shiftId:'s'}),owner:()=> 'u',changed:()=>{},restore});t.after(()=>ui.dispose());
  return {ui,input,confirmed,dialogs,calls,click:()=>ui.box.children[1].click(),tick:()=>tick(),setResult:r=>result=r,setFail:b=>fail=b};
 }
@@ -48,4 +48,15 @@ test('unclassified rejection keeps the attempt/key and readable error, even afte
  const f=setupUi(t,{rejection:Object.assign(Error('Không kiểm tra được quyền'),{status:403})});
  await f.click();const saved=f.ui.snapshot();assert.ok(saved.creationAttempt);f.ui.refresh();assert.match(f.ui.box.children[2].textContent,/Không kiểm tra được quyền/);
  await f.click();assert.equal(f.calls.filter(c=>c.path==='/pos/qr')[1].body.key,saved.creationAttempt.body.key);
+});
+
+test('deposit QR opens before optional phone destinations resolve, and a late response cannot reopen a closed QR',async t=>{
+ let resolve;const shareOptions=new Promise(r=>resolve=r),f=setupUi(t,{shareOptions});
+ const pending=f.click();await new Promise(r=>setImmediate(r));
+ assert.equal(f.dialogs.at(-1)?.dlg.open,true,'QR must not wait for phone recipient lookup');
+ assert.equal(f.dialogs.at(-1).body.children.some(n=>n.tag==='img'),true);
+ assert.equal(f.confirmed.checked,false);
+ f.dialogs.at(-1).close();resolve({options:[{id:'store',name:'Store'}]});await pending;
+ assert.equal(f.dialogs.at(-1).dlg.open,false);
+ assert.equal(f.calls.filter(c=>c.path==='/pos/qr').length,1);
 });
