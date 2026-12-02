@@ -868,6 +868,12 @@ export function registerPosRoutes(router: Router<StaffEnv>) {
       const offset = skuList.length ? 0 : Math.max(0, Math.min(100000, Number(c.url.searchParams.get('offset')) || 0));
       const limit = skuList.length ? skuList.length : Math.max(1, Math.min(60, Number(c.url.searchParams.get('limit')) || 60));
       const brandScope=posBrandScope(r.name);
+      // Rank the entire search before pagination, using the same selling-stock
+      // reservations as checkout. Exact scanner resolution keeps its existing path.
+      const stockRanked=!!q&&!skuList.length&&c.url.searchParams.get('scan')!=='1';
+      const searchReserved=stockRanked?await reservedBySku(c.env.db,undefined,r.warehouseId):null;
+      const stockOrder=searchReserved?[sql`case when coalesce(${stockBalances.qty},0) > coalesce((${JSON.stringify(Object.fromEntries(searchReserved))}::jsonb ->> ${products.sku})::double precision,0) then 0 else 1 end`]:[];
+
       const rows = await c.env.db
         .select({
           sku: products.sku,
@@ -902,7 +908,7 @@ export function registerPosRoutes(router: Router<StaffEnv>) {
               : undefined,
           ),
         )
-        .orderBy(...productOrder(skuList.length ? null : q))
+        .orderBy(...stockOrder,...productOrder(skuList.length ? null : q))
         .limit(limit)
         .offset(offset);
       if (skuList.length) rows.sort((a, b) => skuList.indexOf(a.sku) - skuList.indexOf(b.sku));
@@ -911,7 +917,7 @@ export function registerPosRoutes(router: Router<StaffEnv>) {
       // A scan only needs the selling warehouse's live availability, not every
       // other warehouse/incoming purchase. Those details stay on catalog pages.
       const [reserved, sources, opened] = await Promise.all([
-        rows.length ? reservedBySku(c.env.db, rows.map((p) => p.sku), r.warehouseId) : new Map<string, number>(),
+        searchReserved ?? (rows.length ? reservedBySku(c.env.db, rows.map((p) => p.sku), r.warehouseId) : new Map<string, number>()),
         c.url.searchParams.get('scan') === '1' && exactSku ? new Map() : posStockSources(c.env.db, member(c), r.warehouseId, rows.map(p => p.sku)),
         ledgerWarehouses(c.env.db),
       ]);

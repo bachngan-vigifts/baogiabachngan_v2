@@ -1304,11 +1304,11 @@ test('POS desktop/mobile typing previews only show allowed brands before live hy
   Object.assign(globalThis,{window:{addEventListener(){},matchMedia:()=>({matches:mobile,addEventListener(){}})}});
   const root=new Element('section'),calls:string[]=[],products=[{sku:'LOCK',name:'Bình Lock&Lock',brand:'Lock&Lock',price:100},{sku:'ML',name:'Bộ trà',brand:'LYS',price:100},{sku:'OTHER',name:'Bình Lock Minh Long',brand:'Sunhouse',price:100},{sku:'BLANK',name:'Bình Lock',brand:'',price:100}];let release:(v:any)=>void=()=>{};
   const gate=new Promise(resolve=>release=resolve);
-  const api=async(path:string)=>{calls.push(path);if(path.startsWith('/pos/options'))return{registers:[{id:'r',name:registerName,pricePolicyId:'vat'}],current:{id:'s',registerId:'r',memberId:'emp'},shifts:[],templates:[],policies:[]};if(path.startsWith('/pos/catalog'))return path.includes('&skus=')?gate:{products:[],nextOffset:null};throw Error(path);};
+  const api=async(path:string)=>{calls.push(path);if(path.startsWith('/pos/options'))return{registers:[{id:'r',name:registerName,pricePolicyId:'vat'}],current:{id:'s',registerId:'r',memberId:'emp'},shifts:[],templates:[],policies:[]};if(path.startsWith('/pos/catalog'))return new URLSearchParams(path.split('?')[1]).get('q')?gate:{products:[],nextOffset:null};throw Error(path);};
   const ui=initPos({api,root,user:()=>({id:'emp',role:'manager'}),toast(){},go(){},confirmBox:async()=>true,localSearch:(q:string)=>q?products:[]});await ui.load();
   const input=root.querySelectorAll('input').find(n=>n.attributes['aria-label']==='Tìm hoặc quét sản phẩm')!;input.value='b';await input.fire('input');await new Promise(r=>setTimeout(r,90));
   assert.deepEqual(root.querySelectorAll('button').filter(n=>n.className==='pos-product').map(n=>n.dataset.sku),[expected]);
-  assert.ok(calls.some(p=>p.includes('&skus='+expected)));assert.ok(!calls.some(p=>p.includes('&skus='+(expected==='LOCK'?'ML':'LOCK'))));
+  assert.ok(calls.some(p=>p.includes('&q=b')),'without full stock preload the server ranks every match before pagination');
   release({products:products.filter(p=>p.sku===expected).map(p=>({...p,available:4})),nextOffset:null});await new Promise(r=>setTimeout(r,20));
  }}finally{Object.assign(globalThis,{document:prevDoc,window:prevWin});}
 });
@@ -1400,4 +1400,26 @@ test('typing while a filter is loading preserves the query and drops the older r
 });
 test('old account order request cannot replace the new account result',async()=>{
  const f=await filterFeedbackFixture();try{f.setDelay(true);await f.chip('web').fire('click');const old=f.takeResolve();f.setOwner('other');f.setDelay(false);await f.ui.load();old(f.data('OLD ACCOUNT RESULT'));await new Promise(r=>setTimeout(r,0));assert.match(f.board().textContent,/NEW OWNER/);assert.ok(!f.board().textContent.includes('OLD ACCOUNT RESULT'));assert.equal(f.board().attributes['aria-busy'],'false');}finally{f.restore();}
+});
+
+test('typed POS search promotes stock from beyond the first page and keeps sold-out products visible',async()=>{
+ const previousDocument=globalThis.document,previousWindow=globalThis.window;
+ const timers:ReturnType<typeof setTimeout>[]=[];const originalTimer=globalThis.setTimeout;
+ Object.assign(globalThis,{document:doc,window:{addEventListener(){}},setTimeout:(fn:()=>void,ms:number)=>{const t=originalTimer(fn,ms);timers.push(t);return t;}});
+ try{
+  const root=new Element('section');const items=Array.from({length:65},(_,i)=>({sku:'LHC32-'+String(i).padStart(3,'0'),name:'LHC32 bình '+i,brand:'Lock',price:1000,available:i===64?5:0,onHand:i===64?5:0,reserved:0}));
+  const snapshot={version:1,registerId:'r',pricePolicyId:'vat',warehouseReady:true,asOf:'2099-01-01T00:00:00Z',catalog:items,rows:items.map(p=>[p.sku,p.price,p.onHand,0,[]])};
+  const api=async(path:string)=>{
+   if(path.startsWith('/pos/options'))return{registers:[{id:'r',name:'Quầy',pricePolicyId:'vat'}],current:{id:'s',registerId:'r',memberId:'emp'},shifts:[],templates:[],policies:[],stockSnapshot:snapshot};
+   if(path.startsWith('/pos/stock-snapshot'))return snapshot;
+   if(path.startsWith('/pos/catalog')){const q=new URLSearchParams(path.split('?')[1]);return{products:q.has('skus')?items.filter(p=>q.get('skus')!.split(',').includes(p.sku)):items.slice(0,60),nextOffset:60};}
+   return{orders:[],counts:{}};
+  };
+  const ui=initPos({root,api,toast(){},user:()=>({id:'emp'}),go(){},localSearch:()=>items});await ui.load();
+  const input=root.querySelectorAll('input').find(n=>n.placeholder==='Nhập tên, mã SKU, barcode')!;
+  input.value='lhc32';await input.fire('input');await new Promise(r=>originalTimer(r,350));
+  const cards=root.querySelectorAll('button').filter(n=>n.className==='pos-product');
+  assert.equal(cards[0]!.dataset.sku,'LHC32-064','available match after item 60 must reach page one');
+  assert.ok(cards.some(n=>n.dataset.sku==='LHC32-000'),'sold-out matches remain selectable results (disabled for sale)');
+ }finally{for(const timer of timers)clearTimeout(timer);Object.assign(globalThis,{document:previousDocument,window:previousWindow,setTimeout:originalTimer});}
 });
