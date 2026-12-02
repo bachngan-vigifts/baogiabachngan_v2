@@ -19,7 +19,7 @@ try{for(const width of [1356,390]){
  const f=p.locator('.product-info form.variations_form').first();
  await p.locator('.lnl-variation-hint').waitFor({state:'attached'});
  await f.locator('select[name="attribute_pa_mau-sac"]').evaluate(s=>{s.value='';jQuery(s).trigger('change');});
- await p.waitForFunction(()=>document.querySelectorAll('.lnl-variation-guard:not([hidden])').length===3);
+ await p.waitForTimeout(2000);console.log('MOBILE_DIAG',width,JSON.stringify(await p.evaluate(()=>Array.from(document.querySelectorAll('.lnl-variation-guard,.product-info .single_add_to_cart_button,.product-info .ux-buy-now-button,.claw-lnl-logo-calc__open')).map(b=>({class:b.className,hidden:b.hidden,rect:{w:b.getBoundingClientRect().width,h:b.getBoundingClientRect().height},root:b.closest('.product-info')?.className})))));await p.waitForFunction(()=>document.querySelectorAll('.lnl-variation-guard:not([hidden])').length===3);
  const baselineWrites=writes;
  for(let i=0;i<3;i++){const proxy=p.locator('.lnl-variation-guard').nth(i);await proxy.scrollIntoViewIfNeeded();await proxy.click();assert.match(await p.locator('.lnl-variation-hint').textContent(),/Vui lòng chọn màu sắc/);}
  await p.locator('.lnl-variation-guard').first().focus();await p.keyboard.press('Enter');
