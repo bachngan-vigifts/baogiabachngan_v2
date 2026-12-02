@@ -9,8 +9,14 @@ const remindersAt = (now: string, days: readonly string[], done: ReadonlySet<str
 test('hạn nộp theo giờ Việt Nam', () => {
   assert.equal(deadlineOf('daily', '2026-11-05'), '2026-11-05T15:00:00.000Z'); // 22h00 VN
   assert.equal(deadlineOf('weekly', '2026-11-02'), '2026-11-09T03:00:00.000Z'); // 10h00 thứ Hai tuần sau
-  assert.equal(deadlineOf('monthly', '2026-11'), '2026-12-01T17:00:00.000Z'); // trước ngày 02/12
-  assert.equal(deadlineOf('stocktake', '2026-12'), '2027-01-01T17:00:00.000Z');
+  assert.equal(deadlineOf('monthly', '2026-11'), '2026-12-02T03:00:00.000Z'); // trước 10h00 ngày 02/12
+  assert.equal(deadlineOf('stocktake', '2026-12'), '2027-01-02T03:00:00.000Z');
+  // Tháng / kiểm tồn: 09h59 ngày 02 vẫn đúng hạn, 10h01 là trễ.
+  for (const kind of ['monthly', 'stocktake'] as const) {
+    assert.equal(slotState(kind, '2026-11', '2026-12-02T02:59:00Z', '2026-12-03T00:00:00Z').state, 'on_time');
+    assert.deepEqual(slotState(kind, '2026-11', '2026-12-02T03:01:00Z', '2026-12-03T00:00:00Z'), { state: 'late', lateDays: 1 });
+    assert.equal(slotState(kind, '2026-11', null, '2026-12-02T02:00:00Z').state, 'not_due', 'trước 10h ngày 02 chưa tính thiếu');
+  }
   assert.equal(mondayOf('2026-11-08'), '2026-11-02'); assert.equal(mondayOf('2026-11-02'), '2026-11-02');
   assert.ok(isPeriod('weekly', '2026-11-02')); assert.ok(!isPeriod('weekly', '2026-11-03')); assert.ok(!isPeriod('daily', '2026-02-30')); assert.ok(isPeriod('monthly', '2026-11'));
 });

@@ -123,13 +123,18 @@ test('kiểm tồn: đúng kho + kỳ, phiếu chờ duyệt vẫn nộp đượ
   const post = (inputs: Record<string, unknown>) => f.call('/store/reports', f.emp, 'POST', { registerId: f.registerId, kind: 'stocktake', period: prev, clientKey: crypto.randomUUID(), inputs });
   const missing = await post({ counted: true });
   assert.equal(missing.status, 400); assert.match(missing.data.error, /00123/);
-  ok(await post({ counted: true, skuExplanations: { '00123': 'Bể 3 cái khi xếp kệ, đã báo' }, scopeNote: 'C3 để kho phụ, kiểm tuần sau' }), 201);
-  const rep = await f.draft('stocktake', prev);
-  assert.equal(rep.report.data.facts.costHidden, true, 'bản chụp trả về CHT cũng ẩn giá vốn');
-  assert.equal((await f.draft('stocktake', prev, f.mgr)).report.data.facts.shortage.value, 180_000);
-  // Sản phẩm không có giá: ghi nhận thiếu giá, không tính giá trị.
+  const explained = { counted: true, skuExplanations: { '00123': 'Bể 3 cái khi xếp kệ, đã báo' } };
+  const partial = await post(explained);
+  assert.equal(partial.status, 400, 'chưa kiểm đủ mã đang có tồn → không nộp chính thức được');
+  assert.match(partial.data.error, /kiểm đủ mọi mã đang có tồn/); assert.match(partial.data.error, /còn 1 mã chưa kiểm \(C3\)/);
+  // Kiểm nốt C3 (phiếu sau, cộng vào phạm vi). Sản phẩm không có giá: ghi nhận thiếu giá, không tính giá trị.
   await f.db.insert(inventoryAdjustments).values(adj('a3', 'pos-wh', [{ sku: 'C3', source: 'stocktake', expectedQty: 2, countedQty: 1, qty: -1 }]));
   const later = await f.draft('stocktake', prev, f.mgr);
   assert.deepEqual(later.facts.missingCost, ['C3']); assert.equal(later.facts.scope.notCounted, 0);
+  ok(await post(explained), 201);
+  const rep = await f.draft('stocktake', prev);
+  assert.equal(rep.report.data.facts.costHidden, true, 'bản chụp trả về CHT cũng ẩn giá vốn');
+  assert.equal(rep.report.data.facts.scope.notCounted, 0, 'bản chụp lưu phạm vi đã kiểm đủ');
+  assert.equal((await f.draft('stocktake', prev, f.mgr)).report.data.facts.shortage.value, 180_000);
   assert.ok(t);
 });

@@ -142,7 +142,7 @@ export function initStoreReports({ api, root, toast, esc, go, money, confirmBox,
         <p class="muted small">Ngày cần báo cáo = ngày cửa hàng mở ca POS. Chỉ báo cáo <b>nộp chính thức</b> mới được tính; nháp chưa tính. Sai số liệu sổ quỹ (người duyệt đánh dấu) tính 2 lần. Có lý do khách quan được duyệt "Miễn" thì không tính.</p></div>
       <div class="card"><h2 class="card-title">Báo cáo ngày (hạn 22h00)</h2>${table(data.dailyDays.slice().reverse().map(d => row('daily', d, keys.get('daily:' + d))), 'Tháng này cửa hàng chưa mở ca nào.')}</div>
       <div class="card"><h2 class="card-title">Báo cáo tuần (hạn 10h00 thứ Hai tuần sau)</h2>${table(data.weeks.slice().reverse().map(w => row('weekly', w, keys.get('weekly:' + w))), 'Chưa có tuần cần báo cáo trong tháng.')}</div>
-      <div class="card"><h2 class="card-title">Báo cáo tháng & kiểm tồn kho (hạn trước ngày 02 tháng sau)</h2>${table(['monthly', 'stocktake'].map(k => row(k, data.month, keys.get(k + ':' + data.month)).replace(/<td>Tháng [^<]*<\/td>/, `<td>${esc(label(k))}</td>`)), '')}</div>`;
+      <div class="card"><h2 class="card-title">Báo cáo tháng & kiểm tồn kho (hạn trước 10h00 ngày 02 tháng sau)</h2>${table(['monthly', 'stocktake'].map(k => row(k, data.month, keys.get(k + ':' + data.month)).replace(/<td>Tháng [^<]*<\/td>/, `<td>${esc(label(k))}</td>`)), '')}</div>`;
     labelCells(root);
     root.querySelector('#store-pick')?.addEventListener('change', e => go(`#/store-reports?registerId=${encodeURIComponent(e.target.value)}&month=${current.month}`));
     root.querySelector('#store-month')?.addEventListener('change', e => { if (e.target.value) go(`#/store-reports?registerId=${encodeURIComponent(current.registerId)}&month=${e.target.value}`); });
@@ -244,7 +244,7 @@ export function initStoreReports({ api, root, toast, esc, go, money, confirmBox,
     return `<h3>Phiếu kiểm kê của kho cửa hàng trong kỳ</h3>${factTable(['Phiếu', 'Ngày', 'Trạng thái', '>Mã đếm', '>Mã lệch'], (f.counts || []).map(c => `<tr><td>${esc(c.refNo)}</td><td>${esc(c.createdAt.slice(0, 10))}</td><td>${esc(COUNT_STATUS[c.status] || c.status)}${c.noGap ? '<small>Không chênh lệch</small>' : ''}</td><td class="right num">${c.countedSkus}</td><td class="right num">${c.gapSkus}</td></tr>`))}
       ${f.pending ? `<p class="muted small">${f.pending} phiếu đang chờ Manager duyệt – vẫn nộp báo cáo được.</p>` : ''}
       ${f.noGap ? '<p class="ok-text small"><b>Kiểm kê không có chênh lệch.</b></p>' : ''}
-      <dl class="kv store-kv"><dt>Phạm vi đã kiểm</dt><dd class="num">${sc.countedSkus} / ${sc.stockedSkus} mã đang có tồn${sc.notCounted ? `<small class="warn-text">Chưa kiểm ${sc.notCounted} mã: ${esc(sc.notCountedSample.join(', '))}${sc.notCounted > sc.notCountedSample.length ? '…' : ''}</small>` : ''}</dd>
+      <dl class="kv store-kv"><dt>Phạm vi đã kiểm</dt><dd class="num">${sc.countedSkus} / ${sc.stockedSkus} mã đang có tồn${sc.notCounted ? `<small class="warn-text">Chưa kiểm ${sc.notCounted} mã: ${esc(sc.notCountedSample.join(', '))}${sc.notCounted > sc.notCountedSample.length ? '…' : ''}. Phải kiểm đủ mới nộp chính thức được.</small>` : '<small class="ok-text">Đã kiểm đủ</small>'}</dd>
         ${side('Thừa', f.surplus)}${side('Thiếu', f.shortage)}
         ${f.damaged?.length ? `<dt>Hàng hỏng / bể (khách trả)</dt><dd class="num">${f.damaged.map(d => `${esc(d.sku)} × ${d.qty}`).join(', ')}</dd>` : ''}</dl>
       ${f.missingCost?.length ? `<p class="warn-text small">${f.missingCost.length} mã lệch chưa có giá nhập – không tính giá trị.</p>` : ''}
