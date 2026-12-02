@@ -3,7 +3,7 @@ import {test} from 'node:test';
 import assert from 'node:assert/strict';
 import {depositQrControls} from '../../trial-ui/pos-deposit-qr.js';
 class E{children=[];listeners={};value='';checked=false;disabled=false;isConnected=true;open=false;textContent='';append(...n){this.children.push(...n)}setAttribute(){}prepend(n){this.children.unshift(n)}addEventListener(k,f){this.listeners[k]=f}async click(){if(!this.disabled)await this.listeners.click?.()} }
-function setupUi(t,{restore=null,lost=false,expired=false}={}){
+function setupUi(t,{restore=null,lost=false,expired=false,rejection=null}={}){
  let tick; t.mock.method(globalThis,'setInterval',f=>{tick=f;return 1});t.mock.method(globalThis,'clearInterval',()=>{});
  const old=globalThis.document;globalThis.document={createTextNode:s=>s};t.after(()=>globalThis.document=old);
  const input=new E();input.value='300';const method=new E(),confirmed=new E(),dialogs=[],calls=[];
@@ -13,7 +13,7 @@ function setupUi(t,{restore=null,lost=false,expired=false}={}){
  const el=(tag,cls='',text='')=>Object.assign(new E(),{tag,className:cls,textContent:text});
  const button=(text,cls,fn)=>{const e=el('button',cls,text);e.listeners.click=fn;return e};
  const modal=()=>{const m={body:new E(),dlg:new E(),show(){m.dlg.open=true},close(){m.dlg.open=false}};dialogs.push(m);return m};
- const api=async(path,verb='GET',body)=>{calls.push({path,verb,body});if(path==='/pos/qr'){if(lost&&first){first=false;throw Error('lost ack')}return {...d};}if(path.endsWith('/status')){if(fail)throw Error('offline');return result}if(path.endsWith('/renew')){assert.equal(body.confirmedUnpaid,true);d={...d,expiresAt:new Date(Date.now()+60000).toISOString()};return d}if(path.endsWith('/share-options'))return {options:[]};throw Error(path)};
+ const api=async(path,verb='GET',body)=>{calls.push({path,verb,body});if(path==='/pos/qr'){if(rejection&&first){first=false;throw rejection;}if(lost&&first){first=false;throw Error('lost ack')}return {...d};}if(path.endsWith('/status')){if(fail)throw Error('offline');return result}if(path.endsWith('/renew')){assert.equal(body.confirmedUnpaid,true);d={...d,expiresAt:new Date(Date.now()+60000).toISOString()};return d}if(path.endsWith('/share-options'))return {options:[]};throw Error(path)};
  const ui=depositQrControls({el,button,modal,api,money:String,input,method,confirmed,total:()=>1000,payload:()=>({shiftId:'s'}),owner:()=> 'u',changed:()=>{},restore});t.after(()=>ui.dispose());
  return {ui,input,confirmed,dialogs,calls,click:()=>ui.box.children[1].click(),tick:()=>tick(),setResult:r=>result=r,setFail:b=>fail=b};
 }
@@ -34,4 +34,18 @@ test('payment arriving before expiry verification completes blocks renewal',asyn
 
 test('reconciliation flag takes priority over paid and never confirms receipt or displays payment QR',async t=>{
  const f=setupUi(t,{expired:true});f.setResult({paid:true,consumed:false,requiresReconciliation:true});await f.click();assert.equal(f.confirmed.checked,false);assert.equal(f.dialogs.length,0);assert.equal(f.ui.box.children[1].disabled,true);assert.equal(f.calls.filter(c=>c.path.endsWith('/renew')).length,0);
+});
+
+test('definitive rejection shows reason and clears saved attempt; correction creates a fresh QR and opens it',async t=>{
+ const f=setupUi(t,{rejection:Object.assign(Error('Vui lòng chọn khách hàng'),{status:400,code:'POS_DEPOSIT_QR_NOT_CREATED'})});
+ await f.click();assert.equal(f.ui.snapshot(),null);assert.match(f.ui.box.children[2].textContent,/chọn khách hàng/);
+ assert.equal(f.ui.box.children[1].textContent,'Tạo / gửi mã thanh toán');
+ f.input.value='400';f.ui.refresh();await f.click();
+ const posts=f.calls.filter(c=>c.path==='/pos/qr');assert.notEqual(posts[0].body.key,posts[1].body.key);assert.equal(posts[1].body.depositAmount,400);
+ assert.equal(f.dialogs.at(-1).dlg.open,true);
+});
+test('unclassified rejection keeps the attempt/key and readable error, even after refresh',async t=>{
+ const f=setupUi(t,{rejection:Object.assign(Error('Không kiểm tra được quyền'),{status:403})});
+ await f.click();const saved=f.ui.snapshot();assert.ok(saved.creationAttempt);f.ui.refresh();assert.match(f.ui.box.children[2].textContent,/Không kiểm tra được quyền/);
+ await f.click();assert.equal(f.calls.filter(c=>c.path==='/pos/qr')[1].body.key,saved.creationAttempt.body.key);
 });
