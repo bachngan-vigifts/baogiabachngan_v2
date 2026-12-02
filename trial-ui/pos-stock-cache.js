@@ -1,4 +1,9 @@
 import {hydrateSnapshot,searchProducts} from './product-search.js';
+/** Stable partition: preserve search relevance inside each availability group. */
+export function stockFirst(items,lookup=p=>p){
+ const ready=p=>{const s=lookup(p);return !!s&&!s.loading&&s.stockStatus!=='unopened'&&Number.isFinite(s.available)&&s.available>0;};
+ return [...items].sort((a,b)=>Number(ready(b))-Number(ready(a)));
+}
 /** Session-only stock preload. Never a checkout authority and never written to browser storage. */
 export function createPosStockCache({now=()=>Date.now(),ttl=15000}={}){
  let owner='',snapshots=new Map();
