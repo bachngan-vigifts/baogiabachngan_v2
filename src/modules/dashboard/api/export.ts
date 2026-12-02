@@ -7,7 +7,7 @@ import type {StaffEnv,SessionState} from '../../staff/api/auth-routes.ts';
 import {employees} from '../../staff/schema.ts';
 import {salesOrders as orders,salesContracts,salesOrderLines} from '../../sales/schema.ts';
 import {posRegisters,posShifts} from '../../sales/pos-schema.ts';
-import {warehouses} from '../../catalog/schema.ts';
+import {orderWarehouseName} from '../../sales/api/order-read-fields.ts';
 import {vietnamDate} from '../../sales/domain/sales.ts';
 import {dashboardFilters} from '../domain/filters.ts';
 /** Fresh, scoped document report; matches /dashboard/revenue inclusion/date/owner rules.
@@ -33,8 +33,8 @@ export function registerDashboardExport(router:Router<StaffEnv>){
    const summary={staff,branch,time,count:staff.reduce((n,r)=>n+r.count,0),total:staff.reduce((n,r)=>n+r.total,0)};
    const documents=await db.select({id:orders.id,orderNo:orders.orderNo,date:orders.orderDate,ownerId:orders.ownerId,ownerName:employees.name,customer:orders.customerName,status:orders.status,channel:orders.channel,subtotal:orders.subtotal,total:orders.total,
     contractNo:sql<string|null>`(select k.contract_no from sales_contracts k where k.order_id=${orders.id} order by k.created_at desc,k.id desc limit 1)`,
-    branchId:sql<string>`coalesce(${posRegisters.id},'crm')`,branchName:sql<string>`coalesce(${posRegisters.name},'VIGIFTS / CRM')`,warehouseName:warehouses.name})
-    .from(orders).innerJoin(employees,eq(employees.id,orders.ownerId)).leftJoin(posShifts,eq(posShifts.id,orders.shiftId)).leftJoin(posRegisters,eq(posRegisters.id,posShifts.registerId)).leftJoin(warehouses,eq(warehouses.id,orders.warehouseId))
+    branchId:sql<string>`coalesce(${posRegisters.id},'crm')`,branchName:sql<string>`coalesce(${posRegisters.name},'VIGIFTS / CRM')`,warehouseName:orderWarehouseName()})
+    .from(orders).innerJoin(employees,eq(employees.id,orders.ownerId)).leftJoin(posShifts,eq(posShifts.id,orders.shiftId)).leftJoin(posRegisters,eq(posRegisters.id,posShifts.registerId))
     .where(detailWhere).orderBy(asc(orders.orderDate),asc(orders.id)).limit(20001);
    if(documents.length>20000)throw new AppError(413,'Báo cáo vượt 20.000 chứng từ. Thu hẹp thời gian hoặc chọn nhân viên; không xuất thiếu dữ liệu.');
    const lines=await db.select({id:salesOrderLines.id,orderId:salesOrderLines.orderId,sku:salesOrderLines.sku,name:salesOrderLines.name,unit:salesOrderLines.unit,qty:salesOrderLines.qty,deliveredQty:salesOrderLines.deliveredQty,amount:salesOrderLines.amount,taxRate:salesOrderLines.taxRate})

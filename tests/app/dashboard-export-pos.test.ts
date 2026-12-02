@@ -9,7 +9,10 @@ test('dashboard export derives POS branch from its register and keeps warehouse 
  await f.db.insert(salesOrders).values({id:'export-pos',orderNo:'POS-EXPORT',quoteType:'HRC',customerName:'Khách thử',ownerId:'mgr',createdBy:'mgr',orderDate:'2026-12-02',status:'delivered',subtotal:100,total:108,channel:'pos',shiftId:shift!.id,warehouseId:reg!.warehouseId,createdAt:stamp,updatedAt:stamp});
  await f.db.insert(salesOrderLines).values({id:'export-pos-line',orderId:'export-pos',lineNo:1,sku:'ABC',name:'Sản phẩm',qty:1,amount:100,taxRate:8});
  const r=await f.call('/dashboard/export?from=2026-12&to=2026-12',f.mgr);assert.equal(r.status,200,JSON.stringify(r.data));
- const o=r.data.documents.find((d:any)=>d.id==='export-pos');assert.equal(o.branchId,reg!.id);assert.equal(o.branchName,reg!.name);assert.ok(o.warehouseName);assert.equal(o.total,108);assert.equal(r.data.lines.find((l:any)=>l.orderId===o.id).amount,100);
+ const o=r.data.documents.find((d:any)=>d.id==='export-pos');assert.equal(o.branchId,reg!.id);assert.equal(o.branchName,reg!.name);assert.equal(o.warehouseName,(await f.client.query('select name from warehouses where id=$1',[reg!.warehouseId])).rows[0].name);assert.equal(o.total,108);assert.equal(r.data.lines.find((l:any)=>l.orderId===o.id).amount,100);
+ await f.db.update(salesOrders).set({warehouseId:null}).where(eq(salesOrders.id,'export-pos'));
+ const withoutWarehouse=await f.call('/dashboard/export?from=2026-12&to=2026-12',f.mgr);assert.equal(withoutWarehouse.status,200);
+ const unassigned=withoutWarehouse.data.documents.find((d:any)=>d.id==='export-pos');assert.equal(unassigned.warehouseName,null);assert.equal(unassigned.branchId,reg!.id);assert.equal(unassigned.total,108);
 });
 
 test('dashboard.all never bypasses a POS store boundary even for an order owned by the viewer',async()=>{
