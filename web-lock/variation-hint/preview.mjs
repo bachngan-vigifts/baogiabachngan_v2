@@ -12,7 +12,7 @@ try{for(const width of [1356,390]){
  await p.route('**/*',async route=>{
  const r=route.request(),u=new URL(r.url()),body=r.postData()||'';
  if(/admin-ajax|wc-ajax/.test(u.href))ajax.push({path:u.pathname,endpoint:u.searchParams.get('wc-ajax'),action:new URLSearchParams(body).get('action')||u.searchParams.get('action')});
- if(u.searchParams.has('add-to-cart')||u.searchParams.has('lnl_buy')||/wc-ajax=(?:lnl_add_to_cart|add_to_cart|checkout)/.test(u.href)||(!['GET','HEAD'].includes(r.method())&&!/get_variation|get_refreshed_fragments/.test(u.href+body))){writes++;return route.abort();}
+ if(u.searchParams.has('add-to-cart')||u.searchParams.has('lnl_buy')||/wc-ajax=(?:lnl_add_to_cart|add_to_cart|checkout)/.test(u.href)||(!['GET','HEAD'].includes(r.method())&&!/get_variation|get_refreshed_fragments/.test(u.href+body))){if(u.hostname==='locknlockonline.com'){writes++;console.log('BLOCKED_SITE_REQUEST',u.pathname,u.searchParams.get('wc-ajax'),new URLSearchParams(body).get('action'));}return route.abort();}
  if(r.resourceType()==='document'&&u.hostname==='locknlockonline.com'){const res=await route.fetch();return route.fulfill({response:res,body:(await res.text()).replace('</body>','<style>'+css+'</style><script>'+js+'</script></body>')});}return route.continue();
  });
  await p.goto('https://locknlockonline.com/san-pham/binh-giu-nhiet-locknlock-lhc4131/',{waitUntil:'domcontentloaded',timeout:90000});
