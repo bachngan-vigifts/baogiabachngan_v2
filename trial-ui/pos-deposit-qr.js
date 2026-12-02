@@ -28,14 +28,24 @@ export function depositQrControls({el,button,modal,api,money,input,method,confir
     m.dlg.className += ' pos-deposit-qr-modal';
     message.setAttribute('role','status');
     m.body.append(el('strong','pos-deposit-qr-amount',money(d.amount)),image,el('p','pos-deposit-qr-reference',d.content),message,target);
-    let options;try{options=await api('/pos/qr/'+d.id+'/share-options');for(const o of options.options)target.append(Object.assign(el('option','',o.name),{value:o.id}));if(options.chooseStore)target.prepend(Object.assign(el('option','','Chọn cửa hàng nhận QR'),{value:'',selected:true}));target.hidden=!options.chooseStore;}catch(e){message.textContent=e.message;}
-    if(disposed||!matches()||request!==d||state!=='waiting'||Date.parse(d.expiresAt)<=Date.now()){m.close();return;}
+    target.hidden=true;
     const send=button('Gửi QR sang điện thoại NVBH','btn primary',async()=>{
       send.disabled=true;try{if(!matches()||request!==d||!target.value||await check(d)!=='waiting')return;
         await api('/pos/qr/'+d.id+'/share','POST',{targetRegisterId:target.value,key:crypto.randomUUID()});message.textContent='Đã gửi QR tiền cọc tới điện thoại NVBH.';
       }catch(e){message.textContent=e.message;}finally{send.disabled=false;}
-    });send.disabled=!options?.options.length;
-    m.body.append(send);qrModal=m;m.show();
+    });send.disabled=true;
+    m.body.append(send);
+    if(qrModal?.dlg.open)qrModal.close();qrModal=m;m.show();
+    // Phone destinations are optional. Never keep a verified QR hidden while this lookup is slow.
+    void (async()=>{
+      try{
+        const options=await api('/pos/qr/'+d.id+'/share-options');
+        if(disposed||qrModal!==m||!m.dlg.open||!matches()||request!==d||state!=='waiting'||Date.parse(d.expiresAt)<=Date.now())return;
+        for(const o of options.options)target.append(Object.assign(el('option','',o.name),{value:o.id}));
+        if(options.chooseStore)target.prepend(Object.assign(el('option','','Chọn cửa hàng nhận QR'),{value:'',selected:true}));
+        target.hidden=!options.chooseStore;send.disabled=!options.options.length;
+      }catch(e){if(!disposed&&qrModal===m&&m.dlg.open)message.textContent='QR đã sẵn sàng. Chưa tải được nơi nhận QR trên điện thoại: '+e.message;}
+    })();
   }
   function verifyExpired(d){
     const m=modal('Kiểm tra tiền cọc trước khi dùng lại QR'),label=el('label','pos-note'),verified=el('input');verified.type='checkbox';
@@ -82,8 +92,9 @@ export function depositQrControls({el,button,modal,api,money,input,method,confir
     if(create.hidden&&qrModal?.dlg.open)qrModal.close();
     const current=identity();if(current!==lastIdentity){confirmed.checked=!!(matches()&&request.paid&&method.value==='transfer');lastIdentity=current;}
     create.disabled=creating||!valid()||!sameOwner()||!!(matches()&&request.paid)||state==='blocked';
-    create.textContent=matches()&&request.paid?'Đã nhận tiền cọc':request&&(state!=='waiting'||Date.parse(request.expiresAt)<=Date.now())?'Kiểm tra trạng thái QR':attempt&&!request?'Kiểm tra kết quả tạo QR':'Tạo / gửi mã thanh toán';
-    if(lastError&&!request)status.textContent=lastError+(attempt?' · Chưa rõ kết quả; kiểm tra lại cùng mã, không yêu cầu khách chuyển thêm.':'');
+    create.textContent=creating?'Đang kiểm tra / tạo QR…':matches()&&request.paid?'Đã nhận tiền cọc':request&&(state!=='waiting'||Date.parse(request.expiresAt)<=Date.now())?'Kiểm tra trạng thái QR':attempt&&!request?'Kiểm tra kết quả tạo QR':'Tạo / gửi mã thanh toán';
+    if(creating)status.textContent='Đang kiểm tra mã thanh toán với máy chủ…';
+    else if(lastError&&!request)status.textContent=lastError+(attempt?' · Chưa rõ kết quả; kiểm tra lại cùng mã, không yêu cầu khách chuyển thêm.':'');
     else if(request&&!matches())status.textContent=request.paid?'QR cũ đã nhận tiền. Khôi phục giỏ cũ hoặc đối soát; không thu lại.':'Giỏ hoặc tiền cọc đã đổi. Khôi phục giỏ cũ hoặc đối soát QR trước; không tạo khoản thu thứ hai.';
     else if(state==='blocked')status.textContent='QR đã được dùng hoặc cần đối soát. Không yêu cầu khách chuyển lại.';
     else if(request&&state==='paid')status.textContent='SePay đã xác nhận tiền cọc.';
