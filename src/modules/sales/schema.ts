@@ -55,6 +55,8 @@ export const salesOrders = pgTable('sales_orders', {
   orderDate: text('order_date').notNull(),
   expectedDeliveryDate: text('expected_delivery_date'),
   status: text('status', { enum: ORDER_STATUSES }).notNull().default('confirmed'),
+  /** Thời điểm đơn / HĐKT được duyệt (ISO). NULL = duyệt trước khi có cột (20261201090000). */
+  approvedAt: text('approved_at'),
   /** Đơn / HĐKT nháp: null = nhân viên chưa bấm "Gửi duyệt" (Nháp); có giá trị = đã gửi Manager duyệt (Chờ duyệt). */
   submittedAt: text('submitted_at'),
   /** Operational checklist captured atomically when staff submit a draft for approval; no internal costs. */

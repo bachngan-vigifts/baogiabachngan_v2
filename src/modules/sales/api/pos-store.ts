@@ -546,6 +546,8 @@ export async function checkout(env: StaffEnv, m: PosMember, b: Record<string, un
       createdBy: m.id,
       orderDate: date,
       status: flow || mode === 'cod' ? 'confirmed' : 'delivered',
+      // Đơn POS được duyệt ngay khi bán.
+      approvedAt: now,
       holdsStock: flow ? false : mode === 'cod',
       subtotal: c.subtotal,
       tax: c.tax,
