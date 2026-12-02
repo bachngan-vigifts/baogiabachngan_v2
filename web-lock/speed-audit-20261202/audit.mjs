@@ -19,7 +19,7 @@ try {
  await page.addInitScript(()=>{
  window.auditPerf={lcp:[],long:[],cls:0};
  new PerformanceObserver(l=>l.getEntries().forEach(e=>window.auditPerf.lcp.push({time:e.startTime,url:e.url,tag:e.element?.tagName,text:e.element?.textContent?.slice(0,100)}))).observe({type:'largest-contentful-paint',buffered:true});
- new PerformanceObserver(l=>l.getEntries().forEach(e=>window.auditPerf.long.push({time:e.startTime,duration:e.duration})))).observe({type:'longtask',buffered:true});
+ new PerformanceObserver(l=>l.getEntries().forEach(e=>window.auditPerf.long.push({time:e.startTime,duration:e.duration}))).observe({type:'longtask',buffered:true});
  new PerformanceObserver(l=>l.getEntries().forEach(e=>{if(!e.hadRecentInput)window.auditPerf.cls+=e.value})).observe({type:'layout-shift',buffered:true});
  });
  for(const pass of ['cold-browser','warm-browser']){
