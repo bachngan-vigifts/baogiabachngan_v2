@@ -9,7 +9,7 @@ import { createLatestRead } from './latest-read.js';
 import {setProductThumbnail,suspendProductThumbnail} from './product-images.js';
 import {createPosOrderBoardCache} from './pos-order-board-cache.js';
 import {createWebOrderReminder} from './web-order-reminder.js';
-import { createPosStockCache } from './pos-stock-cache.js';
+import { createPosStockCache, stockFirst } from './pos-stock-cache.js';
 import { posCatalogProductVisible } from './pos-catalog-brand.js';
 import { bindCustomerDuplicateCheck } from './customer-duplicate-check.js';
 import { posCustomerIssue, canListRetailCustomers } from './pos-customer.js';
@@ -1686,13 +1686,20 @@ export function initPos({ api, root, toast, user, confirmBox, go, onCloseShift, 
     }
     try {
       // Cache misses ask the server to resolve exact codes. Typed searches still rank locally.
-      if (!more) st.localSkus = !addScanned && !initialPage ? posSearch(q, policyId)?.filter(p=>posCatalogProductVisible(registerName,p)) : null;
+      if (!more) {
+        st.searchVersion=null;
+        st.localSkus = !addScanned && !initialPage ? posSearch(q, policyId)?.filter(p=>posCatalogProductVisible(registerName,p)) : null;
+        if(q){
+          if(stockCache.scope(registerId,policyId,stockOwner())?.catalogItems)st.localSkus=st.localSkus&&stockFirst(st.localSkus,p=>cachedLive(p.sku,registerId,policyId,p));
+          else st.localSkus=null;
+        }
+      }
       const local = st.localSkus?.length ? st.localSkus : null; // [{sku, name, price…}] theo thứ tự xếp hạng
       const base = `/pos/catalog?registerId=${encodeURIComponent(registerId)}&pricePolicyId=${encodeURIComponent(policyId)}`;
       st.query = q;
       // Danh mục tải sẵn: hiện ngay (tồn "đang tải" với mã chưa có trong bộ nhớ tạm), chỉ hỏi máy chủ phần còn thiếu.
       const bySkus = async (previews) => {
-        const snapshot=stockCache.scope(registerId,policyId,stockOwner());if(snapshot)previews=previews.filter(p=>snapshot.products.has(p.sku));
+        const snapshot=stockCache.scope(registerId,policyId,stockOwner());if(snapshot&&!q)previews=previews.filter(p=>snapshot.products.has(p.sku));
         const page = previews.slice(offset, offset + limit), nextOffset = offset + limit < previews.length ? offset + limit : null;
         const show = () => page.map(x => cachedLive(x.sku,registerId,policyId,x) || { ...x, onHand: 0, reserved: 0, available: 0, loading: true });
         const missing = page.filter(x => !cachedLive(x.sku,registerId,policyId,x)).map(x => x.sku);
@@ -1709,10 +1716,13 @@ export function initPos({ api, root, toast, user, confirmBox, go, onCloseShift, 
         return { products: show(), nextOffset };
       };
       const byQuery = async () => {
-        const fresh = await api(`${base}&q=${encodeURIComponent(q)}&offset=${offset}&limit=${limit}${scanned ? '&scan=1' : ''}`);
+        const fresh = await api(`${base}&q=${encodeURIComponent(q)}&offset=${offset}&limit=${limit}${scanned ? '&scan=1' : ''}${more&&st.searchVersion?'&searchVersion='+encodeURIComponent(st.searchVersion):''}`);
         if (st.register?.id === registerId && st.policy === policyId && st.cart === scanCart && st.shift?.id === scanShift) cacheProducts(fresh.products, registerId, policyId);
         return fresh;
       };
+      // Until stock preload is ready, show allowed metadata as pending, then let
+      // the server rank all matches (not just the first local page).
+      if(!local&&q&&!more){st.products=(posSearch(q,policyId)||[]).filter(p=>posCatalogProductVisible(registerName,p)).slice(0,limit).map(p=>({...p,loading:true}));renderProducts();}
       let d = local ? await bySkus(local) : null;
       if (!d) { if (local) st.localSkus = null; d = await byQuery(); } // trang tiếp theo cũng tìm theo từ khoá
       // Enter / quét mã: chỉ tự thêm vào giỏ khi máy chủ báo khớp CHÍNH XÁC mã vạch / SKU. Chữ thường (tìm theo tên): chỉ hiện danh sách
@@ -1733,6 +1743,8 @@ export function initPos({ api, root, toast, user, confirmBox, go, onCloseShift, 
       }
       if (scanned) restoreScan();
       if (seq !== searchSeq) return;
+      if(d.searchRestart){toast('Tồn kho đã đổi, kết quả tìm kiếm được làm mới từ trang đầu.');return search(false,false,true);}
+      if(!more)st.searchVersion=d.searchVersion||null;
       st.offset = d.nextOffset;
       st.products = append ? [...catalogBefore, ...d.products] : d.products;
       if (!q && !more && !addScanned) readyCatalog = { registerId, policyId, products: d.products, nextOffset: d.nextOffset, localSkus: st.localSkus };
@@ -1783,7 +1795,8 @@ export function initPos({ api, root, toast, user, confirmBox, go, onCloseShift, 
     run(() => search(false, true));
   }
   function filteredCatalogProducts() {
-    return st.products.filter(p => st.productFilter === 'all' || !p.loading && Number.isFinite(p.available) && p.stockStatus!=='unopened' && (st.productFilter === 'available' && p.available > 0 || st.productFilter === 'low' && p.available > 0 && p.available < 5 || st.productFilter === 'out' && p.available <= 0));
+    const items=st.products.filter(p => st.productFilter === 'all' || !p.loading && Number.isFinite(p.available) && p.stockStatus!=='unopened' && (st.productFilter === 'available' && p.available > 0 || st.productFilter === 'low' && p.available > 0 && p.available < 5 || st.productFilter === 'out' && p.available <= 0));
+    return items; // Keep page membership stable; refresh quantities without reordering IDs.
   }
   function updateCatalogPager() {
     if(!nodes.catalogPageLabel)return;

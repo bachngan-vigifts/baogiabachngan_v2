@@ -29,7 +29,8 @@ function printed(data: unknown) {
   assert.ok(row, 'render the real K80 product row');
   const total = sheet.children.find(n => n.children[0]?.textContent === 'TỔNG THANH TOÁN');
   assert.ok(total, 'render the real K80 grand total');
-  return { unit: row.children[0]!.textContent, amount: row.children[2]!.textContent, total: total.children[1]!.textContent };
+  // K80 (#921) prints unit price and "×qty unit" in separate columns; join them to compare the whole line.
+  return { unit: row.children[0]!.textContent + row.children[1]!.textContent, amount: row.children[2]!.textContent, total: total.children[1]!.textContent };
 }
 async function prepare(f: Fixture) {
   await f.db.update(products).set({ name: NAME, brand: 'LocknLock', unit: 'cái' }).where(eq(products.sku, SKU));

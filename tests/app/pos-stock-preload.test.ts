@@ -95,3 +95,37 @@ test('danh mục gọn (metadata=2): cùng nội dung với dạng đối tượ
  // Lệch số dòng: không dùng danh mục gọn (giữ danh mục đã có).
  const c=createPosStockCache();assert.equal(c.adopt({...compact,catalogRows:compact.catalogRows.slice(1)},'u'),true);assert.equal(c.search('chen',f.registerId,'retail-vat','u'),null);
 });
+
+test('POS search ranks available selling stock before pagination, including reservations and exact scan safety',async()=>{
+ const f=await setup(),at=new Date().toISOString();
+ const skus=['LHC32-A','LHC32-B','LHC32-C'];
+ await f.db.insert(products).values(skus.map(sku=>({sku,name:sku,brand:'LocknLock',updatedAt:at})));
+ await f.db.insert(productPrices).values(skus.map(sku=>({sku,policyId:'retail-vat',price:1000})));
+ await postMoves(f.db as never,'mgr',skus.map((sku,i)=>({sku,warehouseId:'pos-wh',qty:i===0?1:5,kind:'opening' as const,refType:'opening',refId:'rank-'+sku})));
+ await f.db.insert(salesOrders).values({id:'rank-hold',orderNo:'RANK-HOLD',quoteType:'HRC',customerName:'Test',ownerId:'emp',createdBy:'emp',orderDate:'2026-11-01',warehouseId:'pos-wh',channel:'pos',status:'confirmed',holdsStock:true,total:1,createdAt:at,updatedAt:at});
+ await f.db.insert(salesOrderLines).values({id:'rank-line',orderId:'rank-hold',sku:skus[0],name:'Held',qty:1,unitPrice:1,amount:1,lineNo:1});
+ const url='/pos/catalog?registerId='+f.registerId+'&q=lhc32&limit=1';
+ const first=await f.call(url,f.emp);assert.equal(first.status,200,JSON.stringify(first.data));assert.equal(first.data.products[0].sku,'LHC32-B');assert.equal(first.data.products[0].available,5);
+ assert.equal((await f.call(url+'&offset=1',f.emp)).data.products[0].sku,'LHC32-C');
+ assert.equal((await f.call(url+'&offset=2',f.emp)).data.products[0].sku,'LHC32-A');
+ const exact=await f.call('/pos/catalog?registerId='+f.registerId+'&q=LHC32-A&scan=1',f.emp);assert.equal(exact.data.exactSku,'LHC32-A');assert.equal(exact.data.products[0].available,0);
+ await postMoves(f.db as never,'mgr',[{sku:'LHC32-C',warehouseId:'pos-wh',qty:-5,kind:'adjust',refType:'adjustment',refId:'rank-change'}]);
+ const moved=await f.call(url+'&offset=1&searchVersion='+encodeURIComponent(first.data.searchVersion),f.emp);
+ assert.equal(moved.data.searchRestart,true,'changed ordering must restart instead of skipping a product');
+ await f.db.delete(stockMoves).where(eq(stockMoves.warehouseId,'pos-wh'));
+ const unopened=await f.call(url,f.emp);assert.equal(unopened.data.products[0].sku,'LHC32-A','positive stock B is not promoted in an unopened warehouse');
+ assert.equal(unopened.data.products[0].stockStatus,'unopened');
+
+});
+
+test('stock-first ranking follows background reservations and does not promote unknown or unopened stock',async()=>{
+ const {stockFirst}=await import(new URL('../../trial-ui/pos-stock-cache.js',import.meta.url).href);
+ const c=createPosStockCache(),items=[{sku:'LHC32-A',name:'A'},{sku:'LHC32-B',name:'B'}];
+ c.adopt({version:1,base:'base',registerId:'r',warehouseId:'w',pricePolicyId:'p',warehouseReady:true,asOf:'2026-12-02T00:00:00Z',catalog:items,rows:[['LHC32-A',1,5,5,[]],['LHC32-B',1,2,0,[]]]},'u');
+ const ranked=()=>stockFirst(items,(p:any)=>c.get(p.sku,'r','p','u')).map((p:any)=>p.sku);
+ assert.deepEqual(ranked(),['LHC32-B','LHC32-A']);
+ c.merge({version:1,delta:true,base:'base',registerId:'r',warehouseId:'w',pricePolicyId:'p',warehouseReady:true,asOf:'2026-12-02T00:01:00Z',rows:[],held:[['LHC32-B',2]]},'u');
+ assert.deepEqual(ranked(),['LHC32-A','LHC32-B']);
+ const unknown=[{sku:'unknown',available:NaN},{sku:'unopened',available:20,stockStatus:'unopened'},{sku:'loading',available:20,loading:true},{sku:'ready',available:1}];
+ assert.deepEqual(stockFirst(unknown).map((p:any)=>p.sku),['ready','unknown','unopened','loading']);
+});
