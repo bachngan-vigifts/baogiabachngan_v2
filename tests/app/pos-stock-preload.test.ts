@@ -129,3 +129,33 @@ test('stock-first ranking follows background reservations and does not promote u
  const unknown=[{sku:'unknown',available:NaN},{sku:'unopened',available:20,stockStatus:'unopened'},{sku:'loading',available:20,loading:true},{sku:'ready',available:1}];
  assert.deepEqual(stockFirst(unknown).map((p:any)=>p.sku),['ready','unknown','unopened','loading']);
 });
+
+test('POS pagination fingerprint ignores unrelated SKU stock and holds, but detects matching availability groups',async()=>{
+ const f=await setup(),at=new Date().toISOString();
+ const skus=Array.from({length:65},(_,i)=>'LHC32-'+String(i).padStart(3,'0'));
+ await f.db.insert(products).values(skus.map(sku=>({sku,name:sku,brand:'LocknLock',updatedAt:at})));
+ await f.db.insert(productPrices).values(skus.map(sku=>({sku,policyId:'retail-vat',price:1000})));
+ await postMoves(f.db as never,'mgr',skus.map(sku=>({sku,warehouseId:'pos-wh',qty:5,kind:'opening' as const,refType:'opening',refId:'scope-'+sku})));
+ const url='/pos/catalog?registerId='+f.registerId+'&q=lhc32&limit=60';
+ const first=await f.call(url,f.emp);assert.equal(first.status,200);assert.equal(first.data.products.length,60);
+ const exhausted=await f.call(url+'&offset=120&searchVersion='+encodeURIComponent(first.data.searchVersion),f.emp);assert.equal(exhausted.data.searchRestart,undefined);assert.deepEqual(exhausted.data.products,[]);
+ const next=()=>f.call(url+'&offset=60&searchVersion='+encodeURIComponent(first.data.searchVersion),f.emp);
+ await postMoves(f.db as never,'mgr',[{sku:'00123',warehouseId:'pos-wh',qty:1,kind:'adjust',refType:'adjustment',refId:'outside-query'}]);
+ let page=await next();assert.equal(page.data.searchRestart,undefined,'unrelated stock must not restart search');assert.equal(page.data.products.length,5);
+ await f.db.insert(salesOrders).values({id:'outside-hold',orderNo:'OUTSIDE-HOLD',quoteType:'HRC',customerName:'Test',ownerId:'emp',createdBy:'emp',orderDate:'2026-11-01',warehouseId:'pos-wh',channel:'pos',status:'confirmed',holdsStock:true,total:1,createdAt:at,updatedAt:at});
+ await f.db.insert(salesOrderLines).values({id:'outside-line',orderId:'outside-hold',sku:'00123',name:'Other',qty:2,unitPrice:1,amount:2,lineNo:1});
+ page=await next();assert.equal(page.data.searchRestart,undefined,'unrelated hold must not restart search');
+ await postMoves(f.db as never,'mgr',[{sku:skus[0]!,warehouseId:'pos-wh',qty:-1,kind:'adjust',refType:'adjustment',refId:'same-group'}]);
+ page=await next();assert.equal(page.data.searchRestart,undefined,'positive-to-positive stock keeps the ranking group');
+ assert.equal(new Set([...first.data.products,...page.data.products].map((p:any)=>p.sku)).size,65);
+ await postMoves(f.db as never,'mgr',[{sku:skus[0]!,warehouseId:'pos-wh',qty:-4,kind:'adjust',refType:'adjustment',refId:'cross-group'}]);
+ assert.equal((await next()).data.searchRestart,true,'matching product crossing availability group restarts safely');
+ const soldOut=await f.call(url,f.emp);
+ await postMoves(f.db as never,'mgr',[{sku:skus[0]!,warehouseId:'pos-wh',qty:1,kind:'adjust',refType:'adjustment',refId:'back-in-group'}]);
+ const restored=await f.call(url+'&offset=60&searchVersion='+encodeURIComponent(soldOut.data.searchVersion),f.emp);
+ assert.equal(restored.data.searchRestart,true,'out-to-available also restarts');
+ assert.equal((await next()).data.searchRestart,undefined,'same ID ordering and groups restore the original fingerprint');
+ await f.db.insert(salesOrderLines).values({id:'matching-line',orderId:'outside-hold',sku:skus[0]!,name:'Matching',qty:1,unitPrice:1,amount:1,lineNo:2});
+ assert.equal((await next()).data.searchRestart,true,'matching reservation that exhausts stock changes the group');
+
+});
