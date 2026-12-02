@@ -501,6 +501,7 @@ export async function checkout(env: StaffEnv, m: PosMember, b: Record<string, un
     const snapshot = {
       register: c.register,
       customer: c.customer?.name ?? 'Khách lẻ',
+      customerPhone: c.customer?.phone ?? '',
       note: c.note,
       lines: c.lines,
       ...(c.promotion?{promotion:c.promotion}:{}),
