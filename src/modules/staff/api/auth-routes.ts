@@ -24,6 +24,8 @@ export interface StaffEnv {
   db: AnyDb;
   /** Server-only rollout switch; requires edge_sync_jobs and the durable tick schedule. */
   durableSyncJobs?: boolean;
+  /** Bước đồng bộ tối đa mỗi lượt gọi tick và ngân sách thời gian (ms). Mặc định 1 bước. */
+  syncTickBatch?: { maxSteps?: number; budgetMs?: number };
   /** Kết nối API chấm công ADMS: cấu hình server, không gửi URL/token ra trình duyệt. */
   adms?: import('../../hr/domain/adms.ts').AdmsConfig;
   /** Giây Unix hiện tại; mặc định đồng hồ hệ thống (test truyền đồng hồ giả). */
