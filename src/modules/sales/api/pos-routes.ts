@@ -873,20 +873,16 @@ export function registerPosRoutes(router: Router<StaffEnv>) {
       const stockRanked=!!q&&!skuList.length&&c.url.searchParams.get('scan')!=='1';
       const searchOpened=stockRanked?await ledgerWarehouses(c.env.db):null;
       const searchReserved=stockRanked?await reservedBySku(c.env.db,undefined,r.warehouseId):null;
-      // Changing stock while paging invalidates the ordering instead of silently
-      // skipping/repeating products. No server session or persistent snapshot.
-      let searchVersion:string|undefined;
-      if(stockRanked){
-        const signature=JSON.stringify([searchOpened?.includes(r.warehouseId),[...searchReserved!].sort(([a],[b])=>a.localeCompare(b))]);
-        const [stamp]=await c.env.db.select({value:sql<string>`md5(${signature} || coalesce(string_agg(${stockBalances.sku} || ':' || ${stockBalances.qty}::text, ',' order by ${stockBalances.sku}),''))`}).from(stockBalances).where(eq(stockBalances.warehouseId,r.warehouseId));
-        searchVersion=stamp!.value;
-        const previous=c.url.searchParams.get('searchVersion');
-        if(offset>0&&previous&&previous!==searchVersion)return json({products:[],nextOffset:null,searchRestart:true});
-      }
-      const stockOrder=searchReserved&&searchOpened?.includes(r.warehouseId)?[sql`case when coalesce(${stockBalances.qty},0) > coalesce((${JSON.stringify(Object.fromEntries(searchReserved))}::jsonb ->> ${products.sku})::double precision,0) then 0 else 1 end`]:[];
+      const stockGroup=searchReserved&&searchOpened?.includes(r.warehouseId)?sql`case when coalesce(${stockBalances.qty},0) > coalesce((${JSON.stringify(Object.fromEntries(searchReserved))}::jsonb ->> ${products.sku})::double precision,0) then 0 else 1 end`:sql`0::integer`;
+      const searchOrder=[...(stockRanked?[stockGroup]:[]),...productOrder(skuList.length ? null : q)];
+      // Window over the eligible matches, before LIMIT/OFFSET: membership, order
+      // and availability group come from the same statement as the page itself.
+      // Numeric stock changes within a group and unrelated SKUs do not reset paging.
+      const versionSql=stockRanked?sql<string>`md5((array_agg(jsonb_build_array(${products.sku},${stockGroup})) over (order by ${sql.join(searchOrder,sql`, `)} rows between unbounded preceding and unbounded following))::text)`:sql<string>`null`;
 
-      const rows = await c.env.db
+      const rankedQuery = c.env.db
         .select({
+          searchVersion: versionSql,
           sku: products.sku,
           name: products.name,
           unit: products.unit,
@@ -919,9 +915,13 @@ export function registerPosRoutes(router: Router<StaffEnv>) {
               : undefined,
           ),
         )
-        .orderBy(...stockOrder,...productOrder(skuList.length ? null : q))
-        .limit(limit)
-        .offset(offset);
+        .orderBy(...searchOrder);
+      const rows=await rankedQuery.limit(limit).offset(offset);
+      // A normal exhausted page must not restart a search whose count is an
+      // exact multiple of the page size. Recover its fingerprint from page one.
+      const searchVersion=rows[0]?.searchVersion??(stockRanked&&offset>0?(await rankedQuery.limit(1).offset(0))[0]?.searchVersion:undefined);
+      const previous=c.url.searchParams.get('searchVersion');
+      if(stockRanked&&offset>0&&previous&&previous!==searchVersion)return json({products:[],nextOffset:null,searchRestart:true});
       if (skuList.length) rows.sort((a, b) => skuList.indexOf(a.sku) - skuList.indexOf(b.sku));
       const exactSku = q && !skuList.length ? rows.find(p=>p.sku===(barcodeHit?.sku||'')||p.sku.toLowerCase()===q.toLowerCase())?.sku ?? null : null;
       // Hàng đang giữ và tồn các kho khác chỉ phụ thuộc danh sách mã → đọc cùng lúc.
@@ -934,7 +934,7 @@ export function registerPosRoutes(router: Router<StaffEnv>) {
       ]);
       return json({
         searchVersion,
-        products: rows.map((p) => ({
+        products: rows.map(({searchVersion:_version,...p}) => ({
           ...p,
           onHand: p.onHand ?? 0,
           stockStatus:opened.includes(r.warehouseId)?'ready':'unopened',stockAsOf:readStartedAt,
