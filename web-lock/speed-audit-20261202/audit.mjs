@@ -11,7 +11,7 @@ try {
  product:document.querySelector('.product-small .name a')?.href||document.querySelector('.product-small a.woocommerce-LoopProduct-link')?.href
  }));
  console.log('DISCOVERY',JSON.stringify(links));await discovery.close();
- const pages=[['home','https://locknlockonline.com/'],['category',links.category],['product',links.product]].filter(p=>p[1]);
+ const pages=[['category','https://locknlockonline.com/danh-muc/binh-nuoc/binh-nuoc-mang-di/binh-giu-nhiet/'],['LHC4131','https://locknlockonline.com/san-pham/binh-giu-nhiet-locknlock-lhc4131/?attribute_pa_mau-sac=nga']];
  for(const [kind,url]of pages){
  for(const mobile of [false,true]){
  const context=await browser.newContext({viewport:{width:mobile?390:1440,height:1000},isMobile:mobile,hasTouch:mobile});
