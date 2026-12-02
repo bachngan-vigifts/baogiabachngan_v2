@@ -8,7 +8,7 @@ import { syncPosLockGhn } from '../../src/modules/sales/api/pos-ghn-sync.ts';
 
 const delivery = { address: '123 Test', receiverName: 'Khách', receiverPhone: '0901234567', plannedDate: '2026-10-22' };
 
-test('GHN Lock: lấy hàng trừ kho một lần; giao xong hoàn tất và ghi nhận COD một lần', async () => {
+test('GHN Lock: lấy hàng trừ kho một lần; giao xong hoàn tất nhưng chờ đối soát tiền GHN', async () => {
   const f = await setup(), shift = await f.open();
   const made = await f.call('/pos/checkout', f.emp, 'POST', f.cart(shift.id, {
     fulfillmentMode: 'cod', delivery, note: 'GHN-ABC1234', depositAmount: 0,
@@ -49,12 +49,9 @@ test('GHN Lock: lấy hàng trừ kho một lần; giao xong hoàn tất và ghi
   assert.equal((await f.db.select().from(salesOrders).where(eq(salesOrders.id, made.data.id)))[0]!.status, 'delivered');
   assert.equal((await f.db.select().from(stockBalances))[0]!.qty, 8, 'giao xong không trừ kho lại');
   const receipts = await f.db.select().from(customerPayments);
-  assert.equal(receipts.length, 1);
-  assert.equal(receipts[0]!.amount, 194400);
-  assert.equal(receipts[0]!.paymentSource, 'ghn_cod');
-  assert.equal(receipts[0]!.shiftId, null, 'tiền GHN không tự cộng vào két tiền mặt');
+  assert.equal(receipts.length, 0, 'giao thành công không chứng minh tiền đã về ngân hàng');
   assert.equal((await syncPosLockGhn(f.env)).checked, 0, 'đơn hoàn thành không bị poll lại');
-  assert.equal((await f.db.select().from(customerPayments)).length, 1, 'không ghi thu trùng');
+  assert.equal((await f.db.select().from(customerPayments)).length, 0, 'không tự ghi thu');
 });
 
 test('Webhook GHN cập nhật đúng vận đơn, xác thực token/shop và chống ghi kho/COD trùng', async () => {
@@ -76,7 +73,7 @@ test('Webhook GHN cập nhật đúng vận đơn, xác thực token/shop và ch
   const delivered = { ...payload, Status: 'delivered', Time: '2026-10-22T05:00:00Z' };
   await f.call('/integrations/ghn/pos-lock/webhook?token=' + 'w'.repeat(40), '', 'POST', delivered);
   await f.call('/integrations/ghn/pos-lock/webhook?token=' + 'w'.repeat(40), '', 'POST', delivered);
-  assert.equal((await f.db.select().from(customerPayments)).length, 1, 'GHN gửi delivered lặp không ghi COD lần hai');
+  assert.equal((await f.db.select().from(customerPayments)).length, 0, 'webhook delivered kể cả lặp không tự ghi thu COD');
 });
 
 test('Đồng bộ GHN ngay trong CRM: cần quyền bán hàng nhanh, báo rõ khi chưa có token, bấm liên tục không gọi GHN lại', async () => {
@@ -188,4 +185,16 @@ test('thu hồi COD chờ duyệt mà đơn kịp giao tới khách: không duy�
   const approve = await f.call('/pos/returns/' + req.data.id + '/approve', f.mgr, 'POST', {});
   assert.equal(approve.status, 409); assert.equal(approve.data.code, 'ORDER_DELIVERED');
   assert.notEqual((await f.db.select().from(salesOrders).where(eq(salesOrders.id, made.data.id)))[0]!.status, 'cancelled');
+});
+
+test('GHN callback preserves historical COD receipts unchanged',async()=>{
+ const f=await setup(),shift=await f.open();
+ const made=await f.call('/pos/checkout',f.emp,'POST',f.cart(shift.id,{fulfillmentMode:'cod',delivery,note:'GHN-LEGACY1',depositAmount:0}));
+ assert.equal(made.status,201);
+ const [ship]=await f.db.select().from(deliveries);assert.ok(ship);
+ await f.db.insert(customerPayments).values({id:'legacy',orderId:made.data.id,deliveryId:ship.id,customerId:f.customerId,amount:194400,method:'other',paymentSource:'ghn_cod',paidAt:'2026-10-22',createdBy:'emp',createdAt:'2026-10-22T00:00:00Z'});
+ const before=await f.db.select().from(customerPayments);
+ const {applyGhnStatus}=await import('../../src/modules/sales/api/pos-ghn-sync.ts');
+ await applyGhnStatus(f.env,ship.id,'delivered','2026-10-22T01:00:00Z');
+ assert.deepEqual(await f.db.select().from(customerPayments),before);
 });

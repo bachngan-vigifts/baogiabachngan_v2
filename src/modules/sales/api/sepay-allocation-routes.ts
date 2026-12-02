@@ -22,6 +22,12 @@ import {vietnamDate} from '../domain/sales.ts';
 import {WEB_PAYMENT_BLOCKED_STATUSES} from '../domain/web-order-outcome.ts';
 import {assertSepayGhnLookup,readSepayGhnWaybill} from './sepay-ghn-lookup.ts';
 import {posGhnFeeHint} from '../domain/pos-ghn-fee-hint.ts';
+// Stored bank memo is a conservative sender signal, not proof by itself: require
+// explicit operator confirmation of the payout statement and its exact waybill.
+function ghnPayoutMemo(value:string){
+ const folded=value.normalize('NFD').replace(/[\u0300-\u036f]/g,'').toUpperCase();
+ return /^\s*CTCP[\s.]+DICH\s+VU\s+GIAO\s+HANG\s+NHANH(?=\s|[-–—:]|$)/.test(folded);
+}
 type Ctx=RouteContext<StaffEnv>;
 /** Latest GHN tracking code of a CRM/POS order: the only evidence that lets a SePay line offset a carrier fee. */
 const ghnCodeOf=(id:unknown)=>sql<string|null>`(select d.tracking_code from ${deliveries} d where d.order_id=${id} and upper(trim(d.carrier))='GHN' and trim(d.tracking_code)<>'' and d.status<>'cancelled' order by d.planned_date desc nulls last,d.id desc limit 1)`;
@@ -80,9 +86,9 @@ export function registerSepayAllocationRoutes(router:Router<StaffEnv>){
   assertSepayReconcileAccess(who(c));
   const b=await readJson(c.req,64000),key=String(b.clientKey||'');
   if(key.length<8||key.length>200||!Number.isSafeInteger(b.expectedRevision)||Number(b.expectedRevision)<0||!Array.isArray(b.lines)||!b.lines.length||b.lines.length>100)fail('Lô phân bổ không hợp lệ.',400);
-  const rows=await Promise.all(b.lines.map(async(x:any)=>{if(typeof x.targetId!=='string'||x.targetId.length>200||!Number.isSafeInteger(x.amount)||x.amount<=0||x.amount>1e12)fail('Dòng phân bổ không hợp lệ.',400);if(x.expectedAmount!==undefined&&(!Number.isSafeInteger(x.expectedAmount)||x.expectedAmount<=0||x.expectedAmount>1e12))fail('Số tiền đối chiếu không hợp lệ.',400);if(x.ghnFee!==undefined&&(!Number.isSafeInteger(x.ghnFee)||x.ghnFee<0||x.ghnFee>1e12))fail('Phí GHN không hợp lệ.',400);const ghnFee=Number(x.ghnFee??0),settled=Number(x.amount)+ghnFee;if(x.expectedAmount!==undefined&&x.expectedAmount!==settled&&x.differenceConfirmed!==true)fail('Cần xác nhận chênh lệch trước khi đối soát.',400);return {ghnFee,expectedAmount:Number(x.expectedAmount??settled),differenceConfirmed:x.differenceConfirmed===true,targetId:await canonical(c.env.db,x.targetId),amount:Number(x.amount),existingPaymentId:String(x.existingPaymentId||''),paymentReviewed:x.paymentReviewed===true};}));
+  const rows=await Promise.all(b.lines.map(async(x:any)=>{if(typeof x.targetId!=='string'||x.targetId.length>200||!Number.isSafeInteger(x.amount)||x.amount<=0||x.amount>1e12)fail('Dòng phân bổ không hợp lệ.',400);if(x.expectedAmount!==undefined&&(!Number.isSafeInteger(x.expectedAmount)||x.expectedAmount<=0||x.expectedAmount>1e12))fail('Số tiền đối chiếu không hợp lệ.',400);if(x.ghnFee!==undefined&&(!Number.isSafeInteger(x.ghnFee)||x.ghnFee<0||x.ghnFee>1e12))fail('Phí GHN không hợp lệ.',400);const ghnFee=Number(x.ghnFee??0),settled=Number(x.amount)+ghnFee;if(x.expectedAmount!==undefined&&x.expectedAmount!==settled&&x.differenceConfirmed!==true)fail('Cần xác nhận chênh lệch trước khi đối soát.',400);return {ghnCode:typeof x.ghnCode==='string'?x.ghnCode.trim().toUpperCase():'',ghnPayoutConfirmed:x.ghnPayoutConfirmed===true,ghnFee,expectedAmount:Number(x.expectedAmount??settled),differenceConfirmed:x.differenceConfirmed===true,targetId:await canonical(c.env.db,x.targetId),amount:Number(x.amount),existingPaymentId:String(x.existingPaymentId||''),paymentReviewed:x.paymentReviewed===true};}));
   rows.sort((a,b)=>a.targetId.localeCompare(b.targetId));if(new Set(rows.map(r=>r.targetId)).size!==rows.length)fail('Trùng đơn/HĐKT/hóa đơn trong lô.',400);
-  const hash=await sha256Hex(JSON.stringify({id:c.params.id,revision:b.expectedRevision,rows:rows.map(r=>({targetId:r.targetId,amount:r.amount,existingPaymentId:r.existingPaymentId,paymentReviewed:r.paymentReviewed,...(r.ghnFee?{ghnFee:r.ghnFee}:{}),...(r.expectedAmount!==r.amount+r.ghnFee?{expectedAmount:r.expectedAmount,differenceConfirmed:r.differenceConfirmed}:{})}))}));
+  const hash=await sha256Hex(JSON.stringify({id:c.params.id,revision:b.expectedRevision,rows:rows.map(r=>({targetId:r.targetId,amount:r.amount,...(r.ghnCode?{ghnCode:r.ghnCode,ghnPayoutConfirmed:r.ghnPayoutConfirmed}:{}),existingPaymentId:r.existingPaymentId,paymentReviewed:r.paymentReviewed,...(r.ghnFee?{ghnFee:r.ghnFee}:{}),...(r.expectedAmount!==r.amount+r.ghnFee?{expectedAmount:r.expectedAmount,differenceConfirmed:r.differenceConfirmed}:{})}))}));
   return json(await c.env.db.transaction(async tx=>{
    const e=await readEvent(c,tx,true);await cashLock(tx);
    for(const r of rows)await assertSepayReconcileTarget(tx,who(c),r.targetId);
@@ -140,19 +146,40 @@ export function registerSepayAllocationRoutes(router:Router<StaffEnv>){
       }
       }
      }else{
-      if(o!.channel!=='crm')fail(o!.fulfillmentMode==='cod'?'Đơn POS giao COD chưa có phiếu "GHN đã thu COD"; đồng bộ trạng thái GHN trước khi đối soát.':'Đơn POS chỉ gắn phiếu thu đã có; không tạo thu trùng.');
+      if(o!.channel!=='crm'){
+       if(o!.fulfillmentMode!=='cod'||!ghnPayoutMemo(e.content)||!r.ghnPayoutConfirmed||!r.ghnCode)
+        fail('Chưa đủ bằng chứng khoản GHN trả COD. Cần kiểm tra thủ công sao kê và bảng kê GHN; không ghi thu.');
+       const shipments=await tx.select().from(deliveries).where(and(eq(deliveries.status,'delivered'),sql`upper(trim(${deliveries.carrier}))='GHN'`,sql`upper(trim(${deliveries.trackingCode}))=${r.ghnCode}`));
+       if(shipments.length!==1||shipments[0]!.orderId!==orderId||shipments[0]!.codAmount!==r.expectedAmount||r.amount+r.ghnFee!==r.expectedAmount)
+        fail('Vận đơn hoặc số COD không khớp bảng kê GHN; cần kiểm tra thủ công.');
+       carrierCode=shipments[0]!.trackingCode;
+      }
       const d=(await netReceivables(tx,[orderId],vietnamDate().iso)).get(orderId);if(!d||r.expectedAmount>d.balance)fail('Số nhận vượt còn nợ của đơn.');
       paymentId=crypto.randomUUID();createdReceipt=true;
-      await tx.insert(payments).values({id:paymentId,orderId,customerId:o!.customerId,amount:r.amount,paidAt:sepayPaidDate(e.transactionAt),method:'transfer',paymentSource:'sepay_allocation',requestKey:'sepay-allocation:'+aid,reference:'SePay '+e.providerId,note:'Phân bổ giao dịch '+e.id,createdBy:who(c).id,createdAt:at});
+      await tx.insert(payments).values({id:paymentId,orderId,customerId:o!.customerId,amount:r.amount,paidAt:sepayPaidDate(e.transactionAt),method:'transfer',paymentSource:'sepay_allocation',requestKey:'sepay-allocation:'+aid,reference:carrierCode?'GHN '+carrierCode+' · SePay '+e.providerId:'SePay '+e.providerId,note:'Phân bổ giao dịch '+e.id,createdBy:who(c).id,createdAt:at});
       if(r.ghnFee){
        const [g]=await tx.select({code:ghnCodeOf(orderId)}).from(orders).where(eq(orders.id,orderId));if(!g?.code)fail('Đơn chưa có vận đơn GHN; không cấn trừ phí GHN.');
        // Customer paid the full COD to GHN; the withheld fee settles the rest of the debt, never as bank money.
        feePaymentId=crypto.randomUUID();
-       await tx.insert(payments).values({id:feePaymentId,orderId,customerId:o!.customerId,amount:r.ghnFee,paidAt:sepayPaidDate(e.transactionAt),method:'other',paymentSource:'ghn_fee_offset',requestKey:'sepay-ghn-fee:'+aid,reference:'GHN '+g!.code,note:'Phí GHN cấn trừ khi GHN trả COD · SePay '+e.providerId,createdBy:who(c).id,createdAt:at});
+       await tx.insert(payments).values({id:feePaymentId,orderId,customerId:o!.customerId,amount:r.ghnFee,paidAt:sepayPaidDate(e.transactionAt),method:'other',paymentSource:'ghn_fee_offset',requestKey:'sepay-ghn-fee:'+aid,reference:'GHN '+(carrierCode||g!.code),note:'Phí GHN cấn trừ khi GHN trả COD · SePay '+e.providerId,createdBy:who(c).id,createdAt:at});
       }
      }
     }
     if(!carrierCode&&r.ghnFee&&r.amount+r.ghnFee>r.expectedAmount)fail('Tiền ngân hàng nhận + phí GHN vượt số COD của đơn; kiểm tra lại phí GHN.',400);
+    if(carrierCode){
+     // cashLock serializes allocation/void writes. Match persisted waybill evidence,
+     // including legacy allocations whose COD receipt carries the reference.
+     const code=carrierCode.trim().toUpperCase();
+     const usedWaybill=await tx.select({id:allocations.id}).from(allocations)
+      .innerJoin(batches,eq(batches.id,allocations.batchId)).leftJoin(payments,eq(payments.id,allocations.paymentId))
+      .where(and(eq(allocations.orderId,orderId!),isNull(allocations.voidedAt),or(
+       sql`exists(select 1 from jsonb_array_elements(coalesce(nullif(${batches.result},'')::jsonb->'comparisons','[]'::jsonb)) item where item->>'allocationId'=${allocations.id} and upper(trim(item->>'ghnCode'))=${code})`,
+       and(eq(payments.paymentSource,'ghn_cod'),sql`upper(trim(${payments.reference}))=${code}`)
+      ))).limit(1);
+     const linkedLegacy=await tx.select({id:bank.id}).from(bank).innerJoin(payments,eq(payments.id,bank.paymentId))
+      .where(and(eq(payments.orderId,orderId!),eq(payments.paymentSource,'ghn_cod'),isNull(payments.voidedAt),sql`upper(trim(${payments.reference}))=${code}`)).limit(1);
+     if(usedWaybill.length||linkedLegacy.length)fail('Vận đơn GHN đã được đối soát trong giao dịch khác. Gỡ phân bổ hợp lệ trước khi đối soát lại.');
+    }
     comparisons.push({...(carrierCode?{settlementKind:'ghn_cod' as const,ghnCode:carrierCode}:{}),allocationId:aid,expectedAmount:r.expectedAmount,amount:r.amount,ghnFee:r.ghnFee,replacedPaymentId});
     await tx.insert(allocations).values({id:aid,batchId:id,targetKey:webOrderId?'web:'+webOrderId:'order:'+orderId,orderId,webOrderId,amount:r.amount,targetTotal:total,paymentId,createdReceipt,ghnFee:r.ghnFee,feePaymentId,createdAt:at});
    }
