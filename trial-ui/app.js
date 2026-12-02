@@ -1,3 +1,4 @@
+import {contractsQuery,bindContractExport} from './contract-list-export.js';
 import {openPriceImport} from './product-price-import.js';
 import { initSapoBrowserConnect } from './sapo-browser-connect.js';
 import {openSaleAdminHandoff} from './sale-admin-handoff.js';
@@ -3941,10 +3942,7 @@ async function loadContracts() {
   contractsPager ||= createPager($('#contracts-pager'), 'contracts', () => loadContracts(), 50);
   $('#contracts-list').innerHTML = skeleton(9);
   try {
-    const p = new URLSearchParams({ limit: String(contractsPager.limit), offset: String(contractsPager.offset), q: $('#contracts-search').value });
-    const status = $('#contracts-status-tabs .chip.active')?.dataset.status || '', inv = $('#contracts-filters .chip.active')?.dataset.invoice || '';
-    for (const [key, value] of [['status', status], ['invoice', inv], ['entity', $('#contracts-entity').value], ['owner', $('#contracts-owner').value],
-      ['dateBy', $('#contracts-date-by').value], ['from', $('#contracts-from').value], ['to', $('#contracts-to').value]]) if (value) p.set(key, value);
+    const p = contractsQuery(document,{limit:contractsPager.limit,offset:contractsPager.offset});
     const d = await api('/contracts?' + p);
     invoiceCount('contracts', d.invoicePending);
     if (req !== contractsReq) return;
@@ -4220,6 +4218,12 @@ $('#orders-export').addEventListener('click', async e => {
     }));
   } catch (ex) { toast(ex.message, 'err'); } finally { b.disabled = false; b.textContent=label; }
 });
+bindContractExport({button:$('#contracts-export'),api,downloadExcel,toast,labels:{
+ order:k=>ORDER_STATUS[k.orderStatus==='draft'&&!k.submittedAt?'unsubmitted':k.orderStatus]?.[0]||k.orderStatus,
+ contract:k=>CONTRACT_STATUS[k.status]?.[0]||k.status,
+ payment:k=>PAY_STATE[k.receivable?.payState]?.[0]||'',
+ invoice:k=>INVOICE_STATUS[k.invoiceStatus||'none']?.[0]||'',
+}});
 $('#contracts-search').addEventListener('input', debounce(() => { contractsPager?.reset(); loadContracts(); }));
 $('#deliveries-search').addEventListener('input', debounce(loadDeliveries, 350));
 $('#deliveries-retry').addEventListener('click', loadDeliveries);
