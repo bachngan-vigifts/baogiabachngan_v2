@@ -25,14 +25,16 @@ export function depositQrControls({el,button,modal,api,money,input,method,confir
     if(method.value!=='transfer'||!matches()||state!=='waiting'||Date.parse(d.expiresAt)<=Date.now())return;
     const m=modal('QR thanh toán tiền cọc'),image=el('img','pos-qr');image.src=d.url;image.alt='QR chuyển khoản tiền cọc';
     const message=el('p','pos-note','SePay sẽ tự xác nhận khi tiền vào đúng tài khoản, nội dung và số tiền.'),target=el('select');target.setAttribute('aria-label','Cửa hàng nhận QR tiền cọc');
-    m.body.append(el('h3','',money(d.amount)),image,el('p','',d.content),message,target);
+    m.dlg.className += ' pos-deposit-qr-modal';
+    message.setAttribute('role','status');
+    m.body.append(el('strong','pos-deposit-qr-amount',money(d.amount)),image,el('p','pos-deposit-qr-reference',d.content),message,target);
     target.hidden=true;
-    const send=button('Gửi QR sang điện thoại NVBH','btn secondary',async()=>{
+    const send=button('Gửi QR sang điện thoại NVBH','btn primary',async()=>{
       send.disabled=true;try{if(!matches()||request!==d||!target.value||await check(d)!=='waiting')return;
         await api('/pos/qr/'+d.id+'/share','POST',{targetRegisterId:target.value,key:crypto.randomUUID()});message.textContent='Đã gửi QR tiền cọc tới điện thoại NVBH.';
       }catch(e){message.textContent=e.message;}finally{send.disabled=false;}
     });send.disabled=true;
-    m.body.append(send,button('Đóng','btn secondary',()=>m.close()));
+    m.body.append(send);
     if(qrModal?.dlg.open)qrModal.close();qrModal=m;m.show();
     // Phone destinations are optional. Never keep a verified QR hidden while this lookup is slow.
     void (async()=>{
