@@ -174,11 +174,12 @@ async function lastCosts(db: AnyDb, skus: readonly string[]) {
     .orderBy(productMovements.sku, desc(productMovements.occurredAt))).map(r => [r.sku, Number(r.price)]));
 }
 /**
- * Kiểm tồn của tháng: phiếu kiểm kê (dòng nguồn "stocktake") của ĐÚNG kho cửa hàng, lập từ 00h ngày 01 tới hạn nộp (00h ngày 02 tháng sau, giờ VN).
+ * Kiểm tồn của tháng: phiếu kiểm kê (dòng nguồn "stocktake") của ĐÚNG kho cửa hàng, lập từ 00h ngày 01 tới hạn nộp (10h00 ngày 02 tháng sau, giờ VN).
+ * Phải kiểm đủ mọi mã đang có tồn của kho cửa hàng mới nộp chính thức được (scope.notCounted = 0).
  * Phiếu chờ duyệt vẫn tính (không bắt buộc đã duyệt). Phạm vi: mã đã đếm so với mã đang có tồn. Thừa / thiếu tách riêng; hàng hỏng từ phiếu trả.
  */
 async function stocktakeFacts(db: AnyDb, warehouseId: string, month: string, threshold: number | null) {
-  const from = vnStart(month + '-01'), to = vnStart(nextMonth(month) + '-02');
+  const from = vnStart(month + '-01'), to = deadlineOf('stocktake', month);
   const rows = await db.select({ id: inventoryAdjustments.id, refNo: inventoryAdjustments.refNo, status: inventoryAdjustments.status, createdAt: inventoryAdjustments.createdAt, lines: inventoryAdjustments.lines })
     .from(inventoryAdjustments).where(and(eq(inventoryAdjustments.warehouseId, warehouseId), gte(inventoryAdjustments.createdAt, from), lt(inventoryAdjustments.createdAt, to),
       sql`${inventoryAdjustments.lines}::jsonb @> '[{"source":"stocktake"}]'::jsonb`)).orderBy(asc(inventoryAdjustments.createdAt));
@@ -342,6 +343,9 @@ function officialProblems(kind: StoreReportKind, v: Inputs, facts: any) {
   if (kind === 'stocktake') {
     const st = v as { counted: boolean; skuExplanations: Record<string, string> };
     if (!st.counted) out.push('Xác nhận đã kiểm kê theo đúng quy trình.');
+    const sc = facts?.scope as { notCounted: number; notCountedSample: string[] } | undefined;
+    if (!sc) out.push('Chưa đọc được phạm vi kiểm kê – thử lại.');
+    else if (sc.notCounted > 0) out.push(`Phải kiểm đủ mọi mã đang có tồn tại cửa hàng: còn ${sc.notCounted} mã chưa kiểm (${sc.notCountedSample.slice(0, 10).join(', ')}${sc.notCounted > 10 ? '…' : ''}).`);
     const miss = (facts?.lines ?? []).filter((l: { mustExplain: boolean; sku: string }) => l.mustExplain && (st.skuExplanations[l.sku] ?? '').length < 3).map((l: { sku: string }) => l.sku);
     if (miss.length) out.push(`Giải trình riêng các mã lệch vượt ngưỡng: ${miss.slice(0, 10).join(', ')}${miss.length > 10 ? '…' : ''}.`);
   }

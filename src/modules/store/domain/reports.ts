@@ -4,8 +4,9 @@
  *  Báo cáo         Kỳ (period)                    Hạn nộp (giờ Việt Nam)            Tiền Trách nhiệm (ngạch 250.000)
  *  Ngày (daily)    YYYY-MM-DD (ngày có mở ca POS)  trước 22h00 cùng ngày             0 lần chưa đạt 250k · 1–2: 150k · 3–4: 50k · ≥5: 0
  *  Tuần (weekly)   YYYY-MM-DD = thứ Hai của tuần    trước 10h00 thứ Hai tuần sau      0: 250k · 1: 150k · 2: 50k · ≥3: 0
- *  Tháng (monthly) YYYY-MM                         trước ngày 02 tháng sau           đúng hạn 250k · trễ ≤ 2 ngày 100k · còn lại 0
- *  Kiểm tồn kho    YYYY-MM                         trước ngày 02 tháng sau           đúng hạn 250k · trễ ≤ 2 ngày 150k · còn lại / không báo chênh lệch 0
+ *  Tháng (monthly) YYYY-MM                         trước 10h00 ngày 02 tháng sau     đúng hạn 250k · trễ ≤ 2 ngày 100k · còn lại 0
+ *  Kiểm tồn kho    YYYY-MM                         trước 10h00 ngày 02 tháng sau     đúng hạn 250k · trễ ≤ 2 ngày 150k · còn lại / không báo chênh lệch 0
+ *                  Chỉ nộp chính thức được khi đã kiểm ĐỦ mọi mã đang có tồn tại kho cửa hàng.
  *
  *  "Chưa đạt" = nộp trễ, không nộp, hoặc bị Quản lý đánh dấu (sai số liệu sổ quỹ tính 2 lần; đề xuất đặt hàng sai tính 1 lần).
  *  Có lý do khách quan được Quản lý xác nhận ("miễn") → không tính chưa đạt. Mỗi ngạch xét độc lập, thấp nhất 0.
@@ -47,7 +48,7 @@ export const isPeriod = (kind: StoreReportKind, p: unknown): p is string =>
 export function deadlineOf(kind: StoreReportKind, period: string) {
   if (kind === 'daily') return vnAt(period, 22);
   if (kind === 'weekly') return vnAt(addDays(period, 7), 10);
-  return vnAt(nextMonth(period) + '-02', 0);
+  return vnAt(nextMonth(period) + '-02', 10);
 }
 /** Kỳ được phép nộp lúc `now`: không nộp trước khi kỳ bắt đầu (ngày / tuần / tháng chưa tới). */
 export function periodStarted(kind: StoreReportKind, period: string, nowIso: string) {
