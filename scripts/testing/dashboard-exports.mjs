@@ -16,7 +16,7 @@ try{for(const width of [1440,390]){
  await context.addInitScript(({user,token})=>{localStorage.setItem('bn-v2-session',token);localStorage.setItem('bn-v2-session-profile',JSON.stringify({session:token,user}));},{user,token:f.mgr.split('=')[1]});
  const page=await context.newPage(),errors=[];page.on('pageerror',e=>errors.push(e.message));await page.goto(origin+'/#/dashboard');
  try{await page.getByRole('button',{name:'Xuất báo cáo Toàn bộ',exact:true}).waitFor();}catch(e){await page.screenshot({path:out+'/failed-'+width+'.png'});console.log(await page.locator('body').innerText(),errors);throw e;}
- for(const label of width===1440?['Nhân viên','Chi nhánh','Thời gian','Sản phẩm','Toàn bộ']:['Toàn bộ']){
+ for(const label of width===1440?['Nhân viên','Chi nhánh / quầy POS','Thời gian','Sản phẩm','Toàn bộ']:['Toàn bộ']){
   const download=page.waitForEvent('download');await page.getByRole('button',{name:'Xuất báo cáo '+label,exact:true}).click();const file=await download;await file.saveAs(out+'/'+width+'-'+file.suggestedFilename());assert.equal(await file.failure(),null);
   const bytes=await readFile(await file.path());const book=await page.evaluate(bytes=>{const w=XLSX.read(new Uint8Array(bytes),{type:'array'});return {names:w.SheetNames,rows:XLSX.utils.sheet_to_json(w.Sheets['Chi tiết chứng từ'],{header:1})};},[...bytes]);
   assert.equal(book.rows.length,2);assert.equal(book.rows[1][2],'HDKT-DEMO');assert.equal(book.rows[1][13],100);assert.equal(book.names.length,label==='Toàn bộ'?7:4);
