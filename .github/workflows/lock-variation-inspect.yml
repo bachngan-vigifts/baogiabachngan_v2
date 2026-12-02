@@ -1,0 +1,16 @@
+name: Inspect Lock variation controls
+on:
+  push:
+    branches: [audit/lock-speed-20261202]
+    paths: [web-lock/variation-hint-inspect/**, .github/workflows/lock-variation-inspect.yml]
+permissions:
+  contents: read
+jobs:
+  inspect:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    steps:
+      - uses: actions/checkout@v4
+      - run: npm install --prefix /tmp/lock-speed --no-audit --no-fund playwright@1.56.1
+      - run: /tmp/lock-speed/node_modules/.bin/playwright install chromium --only-shell
+      - run: node web-lock/variation-hint-inspect/inspect.mjs
