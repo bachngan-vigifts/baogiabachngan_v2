@@ -159,3 +159,22 @@ test('dashboard: neglected customers change at Vietnam midnight, independent of 
   assert.equal(after.total,2);
   assert.deepEqual(after.customers.map((c:any)=>c.id).sort(),['never','two']);
 });
+
+test('dashboard export: scoped full document set matches revenue, separates product rows and excludes draft/cancelled',async()=>{
+ const {call,db,mgr,emp,ncc}=await fixture();
+ const {salesOrderLines}=await import('../../src/modules/sales/schema.ts');
+ await db.insert(salesOrderLines).values([{id:'export-a',orderId:'o0',lineNo:1,sku:'A',name:'=SUM(A1:A2)',unit:'Cái',qty:2,amount:0.5},{id:'export-b',orderId:'o0',lineNo:2,sku:'B',name:'B',qty:1,amount:0.5},{id:'private-line',orderId:'mgr-order',lineNo:1,sku:'PRIVATE',name:'Private',qty:1,amount:300}]);
+ assert.equal((await call('/dashboard/export'+month)).status,401);
+ assert.equal((await call('/dashboard/export'+month,ncc)).status,403);
+ assert.equal((await call('/dashboard/export'+month+'&owner=mgr',emp)).status,403);
+ assert.equal((await call('/dashboard/export'+month+'&group=sale',emp)).status,403);
+ const mine=await call('/dashboard/export'+month,emp);assert.equal(mine.status,200,JSON.stringify(mine.data));
+ assert.equal(mine.data.documents.length,1002);assert.equal(mine.data.documents.reduce((n:number,o:any)=>n+o.total,0),1201);
+ assert.equal(mine.data.lines.length,2);assert.ok(!JSON.stringify(mine.data).includes('PRIVATE'));
+ assert.equal(mine.data.documents.find((o:any)=>o.id==='signed').contractNo,'contract');assert.ok(!mine.data.documents.some((o:any)=>['draft','cancel'].includes(o.id)));
+ const all=await call('/dashboard/export'+month,mgr);assert.equal(all.data.documents.length,1003);assert.equal(all.data.documents.reduce((n:number,o:any)=>n+o.total,0),1501);
+ assert.equal(all.data.lines.length,3);assert.ok(all.data.documents.every((o:any)=>o.branchName==='VIGIFTS / CRM'));
+ const filtered=await call('/dashboard/export'+month+'&owner=emp',mgr);assert.equal(filtered.data.documents.length,mine.data.documents.length);
+ assert.equal((await call('/dashboard/export?from=2026-10&to=2026-10',mgr)).data.documents.length,0);
+ assert.equal((await call('/dashboard/export?from=2025-01&to=2026-12',mgr)).status,400);
+});

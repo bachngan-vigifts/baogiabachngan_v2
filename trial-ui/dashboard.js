@@ -1,3 +1,4 @@
+import {mountDashboardExports} from './dashboard-export.js';
 import {openKpiDetail} from './dashboard-kpi-detail.js';
 import {createReportScoreCard,reportScoreOverview,reportScoreText} from './report-scores.js';
 import { cacheLineNode } from './report-cache.js';
@@ -72,7 +73,9 @@ export function initDashboard({ api, root, isManager, canOpenQuotes = () => fals
   const fresh = refresh => refresh === true ? { refresh: '1' } : {};
   const form = node('form', null, 'dash-filters'), content = node('div', null, 'dash-content');
   const tip = node('div', null, 'dash-tip'); tip.hidden = true; tip.setAttribute('role', 'tooltip');
-  wrap.append(head, form, content, tip);
+  const exportSlot=node('div',null,'dash-export-slot');
+  wrap.append(head, form, exportSlot, content, tip);
+  mountDashboardExports({host:exportSlot,api,getFilters:()=>filters,getViewer:viewerKey,isCurrent:()=>root.isConnected&&location.hash.startsWith('#/dashboard')});
 
   // ---- Bộ lọc: một hàng, kỳ trước tiên (preset → tuỳ chọn), áp dụng cho mọi biểu đồ bên dưới.
   const seg = node('div', null, 'dash-seg'); seg.setAttribute('role', 'group'); seg.setAttribute('aria-label', 'Kỳ xem');
