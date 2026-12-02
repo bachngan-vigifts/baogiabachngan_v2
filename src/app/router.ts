@@ -1,3 +1,5 @@
+import {payrollLock} from '../core/db/payroll-lock.ts';
+import {ingestSynctime,registerSynctimeAttendance} from '../modules/hr/api/synctime-attendance.ts';
 import {incomingForViewer,projectIncomingStock,purchaseCatalogVariant,visiblePurchaseHistoryLinks} from '../modules/suppliers/api/purchase-projection.ts';
 import { registerSyncJobWorker } from './sync-job-worker.ts';
 import {syncWorkspaceActions,weeklyReportActions,weeklyEventReminders} from './weekly-report-tasks.ts';
@@ -100,7 +102,7 @@ import { registerCareRoutes } from '../modules/care/api/routes.ts';
 import { registerHrRoutes } from '../modules/hr/api/routes.ts';
 import { registerAdmsRoutes } from '../modules/hr/api/adms-routes.ts';
 import { authorizeSynctime } from '../modules/integrations/api/synctime-auth.ts';
-import { registerSynctimeRoutes } from '../modules/integrations/api/synctime-routes.ts';
+import { registerSynctimeRoutes, readSynctimeInbox } from '../modules/integrations/api/synctime-routes.ts';
 import { registerStaffHubRoutes, memberRevenues } from '../modules/staff-hub/api/routes.ts';
 import { registerAuditRoutes } from './audit-routes.ts';
 import { registerPermissionRoutes } from '../modules/staff/api/permission-routes.ts';
@@ -221,7 +223,8 @@ export function createAppRouter() {
   registerHrRoutes(router, { revenueOf: memberRevenues,crmFactsOf,teamRevenueOf:teamPayrollRevenues,warehouseBonusOf,weeklyReportOf:weeklyPointsFor,
     onSelfBankChange: (env, m) => notifyMany(env, 'managers', { eventType: 'hr-bank-changed', title: 'Đổi tài khoản nhận lương', body: `${m.name} vừa tự cập nhật tài khoản nhận lương. Kiểm tra trước khi chuyển lương.`, url: `/index.html#/members/${encodeURIComponent(m.id)}`, actorId: m.id }) }); // thưởng KPI DS / thưởng quý cần DS đơn hàng (staff-hub) mà hr không phụ thuộc bán hàng
   registerAdmsRoutes(router);
-  registerSynctimeRoutes(router);
+  registerSynctimeRoutes(router, async(db,payload)=>{await payrollLock(db);return ingestSynctime(db,payload);});
+  registerSynctimeAttendance(router,readSynctimeInbox);
   registerStaffHubRoutes(router,{crmFactsOf,teamRevenueOf:teamPayrollRevenues,warehouseBonusOf,weeklyReportOf:weeklyPointsFor});
   registerTeamPayrollSources(router);
   registerDeliveredRevenueRoutes(router); // đối chiếu DS theo ngày giao thành công (chỉ đọc, Manager)

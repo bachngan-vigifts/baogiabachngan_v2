@@ -53,7 +53,7 @@ test('SyncTime: authenticated server POST without Origin; no cookie/Sapo-token b
   assert.equal((await push('a'.repeat(64), raw)).status, 401, 'Sapo secret cannot authenticate SyncTime');
   assert.equal((await push('', raw, { cookie: mgr })).status, 401, 'Manager session alone is not webhook authentication');
   const first = await push(secret, raw); assert.equal(first.status, 200, JSON.stringify(first.data));
-  assert.equal(first.data.duplicate, false); assert.equal(first.data.processing, 'pending_schema_review');
+  assert.equal(first.data.duplicate, false); assert.equal(first.data.processing, 'attendance_review_required');
   assert.equal((await push(secret, raw)).data.duplicate, true);
   assert.equal((await db.select().from(synctimeReceipts)).length, 1);
   assert.equal((await db.select().from(hrAttendance)).length, 0);

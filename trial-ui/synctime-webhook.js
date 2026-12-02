@@ -20,7 +20,7 @@ export async function renderSynctimeWebhook(host, { api, toast }) {
     const url = node('input'); url.readOnly = true; url.value = apiBase.replace(/\/$/, '') + state.path; url.setAttribute('aria-label', 'URL webhook CRM');
     const urlLabel = node('label', 'URL webhook'); urlLabel.append(url); details.append(urlLabel);
     details.append(node('p', 'Tên: CRM Bách Ngân · Bật đẩy realtime · Header thêm: dùng mã do CRM tạo ở dưới · HMAC secret: để trống · Map mã nhân viên: để trống để giữ mã nguồn.'));
-    details.append(node('p', 'Chọn nguồn log cần nhận (Máy ADMS / SyncTime API / USB). Đây là hộp nhận chờ đối chiếu mẫu, chưa tự cập nhật ngày công hay lương.'));
+    details.append(node('p', 'Chọn nguồn log cần nhận (Máy ADMS / SyncTime API / USB). Nhật ký hợp lệ từ 12/2026 được chuẩn hóa. Ghép mã và duyệt công ở phần bên dưới; chưa duyệt thì chưa tính lương.'));
     const create = button(state.configured ? 'Đổi mã kết nối' : 'Tạo mã kết nối', async () => {
       if (state.configured && !globalThis.confirm('Đổi mã sẽ ngừng nhận với Header cũ. Anh/chị cần cập nhật lại Header thêm trên SyncTime. Tiếp tục?')) return;
       const r = await api('/hr/synctime/key', 'POST', { replace: !!state.configured });

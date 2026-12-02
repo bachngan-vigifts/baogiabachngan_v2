@@ -24,16 +24,18 @@ export async function readWebhook(req: Request): Promise<string> {
   } catch { throw new AppError(400, 'JSON webhook không hợp lệ.'); }
 }
 
-export function registerSynctimeRoutes(router: Router<StaffEnv>) {
+export function registerSynctimeRoutes(router: Router<StaffEnv>, normalize?:(db:import('../../../core/db/client.ts').AnyDb,payload:string)=>Promise<unknown>) {
   router.post(SYNCTIME_PATH, async c => {
     const payload = await readWebhook(c.req), id = sha256Hex(payload), receivedAt = new Date().toISOString();
+    let normalized:unknown;
     const duplicate = await c.env.db.transaction(async tx => {
+      if(normalize) normalized=await normalize(tx,payload);
       await tx.delete(synctimeReceipts).where(lt(synctimeReceipts.receivedAt, new Date(Date.now() - 30 * 864e5).toISOString()));
       const inserted = await tx.insert(synctimeReceipts).values({ id, payload, receivedAt }).onConflictDoNothing().returning({ id: synctimeReceipts.id });
       return !inserted.length;
     });
     // ACK chỉ sau khi lưu bền vững. Chưa suy đoán trường dữ liệu và chưa cập nhật chấm công.
-    return json({ status: 'success', received: true, duplicate, id, processing: 'pending_schema_review' });
+    return json({ status: 'success', received: true, duplicate, id, processing: normalize?'attendance_review_required':'pending_schema_review', ...(normalized?{normalized}:{}) });
   }, 'synctime-sync');
 
   router.get('/hr/synctime', async c => {
@@ -41,7 +43,7 @@ export function registerSynctimeRoutes(router: Router<StaffEnv>) {
     const [summary] = await c.env.db.select({ total: count(), latestAt: max(synctimeReceipts.receivedAt) }).from(synctimeReceipts);
     const latest = await c.env.db.select({ id: synctimeReceipts.id, receivedAt: synctimeReceipts.receivedAt }).from(synctimeReceipts).orderBy(desc(synctimeReceipts.receivedAt)).limit(10);
     return json({ configured: !!connection, updatedAt: connection?.updatedAt ?? null, total: summary!.total, latestAt: summary!.latestAt,
-      path: SYNCTIME_PATH, latest, processing: 'pending_schema_review' });
+      path: SYNCTIME_PATH, latest, processing: normalize?'attendance_review_required':'pending_schema_review' });
   }, 'admin');
 
   router.post('/hr/synctime/key', async c => {
@@ -70,3 +72,5 @@ export function registerSynctimeRoutes(router: Router<StaffEnv>) {
     return json({ id: r.id, receivedAt: r.receivedAt, payloadText: r.payload });
   }, 'admin');
 }
+
+export async function readSynctimeInbox(db:import('../../../core/db/client.ts').AnyDb){return db.select({payload:synctimeReceipts.payload}).from(synctimeReceipts).orderBy(desc(synctimeReceipts.receivedAt)).limit(5001);}
