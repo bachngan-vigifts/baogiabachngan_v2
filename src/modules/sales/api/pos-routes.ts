@@ -1245,6 +1245,7 @@ export function registerPosRoutes(router: Router<StaffEnv>) {
       return json({
         id: o.id,
         orderNo: o.orderNo,
+        customerPhone: o.phone || '',
         ...JSON.parse(o.posSnapshot ?? '{}'),
       });
     },

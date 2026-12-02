@@ -298,16 +298,16 @@ test('K80: bill tạm không có số chính thức, nhãn rõ ràng và dữ li
   const separatorIndex = p.children.findIndex((x: Element) => x.className === 'bill-total-separator');
   const totalIndex = p.children.findIndex((x: Element) => x.textContent.includes('TỔNG THÀNH TIỀN'));
   assert.equal(separatorIndex + 1, totalIndex);
-  assert.equal(p.children.filter((x: Element) => x.className.includes('strong') && /TỔNG THÀNH TIỀN|VAT|TỔNG THANH TOÁN/.test(x.textContent)).length, 3);
+  assert.equal(p.children.filter((x: Element) => x.className.includes('strong') && /TỔNG THÀNH TIỀN|VAT|TỔNG THANH TOÁN/.test(x.textContent)).length, 1);
   const paid = buildPosPrint(doc, sample);
   assert.match(paid.textContent, /POS_1/);
-  assert.match(paid.textContent, /108\.000×2 cái-10%194\.400/, 'mẫu gọn: giá × SL, giảm %, thành tiền trên một dòng');
+  assert.match(paid.textContent, /108\.000×2 cái194\.400Chiết khấu: 10%/, 'giá, số lượng và thành tiền có cột riêng; chiết khấu không mất');
   assert.match(paid.textContent, /Tổng tiền hàng \(2 SP\)216\.000 đChiết khấu−21\.600 đ/);
   assert.equal(paid.querySelectorAll('img').length, 0, 'bill đã thu tiền không in QR thanh toán');
   const qr = { url: 'https://img.vietqr.io/image/mb-0000000000-compact2.png?amount=194400', content: 'Thanh toán đơn POS_LOCK_001_18102026', amount: sample.total };
   const unpaid = buildPosPrint(doc, { ...sample, temporary: true, payable: sample.total, qr });
-  assert.equal(unpaid.querySelectorAll('img').length, 1, 'bill tạm in QR đúng số tiền');assert.match(unpaid.textContent, /Quét QR để chuyển khoản194\.400 đ/);
-  assert.match(unpaid.textContent, /ND: Thanh toán đơn POS_LOCK_001_18102026/);
+  assert.equal(unpaid.querySelectorAll('img').length, 1, 'bill tạm in QR đúng số tiền');assert.match(unpaid.textContent, /QUÉT MÃ QR THANH TOÁN[\s\S]*194\.400 đ/);
+  assert.match(unpaid.textContent, /Nội dung:Thanh toán đơn POS_LOCK_001_18102026/);
   for (const bad of [{ ...qr, amount: sample.total + 1 }, { ...qr, url: 'https://evil.example/qr.png' }, { ...qr, content: '' }])
     assert.equal(buildPosPrint(doc, { ...sample, temporary: true, payable: sample.total, qr: bad }).querySelectorAll('img').length, 0, 'QR sai số tiền / nguồn ảnh lạ / thiếu nội dung thì không in');
   assert.equal(buildPosPrint(doc, { ...sample, qr }).querySelectorAll('img').length, 0, 'bill đã thu tiền bỏ qua QR dù được truyền vào');
@@ -1402,6 +1402,18 @@ test('old account order request cannot replace the new account result',async()=>
  const f=await filterFeedbackFixture();try{f.setDelay(true);await f.chip('web').fire('click');const old=f.takeResolve();f.setOwner('other');f.setDelay(false);await f.ui.load();old(f.data('OLD ACCOUNT RESULT'));await new Promise(r=>setTimeout(r,0));assert.match(f.board().textContent,/NEW OWNER/);assert.ok(!f.board().textContent.includes('OLD ACCOUNT RESULT'));assert.equal(f.board().attributes['aria-busy'],'false');}finally{f.restore();}
 });
 
+
+test('K80 store identity and bank details stay scoped to the supplied register',()=>{
+ const qr={url:'https://img.vietqr.io/image/acb-demo.png',amount:sample.total,content:'TT SAMPLE'};
+ for(const name of ['CỬA HÀNG LOCKNLOCK CẦN THƠ','Showroom Gốm Sứ Minh Long Cần Thơ']){
+  const register={name,address:'Địa chỉ '+name,phone:'SĐT '+name,bankCode:'ACB',bankAccount:'TK '+name,bankAccountName:'Chủ TK '+name};
+  const bill=buildPosPrint(doc,{...sample,register,customerPhone:'0900000000',temporary:true,qr});
+  for(const value of Object.values(register))assert.ok(bill.textContent.includes(value));
+  assert.match(bill.textContent,/SĐT khách:0900000000/);assert.match(bill.textContent,/QUÉT MÃ QR THANH TOÁN/);
+  assert.ok(!bill.textContent.includes('tự động xuất'));assert.ok(!bill.textContent.includes('1801234567'));
+ }
+ const unpaid=buildPosPrint(doc,{...sample,paid:false,method:'transfer',qr});assert.match(unpaid.textContent,/CHƯA THU TIỀN/);assert.ok(!unpaid.textContent.includes('ĐÃ THU TIỀN'));
+});
 test('typed POS search promotes stock from beyond the first page and keeps sold-out products visible',async()=>{
  const previousDocument=globalThis.document,previousWindow=globalThis.window;
  const refreshers:(()=>void)[]=[];const timers:ReturnType<typeof setTimeout>[]=[];const originalTimer=globalThis.setTimeout;

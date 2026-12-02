@@ -14,17 +14,19 @@ const node = (doc, tag, text, cls) => {
 };
 /** DOM-only K80 renderer. Reprinting has no API side effects; ESC/POS can implement the same data contract later. */
 export function buildPosPrint(doc, data, kind = 'bill') {
-  const sheet = node(doc, 'main', null, 'pos-paper');
+  const sheet = node(doc, 'main', null, 'pos-paper'+(kind==='bill'?' pos-sale-receipt':''));
   const line = (label, value, strong = false) => {
     const p = node(doc, 'div', null, 'pair' + (strong ? ' strong' : ''));
     p.append(node(doc, 'span', label), node(doc, 'span', value));
     sheet.append(p);
   };
+  if(kind==='bill')sheet.append(node(doc,'div','BN','receipt-emblem'));
   sheet.append(
     node(doc, 'h2', data.register?.name || 'Bách Ngân'),
     node(doc, 'p', data.register?.address || '', 'center'),
   );
   if (data.register?.phone) sheet.append(node(doc, 'p', 'ĐT ' + data.register.phone, 'center'));
+  if(kind==='bill'&&data.register?.taxCode)sheet.append(node(doc,'p','MST: '+data.register.taxCode,'center small'));
   if (kind === 'return') {
     const r=data.return;
     sheet.append(node(doc,'h3','PHIẾU ĐỔI / TRẢ HÀNG'),node(doc,'p',r.returnNo),node(doc,'p','Bill gốc: '+data.order.orderNo),node(doc,'p',data.order.customerName),node(doc,'p','Lý do: '+r.reason));
@@ -69,31 +71,40 @@ export function buildPosPrint(doc, data, kind = 'bill') {
       node(
         doc,
         'h3',
-        temporary ? 'BILL TẠM TÍNH - CHƯA THANH TOÁN' : flow==='deposit'?'PHIẾU ĐẶT CỌC - NHẬN HÀNG SAU':flow==='prepaid'?'ĐƠN SHIP TRẢ TRƯỚC 100%': cod ? (data.depositAmount ? (data.codAmount === 0 ? 'ĐƠN GIAO HÀNG - ĐÃ THU ĐỦ' : 'ĐƠN SHIP COD - ĐÃ THU MỘT PHẦN') : 'ĐƠN SHIP COD - CHƯA THU') : 'BILL BÁN HÀNG',
+        temporary ? 'BILL TẠM TÍNH - CHƯA THANH TOÁN' : flow==='deposit'?'PHIẾU ĐẶT CỌC - NHẬN HÀNG SAU':flow==='prepaid'?'ĐƠN SHIP TRẢ TRƯỚC 100%': cod ? (data.depositAmount ? (data.codAmount === 0 ? 'ĐƠN GIAO HÀNG - ĐÃ THU ĐỦ' : 'ĐƠN SHIP COD - ĐÃ THU MỘT PHẦN') : 'ĐƠN SHIP COD - CHƯA THU') : 'HÓA ĐƠN BÁN HÀNG',
       ),
     );
     // Mẫu gọn kiểu siêu thị: mỗi dòng hàng 2 dòng in (mã · tên / giá × SL, giảm, thành tiền).
     const when = new Date(data.createdAt).toLocaleString('vi-VN', { timeZone: 'Asia/Ho_Chi_Minh', day: '2-digit', month: '2-digit', year: 'numeric', hour: '2-digit', minute: '2-digit' });
     const meta = (left, right) => { const p = node(doc, 'div', null, 'meta'); p.append(node(doc, 'span', left), node(doc, 'span', right)); sheet.append(p); };
-    meta(temporary ? 'Chưa có số đơn' : data.orderNo || '', when);
+    sheet.append(node(doc,'p',temporary?'Chưa có số đơn':'Số: '+(data.orderNo||''),'center receipt-number'));
+    meta('Ngày giờ:',when);
+    meta('Thu ngân:',data.memberName||'');
     const customer = typeof data.customer === 'string' ? data.customer : data.customer?.name;
-    meta('Khách: ' + (customer || 'Khách lẻ'), 'NV: ' + (data.memberName || ''));
+    meta('Khách hàng:',customer||'Khách lẻ');
+    const phone=data.customerPhone||data.customer?.phone;
+    if(phone)meta('SĐT khách:',phone);
+    const headings=node(doc,'div',null,'receipt-columns');
+    headings.append(node(doc,'b','TÊN HÀNG / ĐG'),node(doc,'b','SL'),node(doc,'b','THÀNH TIỀN'));sheet.append(headings);
     sheet.append(node(doc, 'div', '', 'rule'));
     let listTotal = 0, quantity = 0;
+    let itemIndex=0;
     for (const item of data.lines) {
       listTotal += Number(item.listAmount) || 0; quantity += Number(item.qty) || 0;
-      sheet.append(node(doc, 'p', (item.sku ? item.sku + ' · ' : '') + item.name, 'item-name'));
+      sheet.append(node(doc, 'p', (++itemIndex)+'. '+(item.sku ? '['+item.sku+'] ' : '')+item.name, 'item-name'));
       // discountAmount gồm cả phần voucher chia vào dòng (voucherAmount); mã giảm giá in riêng ở phần tổng.
       const lineDiscount = (item.discountAmount || 0) - (item.voucherAmount || 0);
       const row = node(doc, 'div', null, 'item-row');
       row.append(
-        node(doc, 'span', `${num(item.listUnitPrice)}×${item.qty}${item.unit ? ' ' + item.unit : ''}`),
-        node(doc, 'span', lineDiscount ? '-' + (item.discountType === 'percent' ? item.discountValue + '%' : num(lineDiscount)) : ''),
+        node(doc, 'span', num(item.listUnitPrice)),
+        node(doc, 'span', '×'+num(item.qty)+(item.unit?' '+item.unit:'')),
         node(doc, 'span', num(item.total), 'amount'),
       );
       sheet.append(row);
+      if(lineDiscount)sheet.append(node(doc,'p','Chiết khấu: '+(item.discountType==='percent'?item.discountValue+'%':money(lineDiscount)),'small item-discount'));
     }
     sheet.append(node(doc, 'div', '', 'rule'));
+    line('Tổng số lượng',num(quantity));
     line(`Tổng tiền hàng (${num(quantity)} SP)`, money(listTotal));
     const discountTotal = data.lines.reduce((s, item) => s + ((item.discountAmount || 0) - (item.voucherAmount || 0)), 0);
     if (discountTotal) line('Chiết khấu', '−' + money(discountTotal));
@@ -105,19 +116,21 @@ export function buildPosPrint(doc, data, kind = 'bill') {
     if (data.fees?.shippingFee) line(data.fees.shipping?.taxRate ? 'Phí ship (trước thuế)' : 'Phí ship (không VAT)', money(data.fees.shipping?.subtotal ?? data.fees.shippingFee));
     sheet.append(node(doc, 'div', '', 'bill-total-separator'));
     if (data.voucher?.amount) line('Mã giảm giá' + (data.voucher.code ? ' ' + data.voucher.code : '') + (data.voucher.type === 'percent' ? ` (${data.voucher.value}%)` : ''), '−' + money(data.voucher.amount));
-    line('TỔNG THÀNH TIỀN', money(data.subtotal), true);
-    line('VAT', money(data.tax), true);
+    line('TỔNG THÀNH TIỀN', money(data.subtotal));
+    line('VAT', money(data.tax));
     line('TỔNG THANH TOÁN', money(data.total), true);
     if(data.exchangeCredit){line('Thanh toán bằng tiền đổi hàng',money(data.exchangeCredit));line('Khách trả thêm',money(data.payable));}
     if (data.note) sheet.append(node(doc, 'p', 'Ghi chú: ' + data.note, 'order-note'));
     const qr = billQr(data);
     if (qr && (temporary || (!flow && !cod && data.paid === false))) {
       // Chỉ in QR khi CHƯA thu tiền; nội dung CK = số đơn giữ chỗ để SePay tự khớp.
-      const box = node(doc, 'div', null, 'qr-pay'), img = node(doc, 'img'), info = node(doc, 'div');
+      const box = node(doc, 'div', null, 'qr-pay'), img = node(doc, 'img');
       img.src = qr.url; img.alt = 'VietQR thanh toán'; img.width = 96; img.height = 96;
-      info.append(node(doc, 'b', 'Quét QR để chuyển khoản'), node(doc, 'p', money(qr.amount), 'amount'), node(doc, 'p', 'ND: ' + qr.content), node(doc, 'p', 'SePay tự xác nhận khi tiền về', 'small'));
-      box.append(img, info);
-      sheet.append(box);
+      box.append(node(doc,'h3','QUÉT MÃ QR THANH TOÁN'),img);
+      const bank=node(doc,'div',null,'receipt-bank');
+      const bankLine=(label,value)=>{if(!value)return;const p=node(doc,'div',null,'pair');p.append(node(doc,'span',label),node(doc,'span',value));bank.append(p);};
+      bankLine('Ngân hàng:',data.register?.bankCode);bankLine('Số TK:',data.register?.bankAccount);bankLine('Chủ TK:',data.register?.bankAccountName);bankLine('Số tiền:',money(qr.amount));bankLine('Nội dung:',qr.content);
+      box.append(bank);sheet.append(box);
     }
     if (temporary) sheet.append(node(doc, 'p', 'Chưa ghi thu, chưa trừ kho. Không phải hóa đơn VAT.', 'center'));
     else if(flow){
@@ -131,6 +144,7 @@ export function buildPosPrint(doc, data, kind = 'bill') {
       line('Còn lại thu COD', money(data.codAmount ?? data.total));
       sheet.append(node(doc, 'p', 'Phần COD chỉ ghi thu sau khi cửa hàng thực nhận tiền.'));
     }
+    else if(data.paid===false){line('Thanh toán','Chuyển khoản đang chờ');sheet.append(node(doc,'p','CHƯA THU TIỀN','center paid-stamp'));}
     else {
       line('Thanh toán', data.method === 'cash' ? 'Tiền mặt' : 'Chuyển khoản đã xác nhận');
       if (data.method === 'cash') {
@@ -139,12 +153,14 @@ export function buildPosPrint(doc, data, kind = 'bill') {
       }
       sheet.append(node(doc, 'p', 'ĐÃ THU TIỀN', 'center paid-stamp'));
     }
-    sheet.append(node(doc, 'p', 'Bill không thay hóa đơn VAT. Cảm ơn quý khách!', 'center small'));
+    const footer=node(doc,'footer',null,'receipt-footer');
+    footer.append(node(doc,'p','Cảm ơn Quý khách đã tin tưởng và ủng hộ!','center'),node(doc,'p','*** HẸN GẶP LẠI QUÝ KHÁCH ***','center receipt-number'),node(doc,'p','Quý khách vui lòng giữ phiếu này để đối chiếu khi cần hỗ trợ.','center small'),node(doc,'p','Lưu ý: Phiếu này không thay thế hóa đơn GTGT. Vui lòng cung cấp thông tin xuất hóa đơn tại quầy.','center small receipt-disclaimer'));sheet.append(footer);
   }
   return sheet;
 }
 /** Mẫu K80 gọn kiểu siêu thị: số tiền in đậm, mỗi dòng hàng 2 dòng in. */
 export const POS_PRINT_CSS = '@page{size:80mm auto;margin:0}body{margin:0;font:11.5px/1.3 Arial,sans-serif;color:#000;background:#fff}.pos-paper{width:72mm;padding:3mm 3.5mm 4mm;overflow-wrap:anywhere}h2,h3,.center{text-align:center}h2{font-size:15px;margin:0 0 2px}h3{font-size:12.5px;border-top:1px dashed;padding-top:5px;margin:5px 0 3px}p{margin:3px 0}.small{font-size:10px}.meta{display:flex;justify-content:space-between;gap:6px;margin:2px 0}.meta span:first-child{font-weight:bold}.rule{border-top:1px dashed;margin:5px 0}.item-name{font-weight:bold;margin:4px 0 0;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}.item-row{display:grid;grid-template-columns:1fr 13mm 19mm;gap:2mm;font-variant-numeric:tabular-nums}.item-row span:nth-child(2),.item-row span:nth-child(3){text-align:right}.amount{font-weight:bold}.pair{display:flex;justify-content:space-between;gap:8px;margin:2px 0}.pair span:last-child{text-align:right;white-space:nowrap;font-weight:bold}.bill-total-separator{border-top:1px dashed;margin-top:5px;padding-top:2px}.strong,.strong span{font-weight:800;font-size:14px}.order-note{white-space:pre-wrap;overflow-wrap:anywhere}.qr-pay{display:grid;grid-template-columns:25mm 1fr;gap:3mm;align-items:center;border-top:1px dashed;border-bottom:1px dashed;padding:2mm 0;margin:4px 0}.qr-pay img{width:25mm;height:25mm;display:block}.qr-pay .amount{font-size:14px}.paid-stamp{font-weight:bold;font-size:13px;border:1.5px solid #000;padding:2px 0;margin:5px 8mm}';
+export const POS_RECEIPT_CSS = `.pos-sale-receipt{box-sizing:border-box;width:80mm;padding:4mm;font:12px/1.4 Arial,sans-serif}.receipt-emblem{margin:0 auto 3mm;border:2px solid;border-radius:50%;width:9mm;height:9mm;display:flex;align-items:center;justify-content:center;font-size:22px}.pos-sale-receipt h2{font-size:14px}.pos-sale-receipt h3{font-size:16px;margin-top:3mm;padding-top:3mm}.receipt-number{font-weight:bold}.pos-sale-receipt .meta span:first-child{font-weight:normal;flex-shrink:0}.pos-sale-receipt .meta span:last-child{text-align:right}.receipt-columns,.pos-sale-receipt .item-row{display:grid;grid-template-columns:minmax(0,1fr) 15mm 23mm;gap:1mm}.receipt-columns{font-size:10px;border-top:1px solid;border-bottom:1px solid;padding:2mm 0;margin-top:3mm}.receipt-columns>*:not(:first-child){text-align:right}.pos-sale-receipt .item-name{font-weight:normal;white-space:normal;overflow:visible;margin-top:2mm}.pos-sale-receipt .item-row{padding:1mm 0;border-bottom:1px dashed #aaa}.item-discount{text-align:right}.pos-sale-receipt .pair span:last-child{white-space:normal;overflow-wrap:anywhere}.pos-sale-receipt .qr-pay{display:flex;flex-direction:column;gap:2mm;text-align:center}.pos-sale-receipt .qr-pay img{width:36mm;height:36mm;object-fit:contain}.pos-sale-receipt .qr-pay h3{order:-1;font-size:13px;border:0;margin:0;padding:0}.receipt-bank{box-sizing:border-box;width:100%;padding:2mm;border:1px dashed #888;border-radius:1mm;text-align:left;font-size:10px}.receipt-bank .pair span:last-child{max-width:70%}.receipt-footer{border-top:1px dashed;margin-top:4mm;padding-top:2mm}.receipt-footer p{margin:2mm 0}.receipt-disclaimer{border:1px dashed;border-radius:1mm;padding:2mm;font-style:italic}.pos-sale-receipt .strong{border-top:1px solid;margin-top:2mm;padding-top:1mm}.pos-sale-receipt .strong span{font-size:13px}.pos-sale-receipt .item-name,.pos-sale-receipt .item-row,.receipt-bank,.receipt-footer{break-inside:avoid}`;
 export function printPos(data, kind = 'bill') {
   const frame = document.createElement('iframe');
   frame.title = 'In bill K80';
@@ -155,7 +171,7 @@ export function printPos(data, kind = 'bill') {
     frame.remove();
     throw new Error('Không mở được trang in.');
   }
-  doc.head.append(node(doc, 'style', POS_PRINT_CSS));
+  doc.head.append(node(doc, 'style', POS_PRINT_CSS+POS_RECEIPT_CSS));
   const sheet = buildPosPrint(doc, data, kind);
   doc.body.append(sheet);
   const win = frame.contentWindow;
