@@ -1,0 +1,22 @@
+name: Preview Lock missing variation hint
+on:
+  push:
+    branches: [fix/lock-missing-variation-hint-20261202]
+    paths: [web-lock/variation-hint/**, .github/workflows/lock-variation-hint-preview.yml]
+permissions:
+  contents: read
+jobs:
+  preview:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 6
+    steps:
+      - uses: actions/checkout@v4
+      - run: php -l web-lock/variation-hint/lnl-variation-hint.php && node --check web-lock/variation-hint/preview.mjs
+      - run: npm install --prefix /tmp/qv-info --no-audit --no-fund playwright@1.56.1
+      - run: /tmp/qv-info/node_modules/.bin/playwright install chromium --only-shell
+      - run: node web-lock/variation-hint/preview.mjs
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: missing-color-preview
+          path: hint-preview/
