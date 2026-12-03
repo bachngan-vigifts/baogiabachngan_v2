@@ -24,12 +24,13 @@ test('approved warehouse amount enters one payroll line, employee overview and p
  assert.equal(own(before).income.some((l:any)=>l.key==='warehouseBonus'),false);
  assert.equal(ok(await f.approve()).previewOnly,false);const b=await f.board(),p=own(b);assert.equal(p.net-own(before).net,1000000);assert.equal(p.warehouseBonusBasis.amount,1000000);assert.equal(b.columns.income.sale.filter((x:string)=>x==='warehouseBonus').length,1);
  ok(await f.call(f.slip,f.cookies.mgr,'POST',{confirmationHash:beforeHash}),409);
- const overview=ok(await f.call('/members/wh/overview?month='+month,f.cookies.wh));assert.equal(overview.payroll.payslip.net,p.net);assert.equal(overview.payroll.payslip.income.find((l:any)=>l.key==='warehouseBonus').amount,1000000);
+ const draft=ok(await f.call('/members/wh/overview?month='+month,f.cookies.wh));assert.equal(draft.payroll,null);assert.equal(draft.access.salaryPendingApproval,true);
  assert.equal((await staffCostOf(f.db,month)).find(c=>c.memberId==='wh')!.bonus,1000000);
  ok(await f.call(f.slip,f.cookies.mgr,'POST',{confirmationHash:await f.fingerprint()}),201);ok(await f.approve(),409);
+ const overview=ok(await f.call('/members/wh/overview?month='+month,f.cookies.wh));assert.equal(overview.payroll.payslip.net,p.net);assert.equal(overview.payroll.payslip.income.find((l:any)=>l.key==='warehouseBonus').amount,1000000);assert.equal(overview.payroll.payslip.status,'confirmed');
  const config=ok(await f.call('/warehouse-workspace?member=wh',f.cookies.mgr)).config;
  ok(await f.call('/warehouse-workspace/settings',f.cookies.mgr,'PUT',{calendar,bonusBudget:9000000,revision:config.revision,reason:'Đổi quỹ tháng sau'}));assert.equal(own(await f.board()).net,p.net);
- ok(await f.call(f.slip,f.cookies.mgr,'DELETE'));const reopened=await f.board();assert.equal(own(reopened).net,p.net);assert.equal(own(reopened).income.filter((l:any)=>l.key==='warehouseBonus').length,1);
+ ok(await f.call(f.slip,f.cookies.mgr,'DELETE'));assert.equal(ok(await f.call('/members/wh/overview?month='+month,f.cookies.wh)).payroll,null);const reopened=await f.board();assert.equal(own(reopened).net,p.net);assert.equal(own(reopened).income.filter((l:any)=>l.key==='warehouseBonus').length,1);
  ok(await f.call(f.slip,f.cookies.mgr,'POST',{confirmationHash:await f.fingerprint()}),201);ok(await f.call(f.slip+'/paid',f.cookies.mgr,'POST',{}));ok(await f.call(f.slip+'/paid',f.cookies.mgr,'POST',{}),404);ok(await f.call(f.slip,f.cookies.mgr,'DELETE'),409);assert.equal(own(await f.board()).net,p.net);
 });
 test('warehouse approval refuses a frozen payroll, unknown budget and unapproved results; legacy preview does not pay',async()=>{
