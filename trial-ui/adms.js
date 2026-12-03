@@ -1,3 +1,4 @@
+import {renderSynctimeAttendance} from './synctime-attendance.js';
 // Chấm công từ máy ADMS: chỉ Manager mở từ Bảng lương. Mọi quyền kiểm lại ở API.
 import { renderSynctimeWebhook } from './synctime-webhook.js';
 const STATES = { 0: 'Vào', 1: 'Ra', 4: 'Vào tăng ca', 5: 'Ra tăng ca', 255: 'Chưa xác định' };
@@ -16,6 +17,7 @@ export async function openAdms({ api, toast }, month) {
   const body = el('div', undefined, 'modal-body'); const message = el('p', 'Đang kiểm tra kết nối ADMS…', 'muted'); message.setAttribute('role', 'status');
   dlg.append(head, body); document.body.append(dlg); dlg.addEventListener('close', () => dlg.remove(), { once: true }); dlg.showModal();
   await renderSynctimeWebhook(body, { api, toast });
+  await renderSynctimeAttendance(body, {api,toast}, month);
   if (!dlg.open) return;
   body.append(el('h3', 'Đồng bộ ADMS trực tiếp'), message);
   try {

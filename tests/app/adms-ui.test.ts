@@ -15,7 +15,7 @@ class Node {
 }
 function setup(api: (path: string, method?: string, body?: object) => Promise<unknown>) {
   const body = new Node();
-  const context: any = { document: { body, createElement: () => new Node() }, URLSearchParams, Intl, Date, renderSynctimeWebhook: async () => {} };
+  const context: any = { document: { body, createElement: () => new Node() }, URLSearchParams, Intl, Date, renderSynctimeAttendance: async () => {}, renderSynctimeWebhook: async () => {} };
   const source = readFileSync(new URL('../../trial-ui/adms.js', import.meta.url), 'utf8').replace(/^import .*;\n/gm, '').replace('export async function openAdms', 'globalThis.openAdms = async function');
   runInNewContext(source, context);
   return { body, open: () => context.openAdms({ api, toast() {} }, '2026-10') };

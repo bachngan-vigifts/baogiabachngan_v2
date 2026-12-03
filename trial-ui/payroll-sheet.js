@@ -28,6 +28,7 @@ export function payrollSheetHtml({data,esc,money,field,isDirty}) {
       if(c.section){
         let cell=field(r,c);
         if(c.bonus)cell=cell.replace('</td>',`<small>Tổng thưởng đã tính: ${money(bonus(r))}</small></td>`);
+        if(c.key==='workDays')cell=cell.replace('</td>',`<small>Công đang tính: ${esc(r.payslip.workDays)}${r.entry?.inputs?.workDays==null?' · Tự động':''}</small></td>`);
         if(c.key==='kpiOverride')cell=cell.replace('</td>',`<small>Tự tính: ${r.payslip.kpi?.used==null?'—':new Intl.NumberFormat('vi-VN',{style:'percent',maximumFractionDigits:2}).format(r.payslip.kpi.used)}</small></td>`);
         return cell;
       }
