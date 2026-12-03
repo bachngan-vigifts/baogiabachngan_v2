@@ -11,6 +11,7 @@ import { choosePurchaseMode, createRestockPicker } from './purchase-create-mode.
 import { buyHead, buyKpis, buyTools, buyDueText, buyProgress } from './buy-layout.js';
 import { initRestockPage } from './purchase-restock.js';
 import { sendOnce } from './request-keys.js';
+import { canQuickComplete, openQuickComplete } from './purchase-quick-complete.js';
 /**
  * ĐƠN MUA HÀNG NCC (#/purchases) – xem docs/NCC-PAGE.md mục "Đơn mua hàng".
  *  #/purchases                 danh sách + lọc trạng thái
@@ -347,6 +348,9 @@ export function initPurchases({ api, root, toast, confirmBox, money, go, today, 
       list.addEventListener('click', e => { if (e.target.closest('button')) more.open = false; });
     }
     if (has('cancel')) acts.append(btn(ACTION_LABEL.cancel, 'btn ghost small buy-danger', () => ACTIONS.cancel()));
+    // Manager: duyệt → xác nhận NCC → nhận đủ hàng vào kho trong một lần bấm (không ghi thanh toán).
+    if (canQuickComplete(v, opts?.isManager)) acts.append(btn('⚡ Hoàn thành nhanh', 'btn secondary small pur-quick', () => openQuickComplete({ api, order: v, warehouses: opts?.receivingWarehouses, today, toast,
+      onDone: async saved => { try { current = saved?.id ? saved : await api(`/purchase-orders/${encodeURIComponent(v.id)}`); } catch { /* giữ bản cũ, người dùng tải lại */ } renderDetail(); load(); } })));
     if (mainKey) { const main = btn(label(mainKey), 'btn primary pur-main-action', () => mainKey==='refund'?openSupplierRefund({api,order:v,onChanged:refreshReturnedOrder}):ACTIONS[mainKey]()); acts.append(main); }
     if (acts.children.length) d.append(acts);
     if(v.remainderClosedAt)d.append(el('p','pur-note',`Đã huỷ phần chưa nhận: ${v.remainderCloseReason}. Hàng và thanh toán đã phát sinh được giữ lại để đối soát.`));
@@ -1287,7 +1291,7 @@ export function initPurchases({ api, root, toast, confirmBox, money, go, today, 
     const arrival = input('date', ''), wh = input('text', '', { maxLength: 120, required: true, placeholder: 'Nhập địa chỉ giao hàng' }), note = el('textarea'); note.rows = 2; note.maxLength = 2000;
     const g = el('div', 'form-grid two'); g.append(field('Hẹn giao dự kiến', arrival), field('Địa chỉ giao hàng *', wh), field('Kho nhận hàng',receiving), field('Ghi chú cho các đơn', note, 'span-2'));
     const ok = el('button', 'btn primary', 'Tạo đơn nháp'); ok.type = 'submit';
-    f.append(catalog?.root || srcBox, supBox, gridBox, g, el('p', 'muted small', o.canSeePrices ? 'Giá mua nhập ở bước duyệt.' : 'Giá mua do Manager nhập khi duyệt.'), err, foot(ok));
+    f.append(catalog?.root || srcBox, supBox, gridBox, g, el('p', 'muted small', o.canSeePrices ? 'Giá mua nhập ở bước duyệt. Mã lấy từ báo giá đã duyệt (hoặc đơn / HĐKT sinh từ báo giá) tự điền giá nhập của báo giá.' : 'Giá mua do Manager nhập khi duyệt.'), err, foot(ok));
     d.append(f);
 
     async function addSource(type, id) {
