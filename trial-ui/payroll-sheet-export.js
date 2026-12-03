@@ -49,7 +49,9 @@ export async function buildPayrollSheet(data) {
         value=bank.account?`${bank.account}\n${(bank.code||'').toUpperCase()}`:'Chưa có tài khoản';
         if(bank.holder)notes.push(bank.holder);
       }else if(c.detail){value='Các khoản';notes.push(...[...r.payslip.income,...r.payslip.deductions].map(l=>`${data.columns.labels[l.key]||l.key}: ${l.amount}`));}
-      else value=c.read?r[c.read]??'—':c.total?r.payslip[c.total]:line(r,c.line);
+      else {value=c.read?r[c.read]??'—':c.total?r.payslip[c.total]:line(r,c.line);
+        const note=c.line?[...r.payslip.income,...r.payslip.deductions].find(l=>l.key===c.line)?.note:null;if(note)notes.push(note);
+      }
       cell.value=value;
       if(notes.length)cell.note=notes.join('\n');
     });
