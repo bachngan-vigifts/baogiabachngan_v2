@@ -151,3 +151,17 @@ test('decimal typing can pause at a separator, while committed numbers and paste
  assert.equal(isQuickNumberPartial('TV.',QUICK_COLUMNS.profile.find((c:any)=>c[0]==='positionLabel')),false);
  assert.equal(isQuickNumberPartial('1.',QUICK_COLUMNS.profile.find((c:any)=>c[0]==='mealAllowance')),false);
 });
+
+test('quick sheet saves output rate and monthly quantity and returns the calculated payroll amount',async()=>{
+ const f=await setup();let row=(await f.board()).rows.find((r:any)=>r.member.id==='emp');
+ const before=row.payslip.gross;
+ assert.equal((await f.save([{memberId:'emp',version:row.entry.version,profile:{outputRate:30000},inputs:{outputQty:22}}])).status,200);
+ row=(await f.board()).rows.find((r:any)=>r.member.id==='emp');
+ assert.equal(row.entry.profile.outputRate,30000);assert.equal(row.entry.inputs.outputQty,22);
+ assert.equal(row.payslip.income.find((l:any)=>l.key==='outputBonus')?.amount,660000);
+ assert.equal(row.payslip.gross,before+660000);
+ assert.equal((await f.save([{memberId:'emp',version:row.entry.version,inputs:{outputQty:0}}])).status,200);
+ row=(await f.board()).rows.find((r:any)=>r.member.id==='emp');
+ assert.equal(row.payslip.income.find((l:any)=>l.key==='outputBonus')?.amount??0,0);
+ assert.equal(row.entry.profile.outputRate,30000);
+});

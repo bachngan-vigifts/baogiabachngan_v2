@@ -11,8 +11,8 @@ test('reference payroll sheet aligns grouped headers, mixed editable sources, to
  const header=html.split('<thead>')[1].split('</thead>')[0];
  const headerWidth=[...header.split('<tr>')[1].split('</tr>')[0].matchAll(/<th\b([^>]*)>/g)].reduce((n,m)=>n+Number(/colspan="(\d+)"/.exec(m[1]!)?.[1]||1),0);
  assert.equal(headerWidth,3+PAYROLL_SHEET_COLUMNS.length);
- for(const section of ['profile:baseSalary','inputs:workDays','profile:capacityCoef','inputs:kpiOverride','adjustments:advance'])assert.ok(html.includes(section),section);
- for(const group of ['NĂNG LỰC','KPIs','PHỤ CẤP','CÁC KHOẢN TRỪ','TỔNG THU NHẬP','THỰC NHẬN','TK NHẬN LƯƠNG'])assert.ok(html.includes(group),group);
+ for(const section of ['profile:baseSalary','inputs:workDays','profile:capacityCoef','inputs:kpiOverride','adjustments:advance','profile:outputRate','inputs:outputQty'])assert.ok(html.includes(section),section);
+ for(const group of ['NĂNG LỰC','SẢN LƯỢNG','Thành tiền sản lượng','KPIs','PHỤ CẤP','CÁC KHOẢN TRỪ','TỔNG THU NHẬP','THỰC NHẬN','TK NHẬN LƯƠNG'])assert.ok(html.includes(group),group);
  assert.ok(html.includes('15060208'));assert.ok(html.includes('14251959'));assert.ok(html.includes('&lt;img onerror=evil()&gt;'));assert.ok(!html.includes('<img onerror='));
  const kpi=PAYROLL_SHEET_COLUMNS.find((c:any)=>c.key==='kpiOverride');assert.equal(kpi.scale,100,'percent display must be explicit, server retains ratio');
 });
