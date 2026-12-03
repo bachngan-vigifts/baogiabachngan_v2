@@ -6,7 +6,7 @@ import {fileURLToPath} from 'node:url';
 const {chromium}=await import(process.env.PLAYWRIGHT_MODULE||'playwright');
 const root=fileURLToPath(new URL('../../trial-ui/',import.meta.url)),out='/tmp/pos-counter-deposit-ui';await mkdir(out,{recursive:true});
 const html=`<!doctype html><html lang="vi"><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><link rel="stylesheet" href="/style.css"><link rel="stylesheet" href="/pos.css"><section id="pos"></section><script type="module">
-import {initMoneyInputs} from '/money-input.js';initMoneyInputs();import {installBusyButtons,withBusy} from '/busy-buttons.js';installBusyButtons();import {initPos} from '/pos.js';window.calls=[];window.notices=[];window.printCount=0;
+import {initMoneyInputs} from '/money-input.js';initMoneyInputs();import {installBusyButtons,withBusy} from '/busy-buttons.js';installBusyButtons();import {initPos} from '/pos.js';location.hash='#/pos';window.calls=[];window.notices=[];window.printCount=0;
 const sample={lines:[{name:'Bộ trà thử nghiệm',sku:'SP1',qty:1,listUnitPrice:773280,listAmount:773280,total:773280}],subtotal:716000,tax:57280,total:773280};
 window.paid=false;window.shareWait=new Promise(r=>window.releaseShare=r);const mockApi=async(path,method='GET',body)=>{calls.push({path,method,body});
  if(path.startsWith('/pos/options'))return {registers:[{id:'r',name:'Quầy thử nghiệm',pricePolicyId:'retail'}],current:{id:'s',registerId:'r',memberId:'emp'},policies:[],shifts:[],templates:[]};
@@ -55,6 +55,7 @@ try{for(const width of [1024,1366,2023]){
  // Payment polling must continue even when the optional destinations request has not returned.
  await page.evaluate(()=>window.paid=true);await qr.waitFor({state:'hidden'});
  assert.equal(await page.getByRole('button',{name:'Đã nhận tiền cọc',exact:true}).isDisabled(),true);
+ await page.keyboard.press('F12');assert.equal(await page.locator('.pos-line').count(),1,'new order must not discard a deposit QR');
  await page.getByRole('button',{name:'Bán giao hàng',exact:true}).click();
  assert.equal(await page.locator('.pos-mode-grid').count(),1,'pending or paid QR prevents switching payment flow');
  await page.getByRole('button',{name:'THANH TOÁN',exact:true}).click();
