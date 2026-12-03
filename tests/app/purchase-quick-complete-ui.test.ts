@@ -15,7 +15,8 @@ class El {
 const made: El[] = [];
 (globalThis as any).document = { createElement: (t: string) => { const e = new El(t); made.push(e); return e; }, body: { append() {} } };
 (globalThis as any).sessionStorage = { getItem: () => null, setItem() {} };
-const ui = await import('../../trial-ui/purchase-quick-complete.js');
+const modulePath = '../../trial-ui/purchase-quick-complete.js'; // JS thuần của giao diện, không có khai báo kiểu
+const ui: any = await import(modulePath);
 
 const line = (id: string, sku: string, missing: number, price: number | null = 100) => ({id, sku, missing, price, taxRate: 8, purchaseDiscount: 0});
 const order = (over: Record<string, unknown> = {}) => ({id: 'po1', ticketNumber: 'DMH_1', revision: 1, state: 'draft', confirmedAt: null, supplier: {name: 'NCC Lock'}, internalNo: '',
