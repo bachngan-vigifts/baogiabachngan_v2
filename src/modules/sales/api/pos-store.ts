@@ -380,10 +380,15 @@ export async function shiftReport(db: PosDb, s: typeof posShifts.$inferSelect, c
 }
 export async function checkout(env: StaffEnv, m: PosMember, b: Record<string, unknown>) {
   posPermission(m);
-  const flow = saleFlowOf(b);
+  const counterDeposit = b.counterDeposit === true;
+  if (counterDeposit && (b.saleFlow !== undefined || b.fulfillmentMode === 'cod'))
+    throw new AppError(400, 'Cọc tại quầy không dùng kèm loại đơn khác.');
+  if (counterDeposit && b.initialAmount === undefined) throw new AppError(400, 'Nhập số tiền cọc tại quầy.');
+  const flow = counterDeposit ? 'deposit' : saleFlowOf(b);
   if (b.saleFlow !== undefined && !flow) throw new AppError(400, 'Chọn loại đơn cọc/trả trước hợp lệ.');
-  // Đã bỏ tạo mới đơn cọc / ship trả trước (21/10/2026). Đơn cũ vẫn thu nốt / nhận hàng / huỷ / trả hàng bình thường.
-  if (flow && !env.posOrderFlowCreate) throw new AppError(410, 'Đã ngừng tạo đơn cọc / ship trả trước. Bán tại quầy hoặc Ship COD.', 'POS_ORDER_FLOW_DISABLED');
+  // Legacy deposit/prepaid creation remains disabled. Normal-sale deposits explicitly use
+  // the existing reserve/collect/pickup lifecycle, without enabling prepaid shipping.
+  if (flow && !counterDeposit && !env.posOrderFlowCreate) throw new AppError(410, 'Đã ngừng tạo đơn cọc / ship trả trước. Bán tại quầy hoặc Ship COD.', 'POS_ORDER_FLOW_DISABLED');
   const key = posKey(b.key),
     shiftId = posText(b.shiftId),
     mode = flow ? (flow === 'prepaid' ? 'delivery' : 'counter') : b.fulfillmentMode === 'cod' ? 'cod' : 'counter',
@@ -392,7 +397,7 @@ export async function checkout(env: StaffEnv, m: PosMember, b: Record<string, un
   if (depositAmount > 0 && mode !== 'cod') throw new AppError(400, 'Thu trước chỉ áp dụng cho đơn giao COD.');
   if (depositAmount > 0 && !method) throw new AppError(400, 'Chọn hình thức thu trước COD.');
   const selectedDelivery = mode==='cod'?posDeliveryMethod(b.delivery&&typeof b.delivery==='object'?b.delivery as Record<string,unknown>:{}):null;
-  const requestHash = sha256Hex(JSON.stringify({ ...emptyCart(b), fulfillmentMode: mode, method, ...(selectedDelivery&&((b.delivery as Record<string,unknown>)?.deliveryMethod)?{delivery:b.delivery}:{}), ...(depositAmount ? { depositAmount } : {}), ...(flow ? { saleFlow: flow, initialAmount: b.initialAmount ?? null, confirmed: b.confirmed === true, delivery: b.delivery ?? null } : {}) }));
+  const requestHash = sha256Hex(JSON.stringify({ ...emptyCart(b), fulfillmentMode: mode, method, ...(selectedDelivery&&((b.delivery as Record<string,unknown>)?.deliveryMethod)?{delivery:b.delivery}:{}), ...(depositAmount ? { depositAmount } : {}), ...(counterDeposit ? { counterDeposit: true } : {}), ...(flow ? { saleFlow: flow, initialAmount: b.initialAmount ?? null, confirmed: b.confirmed === true, delivery: b.delivery ?? null } : {}) }));
   if (!method && mode !== 'cod') throw new AppError(400, 'Chọn tiền mặt hoặc chuyển khoản.');
   if (method === 'transfer' && b.confirmed !== true && mode !== 'cod' && !flow)
     throw new AppError(400, 'Nhân viên cần xác nhận đã thực nhận chuyển khoản.');
@@ -414,8 +419,10 @@ export async function checkout(env: StaffEnv, m: PosMember, b: Record<string, un
     const customerIssue = posCustomerIssue(c.customer);
     if (customerIssue) throw new AppError(400, customerIssue, 'POS_CUSTOMER_REQUIRED');
     const initialAmount = flow ? flowInitialAmount(flow, c.total, b.initialAmount) : 0;
-    const receivedInitial = flow && (method === 'cash' || b.confirmed === true) ? initialAmount : 0;
-    if (flow && (c.exchange.amount || b.paymentRequestId)) throw new AppError(400, 'Đơn cọc/trả trước không dùng QR hoặc tín dụng giỏ đang thanh toán.');
+    let receivedInitial = flow && (method === 'cash' || b.confirmed === true) ? initialAmount : 0;
+    if (flow && (c.exchange.amount || (!counterDeposit && b.paymentRequestId))) throw new AppError(400, 'Đơn cọc/trả trước không dùng QR hoặc tín dụng giỏ đang thanh toán.');
+    const qrDeposit = mode === 'cod' || counterDeposit;
+    const qrAmount = counterDeposit ? initialAmount : mode === 'cod' ? depositAmount : c.payable;
     // Giỏ này đã được ngân hàng xác nhận chuyển khoản qua QR nhưng chưa gắn vào đơn nào:
     // không cho thu lại bằng tiền mặt / COD / cọc (khách bị thu hai lần, két lệch).
     // Thanh toán "Chuyển khoản" không kèm mã QR (vd. tải lại trang mất mã) thì tự gắn khoản QR đó.
@@ -423,18 +430,18 @@ export async function checkout(env: StaffEnv, m: PosMember, b: Record<string, un
     if (!paymentRequestId) {
       const [paidQr]=await tx.select({id:posPaymentRequests.id,amount:posPaymentRequests.amount,cart:posPaymentRequests.cart}).from(posPaymentRequests).where(and(eq(posPaymentRequests.shiftId,s.id),eq(posPaymentRequests.fingerprint,c.fingerprint),sql`${posPaymentRequests.confirmedAt} is not null`,sql`not exists(select 1 from ${salesOrders} where ${salesOrders.posPaymentRequestId}=${posPaymentRequests.id})`)).limit(1);
       if (paidQr) {
-        if (flow) throw new AppError(409,'Giỏ đã nhận chuyển khoản qua QR. Hoàn tất giao dịch QR trước, không chuyển thành đơn cọc/trả trước.', 'POS_QR_ALREADY_PAID');
-        if (method !== 'transfer' || (mode==='cod'?(JSON.parse(paidQr.cart).codDepositAmount!==depositAmount||paidQr.amount!==depositAmount):(JSON.parse(paidQr.cart).codDepositAmount!==undefined||paidQr.amount!==c.payable)))
+        if (flow && !counterDeposit) throw new AppError(409,'Giỏ đã nhận chuyển khoản qua QR. Hoàn tất giao dịch QR trước, không chuyển thành đơn cọc/trả trước.', 'POS_QR_ALREADY_PAID');
+        if (method !== 'transfer' || (qrDeposit?(JSON.parse(paidQr.cart).codDepositAmount!==qrAmount||paidQr.amount!==qrAmount):(JSON.parse(paidQr.cart).codDepositAmount!==undefined||paidQr.amount!==c.payable)))
           throw new AppError(409,'Giỏ này đã nhận chuyển khoản qua QR. Chọn "Chuyển khoản" để hoàn tất đúng khoản đã nhận, không thu lại.', 'POS_QR_ALREADY_PAID');
         paymentRequestId = paidQr.id;
       }
     }
     // Thu ngân tự xác nhận "đã nhận chuyển khoản" trước khi SePay báo về: vẫn gắn đúng QR đang hiện cho giỏ này,
     // để đơn lấy đúng số đã in trên nội dung chuyển khoản (không cấp số mới, không bỏ rơi khoản QR).
-    if (!paymentRequestId && !flow && method === 'transfer' && (mode !== 'cod'||depositAmount>0)) {
+    if (!paymentRequestId && (!flow || counterDeposit) && method === 'transfer' && (mode !== 'cod'||depositAmount>0)) {
       const [openQr] = await tx.select({ id: posPaymentRequests.id }).from(posPaymentRequests).where(and(
-        eq(posPaymentRequests.shiftId, s.id), eq(posPaymentRequests.fingerprint, c.fingerprint), eq(posPaymentRequests.amount, mode==='cod'?depositAmount:c.payable),
-        mode==='cod'?sql`${posPaymentRequests.cart}::jsonb->>'codDepositAmount'=${String(depositAmount)}`:sql`${posPaymentRequests.cart}::jsonb->>'codDepositAmount' is null`,
+        eq(posPaymentRequests.shiftId, s.id), eq(posPaymentRequests.fingerprint, c.fingerprint), eq(posPaymentRequests.amount, qrAmount),
+        qrDeposit?sql`${posPaymentRequests.cart}::jsonb->>'codDepositAmount'=${String(qrAmount)}`:sql`${posPaymentRequests.cart}::jsonb->>'codDepositAmount' is null`,
         sql`${posPaymentRequests.confirmedAt} is null`, sql`${posPaymentRequests.expiresAt} >= ${posNow()}`,
         sql`not exists(select 1 from ${salesOrders} where ${salesOrders.posPaymentRequestId}=${posPaymentRequests.id})`,
       )).orderBy(desc(posPaymentRequests.createdAt)).limit(1);
@@ -456,8 +463,8 @@ export async function checkout(env: StaffEnv, m: PosMember, b: Record<string, un
         !qr ||
         (qr.expiresAt < posNow() && !qr.confirmedAt) ||
         qr.fingerprint !== c.fingerprint ||
-        qr.amount !== (mode==='cod'?depositAmount:c.payable) ||
-        (mode==='cod'?JSON.parse(qr.cart).codDepositAmount!==depositAmount:JSON.parse(qr.cart).codDepositAmount!==undefined) ||
+        qr.amount !== qrAmount ||
+        (qrDeposit?JSON.parse(qr.cart).codDepositAmount!==qrAmount:JSON.parse(qr.cart).codDepositAmount!==undefined) ||
         method !== 'transfer'
       )
         throw new AppError(409, 'Yêu cầu QR hết hạn hoặc giỏ/giá đã đổi. Tạo QR mới.');
@@ -465,12 +472,16 @@ export async function checkout(env: StaffEnv, m: PosMember, b: Record<string, un
     if(qr){
       const [used]=await tx.select({id:salesOrders.id}).from(salesOrders).where(eq(salesOrders.posPaymentRequestId,qr.id)).limit(1);
       if(used)throw new AppError(409,'QR đã được ghi nhận vào đơn khác. Không thu lại.');
-      if(mode==='cod'){
+      if(qrDeposit){
         const [otherPaid]=await tx.select({id:posPaymentRequests.id}).from(posPaymentRequests).where(and(eq(posPaymentRequests.shiftId,s.id),eq(posPaymentRequests.fingerprint,c.fingerprint),sql`${posPaymentRequests.id}<>${qr.id}`,sql`${posPaymentRequests.confirmedAt} is not null`,sql`not exists(select 1 from ${salesOrders} where ${salesOrders.posPaymentRequestId}=${posPaymentRequests.id})`)).limit(1);
         if(otherPaid)throw new AppError(409,'Giỏ có thêm khoản QR đã nhận. Cần đối soát trước khi hoàn tất.');
       }
     }
     if(depositAmount>0&&method==='transfer'&&b.confirmed!==true&&!qr?.confirmedAt)throw new AppError(400,'Xác nhận cửa hàng đã thực nhận tiền chuyển khoản thu trước.');
+    if (counterDeposit) {
+      if (b.confirmed !== true && !qr?.confirmedAt) throw new AppError(400, 'Xác nhận cửa hàng đã thực nhận tiền cọc.');
+      receivedInitial = initialAmount;
+    }
     await tx.execute(sql`select pg_advisory_xact_lock(hashtext('stock_holds'))`);
     await lockLedger(tx);
     await assertWarehousesOpened(tx, [c.register.warehouseId]);

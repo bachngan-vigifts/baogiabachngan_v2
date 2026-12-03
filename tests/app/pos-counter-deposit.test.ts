@@ -1,0 +1,48 @@
+import {test} from 'node:test';
+import assert from 'node:assert/strict';
+import {setup} from '../helpers/pos-fixture.ts';
+import {customerPayments,salesOrders,salesOrderLines} from '../../src/modules/sales/schema.ts';
+import {stockBalances} from '../../src/modules/inventory/schema.ts';
+import {posPaymentIntents} from '../../src/modules/sales/pos-order-flow-schema.ts';
+const ok=(r:any,status=201)=>assert.equal(r.status,status,JSON.stringify(r.data));
+test('normal counter deposit works with old creation disabled, reserves and collects remaining exactly once',async()=>{
+ const f=await setup();f.env.posOrderFlowCreate=false;const shift=await f.open();
+ const base=f.cart(shift.id),body={...base,counterDeposit:true,initialAmount:50000,method:'cash',confirmed:true};
+ ok(await f.call('/pos/checkout',f.emp,'POST',{...base,saleFlow:'deposit'}),410);
+ ok(await f.call('/pos/checkout',f.emp,'POST',{...body,confirmed:false}),400);
+ const first=await f.call('/pos/checkout',f.emp,'POST',body);ok(first);
+ ok(await f.call('/pos/checkout',f.emp,'POST',body));
+ assert.equal(first.data.receivedAmount,50000);assert.equal(first.data.remaining,144400);
+ assert.equal((await f.db.select().from(stockBalances))[0]!.qty,10);
+ assert.equal((await f.db.select().from(salesOrderLines))[0]!.deliveredQty,0);
+ const collect={key:crypto.randomUUID(),shiftId:shift.id,amount:144400,method:'cash',pickup:true};
+ ok(await f.call('/pos/order-flows/'+first.data.id+'/collect',f.emp,'POST',collect));
+ ok(await f.call('/pos/order-flows/'+first.data.id+'/collect',f.emp,'POST',collect));
+ assert.equal((await f.db.select().from(customerPayments)).reduce((n,p)=>n+p.amount,0),194400);
+ assert.equal((await f.db.select().from(customerPayments)).length,2);
+ assert.equal((await f.db.select().from(stockBalances))[0]!.qty,8);
+ assert.equal((await f.db.select().from(salesOrders)).length,1);
+});
+test('normal counter QR deposit keeps QR reference, waits for receipt, replay and late webhook do not duplicate',async()=>{
+ const f=await setup();f.env.posOrderFlowCreate=false;const shift=await f.open(),base=f.cart(shift.id);
+ const q=await f.call('/pos/qr',f.emp,'POST',{...base,depositAmount:50000});ok(q,200);
+ const body={...base,key:crypto.randomUUID(),counterDeposit:true,initialAmount:50000,method:'transfer',paymentRequestId:q.data.id};
+ ok(await f.call('/pos/checkout',f.emp,'POST',body),400);
+ const hook=()=>f.router.handle(new Request('https://trial.test/api/staff/integrations/sepay/pos-payment',{method:'POST',headers:{authorization:'Apikey test-sepay-key','content-type':'application/json'},body:JSON.stringify({transferType:'in',transferAmount:50000,accountNumber:'123456',content:q.data.content})}),f.env);
+ assert.equal((await hook()).status,200);
+ ok(await f.call('/pos/checkout',f.emp,'POST',{...body,initialAmount:60000}),409);
+ ok(await f.call('/pos/checkout',f.emp,'POST',{...body,method:'cash',confirmed:true}),409);
+ const first=await f.call('/pos/checkout',f.emp,'POST',body);ok(first);assert.equal(first.data.receivedAmount,50000);
+ assert.equal((await f.db.select().from(salesOrders))[0]!.posPaymentRequestId,q.data.id);
+ ok(await f.call('/pos/checkout',f.emp,'POST',body));assert.equal((await hook()).status,200);
+ ok(await f.call('/pos/checkout',f.emp,'POST',{...body,key:crypto.randomUUID()}),409);
+ assert.equal((await f.db.select().from(customerPayments)).length,1);
+ assert.equal((await f.db.select().from(posPaymentIntents)).length,0);
+});
+test('normal deposit validates amount and flow boundaries, supports 100 percent received',async()=>{
+ const f=await setup();f.env.posOrderFlowCreate=false;const shift=await f.open(),base=f.cart(shift.id);
+ for(const n of [0,-1,1.5,194401])ok(await f.call('/pos/checkout',f.emp,'POST',{...base,counterDeposit:true,initialAmount:n,confirmed:true}),400);
+ ok(await f.call('/pos/checkout',f.emp,'POST',{...base,counterDeposit:true,initialAmount:50000,fulfillmentMode:'cod',confirmed:true}),400);
+ ok(await f.call('/pos/checkout',f.emp,'POST',{...base,counterDeposit:true,saleFlow:'prepaid',confirmed:true}),400);
+ const full=await f.call('/pos/checkout',f.emp,'POST',{...base,counterDeposit:true,initialAmount:194400,confirmed:true});ok(full);assert.equal(full.data.remaining,0);
+});
