@@ -1088,7 +1088,7 @@ test('Thẻ "Đơn web": lọc đơn, chặn nút hoàn thành khi kho chưa đ�
   } finally { Object.assign(globalThis, { document: prevDoc, window: prevWin,location:prevLocation }); }
 });
 
-test('POS rows open CRM details for Lock, Minh Long and ordinary orders with click, Enter and Space', async () => {
+test('POS board opens website documents and saved POS orders with click, Enter and Space', async () => {
   const previousDocument=globalThis.document,previousWindow=globalThis.window;
   Object.assign(globalThis,{document:doc,window:{addEventListener(){}}});
   try{
@@ -1096,7 +1096,7 @@ test('POS rows open CRM details for Lock, Minh Long and ordinary orders with cli
     const orders=[
       {id:'lock-row /#?',source:'lock',external:true},
       {id:'minhlong-row',source:'minhlong',external:true},
-      {id:'crm-order',source:'crm',external:false},
+      {id:'pos-order /#?',source:'crm',external:false},
     ].map((order,i)=>({...order,orderNo:'2159'+i,customerName:'Khách thử',total:1000,bucket:'waiting_delivery',paymentStatus:'debt'}));
     const api=async(path:string,method='GET')=>{
       requests.push({path,method});
@@ -1110,7 +1110,7 @@ test('POS rows open CRM details for Lock, Minh Long and ordinary orders with cli
     const rows=root.querySelectorAll('div').filter(row=>row.className==='pos-order-row'),beforeDialogs=doc.body.children.length;
     assert.equal(rows.length,3);
     for(const [i,row]of rows.entries()){
-      const order=orders[i]!,href='#/orders/'+encodeURIComponent(order.external?'web:'+order.id:order.id);
+      const order=orders[i]!,href=order.external?'#/orders/'+encodeURIComponent('web:'+order.id):'#/pos?orderId='+encodeURIComponent(order.id);
       await row.fire('click');await row.fire('keydown',{key:'Enter'});await row.fire('keydown',{key:' '});
       assert.deepEqual(destinations.slice(-3),[href,href,href]);
       const count=destinations.length;await row.fire('keydown',{key:'Escape'});assert.equal(destinations.length,count);
