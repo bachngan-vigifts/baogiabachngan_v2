@@ -216,7 +216,7 @@ export async function payrollOf(db: AnyDb, memberId: string, month: string, reve
   const view=row?payslipView(row):null;
   if(view?.salesCrm&&!showAllContracts)view.salesCrm={...view.salesCrm,awards:view.salesCrm.awards.map(a=>a.fact.ownerId===memberId?a:({...a,contractId:'',accountId:'',fact:undefined,policy:undefined,reason:'Điều chỉnh thưởng HĐKT theo đối soát Manager'} as any))};
   return {
-    profile, input, history: history.map(h => ({ ...toProfile(h), updatedAt: h.updatedAt })),
+    profile, input, history: showAllContracts ? history.map(h => ({ ...toProfile(h), updatedAt: h.updatedAt })) : [],
     attendance, attendanceSummary: { ...summarizeAttendance(attendance), standardDays: board.params.standardDays, daysInMonth: r.days },
     adjustments: row?.adjustments ?? [], systemRevenue: row?.systemRevenue ?? 0, groupMonth: board.groupMonth,
     params: board.params,confirmationHash:board.confirmationHash,systemFacts:row?.calc.salesCrm?.facts||null, payslip: view, locked: !!row?.slip,

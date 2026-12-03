@@ -42,7 +42,7 @@ export function payrollSheetHtml({data,esc,money,field,isDirty}) {
       const note=c.line?[...r.payslip.income,...r.payslip.deductions].find(l=>l.key===c.line)?.note:'';
       return `<td class="num ${c.tone?'pr-sheet-'+c.tone:''}">${v==null?'—':c.read?esc(v):money(v)}${note?`<small>${esc(note)}</small>`:''}</td>`;
     }).join('');
-    return `<tr class="${isDirty(r.member.id)?'pr-quick-dirty':''}" data-quick-row="${esc(r.member.id)}" data-group="${esc(r.profile.payrollGroup)}" data-name="${esc(r.member.name.toLocaleLowerCase('vi'))}"><td class="pr-sheet-index">${i+1}</td><td class="pr-quick-name"><a href="#/members/${encodeURIComponent(r.member.id)}?month=${data.month}&tab=payroll">${esc(r.member.name)}</a><small>${esc(data.columns.groups[r.profile.payrollGroup])} · ${status}</small></td>${field(r,{section:'profile',key:'positionLabel',label:'Vị trí'})}${cells}</tr>`;
+    return `<tr class="${r.payslip.status!=='estimate'?'pr-payroll-locked ':''}${isDirty(r.member.id)?'pr-quick-dirty':''}" data-quick-row="${esc(r.member.id)}" data-group="${esc(r.profile.payrollGroup)}" data-name="${esc(r.member.name.toLocaleLowerCase('vi'))}"><td class="pr-sheet-index">${i+1}</td><td class="pr-quick-name"><a href="#/members/${encodeURIComponent(r.member.id)}?month=${data.month}&tab=payroll">${esc(r.member.name)}</a><small>${esc(data.columns.groups[r.profile.payrollGroup])} · ${status}</small></td>${field(r,{section:'profile',key:'positionLabel',label:'Vị trí'})}${cells}</tr>`;
   }).join('');
   const totals=payrollSheetTotals(data);
   const footer=PAYROLL_SHEET_COLUMNS.map((c,i)=>`<td class="num ${c.tone?'pr-sheet-'+c.tone:''}">${totals.values[i]==null?'—':money(totals.values[i])}</td>`).join('');
