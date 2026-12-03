@@ -96,3 +96,65 @@ test('dashboard and payroll share the weighted store fund, including single-memb
  assert.equal(after.totalWeight,2.5);assert.equal(after.members.find((m:any)=>m.id==='seller-a').bonusAmount,0);
  assert.equal(after.members.find((m:any)=>m.id==='seller-b').bonusAmount,0);
 });
+
+test('CHT report responsibility replaces the configured amount once and settled salary stays frozen',async()=>{
+ const f=await seed();
+ const board=async()=>{const r=await f.call('/hr/payroll/'+month,f.mgr);assert.equal(r.status,200,JSON.stringify(r.data));return r.data.rows.find((r:any)=>r.member.id==='emp');};
+ const before=await board();
+ await f.db.insert(storeManagers).values({registerId:'ml-register',memberId:'emp',assignedBy:'mgr',assignedAt:now});
+ const report=await f.call('/store/reports?registerId=ml-register&month='+month,f.mgr);assert.equal(report.status,200);
+ const row=await board(),line=(r:any)=>r.payslip.income.find((l:any)=>l.key==='responsibility');
+ assert.equal(line(row).amount,report.data.responsibility.total);
+ assert.equal(row.payslip.gross-before.payslip.gross,line(row).amount-line(before).amount);
+ assert.equal((await board()).payslip.gross,row.payslip.gross,'repeated reads never add again');
+ const own=(await f.call('/members/emp/overview?month='+month,f.mgr)).data.payroll;
+ assert.equal(line({payslip:own.payslip}).amount,line(row).amount);
+ const pending=await f.call('/hr/members/emp/payslips/'+month,f.mgr,'POST',{confirmationHash:own.confirmationHash});assert.equal(pending.status,409);assert.equal(pending.data.code,'STORE_MANAGER_PENDING');
+ const review=(await f.call('/hr/store-manager-payroll/'+month,f.mgr)).data.rows.find((r:any)=>r.id==='emp');
+ assert.equal((await f.call('/hr/store-manager-payroll/'+month,f.mgr,'PUT',{memberId:'emp',version:review.version,assessment:{saleInAmount:0,scores:[0,0,0,0],variance:0,fraudConfirmed:false,reconciliationConfirmed:true,evidence:'Không nhận hàng / biên bản giả'}})).status,200);
+ const ready=(await f.call('/members/emp/overview?month='+month,f.mgr)).data.payroll;
+ const confirmed=await f.call('/hr/members/emp/payslips/'+month,f.mgr,'POST',{confirmationHash:ready.confirmationHash});assert.equal(confirmed.status,201,JSON.stringify(confirmed.data));
+ await f.db.delete(storeManagers).where(eq(storeManagers.memberId,'emp'));
+ assert.equal((await board()).payslip.gross,row.payslip.gross,'snapshot survives assignment/source changes');
+});
+
+test('manager approved Sale-in flows once into payroll; revisions, authorization and salary locks are enforced',async()=>{
+ const f=await seed();await f.db.insert(storeManagers).values({registerId:'ml-register',memberId:'emp',assignedBy:'mgr',assignedAt:now});
+ const path='/hr/store-manager-payroll/'+month;
+ assert.equal((await f.call(path,f.emp)).status,403);
+ const read=async()=>(await f.call(path,f.mgr)).data.rows.find((r:any)=>r.id==='emp');
+ const pay=async()=>(await f.call('/hr/payroll/'+month,f.mgr)).data.rows.find((r:any)=>r.member.id==='emp').payslip;
+ const assessment={saleInAmount:180000000,scores:[.25,.25,.25,.25],variance:0,fraudConfirmed:false,reconciliationConfirmed:true,evidence:'Phiếu nhập thử 180tr / kiểm kho và chấm 4 tiêu chí'};
+ const initial=await read(),before=await pay();
+ const body={memberId:'emp',version:initial.version,assessment};
+ assert.equal((await f.call(path,f.emp,'PUT',body)).status,403);
+ assert.equal((await f.call(path,f.mgr,'PUT',{...body,assessment:{...assessment,scores:[1,0,0,0]}})).status,400);
+ assert.equal((await f.call(path,f.mgr,'PUT',body)).status,200);
+ let slip=await pay();assert.equal(slip.gross-before.gross,900000);assert.equal(slip.income.find((l:any)=>l.key==='saleInBonus').amount,900000);
+ assert.equal((await f.call(path,f.mgr,'PUT',body)).status,409);
+ assert.equal((await pay()).gross,slip.gross);
+ const v=(await read()).version;
+ assert.equal((await f.call(path,f.mgr,'PUT',{...body,version:v,assessment:{...assessment,variance:1}})).status,200);
+ slip=await pay();assert.equal(slip.gross-before.gross,450000);
+ assert.deepEqual(slip.storeManagerBasis.saleIn.criteria,assessment.scores);
+ assert.equal(slip.storeManagerBasis.saleIn.evidence,assessment.evidence);
+ assert.equal(slip.storeManagerBasis.saleIn.approvedBy,'mgr');
+ const own=(await f.call('/members/emp/overview?month='+month,f.mgr)).data.payroll;
+ assert.equal(own.payslip.gross,slip.gross);
+ assert.equal((await f.call('/hr/members/emp/payslips/'+month,f.mgr,'POST',{confirmationHash:own.confirmationHash})).status,201);
+ assert.equal((await f.call(path,f.mgr,'PUT',{...body,version:(await read()).version})).status,409);
+ assert.equal((await pay()).gross,slip.gross);
+});
+
+ test('CHT review excludes appointments outside the month and ineligible salary groups',async()=>{
+  const f=await seed();const path='/hr/store-manager-payroll/'+month;
+  await f.db.insert(storeManagers).values({registerId:'ml-register',memberId:'emp',assignedBy:'mgr',assignedAt:'2026-12-01T00:00:00Z'});
+  const roster=async()=>(await f.call(path,f.mgr)).data.rows;
+  assert.equal((await roster()).length,0);
+  await f.db.update(storeManagers).set({assignedAt:now}).where(eq(storeManagers.memberId,'emp'));
+  assert.equal((await roster()).length,1);
+  await f.db.insert(hrSalaryProfiles).values({memberId:'emp',effectiveMonth:month,payrollGroup:'sale',positionLabel:'CHT',updatedBy:'mgr',updatedAt:now});
+  assert.equal((await roster()).length,0);
+  await f.db.update(hrSalaryProfiles).set({payrollGroup:'bn',positionLabel:'TV'}).where(eq(hrSalaryProfiles.memberId,'emp'));
+  assert.equal((await roster()).length,0);
+ });

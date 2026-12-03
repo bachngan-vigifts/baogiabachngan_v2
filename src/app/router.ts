@@ -1,3 +1,5 @@
+import {registerStoreManagerPayroll} from './store-manager-payroll-routes.ts';
+import {storeManagerPayrollOf} from './store-manager-payroll.ts';
 import {payrollLock} from '../core/db/payroll-lock.ts';
 import {ingestSynctime,registerSynctimeAttendance} from '../modules/hr/api/synctime-attendance.ts';
 import {incomingForViewer,projectIncomingStock,purchaseCatalogVariant,visiblePurchaseHistoryLinks} from '../modules/suppliers/api/purchase-projection.ts';
@@ -220,12 +222,13 @@ export function createAppRouter() {
   registerProductDetailRoutes(router);
   registerCustomerDuplicateRoutes(router);
   registerCareRoutes(router,{assertKpiOpen:assertActivityKpiOpen,quotes:activityQuotes});
-  registerHrRoutes(router, { revenueOf: memberRevenues,crmFactsOf,teamRevenueOf:teamPayrollRevenues,warehouseBonusOf,weeklyReportOf:weeklyPointsFor,
+  registerHrRoutes(router, { revenueOf: memberRevenues,crmFactsOf,teamRevenueOf:teamPayrollRevenues,warehouseBonusOf,storeManagerPayrollOf,weeklyReportOf:weeklyPointsFor,
     onSelfBankChange: (env, m) => notifyMany(env, 'managers', { eventType: 'hr-bank-changed', title: 'Đổi tài khoản nhận lương', body: `${m.name} vừa tự cập nhật tài khoản nhận lương. Kiểm tra trước khi chuyển lương.`, url: `/index.html#/members/${encodeURIComponent(m.id)}`, actorId: m.id }) }); // thưởng KPI DS / thưởng quý cần DS đơn hàng (staff-hub) mà hr không phụ thuộc bán hàng
+  registerStoreManagerPayroll(router);
   registerAdmsRoutes(router);
   registerSynctimeRoutes(router, async(db,payload)=>{await payrollLock(db);return ingestSynctime(db,payload);});
   registerSynctimeAttendance(router,readSynctimeInbox);
-  registerStaffHubRoutes(router,{crmFactsOf,teamRevenueOf:teamPayrollRevenues,warehouseBonusOf,weeklyReportOf:weeklyPointsFor});
+  registerStaffHubRoutes(router,{crmFactsOf,teamRevenueOf:teamPayrollRevenues,warehouseBonusOf,storeManagerPayrollOf,weeklyReportOf:weeklyPointsFor});
   registerTeamPayrollSources(router);
   registerDeliveredRevenueRoutes(router); // đối chiếu DS theo ngày giao thành công (chỉ đọc, Manager)
   registerFeedbackRoutes(router); // góp ý phát triển phần mềm (mọi nhân viên)

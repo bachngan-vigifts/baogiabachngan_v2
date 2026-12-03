@@ -62,3 +62,16 @@ test('approved warehouse reward is a read-only column with exact saved amount in
  assert.equal(ws.getCell(6,col('outputBonus')).value,660000);
  assert.equal(ws.getCell(6,col('outputRate')).value,'—');
  });
+
+test('automatic store and KPI rewards remain separate from manual bonus, with the actual responsibility amount',async()=>{
+ const data:any=board();data.rows=data.rows.slice(0,1);const r=data.rows[0];
+ r.entry.profile.responsibility=1000000;r.entry.adjustments.bonus=0;
+ r.payslip.income=[{key:'saleInBonus',amount:900000},{key:'salesBonus',amount:1223181},{key:'kpiBonus',amount:200000},{key:'responsibility',amount:750000},{key:'otherBonus',amount:0}];
+ r.payslip.gross=3073181;r.payslip.net=3073181;
+ const ws=(await buildPayrollSheet(data)).worksheets[0];
+ for(const [key,value] of Object.entries({salesBonus:1223181,saleInBonus:900000,kpiBonus:200000,bonus:0,gross:3073181}))assert.equal(ws.getCell(5,col(key)).value,value);
+ const actual=4+columns.findIndex((c:any)=>c.line==='responsibility');
+ assert.equal(ws.getCell(5,actual).value,750000);assert.equal(ws.getCell(6,actual).value,750000);
+ assert.equal(ws.getCell(5,col('responsibility')).value,1000000);
+ assert.equal(ws.getCell(6,col('responsibility')).value,'—');
+});
