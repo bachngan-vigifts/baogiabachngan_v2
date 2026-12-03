@@ -1,0 +1,43 @@
+import {and,desc,eq,inArray,isNull,lte} from 'drizzle-orm';
+import type {Router} from '../core/http/router.ts';
+import {json,readJson} from '../core/http/router.ts';
+import {AppError} from '../core/errors.ts';
+import {payrollLock} from '../core/db/payroll-lock.ts';
+import {auditLogs} from '../core/db/schema.ts';
+import type {AnyDb} from '../core/db/client.ts';
+import type {StaffEnv,SessionState} from '../modules/staff/api/auth-routes.ts';
+import {employees} from '../modules/staff/schema.ts';
+import {storeManagers} from '../modules/store/schema.ts';
+import {hrStoreManagerMonths} from '../modules/hr/store-manager-schema.ts';
+import {hrPayslips,hrSalaryProfiles} from '../modules/hr/schema.ts';
+import {isMonth,isProbation,defaultProfileFor} from '../modules/hr/domain/payroll.ts';
+import {storeManagerBonus,type StoreManagerAssessment} from '../modules/hr/domain/store-manager-bonus.ts';
+import {sha256Hex} from '../modules/staff/domain/session.ts';
+const validMonth=(v:string|undefined)=>{if(!isMonth(v)||v<'2026-11')throw new AppError(400,'Chọn tháng từ 11/2026.');return v;};
+const manager=(c:any)=>{const m=(c.state.session as SessionState).member;if(m.role!=='manager')throw new AppError(403,'Chỉ Manager duyệt căn cứ lương CHT.');return m;};
+async function state(db:AnyDb,month:string){
+ const people=await db.select({id:employees.id,name:employees.name,positionId:employees.positionId,registerId:storeManagers.registerId,assignedAt:storeManagers.assignedAt}).from(storeManagers).innerJoin(employees,eq(employees.id,storeManagers.memberId)).where(isNull(employees.deletedAt));
+ const profiles=await db.select().from(hrSalaryProfiles).where(lte(hrSalaryProfiles.effectiveMonth,month)).orderBy(desc(hrSalaryProfiles.effectiveMonth));
+ const ids=people.filter(p=>{const profile=profiles.find(s=>s.memberId===p.id)??defaultProfileFor(p.positionId);return p.assignedAt.slice(0,7)<=month&&!isProbation(profile.positionLabel)&&(profile.payrollGroup==='bn'||profile.payrollGroup==='lock');}).map(p=>p.id);
+ const saved=ids.length?await db.select().from(hrStoreManagerMonths).where(and(eq(hrStoreManagerMonths.month,month),inArray(hrStoreManagerMonths.memberId,ids))):[];
+ const slips=ids.length?await db.select({id:hrPayslips.memberId}).from(hrPayslips).where(and(eq(hrPayslips.month,month),inArray(hrPayslips.memberId,ids))):[];
+ return {month,rows:people.filter(p=>ids.includes(p.id)).map(p=>{const s=saved.find(s=>s.memberId===p.id);const assessment=s&&s.registerId===p.registerId?JSON.parse(s.assessment):null;return {...p,assessment,bonus:assessment?storeManagerBonus(assessment):null,approvedAt:s?.approvedAt??null,locked:slips.some(s=>s.id===p.id),version:sha256Hex(JSON.stringify({p,s:s??null}))};})};
+}
+export function registerStoreManagerPayroll(router:Router<StaffEnv>){
+ router.get('/hr/store-manager-payroll/:month',async c=>{manager(c);return json(await state(c.env.db,validMonth(c.params.month)));},'admin');
+ router.put('/hr/store-manager-payroll/:month',async c=>{
+  const actor=manager(c),month=validMonth(c.params.month),b=await readJson<{memberId:string;version:string;assessment:StoreManagerAssessment}>(c.req,12000);
+  let result;try{result=storeManagerBonus(b.assessment);}catch(e){throw new AppError(400,(e as Error).message);}
+  return c.env.db.transaction(async tx=>{const db=tx as AnyDb;await payrollLock(db);
+   const row=(await state(db,month)).rows.find(r=>r.id===b.memberId);if(!row)throw new AppError(404,'Không có CHT được phân công cho tháng này.');
+   if(row.locked)throw new AppError(409,'Phiếu lương đã chốt; không sửa căn cứ.');
+   if(row.version!==b.version)throw new AppError(409,'Căn cứ đã đổi. Tải lại trước khi duyệt.');
+   const a=b.assessment,assessment={saleInAmount:a.saleInAmount,scores:a.scores,variance:a.variance,fraudConfirmed:a.fraudConfirmed,reconciliationConfirmed:a.reconciliationConfirmed,evidence:a.evidence.trim()};
+   const [old]=await db.select().from(hrStoreManagerMonths).where(and(eq(hrStoreManagerMonths.memberId,row.id),eq(hrStoreManagerMonths.month,month)));
+   const at=new Date().toISOString(),values={memberId:row.id,month,registerId:row.registerId,assessment:JSON.stringify(assessment),revision:(old?.revision??0)+1,approvedBy:actor.id,approvedAt:at};
+   await db.insert(hrStoreManagerMonths).values(values).onConflictDoUpdate({target:[hrStoreManagerMonths.memberId,hrStoreManagerMonths.month],set:values});
+   await db.insert(auditLogs).values({id:crypto.randomUUID(),actorId:actor.id,module:'hr',action:'store-manager-payroll-approve',entityType:'store-manager-payroll',entityId:row.id+':'+month,data:JSON.stringify({before:old??null,after:values,result}),createdAt:at});
+   return json({ok:true,...result});
+  });
+ },'admin');
+}

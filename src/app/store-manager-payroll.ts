@@ -1,3 +1,6 @@
+import {hrStoreManagerMonths} from '../modules/hr/store-manager-schema.ts';
+import {storeManagerBonus} from '../modules/hr/domain/store-manager-bonus.ts';
+import {AppError} from '../core/errors.ts';
 import {and,eq,gte,inArray,lte} from 'drizzle-orm';
 import type {StoreManagerPayrollOf,StoreManagerPayroll} from '../core/contracts/store-manager-payroll.ts';
 import {storeManagers,storeReports} from '../modules/store/schema.ts';
@@ -16,7 +19,13 @@ export const storeManagerPayrollOf:StoreManagerPayrollOf=async(db,month,ids)=>{
   const days=shifts.map(s=>s.day).sort(),weeks=weeksDueIn(month,days);
   const reports=await db.select({kind:storeReports.kind,period:storeReports.period,submittedAt:storeReports.submittedAt,review:storeReports.review}).from(storeReports).where(and(eq(storeReports.registerId,m.registerId),inArray(storeReports.period,[month,...days,...weeks])));
   const responsibility=responsibilityOf({month,dailyDays:days.filter(d=>d.startsWith(month)),weeks,reports,now:new Date().toISOString()});
-  out.set(m.memberId,{registerId:m.registerId,month,responsibility});
+  const [saved]=await db.select().from(hrStoreManagerMonths).where(and(eq(hrStoreManagerMonths.memberId,m.memberId),eq(hrStoreManagerMonths.month,month)));
+  let saleIn:StoreManagerPayroll['saleIn'];
+  if(saved&&saved.registerId===m.registerId){
+   try{const a=JSON.parse(saved.assessment),b=storeManagerBonus(a);saleIn={...b,basis:a.saleInAmount,approvedAt:saved.approvedAt,approvedBy:saved.approvedBy,revision:saved.revision,criteria:a.scores,variance:a.variance,fraudConfirmed:a.fraudConfirmed,evidence:a.evidence};}
+   catch{throw new AppError(503,'Căn cứ thưởng Sale-in CHT không hợp lệ, cần đối soát.');}
+  }
+  out.set(m.memberId,{registerId:m.registerId,month,responsibility,saleIn,saleInPending:!saleIn});
  }
  return out;
 };

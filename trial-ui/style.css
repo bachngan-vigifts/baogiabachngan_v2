@@ -3158,3 +3158,7 @@ body:has(.reminder-launcher:not([hidden])) .main::after{content:'';display:block
 #quote-form #line-head .quote-vat-label { display: block; white-space: nowrap; overflow-wrap: normal; word-break: normal; }
 
 .task-daily-pages{display:flex;align-items:center;justify-content:space-between;gap:12px;flex-wrap:wrap;padding:16px 0}
+
+/* CHT approval: keep checkboxes beside their explanation on narrow screens. */
+.pr-manager-review label.pr-manager-check{display:flex;align-items:flex-start;gap:8px;margin:12px 0}
+.pr-manager-review label.pr-manager-check input{width:auto;flex:none;margin-top:3px}

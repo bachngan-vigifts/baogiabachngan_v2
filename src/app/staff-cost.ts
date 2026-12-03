@@ -8,7 +8,7 @@ import { teamPayrollRevenues } from './team-payroll-revenues.ts';
 import { weeklyPointsFor } from '../modules/staff-reports/api/routes.ts';
 
 /** Dòng thu nhập là THƯỞNG (phần còn lại của tổng thu nhập là lương + phụ cấp). */
-const BONUS_KEYS = new Set(['warehouseBonus','kpiBonus', 'outputBonus', 'quarterBonus', 'salesBonus', 'otherBonus', 'contractBonus', 'contractBonusAdjustment']);
+const BONUS_KEYS = new Set(['saleInBonus','warehouseBonus','kpiBonus', 'outputBonus', 'quarterBonus', 'salesBonus', 'otherBonus', 'contractBonus', 'contractBonusAdjustment']);
 
 /** Chi phí nhân sự tháng từ đúng một chỗ tính bảng lương (buildPayroll / payslipView) – khớp số trên phiếu lương. */
 export const staffCostOf: StaffCostOf = async (db, month) => {

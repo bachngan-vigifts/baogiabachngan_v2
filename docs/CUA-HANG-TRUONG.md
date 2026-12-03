@@ -93,7 +93,7 @@ Không làm: chấm chuyên cần Đủ / Trễ / Vắng, khách hỏi không c�
 - Kiểm tồn kho: đúng hạn 250k · trễ ≤ 2 ngày 150k · còn lại hoặc *có chênh lệch nhưng không báo* 0.
 - Duyệt *Miễn (lý do khách quan)* → không tính chưa đạt.
 
-Trang hiện số tạm tính theo tháng. Giai đoạn 2 đưa vào bảng lương CHT (năng lực, thưởng Sale-out chia hệ số CHT 1,5 / NVBH 1, thưởng Sale-in × H_QL, cơm + xăng theo ngày công).
+Trang hiện số tạm tính theo tháng. Tích hợp trách nhiệm và thưởng Sale-in × H_QL vào bảng lương được mô tả ở mục bên dưới; Sale-out vẫn chia hệ số CHT 1,5 / NVBH 1, cơm + xăng theo ngày công.
 
 ## Kỹ thuật
 - Module `src/modules/store` (domain thuần: `domain/reports.ts`). API `/store/*` – xem đầu file `api/routes.ts`.
@@ -101,3 +101,12 @@ Trang hiện số tạm tính theo tháng. Giai đoạn 2 đưa vào bảng lư�
 - Migration `20261112090000_store_report_submission.sql` (chạy tay): `store_report_drafts`, `store_report_versions` (tạo bản lần 1 cho báo cáo đã có), `store_settings` + cổng `scripts/sql/assert-store-report-submission.sql`.
 - Migration `20261112100000_store_report_files.sql` (chạy tay): `store_report_files` + cổng `scripts/sql/assert-store-report-files.sql`.
 - Migration `20261112110000_store_restock_rules.sql` (chạy tay): `store_restock_rules` + cổng `scripts/sql/assert-store-restock-rules.sql`.
+
+## Tích hợp bảng lương CHT (bản sửa tháng 12/2026)
+- Nguồn: hai file `Mo_Ta_Cong_Viec_Va_Quyen_Han_CHT.docx` và `Quyet_Dinh_Chinh_Sach_Luong_CHT.docx` người dùng cung cấp ngày 03/12/2026. Hạn tháng được xác nhận riêng: trước 10h00 ngày 02 tháng sau; tuần giữ 10h thứ Hai. Sale-out giữ sửa đổi sau tài liệu: từ 85% đến dưới 100% thưởng 0,5%, từ 100% đến hết 120% thưởng 1%, trên 120% thưởng 1,5%.
+- Tiền trách nhiệm CHT lấy cùng quy tắc 4 ngạch trên trang báo cáo, **thay thế** dòng trách nhiệm cấu hình, không cộng hai lần. Chỉ áp dụng cho người được phân công CHT và nhóm lương cửa hàng, không suy từ tên chức vụ; tháng trước khi được phân công không tự nhận khoản này.
+- Bảng lương → **Duyệt Sale-in / H_QL CHT**: Manager nhập giá trị hàng **đã nhận thực tế** sau đối chiếu phiếu nhập/biên bản nhận hàng, căn cứ chứng từ và 4 điểm (mỗi điểm 0–0,25). Chưa có thang chi tiết trong tài liệu nên hệ thống không tự chấm điểm. Giá trị Sale-in hiện là số Manager xác minh, **chưa tự cộng từ các phiếu nhập/điều chuyển** vì giá trị nhận của các nguồn chưa đồng nhất. Không dùng tổng đơn đặt mua thay cho hàng nhận.
+- H_QL = min(tổng 4 điểm, trần lệch kho đã đối soát). Trần 1 nếu lệch 0; 0,5 nếu lệch từ 1đ đến 1 triệu; 0 nếu trên 1 triệu. Gian lận/thất thoát đã được Ban Giám đốc xác nhận → 0. Manager phải xác nhận đã qua thời hạn đối soát 3 ngày làm việc và đã loại các nguyên nhân hợp lệ; hệ thống không tự đoán lịch nghỉ/ngày làm việc.
+- Thưởng = làm tròn(Sale-in × 0,5% × H_QL). Duyệt xong tự vào tổng lương; chưa duyệt hiển thị rõ và chặn chốt phiếu CHT, không tự mặc định 100%. Sửa cùng tháng thay thế căn cứ, có revision, chống ghi đè cũ, audit trước/sau, dùng cùng khóa giao dịch với chốt lương.
+- Phiếu đã chốt giữ bản chụp và không cho sửa căn cứ. Không tự tạo khoản khấu trừ/bồi thường, không sửa hồ sơ lương hay chốt lương thật.
+- Migration cần duyệt riêng: `20261203090000_store_manager_payroll.sql`; gate `assert-store-manager-payroll.sql` chặn API khi thiếu. Quay lui mã giữ nguyên bảng và audit đã ghi, không xóa lịch sử duyệt.

@@ -154,6 +154,8 @@ export async function buildPayroll(db: AnyDb, month: string, revenueOf: RevenueO
     const managerBasis=storeManagers.get(m.id);
     if(managerBasis&&!probation&&(profile.payrollGroup==='bn'||profile.payrollGroup==='lock')){
       const line=calc.income.find(l=>l.key==='responsibility');
+      if(managerBasis.saleInPending){const bonus=calc.income.find(l=>l.key==='saleInBonus');if(bonus)bonus.note='Chưa duyệt Sale-in / H_QL — chưa cho chốt lương CHT';}
+      if(managerBasis.saleIn){const bonus=calc.income.find(l=>l.key==='saleInBonus');if(bonus){const b=managerBasis.saleIn;bonus.amount=b.amount;bonus.note=`Sale-in đã đối chiếu ${b.basis.toLocaleString('vi-VN')} đ × 0,5% × H_QL ${b.factor} · duyệt ${b.approvedAt}`;calc.gross+=b.amount;calc.net+=b.amount;}}
       if(line){const delta=managerBasis.responsibility.total-line.amount;line.amount=managerBasis.responsibility.total;line.note='Báo cáo CHT: '+managerBasis.responsibility.parts.map((p:{slot:string;amount:number})=>p.slot+' '+p.amount.toLocaleString('vi-VN')+' đ').join(' · ');calc.gross+=delta;calc.net+=delta;calc.storeManagerBasis=managerBasis;}
     }
     const warehouseBonus=warehouse.get(m.id);if(warehouseBonus){calc.warehouseBonusBasis=warehouseBonus;calc.income.push({key:'warehouseBonus',label:'Thưởng công việc Kho',amount:warehouseBonus.amount,note:`Điểm ${warehouseBonus.score}/100 · quỹ ${warehouseBonus.budget.toLocaleString('vi-VN')} đ × ${warehouseBonus.factor} · đã duyệt ${warehouseBonus.approvedAt}`});calc.gross+=warehouseBonus.amount;calc.net+=warehouseBonus.amount;}

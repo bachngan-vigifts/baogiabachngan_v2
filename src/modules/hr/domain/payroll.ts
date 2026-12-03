@@ -139,7 +139,7 @@ export const EMPTY_GROUP_MONTH: GroupMonth = { bnRevenue: 0, bnAvgRevenue: 0, lo
 // ---------------- Phiếu lương
 export const LINE_LABEL = {
   warehouseBonus:'Thưởng công việc Kho',salaryByDays: 'Lương theo công', capacity: 'Phụ cấp năng lực', responsibility: 'Trách nhiệm', kpiBonus: 'Thưởng KPI DS',
-  outputBonus: 'Thưởng sản lượng', quarterBonus: 'Thưởng quý', salesBonus: 'Thưởng DS', otherBonus: 'Thưởng khác', contractBonus:'Thưởng HĐKT',contractBonusAdjustment:'Điều chỉnh thưởng HĐKT kỳ trước',
+  saleInBonus:'Thưởng Sale-in CHT', outputBonus: 'Thưởng sản lượng', quarterBonus: 'Thưởng quý', salesBonus: 'Thưởng DS', otherBonus: 'Thưởng khác', contractBonus:'Thưởng HĐKT',contractBonusAdjustment:'Điều chỉnh thưởng HĐKT kỳ trước',
   meal: 'Cơm + xăng', phone: 'Điện thoại', attendanceBonus: 'Chuyên cần', trip: 'Công tác / phụ cấp khác', overtime: 'Tăng ca',
   socialInsurance: 'BHXH', healthInsurance: 'BHYT', incomeTax: 'Thuế TNCN', violation: 'Vi phạm / khấu trừ',
   phoneDeduction: 'Điện thoại (tạm ứng / hoàn PC)', advance: 'Tạm ứng',
@@ -149,8 +149,8 @@ export interface PayLine { key: LineKey; label: string; amount: number; note: st
 /** Cột thu nhập / khấu trừ của từng bảng (thứ tự như file Excel). */
 export const GROUP_INCOME: Record<PayrollGroup, LineKey[]> = {
   sale: ['salaryByDays', 'capacity', 'responsibility', 'kpiBonus', 'outputBonus', 'quarterBonus', 'otherBonus', 'contractBonus','contractBonusAdjustment', 'meal', 'phone', 'trip', 'overtime'],
-  bn: ['salaryByDays', 'capacity', 'responsibility', 'salesBonus', 'otherBonus', 'meal', 'phone', 'attendanceBonus', 'trip', 'overtime'],
-  lock: ['salaryByDays', 'capacity', 'responsibility', 'salesBonus', 'otherBonus', 'meal', 'attendanceBonus', 'trip', 'overtime'],
+  bn: ['salaryByDays', 'capacity', 'responsibility', 'salesBonus', 'saleInBonus', 'otherBonus', 'meal', 'phone', 'attendanceBonus', 'trip', 'overtime'],
+  lock: ['salaryByDays', 'capacity', 'responsibility', 'salesBonus', 'saleInBonus', 'otherBonus', 'meal', 'attendanceBonus', 'trip', 'overtime'],
 };
 export const GROUP_DEDUCTION: Record<PayrollGroup, LineKey[]> = {
   sale: ['socialInsurance', 'violation', 'phoneDeduction', 'advance'],
@@ -244,6 +244,7 @@ export function computePayslip(a: {
   const salesBonus = !f.teamBonus ? 0 : a.storeBonusShare ? a.storeBonusShare.amount : (g==='bn'||g==='lock')&&gm.teamRevenue?monthlyStoreBonus(p,g,gm.teamRevenue[g].revenue,gm.teamRevenue.bonusMode):g === 'bn' ? bnSalesBonus(p, gm.bnRevenue, gm.bnAvgRevenue) : g === 'lock' ? lockSalesBonus(p, gm.lockRevenue) : 0;
   const netPolicy=a.kpiNetRevenue!==undefined,rate = netPolicy?netKpiBonusRate(p,kpi?.used??null):kpiBonusRate(p, kpi?.used ?? null),bonusRevenue=netPolicy?Math.max(0,a.kpiNetRevenue!):revenue, phone = g === 'lock' ? 0 : f.phoneAllowance, phoneAdvance = adj('phone_advance');
   const amounts: Record<LineKey, [number, string]> = {
+    saleInBonus:[0,''],
     warehouseBonus:[0,''],
     salaryByDays: [lcb * days / p.standardDays, `${vnd(lcb)} × ${days} ngày ÷ ${p.standardDays}`],
     capacity: [f.capacityCoef * p.capacityUnit, f.capacityCoef ? `Hệ số ${f.capacityCoef} × ${vnd(p.capacityUnit)}` : ''],
