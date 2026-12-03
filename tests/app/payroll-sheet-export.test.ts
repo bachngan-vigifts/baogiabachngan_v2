@@ -51,3 +51,14 @@ test('approved warehouse reward is a read-only column with exact saved amount in
  const data:any=board();data.rows=data.rows.slice(0,1);data.rows[0].payslip.income.push({key:'warehouseBonus',amount:800000});
  const ws=(await buildPayrollSheet(data)).worksheets[0];assert.equal(ws.getCell(5,col('warehouseBonus')).value,800000);assert.equal(ws.getCell(6,col('warehouseBonus')).value,800000);
 });
+
+ test('output rate, monthly quantity and calculated amount export separately without summing rates',async()=>{
+ const data:any=board();data.rows=data.rows.slice(0,1);const r=data.rows[0];
+ r.entry.profile.outputRate=30000;r.entry.inputs.outputQty=22;r.payslip.income.push({key:'outputBonus',amount:660000});
+ const ws=(await buildPayrollSheet(data)).worksheets[0];
+ assert.equal(ws.getCell(5,col('outputRate')).value,30000);
+ assert.equal(ws.getCell(5,col('outputQty')).value,22);
+ assert.equal(ws.getCell(5,col('outputBonus')).value,660000);
+ assert.equal(ws.getCell(6,col('outputBonus')).value,660000);
+ assert.equal(ws.getCell(6,col('outputRate')).value,'—');
+ });
