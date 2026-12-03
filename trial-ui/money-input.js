@@ -27,6 +27,7 @@ const fmt = raw => {
   const neg = raw.startsWith('-'), digits = raw.replace(/\D/g, '').replace(/^0+(?=\d)/, '');
   return (neg ? '-' : '') + digits.replace(/\B(?=(\d{3})+(?!\d))/g, '.');
 };
+const decimalDisplay = raw => { if(!/^-?\d+(?:\.\d+)?$/.test(raw))return raw;const [whole,fraction]=raw.split('.');return fmt(whole)+(fraction?','+fraction:''); };
 const clean = text => { const s = String(text ?? '').trim(); const neg = /^-/.test(s); const d = s.replace(/\D/g, ''); return d ? (neg ? '-' : '') + d : (neg && s === '-' ? '-' : ''); };
 
 function labelOf(input) {
@@ -65,6 +66,7 @@ function watchReset(form) {
 }
 export function enhanceMoneyInput(input) {
   watchReset(input?.form);
+  const decimal = !!input?.dataset.moneyDecimal;
   const known = proxies.get(input);
   if (known) { known.sync(); return known.view.isConnected ? known.view : null; }
   // Track initially fractional controls too, so a later integer can regain formatting.
@@ -74,7 +76,7 @@ export function enhanceMoneyInput(input) {
   const nativeStepUp = input.stepUp, nativeStepDown = input.stepDown;
   let hidden = HID.get.call(input), enhanced = false, switching = false, managedStep = false;
   const view = document.createElement('input');
-  view.type = 'text'; view.inputMode = 'numeric'; view.autocomplete = 'off'; view.dataset.moneyProxy = '1';
+  view.type = 'text'; view.inputMode = decimal ? 'decimal' : 'numeric'; view.autocomplete = 'off'; view.dataset.moneyProxy = '1';
   view.className = input.className + ' money-input'; view.style.cssText = input.style.cssText;
   for (const a of ['placeholder', 'aria-label', 'title']) if (input.hasAttribute(a)) view.setAttribute(a, input.getAttribute(a));
   const restoreAttributes = () => {
@@ -83,7 +85,7 @@ export function enhanceMoneyInput(input) {
     }
   };
   function sync(promote = true) {
-    const native = needsNative(input) || (promote === false && !enhanced), focused = document.activeElement === (enhanced ? view : input);
+    const native = (!decimal && needsNative(input)) || (promote === false && !enhanced), focused = document.activeElement === (enhanced ? view : input);
     switching = true;
     try {
       if (native) {
@@ -100,13 +102,14 @@ export function enhanceMoneyInput(input) {
       enhanced = true;
       HID.set.call(input, true); input.tabIndex = -1; input.setAttribute('aria-hidden', 'true'); view.hidden = hidden;
       const raw = PROTO.get.call(input);
-      if (document.activeElement !== view || clean(view.value) !== raw) view.value = fmt(raw);
+      if (decimal) { if(document.activeElement !== view && !view.validationMessage)view.value = decimalDisplay(raw); }
+      else if (document.activeElement !== view || clean(view.value) !== raw) view.value = fmt(raw);
       view.disabled = input.disabled; view.readOnly = input.readOnly; view.required = input.required;
       if (attaching && focused && !hidden) view.focus();
     } finally { switching = false; }
   }
   // Keep these wrappers in native mode; setters and browser mutation methods must never leave a stale display.
-  Object.defineProperty(input, 'value', { configurable: true, get() { return PROTO.get.call(this); }, set(v) { PROTO.set.call(this, v == null ? '' : String(v)); sync(); } });
+  Object.defineProperty(input, 'value', { configurable: true, get() { return PROTO.get.call(this); }, set(v) { PROTO.set.call(this, v == null ? '' : String(v)); if(decimal){input.setCustomValidity('');view.setCustomValidity('');view.setAttribute('aria-invalid','false');if(document.activeElement===view)view.value=PROTO.get.call(input);const hint=input.nextElementSibling;if(hint?.matches('[data-decimal-error]'))hint.hidden=true;} sync(); } });
   Object.defineProperty(input, 'valueAsNumber', { configurable: true, get() { return NUMBER.get.call(this); }, set(v) { NUMBER.set.call(this, v); sync(); } });
   input.stepUp = function (...args) { const result = nativeStepUp.apply(this, args); sync(); return result; };
   input.stepDown = function (...args) { const result = nativeStepDown.apply(this, args); sync(); return result; };
@@ -118,6 +121,7 @@ export function enhanceMoneyInput(input) {
   input.addEventListener('blur', () => { if (!switching) sync(); });
   view.addEventListener('input', () => {
     if (switching || !enhanced) return;
+    if(decimal){updateDecimal();return;}
     const before = view.value, caret = view.selectionStart ?? before.length, digitsLeft = before.slice(0, caret).replace(/\D/g, '').length;
     const raw = clean(before), shown = fmt(raw); view.value = shown;
     let pos = 0, seen = 0; while (pos < shown.length && seen < digitsLeft) { if (/\d/.test(shown[pos])) seen++; pos++; }
@@ -127,6 +131,30 @@ export function enhanceMoneyInput(input) {
     view.setCustomValidity(raw && raw !== '-' && (n > max || n < min) ? `Số tiền phải trong khoảng ${fmt(String(min || 0))} – ${fmt(String(max))}` : '');
     input.dispatchEvent(new Event('input', { bubbles: true }));
   });
+  function updateDecimal(){
+    const text=view.value.trim(),valid=/^-?\d+(?:[.,]\d*)?$/.test(text),raw=valid?text.replace(',','.').replace(/\.$/,''):'';
+    PROTO.set.call(input,raw);
+    const range=raw!==''&&(!Number.isFinite(Number(raw))||(input.min!==''&&Number(raw)<Number(input.min))||(input.max!==''&&Number(raw)>Number(input.max)));
+    const error=range?'Số tiền nằm ngoài khoảng cho phép.':text&&!valid?'Số tiền không hợp lệ. Nhập 1500.5 hoặc dán 1.500,50.':input.dataset.moneyDecimal==='integer'&&raw&&!Number.isSafeInteger(Number(raw))?'Tổng tiền trước VAT phải là số nguyên đồng; không tự làm tròn.':'';
+    input.setCustomValidity(error);view.setCustomValidity(error);view.setAttribute('aria-invalid',String(!!error));
+    let hint=input.nextElementSibling;
+    if(!hint?.matches('[data-decimal-error]')){hint=document.createElement('small');hint.dataset.decimalError='';hint.setAttribute('role','alert');input.after(hint);}
+    hint.textContent=error;hint.hidden=!error;
+    input.dispatchEvent(new Event('input',{bubbles:true}));
+  }
+  if(decimal){
+    view.addEventListener('focus',()=>{if(!view.validationMessage){const all=view.selectionStart===0&&view.selectionEnd===view.value.length;view.value=PROTO.get.call(input);if(all)view.select();}});
+    view.addEventListener('paste',e=>{
+      e.preventDefault();const text=e.clipboardData?.getData('text')?.trim()||'';
+      let raw=text;
+      if(/^-?\d{1,3}(?:\.\d{3})+(?:,\d+)?$/.test(text))raw=text.replace(/\./g,'').replace(',','.');
+      else if(/^-?\d+,\d+$/.test(text))raw=text.replace(',','.');
+      // Replace the selected portion, just as a normal paste does. Invalid text stays visible and invalid.
+      const start=view.selectionStart??0,end=view.selectionEnd??view.value.length;
+      view.value=view.value.slice(0,start)+raw+view.value.slice(end);updateDecimal();
+    });
+    view.addEventListener('blur',()=>{input.dispatchEvent(new Event('change',{bubbles:true}));if(!view.validationMessage)view.value=decimalDisplay(PROTO.get.call(input));});
+  }
   view.addEventListener('change', () => { if (!switching && enhanced) input.dispatchEvent(new Event('change', { bubbles: true })); });
   for (const t of ['blur', 'keydown']) view.addEventListener(t, e => {
     if (switching || !enhanced) return;

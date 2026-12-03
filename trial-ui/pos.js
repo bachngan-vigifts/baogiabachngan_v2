@@ -1,3 +1,4 @@
+import {depositQrControls} from './pos-deposit-qr.js';
 import {mountPosReference,decorateReferenceLine,inlineCodSurface} from './pos-reference.js';
 import {mountMobileQuick,decorateMobileQuickLine} from './pos-mobile.js';
 import {createPosInvoiceBook,renderPosInvoiceTabs} from './pos-invoices.js';
@@ -8,7 +9,7 @@ import { createLatestRead } from './latest-read.js';
 import {setProductThumbnail,suspendProductThumbnail} from './product-images.js';
 import {createPosOrderBoardCache} from './pos-order-board-cache.js';
 import {createWebOrderReminder} from './web-order-reminder.js';
-import { createPosStockCache } from './pos-stock-cache.js';
+import { createPosStockCache, stockFirst } from './pos-stock-cache.js';
 import { posCatalogProductVisible } from './pos-catalog-brand.js';
 import { bindCustomerDuplicateCheck } from './customer-duplicate-check.js';
 import { posCustomerIssue, canListRetailCustomers } from './pos-customer.js';
@@ -1117,12 +1118,16 @@ export function initPos({ api, root, toast, user, confirmBox, go, onCloseShift, 
       b.dataset.method = id; b.append(el('b', '', name), hint ? el('span', '', hint) : el('span', '', 'Thanh toán tại quầy')); methods.append(b);
     }
     nodes.methods = methods;
-    const tender = el('div', 'pos-payment-cash'), moneyFields = el('div', 'pos-tender'), f = field('Khách đưa', 'number');
+    const tender = el('div', 'pos-payment-cash'), moneyFields = el('div', 'pos-tender'), f = field('Khách thanh toán', 'number');
     f.input.min = '0'; f.input.step = '1'; f.input.inputMode = 'numeric'; f.input.placeholder = '0'; f.input.value=workspace.tendered;f.input.addEventListener('input',()=>{workspace.tendered=f.input.value;saveDraft();refreshPay();}); nodes.tender = f.input;
-    nodes.change = el('b', 'pos-change', '0 đ'); const cb = el('div', 'pos-change-card'); cb.append(el('span', 'pos-note', 'Tiền thối lại'), nodes.change); moneyFields.append(f.box, cb);
+    nodes.change = el('b', 'pos-change', '0 đ'); const cb = el('div', 'pos-change-card'); cb.append(el('span', 'pos-note', 'Tiền thừa trả khách'), nodes.change); moneyFields.append(f.box);
     const quick = el('div', 'pos-cash-quick');
-    for (const [label, value] of [['Đủ tiền','due'],['100.000',100000],['200.000',200000],['500.000',500000],['1.000.000',1000000],['Xóa',0]]) quick.append(button(label, 'btn secondary', () => { nodes.tender.value = value === 'due' ? (st.preview.payable ?? st.preview.total) : value; workspace.tendered=nodes.tender.value;saveDraft();refreshPay(); }));
-    tender.append(moneyFields, quick); nodes.tenderBox = tender;
+    nodes.cashSuggestions=[];
+    for(let i=0;i<4;i++){
+      const b=button('', 'btn secondary',()=>{nodes.tender.value=b.dataset.amount;workspace.tendered=nodes.tender.value;saveDraft();refreshPay();});
+      nodes.cashSuggestions.push(b);quick.append(b);
+    }
+    tender.append(moneyFields, quick, cb); nodes.tenderBox = tender;
     const transfer = el('section', 'pos-payment-transfer'), check = el('input'); check.type = 'checkbox'; check.checked = !!st.qr?.paid; check.disabled = !!st.qr?.paid; check.addEventListener('change', refreshPay); nodes.confirm = check;
     nodes.transferLabel = el('span', '', st.qr?.paid ? 'SePay đã xác nhận cửa hàng nhận đủ ' + money(st.qr.amount) : 'Tôi xác nhận cửa hàng đã thực nhận chuyển khoản');
     const confirm = el('label', 'pos-transfer-confirm'); confirm.append(check, nodes.transferLabel);
@@ -1150,7 +1155,7 @@ export function initPos({ api, root, toast, user, confirmBox, go, onCloseShift, 
   const payLabel = () => st.busy ? 'Đang lưu đơn & in bill…' : st.method === 'cod' ? desktopPos()?(isAutoGhnRegister(st.register?.name)?'Tạo vận đơn GHN & in':'Tạo đơn COD & in'):'TIẾP TỤC TẠO ĐƠN COD' : desktopPos()&&st.method==='transfer'?'Xác nhận đã thu & in':'Thu tiền & in bill';
   function renderQuick(){
     if(!nodes.quick)return;nodes.quick.replaceChildren();
-    nodes.quick.append(button('Phí dịch vụ','btn secondary small',()=>{nodes.pcExtras.open=true;nodes.feeControls?.querySelector('button')?.click();}));
+    nodes.quick.append(button('Phí dịch vụ','btn secondary small',()=>{(nodes.feePanel||nodes.pcExtras).open=true;nodes.addFee?.click();}));
     for(const sku of workspace.recent){const p=st.cart.find(x=>x.sku===sku)||st.products.find(x=>x.sku===sku);if(p){const b=button('','btn secondary small',()=>add(p));b.append(el('span','pos-quick-label',sku+' · '+p.name));b.title=sku+' · '+p.name;b.disabled=!!st.pending||st.busy;nodes.quick.append(b);}}
   }
   function mountWorkspace(page,left,right,head,orderBoard,searchBox){
@@ -1366,6 +1371,14 @@ export function initPos({ api, root, toast, user, confirmBox, go, onCloseShift, 
   }
   function sizeCartLines() {
     const host = nodes.lines, rows = [...host.children];
+    // Desktop cart height is constrained by the workspace, even with fewer than ten rows.
+    if (desktopPos()) {
+      host.style.maxHeight = 'none';
+      host.style.overflowY = 'auto';
+      host.style.overflowX = 'hidden';
+      host.style.scrollbarGutter = 'stable';
+      return;
+    }
     const scroll = st.cart.length > 10;
     host.style.maxHeight = 'none';
     host.style.overflowY = scroll ? 'auto' : 'visible';
@@ -1389,7 +1402,7 @@ export function initPos({ api, root, toast, user, confirmBox, go, onCloseShift, 
     const shipping = field('Phí ship', 'number', st.shippingFee);
     shipping.input.min = '0'; shipping.input.step = '1'; shipping.input.inputMode = 'numeric'; shipping.input.placeholder = '0 đ';
     shipping.input.addEventListener('input', () => { st.shippingFee = shipping.input.value; invalidate(); });
-    const add = button('+ Thêm dòng', 'btn secondary small', () => {
+    const add = button('+ Thêm khoản phí', 'btn secondary small', () => {
       if (st.serviceFees.length >= 50) return;
       st.serviceFees.push({ name: '', quantity: '1', unitPrice: '' }); renderServices()?.focus(); invalidate();
     });
@@ -1397,7 +1410,7 @@ export function initPos({ api, root, toast, user, confirmBox, go, onCloseShift, 
       list.replaceChildren(); let lastName;
       for (const fee of st.serviceFees) {
         const service = el('div', 'pos-service-fee'), name = field('Khoản phí'), quantity = field('Số lượng', 'number', fee.quantity), amount = field('Đơn giá', 'number', fee.unitPrice), total = field('Thành tiền', 'text', '');
-        name.input.value = fee.name; name.input.placeholder = 'Ví dụ: Phí in, phí gói quà…'; name.input.maxLength = 200;
+        name.input.value = fee.name; name.input.placeholder = 'Ví dụ: Phí khắc, gói quà, túi…'; name.input.maxLength = 200;
         total.input.readOnly = true; total.input.tabIndex = -1;
         const update = () => { total.input.value = money((Number(fee.quantity) || 0) * (Number(fee.unitPrice) || 0)); }; update();
         for (const [f, property] of [[name, 'name'], [quantity, 'quantity'], [amount, 'unitPrice']]) {
@@ -1427,6 +1440,7 @@ export function initPos({ api, root, toast, user, confirmBox, go, onCloseShift, 
     const host=nodes.promotion,registerId=st.register.id;
     api('/pos/promotions?registerId='+encodeURIComponent(registerId)).then(d=>{if(nodes.promotion!==host||st.register?.id!==registerId)return;st.promotionProgram=d.program||null;updateTotals();}).catch(()=>{});
     nodes.feeControls = box;
+    nodes.addFee = add;
     nodes.shippingField = shipping.box;
   }
   /** VOUCHER nhập tay cho cả đơn (pos-money.ts › parsePosVoucher): mã / ghi chú + số tiền VNĐ hoặc %; máy chủ chia vào các dòng, trừ thẳng vào giá đã gồm VAT rồi tách lại VAT. */
@@ -1507,6 +1521,18 @@ export function initPos({ api, root, toast, user, confirmBox, go, onCloseShift, 
     }
     for (const b of nodes.methods?.querySelectorAll('button') || []) b.disabled = st.busy||!!st.pending||!!st.qr?.paid&&b.dataset.method!=='transfer';
     if(desktopPos()){if(nodes.pcDue)nodes.pcDue.textContent=st.preview?money(st.preview.payable??st.preview.total):st.cart.length?'Đang tính…':'0 đ';if(nodes.pcDueLabel)nodes.pcDueLabel.textContent=st.method==='cod'?'SHIPPER THU HỘ':'KHÁCH CẦN TRẢ';}
+    const cashDue=Math.max(0,Number(st.preview?.payable??st.preview?.total??0));
+    const suggestions=[cashDue];
+    for(const step of [10000,50000,100000,200000,500000,1000000]){
+      const value=Math.ceil(cashDue/step)*step;if(value>0&&!suggestions.includes(value))suggestions.push(value);
+      if(suggestions.length===4)break;
+    }
+    while(suggestions.length<4)suggestions.push(suggestions[suggestions.length-1]+100000);
+    for(const [i,b] of (nodes.cashSuggestions||[]).entries()){
+      b.dataset.amount=String(suggestions[i]);b.textContent=money(suggestions[i]).replace(/\s*đ$/, '');
+      b.setAttribute('aria-label',i===0?'Đủ tiền':b.textContent);
+      b.setAttribute('aria-pressed',String(Number(nodes.tender?.value||0)===suggestions[i]));
+    }
     if (nodes.change) nodes.change.textContent = money(Math.max(0, Number(nodes.tender?.value || 0) - (st.preview?.payable ?? st.preview?.total ?? 0)));
     nodes.lines?.classList.toggle('pos-busy', !!st.pending || st.busy);
     for (const i of nodes.lines?.querySelectorAll('input,select,button') || []) i.disabled = !!st.pending || st.busy;
@@ -1660,13 +1686,20 @@ export function initPos({ api, root, toast, user, confirmBox, go, onCloseShift, 
     }
     try {
       // Cache misses ask the server to resolve exact codes. Typed searches still rank locally.
-      if (!more) st.localSkus = !addScanned && !initialPage ? posSearch(q, policyId)?.filter(p=>posCatalogProductVisible(registerName,p)) : null;
+      if (!more) {
+        st.searchVersion=null;
+        st.localSkus = !addScanned && !initialPage ? posSearch(q, policyId)?.filter(p=>posCatalogProductVisible(registerName,p)) : null;
+        if(q){
+          if(stockCache.scope(registerId,policyId,stockOwner())?.catalogItems)st.localSkus=st.localSkus&&stockFirst(st.localSkus,p=>cachedLive(p.sku,registerId,policyId,p));
+          else st.localSkus=null;
+        }
+      }
       const local = st.localSkus?.length ? st.localSkus : null; // [{sku, name, price…}] theo thứ tự xếp hạng
       const base = `/pos/catalog?registerId=${encodeURIComponent(registerId)}&pricePolicyId=${encodeURIComponent(policyId)}`;
       st.query = q;
       // Danh mục tải sẵn: hiện ngay (tồn "đang tải" với mã chưa có trong bộ nhớ tạm), chỉ hỏi máy chủ phần còn thiếu.
       const bySkus = async (previews) => {
-        const snapshot=stockCache.scope(registerId,policyId,stockOwner());if(snapshot)previews=previews.filter(p=>snapshot.products.has(p.sku));
+        const snapshot=stockCache.scope(registerId,policyId,stockOwner());if(snapshot&&!q)previews=previews.filter(p=>snapshot.products.has(p.sku));
         const page = previews.slice(offset, offset + limit), nextOffset = offset + limit < previews.length ? offset + limit : null;
         const show = () => page.map(x => cachedLive(x.sku,registerId,policyId,x) || { ...x, onHand: 0, reserved: 0, available: 0, loading: true });
         const missing = page.filter(x => !cachedLive(x.sku,registerId,policyId,x)).map(x => x.sku);
@@ -1683,10 +1716,13 @@ export function initPos({ api, root, toast, user, confirmBox, go, onCloseShift, 
         return { products: show(), nextOffset };
       };
       const byQuery = async () => {
-        const fresh = await api(`${base}&q=${encodeURIComponent(q)}&offset=${offset}&limit=${limit}${scanned ? '&scan=1' : ''}`);
+        const fresh = await api(`${base}&q=${encodeURIComponent(q)}&offset=${offset}&limit=${limit}${scanned ? '&scan=1' : ''}${more&&st.searchVersion?'&searchVersion='+encodeURIComponent(st.searchVersion):''}`);
         if (st.register?.id === registerId && st.policy === policyId && st.cart === scanCart && st.shift?.id === scanShift) cacheProducts(fresh.products, registerId, policyId);
         return fresh;
       };
+      // Until stock preload is ready, show allowed metadata as pending, then let
+      // the server rank all matches (not just the first local page).
+      if(!local&&q&&!more){st.products=(posSearch(q,policyId)||[]).filter(p=>posCatalogProductVisible(registerName,p)).slice(0,limit).map(p=>({...p,loading:true}));renderProducts();}
       let d = local ? await bySkus(local) : null;
       if (!d) { if (local) st.localSkus = null; d = await byQuery(); } // trang tiếp theo cũng tìm theo từ khoá
       // Enter / quét mã: chỉ tự thêm vào giỏ khi máy chủ báo khớp CHÍNH XÁC mã vạch / SKU. Chữ thường (tìm theo tên): chỉ hiện danh sách
@@ -1707,6 +1743,8 @@ export function initPos({ api, root, toast, user, confirmBox, go, onCloseShift, 
       }
       if (scanned) restoreScan();
       if (seq !== searchSeq) return;
+      if(d.searchRestart){toast('Tồn kho đã đổi, kết quả tìm kiếm được làm mới từ trang đầu.');return search(false,false,true);}
+      if(!more)st.searchVersion=d.searchVersion||null;
       st.offset = d.nextOffset;
       st.products = append ? [...catalogBefore, ...d.products] : d.products;
       if (!q && !more && !addScanned) readyCatalog = { registerId, policyId, products: d.products, nextOffset: d.nextOffset, localSkus: st.localSkus };
@@ -1757,7 +1795,8 @@ export function initPos({ api, root, toast, user, confirmBox, go, onCloseShift, 
     run(() => search(false, true));
   }
   function filteredCatalogProducts() {
-    return st.products.filter(p => st.productFilter === 'all' || !p.loading && Number.isFinite(p.available) && p.stockStatus!=='unopened' && (st.productFilter === 'available' && p.available > 0 || st.productFilter === 'low' && p.available > 0 && p.available < 5 || st.productFilter === 'out' && p.available <= 0));
+    const items=st.products.filter(p => st.productFilter === 'all' || !p.loading && Number.isFinite(p.available) && p.stockStatus!=='unopened' && (st.productFilter === 'available' && p.available > 0 || st.productFilter === 'low' && p.available > 0 && p.available < 5 || st.productFilter === 'out' && p.available <= 0));
+    return items; // Keep page membership stable; refresh quantities without reordering IDs.
   }
   function updateCatalogPager() {
     if(!nodes.catalogPageLabel)return;
@@ -2363,7 +2402,6 @@ export function initPos({ api, root, toast, user, confirmBox, go, onCloseShift, 
     m.body.append(amount, info, shareArea, footer);
     m.show();
     watchQr(d,ownerId,status,m);
-    if(desktopPos()&&!reuse)m.close();
     // Continue watching this QR after closing the popup; cart changes invalidate it.
   }
   function watchQr(d,ownerId,status=null,m=null){
@@ -2447,14 +2485,16 @@ export function initPos({ api, root, toast, user, confirmBox, go, onCloseShift, 
     for (const [value, name] of [['cash', 'Tiền mặt'], ['transfer', 'Chuyển khoản']]) {
       const option = el('option', '', name); option.value = value; method.append(option);
     }
+    method.value = 'transfer';
     methodBox.append(el('span', '', 'Hình thức thu trước'), method);
     const confirmed = el('input'), confirmation = el('label', 'pos-note pos-cod-confirm'); confirmed.type = 'checkbox';
-    confirmation.append(confirmed, document.createTextNode(' Tôi xác nhận cửa hàng đã thực nhận chuyển khoản thu trước'));
+    confirmation.append(confirmed, document.createTextNode(' Tôi xác nhận cửa hàng đã thực nhận tiền cọc'));
     const remaining = el('strong', 'pos-cod-remaining'), paidBefore = el('b', '', money(0)), validation = el('p', 'error'), serverError = el('p', 'error pos-step-error'); validation.setAttribute('role', 'alert'); serverError.setAttribute('role', 'alert');
     const summary = el('div', 'pos-step-summary');
     const row = (label, value, cls = '') => { const r = el('div', cls); r.append(el('span', '', label), value); return r; };
     const totalAmount=el('b','',money(total));
-    summary.append(row('Tổng đơn', totalAmount), row('Đã thu trước', paidBefore), row('Còn thu khi giao', remaining, 'is-main'));
+    const depositSummaryRow=row('Đã thu trước',paidBefore);
+    summary.append(row('Tổng đơn', totalAmount), depositSummaryRow, row('Còn thu khi giao', remaining, 'is-main'));
     const section = (title, ...children) => { const box = el('section', 'pos-step-section'); box.append(el('h3', '', title), ...children); return box; };
     const grid = (...children) => { const g = el('div', 'pos-step-grid'); g.append(...children); return g; };
     const editView = el('div', 'pos-step-body');
@@ -2467,7 +2507,7 @@ export function initPos({ api, root, toast, user, confirmBox, go, onCloseShift, 
       addressSection,ghnSection,
       ...(!embedded?[manualSection]:[]),
       section('Thu trước', grid(deposit.box, methodBox), confirmation, summary),
-      el('p', 'pos-note', 'Chỉ nhập khoản cửa hàng đã thực nhận. Tiền mặt thu trước vào két ca hiện tại; phần còn lại ghi thu khi nhận COD.'),
+      el('p', 'pos-note', 'Chọn tiền cọc cần thu. SePay tự xác nhận chuyển khoản; chỉ đánh dấu nhận tiền thủ công khi cửa hàng đã thực nhận. Phần còn lại thu khi giao.'),
       validation,
     );
     const review = el('div', 'pos-step-body pos-step-review'); review.hidden = true;
@@ -2481,16 +2521,19 @@ export function initPos({ api, root, toast, user, confirmBox, go, onCloseShift, 
     });
     const footer = el('div', 'pos-step-footer'); footer.append(back, save);
     const fullAddress = () => manual()?address.input.value.trim():ghn.fullAddress(address.input.value);
+    let depositQr=null;
     const updateDeposit = () => {
+      depositQr?.refresh();
       const n = Number(deposit.input.value), valid = deposit.input.value !== '' && Number.isSafeInteger(n) && n >= 0 && n <= total;
       remaining.textContent = money(valid ? total - n : total);
       paidBefore.textContent = money(valid ? n : 0);
+      depositSummaryRow.firstChild.textContent=n>0&&!confirmed.checked?'Tiền cọc chờ thu':'Đã thu trước';
       embedded?.onDeposit?.({paid:valid?money(n):'—',remaining:valid?money(total-n):'—'});
       summary.setAttribute('aria-label', 'Còn lại thu COD: ' + remaining.textContent);
       validation.textContent = valid ? '' : 'Nhập số tiền thu trước từ 0 đến tổng đơn, không có số lẻ.';
-      methodBox.hidden = !valid || n === 0;
-      confirmation.hidden = !valid || n === 0 || method.value !== 'transfer';
-      save.disabled = !valid || (n > 0 && method.value === 'transfer' && !confirmed.checked);
+      methodBox.hidden = false;
+      confirmation.hidden = !valid || n === 0;
+      save.disabled = !valid || (n > 0 && !confirmed.checked);
     };
     deposit.input.addEventListener('input', () => { confirmed.checked = false; updateDeposit(); });
     method.addEventListener('change', () => { confirmed.checked = false; updateDeposit(); });
@@ -2535,6 +2578,9 @@ export function initPos({ api, root, toast, user, confirmBox, go, onCloseShift, 
       for(const n of manualSection.querySelectorAll('input'))n.disabled=!hand;
     };
     deliveryMethod.addEventListener('change',()=>{if(reviewing)edit();updateCarrier();saveDraft();});
+    depositQr=depositQrControls({el,button,modal,api,money,input:deposit.input,method,confirmed,total:()=>total,payload,owner:()=>user()?.id,restore:recovered?.depositQr,changed:()=>{updateDeposit();if(reviewing)edit();saveDraft();}});
+    const closeDepositForm=m.close;m.close=()=>{depositQr.dispose();closeDepositForm();};
+    if(embedded){methodBox.classList.add('pos-deposit-method');method.addEventListener('change',()=>{if(reviewing)edit();saveDraft();});embedded.depositHost.prepend(methodBox);embedded.depositHost.append(depositQr.box,confirmation);}else deposit.box.append(depositQr.box);
     updateCarrier();updateDeposit();
     m.form.addEventListener('submit', async (e) => {
       e.preventDefault();
@@ -2557,7 +2603,7 @@ export function initPos({ api, root, toast, user, confirmBox, go, onCloseShift, 
         ...payload(),
         key: key(),
         fulfillmentMode: 'cod',
-        ...(n > 0 ? { depositAmount: n, method: method.value, confirmed: method.value === 'transfer' && confirmed.checked } : {}),
+        ...(n > 0 ? { depositAmount: n, method: method.value, confirmed: method.value === 'transfer' && confirmed.checked, ...(method.value==='transfer'&&depositQr.requestId()?{paymentRequestId:depositQr.requestId()}: {}) } : {}),
         delivery: {
           deliveryMethod:deliveryMethod.value,
           ...(manual()?{carrierName:carrierName.input.value.trim()||deliveryLabels[deliveryMethod.value],carrierPhone:carrierPhone.input.value.trim(),trackingCode:trackingCode.input.value.trim()}:{}),
@@ -2585,8 +2631,8 @@ export function initPos({ api, root, toast, user, confirmBox, go, onCloseShift, 
     if(embedded)return {
       busy:()=>!!m.dlg.dataset.busy,
       submit(){if(!save.disabled)m.form.requestSubmit(save);},
-      draft:()=>({deliveryMethod:deliveryMethod.value,carrierName:carrierName.input.value,carrierPhone:carrierPhone.input.value,trackingCode:trackingCode.input.value,address:address.input.value,phone:phone.input.value,receiver:receiver.input.value,date:date.input.value,ghnOrderCode:ghnOrderCode.input.value,weight:weight.input.value,shipNote:shipNote.input.value,deposit:deposit.input.value,method:method.value,requiredNote:requiredNote.value,provinceId:restoringDelivery?recovered?.provinceId:province.select.value,districtId:restoringDelivery?recovered?.districtId:district.select.value,wardCode:restoringDelivery?recovered?.wardCode:ward.select.value}),
-      invalidate(){embedded.onDeposit?.({paid:'—',remaining:'—'});if(!m.dlg.dataset.busy){save.disabled=true;if(reviewing)edit();save.disabled=true;}},
+      draft:()=>({depositQr:depositQr.snapshot(),deliveryMethod:deliveryMethod.value,carrierName:carrierName.input.value,carrierPhone:carrierPhone.input.value,trackingCode:trackingCode.input.value,address:address.input.value,phone:phone.input.value,receiver:receiver.input.value,date:date.input.value,ghnOrderCode:ghnOrderCode.input.value,weight:weight.input.value,shipNote:shipNote.input.value,deposit:deposit.input.value,method:method.value,requiredNote:requiredNote.value,provinceId:restoringDelivery?recovered?.provinceId:province.select.value,districtId:restoringDelivery?recovered?.districtId:district.select.value,wardCode:restoringDelivery?recovered?.wardCode:ward.select.value}),
+      invalidate(){depositQr.refresh();embedded.onDeposit?.({paid:'—',remaining:'—'});if(!m.dlg.dataset.busy){save.disabled=true;if(reviewing)edit();save.disabled=true;}},
       refresh(){
         if(m.dlg.dataset.busy)return;
         total=st.preview.total;totalAmount.textContent=money(total);

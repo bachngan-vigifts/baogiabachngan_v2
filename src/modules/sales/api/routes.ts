@@ -1,3 +1,5 @@
+import {registerOrderLiquidationRoutes,assertNoOrderLiquidationHistory} from './order-liquidation.ts';
+import {assertSalePurchasing,missingSalePurchasing} from '../../quotes/domain/sale-template.ts';
 import {registerContractSourceRoutes} from './contract-template-sources.ts';
 import {registerSaleAdminHandoff,supportOrderScope,handlesQuote} from './sale-admin-handoff.ts';
 import {registerSubmissionReview,submissionQuoteFingerprint,submissionDeliveryFingerprint} from './submission-review.ts';
@@ -343,7 +345,7 @@ export async function createOrderFromQuote(db: StaffEnv['db'], quote: QuoteRow, 
       customerName: text(data.customer) || quote.customer, contact: text(data.contact), phone: text(data.phone, 100), email: text(data.email, 254),
       taxCode: text(data.customerTaxCode, 100), address: o.deliveryAddress === undefined ? text(orderDeliveryAddress(data), 2000) : text(o.deliveryAddress, 2000),
       ownerId: quote.assigneeId ?? quote.creatorId, createdBy: o.createdBy, warehouseId: o.warehouseId ?? null, orderDate,
-      expectedDeliveryDate: o.deliveryDate === null ? null : isDate(o.deliveryDate) ? o.deliveryDate : isDate(data.deliveryDate) ? data.deliveryDate : null, status: o.status, submittedAt: o.submitted === false ? null : now, ...t, note: text(o.note ?? orderNotesFromQuote(data), 20000), createdAt: now, updatedAt: now,
+      expectedDeliveryDate: o.deliveryDate === null ? null : isDate(o.deliveryDate) ? o.deliveryDate : isDate(data.deliveryDate) ? data.deliveryDate : null, status: o.status, approvedAt: o.status === 'confirmed' ? nowIso() : null, submittedAt: o.submitted === false ? null : now, ...t, note: text(o.note ?? orderNotesFromQuote(data), 20000), createdAt: now, updatedAt: now,
     });
     await tx.insert(salesOrderLines).values(lines.map(l => ({ id: crypto.randomUUID(), orderId: id, ...l })));
     await ensureLineCosts(tx, id, 'create', o.createdBy); // giá vốn lúc bán (snapshot)
@@ -469,6 +471,7 @@ export function registerSalesRoutes(router: Router<StaffEnv>, options: { purchas
   registerCrmReturnRoutes(router, loadOrder);
   registerCashCollectionRoutes(router,loadOrder,async(db,id)=>(await receivableOf(db,[id])).get(id)?.balance||0);
   registerContractLiquidationRoutes(router,loadOrder);
+  registerOrderLiquidationRoutes(router,loadOrder);
   registerContractTemplateRoutes(router);
   registerContractSourceRoutes(router,loadOrder);
   /** Claw báo kết quả sau khi n8n tạo đơn Sapo; dùng cùng Bearer SAPO_SYNC_TOKEN, không dùng phiên trình duyệt. */
@@ -684,6 +687,7 @@ export function registerSalesRoutes(router: Router<StaffEnv>, options: { purchas
     const [quote] = await c.env.db.select().from(quotations).where(and(eq(quotations.id, quoteId), quotationPredicate(me))).limit(1);
     if (!quote) throw new AppError(404, 'Không tìm thấy báo giá.');
     if (quote.approvalStatus !== 'approved') throw new AppError(409, 'Báo giá chưa được duyệt. Chỉ báo giá đã duyệt mới tạo được đơn hàng.', 'QUOTE_NOT_APPROVED');
+    assertSalePurchasing(JSON.parse(quote.data));
     const input = cleanOrderInput(body);
     const customOrderNo = text(body.orderNo, 120).replace(/\s+/g, ' ');
     if (customOrderNo && /[\u0000-\u001f<>]/.test(customOrderNo)) throw new AppError(400, 'Số đơn hàng không hợp lệ.');
@@ -773,7 +777,7 @@ export function registerSalesRoutes(router: Router<StaffEnv>, options: { purchas
     if (!quote) throw new AppError(404, 'Không tìm thấy báo giá.');
     const data = JSON.parse(quote.data);
     return json({ customerName: quote.customer, asOf: vietnamDate().iso,
-      ...(canApprove(viewer(c)) ? { purchaseCostsReady: !approvalCosts(data).missingPurchase } : {}),
+      ...(canApprove(viewer(c)) ? { purchaseCostsReady: !approvalCosts(data).missingPurchase && !missingSalePurchasing(data) } : {}),
       debt: await approvalDebt(c.env.db, data.customerId || null, String(data.customerTaxCode || '')) });
   }, 'business');
 
@@ -837,7 +841,8 @@ export function registerSalesRoutes(router: Router<StaffEnv>, options: { purchas
           throw new AppError(409,'Vui lòng kiểm tra CK khách trước khi duyệt.','COST_REVIEW_REQUIRED');
       }
       // Giá vốn đã được chốt và kiểm tra trong giao dịch trước khi đổi trạng thái.
-      await tx.update(salesOrders).set({ status, warehouseId, updatedAt: nowIso(), revision: sql`${salesOrders.revision} + 1` }).where(eq(salesOrders.id, order.id));
+      // Ngày duyệt đơn / HĐKT: ghi một lần khi duyệt; mở lại rồi duyệt lại không đổi ngày duyệt đầu tiên.
+      await tx.update(salesOrders).set({ status, warehouseId, ...(status === 'confirmed' ? { approvedAt: sql`coalesce(${salesOrders.approvedAt}, ${nowIso()})` } : {}), updatedAt: nowIso(), revision: sql`${salesOrders.revision} + 1` }).where(eq(salesOrders.id, order.id));
       // Duyệt không ghi sổ kho; khi huỷ chỉ hoàn các dòng trừ kiểu cũ. Phiếu xuất được đảo ở cancelDocumentChildren.
       await syncOrderStock(tx, viewer(c).id, order.id, status === 'confirmed' ? `Duyệt bán – ${order.customerName}` : `Huỷ ${order.orderNo} – hàng về lại kho bán`);
       if (status === 'confirmed') {const firstTrip=await ensurePackingSchedule(tx,order.id,viewer(c).id);if(firstTrip)order.expectedDeliveryDate=firstTrip.plannedDate;}
@@ -957,6 +962,7 @@ export function registerSalesRoutes(router: Router<StaffEnv>, options: { purchas
       if (locked?.status !== 'cancelled') throw new AppError(409, 'Đơn không còn ở trạng thái đã huỷ.');
       await assertNoReturnActivity(tx, order.id);
       await assertNoLiquidationHistory(tx,order.id);
+      await assertNoOrderLiquidationHistory(tx,order.id);
       const [cashHistory]=await tx.select({id:cashCollections.id}).from(cashCollections).where(eq(cashCollections.orderId,order.id)).limit(1);
       if(cashHistory)throw new AppError(409,'Đơn có lịch sử tiền mặt nhân viên giữ; giữ chứng từ để đối soát, không xoá.','ORDER_HAS_HISTORY');
       const [ledger] = await tx.select({ id: stockMoves.id }).from(stockMoves).where(sql`
@@ -1122,7 +1128,7 @@ export function registerSalesRoutes(router: Router<StaffEnv>, options: { purchas
     const customerCode = await contractCustomerCode(c.env.db, quote);
     // Điều khoản theo báo giá để điền sẵn hộp lập HĐKT (cọc, số ngày thanh toán phần còn lại).
     const source = contractTermsFromQuote(JSON.parse(quote.data));
-    const terms = { depositRate: source.depositRate ?? null, paymentDays: await balancePaymentDays(c.env.db, quoteTermsSource(quote)) };
+    const terms = { ...source, depositRate: source.depositRate ?? null, paymentDays: source.paymentDays ?? await balancePaymentDays(c.env.db, quoteTermsSource(quote)) };
     if (!customerCode) return json({ contractNo: '', terms, error: 'Báo giá chưa có mã khách hàng hoặc MST để cấp số HĐKT.' });
     const { year, month } = vietnamDate();
     const [row] = await c.env.db.select({ seq: contractCounters.lastSequence }).from(contractCounters).where(eq(contractCounters.id, `HDKT:${year}:${month}:${entity}`)).limit(1);
@@ -1135,15 +1141,16 @@ export function registerSalesRoutes(router: Router<StaffEnv>, options: { purchas
     const [quote] = await c.env.db.select().from(quotations).where(and(eq(quotations.id, quoteId), quotationPredicate(me))).limit(1);
     if (!quote) throw new AppError(404, 'Không tìm thấy báo giá.');
     if (quote.approvalStatus !== 'approved') throw new AppError(409, 'Báo giá chưa được duyệt. Chỉ báo giá đã duyệt mới lập được HĐKT.', 'QUOTE_NOT_APPROVED');
+    assertSalePurchasing(JSON.parse(quote.data));
     const entity = legalCode(body.legalEntity);
     if (!entity) throw new AppError(400, 'Chọn pháp nhân bên bán: Bách Ngân (BN), Vigifts (VG) hoặc QTV.');
     const sourceTerms = contractTermsFromQuote(JSON.parse(quote.data));
     // Không gửi = theo báo giá (đơn không HĐKT cũng tính cùng quy tắc: báo giá → điều khoản khách → 0).
     const depositRate = Number(body.depositRate ?? sourceTerms.depositRate ?? 0);
-    const paymentDays = Number(body.paymentDays ?? await balancePaymentDays(c.env.db, quoteTermsSource(quote)));
+    const paymentDays = Number(body.paymentDays ?? sourceTerms.paymentDays ?? await balancePaymentDays(c.env.db, quoteTermsSource(quote)));
     if (!(depositRate >= 0 && depositRate <= 100)) throw new AppError(400, 'Tỷ lệ đặt cọc phải từ 0 đến 100%.');
     if (!Number.isInteger(paymentDays) || paymentDays < 0 || paymentDays > 3650) throw new AppError(400, 'Số ngày thanh toán không hợp lệ.');
-    const signedDate = body.signedDate ? String(body.signedDate) : vietnamDate().iso;
+    const signedDate = body.signedDate ? String(body.signedDate) : sourceTerms.signedDate || vietnamDate().iso;
     if (!isDate(signedDate)) throw new AppError(400, 'Ngày ký không hợp lệ.');
     const data = JSON.parse(quote.data);
     const customerCode = await contractCustomerCode(c.env.db, quote);
@@ -1469,7 +1476,7 @@ export function registerSalesRoutes(router: Router<StaffEnv>, options: { purchas
     // Lọc trong SQL trước khi giới hạn số dòng: chỉ đơn có công nợ (đã duyệt hoặc HĐKT đã ký) và – trừ khi xem "Đã thu đủ" – còn phải thu,
     // để đơn cũ còn nợ không bị đơn mới đã thu đủ đẩy ra khỏi danh sách.
     const due = sql`((SELECT coalesce(sum(${paymentSchedules.amount}), 0) FROM ${paymentSchedules} WHERE ${paymentSchedules.orderId} = ${salesOrders.id}) - (select coalesce(sum(${posReturns.total}),0) from ${posReturns} where ${posReturns.orderId}=${salesOrders.id} and ${posReturns.creditEffectiveAt} is not null))`;
-    const paid = sql`((SELECT coalesce(sum(${customerPayments.amount}), 0) FROM ${customerPayments} WHERE ${customerPayments.orderId} = ${salesOrders.id} AND ${customerPayments.voidedAt} IS NULL) - (select coalesce(sum(${posRefunds.amount}),0) from ${posRefunds} inner join ${posReturns} on ${posReturns.id}=${posRefunds.returnId} where ${posReturns.orderId}=${salesOrders.id}) - (select coalesce(sum(${posExchangeAllocations.amount}),0) from ${posExchangeAllocations} inner join ${posReturns} on ${posReturns.id}=${posExchangeAllocations.returnId} where ${posReturns.orderId}=${salesOrders.id} and ${posExchangeAllocations.status}='applied'))`;
+    const paid = sql`((SELECT coalesce(sum(${customerPayments.amount}), 0) FROM ${customerPayments} WHERE ${customerPayments.orderId} = ${salesOrders.id} AND ${customerPayments.voidedAt} IS NULL) - (select coalesce(sum(${posRefunds.amount}),0) from ${posRefunds} inner join ${posReturns} on ${posReturns.id}=${posRefunds.returnId} where ${posReturns.orderId}=${salesOrders.id} and ${posRefunds.voidedAt} is null) - (select coalesce(sum(${posExchangeAllocations.amount}),0) from ${posExchangeAllocations} inner join ${posReturns} on ${posReturns.id}=${posExchangeAllocations.returnId} where ${posReturns.orderId}=${salesOrders.id} and ${posExchangeAllocations.status}='applied'))`;
     const rows = await c.env.db.select().from(salesOrders).where(and(orderScope(c), ne(salesOrders.status, 'cancelled'), filters,
       or(ne(salesOrders.status, 'draft'), sql`EXISTS (SELECT 1 FROM ${salesContracts} WHERE ${salesContracts.orderId} = ${salesOrders.id} AND ${salesContracts.status} IN ('signed', 'completed'))`),
       want === 'paid' ? sql`${due} > 0 AND ${paid} >= ${due}` : sql`${due} > ${paid}`,

@@ -794,7 +794,7 @@ export function registerPosRoutes(router: Router<StaffEnv>) {
       const [order] = await c.env.db.select({ id: salesOrders.id, orderNo: salesOrders.orderNo }).from(salesOrders).where(eq(salesOrders.posPaymentRequestId, r.id));
       const allocationId=JSON.parse(r.cart).exchangeAllocationId;
       const [allocation]=allocationId?await c.env.db.select().from(posExchangeAllocations).where(eq(posExchangeAllocations.id,allocationId)):[];
-      return json({ paid: !!r.confirmedAt, confirmedAt: r.confirmedAt, consumed: !!order, order: order ?? null, ...(r.confirmedAt && allocationId && (!allocation||allocation.status==='cancelled')?{requiresReconciliation:true}:{} ) });
+      return json({ paid: !!r.confirmedAt, confirmedAt: r.confirmedAt, expiresAt:r.expiresAt, consumed: !!order, order: order ?? null, ...(r.confirmedAt && allocationId && (!allocation||allocation.status==='cancelled')?{requiresReconciliation:true}:{} ) });
     },
     'business',
   );
@@ -868,8 +868,21 @@ export function registerPosRoutes(router: Router<StaffEnv>) {
       const offset = skuList.length ? 0 : Math.max(0, Math.min(100000, Number(c.url.searchParams.get('offset')) || 0));
       const limit = skuList.length ? skuList.length : Math.max(1, Math.min(60, Number(c.url.searchParams.get('limit')) || 60));
       const brandScope=posBrandScope(r.name);
-      const rows = await c.env.db
+      // Rank the entire search before pagination, using the same selling-stock
+      // reservations as checkout. Exact scanner resolution keeps its existing path.
+      const stockRanked=!!q&&!skuList.length&&c.url.searchParams.get('scan')!=='1';
+      const searchOpened=stockRanked?await ledgerWarehouses(c.env.db):null;
+      const searchReserved=stockRanked?await reservedBySku(c.env.db,undefined,r.warehouseId):null;
+      const stockGroup=searchReserved&&searchOpened?.includes(r.warehouseId)?sql`case when coalesce(${stockBalances.qty},0) > coalesce((${JSON.stringify(Object.fromEntries(searchReserved))}::jsonb ->> ${products.sku})::double precision,0) then 0 else 1 end`:sql`0::integer`;
+      const searchOrder=[...(stockRanked?[stockGroup]:[]),...productOrder(skuList.length ? null : q)];
+      // Window over the eligible matches, before LIMIT/OFFSET: membership, order
+      // and availability group come from the same statement as the page itself.
+      // Numeric stock changes within a group and unrelated SKUs do not reset paging.
+      const versionSql=stockRanked?sql<string>`md5((array_agg(jsonb_build_array(${products.sku},${stockGroup})) over (order by ${sql.join(searchOrder,sql`, `)} rows between unbounded preceding and unbounded following))::text)`:sql<string>`null`;
+
+      const rankedQuery = c.env.db
         .select({
+          searchVersion: versionSql,
           sku: products.sku,
           name: products.name,
           unit: products.unit,
@@ -902,21 +915,26 @@ export function registerPosRoutes(router: Router<StaffEnv>) {
               : undefined,
           ),
         )
-        .orderBy(...productOrder(skuList.length ? null : q))
-        .limit(limit)
-        .offset(offset);
+        .orderBy(...searchOrder);
+      const rows=await rankedQuery.limit(limit).offset(offset);
+      // A normal exhausted page must not restart a search whose count is an
+      // exact multiple of the page size. Recover its fingerprint from page one.
+      const searchVersion=rows[0]?.searchVersion??(stockRanked&&offset>0?(await rankedQuery.limit(1).offset(0))[0]?.searchVersion:undefined);
+      const previous=c.url.searchParams.get('searchVersion');
+      if(stockRanked&&offset>0&&previous&&previous!==searchVersion)return json({products:[],nextOffset:null,searchRestart:true});
       if (skuList.length) rows.sort((a, b) => skuList.indexOf(a.sku) - skuList.indexOf(b.sku));
       const exactSku = q && !skuList.length ? rows.find(p=>p.sku===(barcodeHit?.sku||'')||p.sku.toLowerCase()===q.toLowerCase())?.sku ?? null : null;
       // Hàng đang giữ và tồn các kho khác chỉ phụ thuộc danh sách mã → đọc cùng lúc.
       // A scan only needs the selling warehouse's live availability, not every
       // other warehouse/incoming purchase. Those details stay on catalog pages.
       const [reserved, sources, opened] = await Promise.all([
-        rows.length ? reservedBySku(c.env.db, rows.map((p) => p.sku), r.warehouseId) : new Map<string, number>(),
+        searchReserved ?? (rows.length ? reservedBySku(c.env.db, rows.map((p) => p.sku), r.warehouseId) : new Map<string, number>()),
         c.url.searchParams.get('scan') === '1' && exactSku ? new Map() : posStockSources(c.env.db, member(c), r.warehouseId, rows.map(p => p.sku)),
-        ledgerWarehouses(c.env.db),
+        searchOpened ?? ledgerWarehouses(c.env.db),
       ]);
       return json({
-        products: rows.map((p) => ({
+        searchVersion,
+        products: rows.map(({searchVersion:_version,...p}) => ({
           ...p,
           onHand: p.onHand ?? 0,
           stockStatus:opened.includes(r.warehouseId)?'ready':'unopened',stockAsOf:readStartedAt,
@@ -1227,6 +1245,7 @@ export function registerPosRoutes(router: Router<StaffEnv>) {
       return json({
         id: o.id,
         orderNo: o.orderNo,
+        customerPhone: o.phone || '',
         ...JSON.parse(o.posSnapshot ?? '{}'),
       });
     },
@@ -1241,6 +1260,8 @@ export function registerPosRoutes(router: Router<StaffEnv>) {
         key = posKey(b.key);
       const result = await c.env.db.transaction(async (tx) => {
         await cashLock(tx);
+        const [existing] = await tx.select().from(posPaymentRequests).where(eq(posPaymentRequests.requestKey, key));
+        try {
         const s = await saleShiftOf(tx, m, posText(b.shiftId), true);
         assertOpen(s, m);
         if (s.registerId !== posText(b.registerId)) throw new AppError(400, 'Quầy không khớp ca.');
@@ -1250,12 +1271,18 @@ export function registerPosRoutes(router: Router<StaffEnv>) {
         if (!calc.register.bankCode || !calc.register.bankAccount)
           throw new AppError(409, 'Manager cần cấu hình ngân hàng cho quầy.');
         if (calc.payable <= 0) throw new AppError(400, 'Số tiền QR phải lớn hơn 0.');
-        const [existing] = await tx.select().from(posPaymentRequests).where(eq(posPaymentRequests.requestKey, key));
+        const codDepositAmount=b.depositAmount===undefined?null:posMoney(b.depositAmount,'Tiền cọc');
+        if(codDepositAmount!==null&&(codDepositAmount<=0||codDepositAmount>calc.total||calc.exchange.amount))throw new AppError(400,'Tiền cọc phải lớn hơn 0, không vượt tổng đơn và không dùng tiền đổi hàng.');
+        const qrAmount=codDepositAmount??calc.payable;
         if (existing) {
-          if (existing.shiftId !== s.id || existing.fingerprint !== calc.fingerprint)
+          if (existing.shiftId !== s.id || existing.fingerprint !== calc.fingerprint || existing.amount!==qrAmount || (JSON.parse(existing.cart).codDepositAmount??null)!==codDepositAmount)
             throw new AppError(409, 'Yêu cầu đã gắn giỏ hàng khác.');
-          if (existing.expiresAt < posNow() || existing.confirmedAt) throw new AppError(409, 'QR hết hạn hoặc đã thu.');
+          if (codDepositAmount===null&&(existing.expiresAt < posNow() || existing.confirmedAt)) throw new AppError(409, 'QR hết hạn hoặc đã thu.');
           return { request: existing, register: calc.register };
+        }
+        if(codDepositAmount!==null){
+          const [paid]=await tx.select({id:posPaymentRequests.id}).from(posPaymentRequests).where(and(eq(posPaymentRequests.shiftId,s.id),eq(posPaymentRequests.fingerprint,calc.fingerprint),sql`${posPaymentRequests.confirmedAt} is not null`,sql`not exists(select 1 from ${salesOrders} where ${salesOrders.posPaymentRequestId}=${posPaymentRequests.id})`)).limit(1);
+          if(paid)throw new AppError(409,'Giỏ đã có QR nhận tiền. Hoàn tất hoặc đối soát khoản đó trước khi tạo mã mới.');
         }
         const reservedOrderNo = await nextPosOrderNo(tx, vietnamDate().iso, await posOrderPrefixFor(tx, calc.register));
         const now = posNow(),
@@ -1265,20 +1292,50 @@ export function registerPosRoutes(router: Router<StaffEnv>) {
               id: crypto.randomUUID(),
               shiftId: s.id,
               requestKey: key,
-              cart: JSON.stringify({ ...calc.canonical, reservedOrderNo, qrBank:{bankCode:calc.register.bankCode,bankAccount:calc.register.bankAccount,bankAccountName:calc.register.bankAccountName} }),
+              cart: JSON.stringify({ ...calc.canonical, ...(codDepositAmount!==null?{codDepositAmount}:{}), reservedOrderNo, qrBank:{bankCode:calc.register.bankCode,bankAccount:calc.register.bankAccount,bankAccountName:calc.register.bankAccountName} }),
               fingerprint: calc.fingerprint,
-              amount: calc.payable,
+              amount: qrAmount,
               createdAt: now,
               expiresAt: new Date(Date.now() + 15 * 60000).toISOString(),
             })
             .returning();
         return { request: request!, register: calc.register };
+        } catch(error) {
+          // The transaction rolls back. Only an absent key plus a definitive business
+          // rejection permits the deposit UI to discard its saved creation attempt.
+          if(b.depositAmount!==undefined&&!existing&&error instanceof AppError&&[400,409].includes(error.status))
+            throw new AppError(error.status,error.message,'POS_DEPOSIT_QR_NOT_CREATED');
+          throw error;
+        }
       });
       const {request:r,register:w}=result;
       return json(qrView(r,qrBank(r.cart)??w));
     },
     'business',
   );
+  // Renew the same deposit reference; never replace it with a second payment request.
+  router.post('/pos/qr/:id/renew',async c=>{
+    const m=member(c);posPermission(m);const b=await readJson(c.req,64000);
+    if(b.confirmedUnpaid!==true)throw new AppError(400,'Kiểm tra tài khoản nhận và xác nhận chưa nhận tiền trước khi dùng lại mã.');
+    const r=await c.env.db.transaction(async tx=>{
+      await cashLock(tx);
+      const [request]=await tx.select().from(posPaymentRequests).where(eq(posPaymentRequests.id,c.params.id!)).for('update');
+      if(!request)throw new AppError(404,'Không tìm thấy QR.');
+      const shift=await saleShiftOf(tx,m,request.shiftId,true);assertOpen(shift,m);
+      if(shift.id!==posText(b.shiftId)||shift.registerId!==posText(b.registerId))throw new AppError(409,'QR không thuộc ca/quầy này.');
+      const cart=JSON.parse(request.cart),calc=await calculateCart(tx,b);
+      if(!cart.codDepositAmount||cart.codDepositAmount!==posMoney(b.depositAmount,'Tiền cọc')||request.amount!==cart.codDepositAmount||request.fingerprint!==calc.fingerprint||cart.qrDisplayRevokedAt)throw new AppError(409,'Giỏ hoặc QR đã đổi; cần kiểm tra khoản cũ.');
+      const [used]=await tx.select({id:salesOrders.id}).from(salesOrders).where(eq(salesOrders.posPaymentRequestId,request.id)).limit(1);
+      if(request.confirmedAt||used)throw new AppError(409,'QR đã nhận tiền hoặc đã dùng; không yêu cầu khách trả lại.');
+      if(request.expiresAt>posNow())return request;
+      const now=posNow();
+      const [renewed]=await tx.update(posPaymentRequests).set({expiresAt:new Date(Date.now()+15*60000).toISOString()}).where(eq(posPaymentRequests.id,request.id)).returning();
+      await cashAudit(tx,m.id,'renew-deposit-qr','pos-qr',request.id,{confirmedUnpaid:true,previousExpiresAt:request.expiresAt,at:now});
+      return renewed!;
+    });
+    const bank=qrBank(r.cart);if(!bank)throw new AppError(409,'QR thiếu thông tin ngân hàng.');
+    return json(qrView(r,bank));
+  },'business');
   router.get(
     '/pos/cod',
     async (c) => {

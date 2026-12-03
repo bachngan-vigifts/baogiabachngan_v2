@@ -37,6 +37,8 @@ export function customerFormFields({ requirePhone = false, requireProfile = fals
     if (name === 'establishedDate') input.max = vietnamToday();
     if (name === 'depositRate') input.inputMode = 'decimal';
     if (name === 'creditLimit' || name === 'paymentDays') input.inputMode = 'numeric';
+    // Ô tiền (money-input.js): hiện dấu chấm khi gõ, ô gốc vẫn giữ số chưa định dạng gửi lên API.
+    if (name === 'creditLimit') input.setAttribute('data-money', '1');
     if (name === 'paymentTerm') input.setAttribute('list', 'nq-payment-options');
     box.append(title, input);
     if(contactDirectory&&name==='contact'){input.type='hidden';root.append(input);const slot=document.createElement('div');slot.className='span-2 customer-contact-slot';root.append(slot);}

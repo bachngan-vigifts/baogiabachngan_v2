@@ -1,5 +1,5 @@
 import { and, asc, eq, gt, gte, isNull, inArray, like, or } from 'drizzle-orm';
-import { tickSyncJob, SyncJobDeferred, type SyncStep } from '../core/jobs/sync-jobs.ts';
+import { tickSyncJob, SyncJobDeferred, type SyncStep, type SyncKind } from '../core/jobs/sync-jobs.ts';
 import { syncJobs } from '../core/db/schema.ts';
 import { json, type Router, type RouteContext } from '../core/http/router.ts';
 import { AppError } from '../core/errors.ts';
@@ -17,6 +17,22 @@ import { assignFreshWarehouseTasks } from '../modules/warehouse-workspace/assign
 import { warehouseDispatchLock, dispatchWarehouseQueue } from '../modules/warehouse-workspace/dispatch.ts';
 import { vietnamDate } from '../modules/sales/domain/sales.ts';
 
+/**
+ * One HTTP call runs several checkpointed steps (fewer Edge invocations). Each step is still its own
+ * tickSyncJob: state is saved after every step, so a crash or timeout loses at most the step in flight.
+ * Stops when idle, deferred, failed, at maxSteps, or once the wall budget is spent (checked before each step).
+ */
+export async function runSyncTickBatch(db:StaffEnv['db'],step:Parameters<typeof tickSyncJob>[1],opts?:{maxSteps?:number;budgetMs?:number},clock:()=>number=()=>performance.now()){
+  const maxSteps=Math.max(1,Math.min(50,Math.floor(opts?.maxSteps??1))),budgetMs=Math.max(0,opts?.budgetMs??20_000),start=clock();
+  let last:Awaited<ReturnType<typeof tickSyncJob>>={worked:false},steps=0;
+  while(steps<maxSteps&&(steps===0||clock()-start<budgetMs)){
+    const r=await tickSyncJob(db,step);
+    if(!r.worked){if(steps===0)last=r;break;}
+    last=r;steps++;
+    if('deferred' in r||'failed' in r)break;
+  }
+  return{...last,steps};
+}
 async function sapoStep(c: RouteContext<StaffEnv>, state: Record<string, unknown>): Promise<SyncStep> {
   const phase = Number(state.phase ?? 0), name = SAPO_PULL_PHASES[phase];
   if (!name) throw new Error('Invalid Sapo cursor');
@@ -62,7 +78,8 @@ async function warehouseStep(env:StaffEnv,state:Record<string,unknown>):Promise<
 export function registerSyncJobWorker(router:Router<StaffEnv>){
   router.post('/integrations/sync-jobs/tick',async c=>{
     if(!c.env.durableSyncJobs)throw new AppError(503,'Chưa bật worker đồng bộ.','SYNC_WORKER_DISABLED');
-    return json(await tickSyncJob(c.env.db,(kind,state)=>kind==='sapo'?sapoStep(c,state):kind==='ghn'?syncPosGhnPage(c.env,state):warehouseStep(c.env,state)));
+    const run=(kind:SyncKind,state:Record<string,unknown>)=>kind==='sapo'?sapoStep(c,state):kind==='ghn'?syncPosGhnPage(c.env,state):warehouseStep(c.env,state);
+    return json(await runSyncTickBatch(c.env.db,run,c.env.syncTickBatch));
   },'sapo-sync');
   router.get('/admin/sync-jobs',async c=>{
     const rows=await c.env.db.select({jobId:syncJobs.key,kind:syncJobs.kind,status:syncJobs.status,errorCode:syncJobs.errorCode,updatedAt:syncJobs.updatedAt}).from(syncJobs).where(inArray(syncJobs.kind,['sapo','ghn','warehouse'])).limit(10);

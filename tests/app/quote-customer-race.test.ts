@@ -70,7 +70,7 @@ test('phản hồi lưu TTC không ghi đè khi đã chuyển sang tạo báo gi
   const pending=deferred(), applied:any[]=[], messages:any[]=[], nodes:Record<string,any>={};
   const ctx:any={ editor:{id:'ttc',revision:1,dirty:true,approval:{status:'pending'}}, location:{hash:'#/quotes/ttc'}, qf:{},
     isManager:()=>true,collectQuote:()=>({customer:'TTC'}),validateQuote:()=>'', api:()=>pending.promise,
-    $:(id:string)=>nodes[id]||={}, fillEditor:(...args:any[])=>applied.push(args), toast:(s:string)=>messages.push(s),loadQuotes(){},updateQuoteActions(){} };
+    $:(id:string)=>nodes[id]||={checkValidity:()=>true}, fillEditor:(...args:any[])=>applied.push(args), toast:(s:string)=>messages.push(s),loadQuotes(){},updateQuoteActions(){} };
   const start=source.indexOf('let saving = false;'),end=source.indexOf("qf.addEventListener('submit'",start);
   runInNewContext('let editorLoadSequence=0;'+source.slice(start,end)+'\nglobalThis.save=saveQuote;globalThis.bump=()=>editorLoadSequence++;',ctx);
   const save=ctx.save(); ctx.location.hash='#/quotes/new'; ctx.editor.id=null; ctx.bump();

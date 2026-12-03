@@ -30,6 +30,7 @@ class Element {
     this.text = String(v);
     this.children = [];
   }
+  get firstChild(): Element | null { return this.children[0] ?? null; }
   get textContent(): string {
     return this.text + this.children.map((x) => x.textContent).join('');
   }
@@ -297,16 +298,16 @@ test('K80: bill tạm không có số chính thức, nhãn rõ ràng và dữ li
   const separatorIndex = p.children.findIndex((x: Element) => x.className === 'bill-total-separator');
   const totalIndex = p.children.findIndex((x: Element) => x.textContent.includes('TỔNG THÀNH TIỀN'));
   assert.equal(separatorIndex + 1, totalIndex);
-  assert.equal(p.children.filter((x: Element) => x.className.includes('strong') && /TỔNG THÀNH TIỀN|VAT|TỔNG THANH TOÁN/.test(x.textContent)).length, 3);
+  assert.equal(p.children.filter((x: Element) => x.className.includes('strong') && /TỔNG THÀNH TIỀN|VAT|TỔNG THANH TOÁN/.test(x.textContent)).length, 1);
   const paid = buildPosPrint(doc, sample);
   assert.match(paid.textContent, /POS_1/);
-  assert.match(paid.textContent, /108\.000×2 cái-10%194\.400/, 'mẫu gọn: giá × SL, giảm %, thành tiền trên một dòng');
+  assert.match(paid.textContent, /108\.000×2 cái194\.400Chiết khấu: 10%/, 'giá, số lượng và thành tiền có cột riêng; chiết khấu không mất');
   assert.match(paid.textContent, /Tổng tiền hàng \(2 SP\)216\.000 đChiết khấu−21\.600 đ/);
   assert.equal(paid.querySelectorAll('img').length, 0, 'bill đã thu tiền không in QR thanh toán');
   const qr = { url: 'https://img.vietqr.io/image/mb-0000000000-compact2.png?amount=194400', content: 'Thanh toán đơn POS_LOCK_001_18102026', amount: sample.total };
   const unpaid = buildPosPrint(doc, { ...sample, temporary: true, payable: sample.total, qr });
-  assert.equal(unpaid.querySelectorAll('img').length, 1, 'bill tạm in QR đúng số tiền');assert.match(unpaid.textContent, /Quét QR để chuyển khoản194\.400 đ/);
-  assert.match(unpaid.textContent, /ND: Thanh toán đơn POS_LOCK_001_18102026/);
+  assert.equal(unpaid.querySelectorAll('img').length, 1, 'bill tạm in QR đúng số tiền');assert.match(unpaid.textContent, /QUÉT MÃ QR THANH TOÁN[\s\S]*194\.400 đ/);
+  assert.match(unpaid.textContent, /Nội dung:Thanh toán đơn POS_LOCK_001_18102026/);
   for (const bad of [{ ...qr, amount: sample.total + 1 }, { ...qr, url: 'https://evil.example/qr.png' }, { ...qr, content: '' }])
     assert.equal(buildPosPrint(doc, { ...sample, temporary: true, payable: sample.total, qr: bad }).querySelectorAll('img').length, 0, 'QR sai số tiền / nguồn ảnh lạ / thiếu nội dung thì không in');
   assert.equal(buildPosPrint(doc, { ...sample, qr }).querySelectorAll('img').length, 0, 'bill đã thu tiền bỏ qua QR dù được truyền vào');
@@ -399,7 +400,7 @@ test('POS: tìm/quét và giỏ hàng dùng server preview, mặc định giá V
     await selectTestCustomer(root);
     await root.querySelectorAll('button').find((x) => x.textContent === 'THANH TOÁN')!.fire('click');
     const payment = doc.body.children.at(-1)!;
-    const cash = payment.querySelectorAll('button').find((x) => x.textContent === 'Đủ tiền')!;
+    const cash = payment.querySelectorAll('button').find((x) => x.attributes['aria-label'] === 'Đủ tiền')!;
     await cash.fire('click');
     const pay = payment.querySelectorAll('button').find((x) => x.textContent === 'Thu tiền & in bill')!;
     assert.equal(pay.disabled, false);
@@ -594,7 +595,7 @@ test('POS: bảng đơn nằm cuối, thêm/xoá nhiều dòng phí và phí shi
     await ui.load();
     assert.equal(root.children[0]!.children.at(-1)!.className, 'pos-card pos-order-board');
     await root.querySelectorAll('button').find(b => b.className === 'pos-product')!.fire('click');
-    await root.querySelectorAll('button').find(b => b.textContent === '+ Thêm dòng')!.fire('click');
+    await root.querySelectorAll('button').find(b => b.textContent === '+ Thêm khoản phí')!.fire('click');
     const fee = root.querySelectorAll('div').find(e => e.className === 'pos-service-fee')!;
     assert.equal(fee.hidden, false);
     const [name, quantity, amount, feeTotal] = fee.querySelectorAll('input');
@@ -607,7 +608,7 @@ test('POS: bảng đơn nằm cuối, thêm/xoá nhiều dòng phí và phí shi
     await new Promise(r => setTimeout(r, 230));
     const request = calls.filter(c => c.path === '/pos/preview').at(-1)!;
     assert.deepEqual(request.body.serviceFees, [{ name: 'Phí in', quantity: '2', unitPrice: '10800' }]); assert.equal(request.body.shippingFee, '20000');
-    await root.querySelectorAll('button').find(b => b.textContent === '+ Thêm dòng')!.fire('click');
+    await root.querySelectorAll('button').find(b => b.textContent === '+ Thêm khoản phí')!.fire('click');
     const second = root.querySelectorAll('div').filter(e => e.className === 'pos-service-fee')[1]!;
     const [n2,q2,p2,t2] = second.querySelectorAll('input');
     n2!.value = 'Phí gói quà'; await n2!.fire('input'); q2!.value = '3'; await q2!.fire('input'); p2!.value = '65000'; await p2!.fire('input');
@@ -717,7 +718,7 @@ test('Ô ghi chú dưới phần phí, không huỷ xác nhận chuyển khoản
     const check = payment.querySelectorAll('input').find(i => i.type === 'checkbox')!;
     check.checked = true; await check.fire('change');
     const area = root.querySelectorAll('section').find(e => e.className === 'pos-extra-fees')!;
-    assert.equal(area.children.at(-2)!.textContent, '+ Thêm dòng', 'không còn dòng diễn giải dưới phần phí');
+    assert.equal(area.children.at(-2)!.textContent, '+ Thêm khoản phí', 'không còn dòng diễn giải dưới phần phí');
     const note = area.querySelectorAll('textarea')[0]!;
     const text = '<img src=x onerror=alert(1)>\nGiao chiều';
     note.value = text; await note.fire('input');
@@ -763,7 +764,7 @@ test('form COD hiển thị thu trước và còn lại, chuyển khoản cần 
     const modal = doc.body.children.at(-1)!;
     assert.match(modal.textContent, /Giao Hàng Nhanh · nhập địa chỉ/);
     assert.match(modal.textContent, /Thông tin đơn hàng và người nhận đã được lấy sẵn/);
-    const deposit = modal.querySelectorAll('label').find(l => l.textContent === 'Đã thu trước / tạm ứng (VNĐ)')!.querySelectorAll('input')[0]!;
+    const deposit = modal.querySelectorAll('label').find(l => l.querySelectorAll('span').some(s => s.textContent === 'Đã thu trước / tạm ứng (VNĐ)'))!.querySelectorAll('input')[0]!;
     await new Promise(r => setTimeout(r, 0));
     const selects = modal.querySelectorAll('select').filter(x => x.attributes['aria-label'] !== 'Hình thức giao'), province = selects[0]!, district = selects[1]!, ward = selects[2]!, method = selects.find(x => x.attributes['aria-label'] === 'Hình thức thu trước')!;
     province.value = 'p1'; await province.fire('change'); await new Promise(r => setTimeout(r, 0));
@@ -1303,11 +1304,11 @@ test('POS desktop/mobile typing previews only show allowed brands before live hy
   Object.assign(globalThis,{window:{addEventListener(){},matchMedia:()=>({matches:mobile,addEventListener(){}})}});
   const root=new Element('section'),calls:string[]=[],products=[{sku:'LOCK',name:'Bình Lock&Lock',brand:'Lock&Lock',price:100},{sku:'ML',name:'Bộ trà',brand:'LYS',price:100},{sku:'OTHER',name:'Bình Lock Minh Long',brand:'Sunhouse',price:100},{sku:'BLANK',name:'Bình Lock',brand:'',price:100}];let release:(v:any)=>void=()=>{};
   const gate=new Promise(resolve=>release=resolve);
-  const api=async(path:string)=>{calls.push(path);if(path.startsWith('/pos/options'))return{registers:[{id:'r',name:registerName,pricePolicyId:'vat'}],current:{id:'s',registerId:'r',memberId:'emp'},shifts:[],templates:[],policies:[]};if(path.startsWith('/pos/catalog'))return path.includes('&skus=')?gate:{products:[],nextOffset:null};throw Error(path);};
+  const api=async(path:string)=>{calls.push(path);if(path.startsWith('/pos/options'))return{registers:[{id:'r',name:registerName,pricePolicyId:'vat'}],current:{id:'s',registerId:'r',memberId:'emp'},shifts:[],templates:[],policies:[]};if(path.startsWith('/pos/catalog'))return new URLSearchParams(path.split('?')[1]).get('q')?gate:{products:[],nextOffset:null};throw Error(path);};
   const ui=initPos({api,root,user:()=>({id:'emp',role:'manager'}),toast(){},go(){},confirmBox:async()=>true,localSearch:(q:string)=>q?products:[]});await ui.load();
   const input=root.querySelectorAll('input').find(n=>n.attributes['aria-label']==='Tìm hoặc quét sản phẩm')!;input.value='b';await input.fire('input');await new Promise(r=>setTimeout(r,90));
   assert.deepEqual(root.querySelectorAll('button').filter(n=>n.className==='pos-product').map(n=>n.dataset.sku),[expected]);
-  assert.ok(calls.some(p=>p.includes('&skus='+expected)));assert.ok(!calls.some(p=>p.includes('&skus='+(expected==='LOCK'?'ML':'LOCK'))));
+  assert.ok(calls.some(p=>p.includes('&q=b')),'without full stock preload the server ranks every match before pagination');
   release({products:products.filter(p=>p.sku===expected).map(p=>({...p,available:4})),nextOffset:null});await new Promise(r=>setTimeout(r,20));
  }}finally{Object.assign(globalThis,{document:prevDoc,window:prevWin});}
 });
@@ -1399,4 +1400,75 @@ test('typing while a filter is loading preserves the query and drops the older r
 });
 test('old account order request cannot replace the new account result',async()=>{
  const f=await filterFeedbackFixture();try{f.setDelay(true);await f.chip('web').fire('click');const old=f.takeResolve();f.setOwner('other');f.setDelay(false);await f.ui.load();old(f.data('OLD ACCOUNT RESULT'));await new Promise(r=>setTimeout(r,0));assert.match(f.board().textContent,/NEW OWNER/);assert.ok(!f.board().textContent.includes('OLD ACCOUNT RESULT'));assert.equal(f.board().attributes['aria-busy'],'false');}finally{f.restore();}
+});
+
+
+test('K80 store identity and bank details stay scoped to the supplied register',()=>{
+ const qr={url:'https://img.vietqr.io/image/acb-demo.png',amount:sample.total,content:'TT SAMPLE'};
+ for(const name of ['CỬA HÀNG LOCKNLOCK CẦN THƠ','Showroom Gốm Sứ Minh Long Cần Thơ']){
+  const register={name,address:'Địa chỉ '+name,phone:'SĐT '+name,bankCode:'ACB',bankAccount:'TK '+name,bankAccountName:'Chủ TK '+name};
+  const bill=buildPosPrint(doc,{...sample,register,customerPhone:'0900000000',temporary:true,qr});
+  for(const value of Object.values(register))assert.ok(bill.textContent.includes(value));
+  assert.match(bill.textContent,/SĐT khách:0900000000/);assert.match(bill.textContent,/QUÉT MÃ QR THANH TOÁN/);
+  assert.ok(!bill.textContent.includes('tự động xuất'));assert.ok(!bill.textContent.includes('1801234567'));
+ }
+ const unpaid=buildPosPrint(doc,{...sample,paid:false,method:'transfer',qr});assert.match(unpaid.textContent,/CHƯA THU TIỀN/);assert.ok(!unpaid.textContent.includes('ĐÃ THU TIỀN'));
+});
+test('typed POS search promotes stock from beyond the first page and keeps sold-out products visible',async()=>{
+ const previousDocument=globalThis.document,previousWindow=globalThis.window;
+ const refreshers:(()=>void)[]=[];const timers:ReturnType<typeof setTimeout>[]=[];const originalTimer=globalThis.setTimeout;
+ Object.assign(globalThis,{document:doc,window:{addEventListener(){}},setTimeout:(fn:()=>void,ms:number)=>{if(ms===30000)refreshers.push(fn);const t=originalTimer(fn,ms);timers.push(t);return t;}});
+ try{
+  const root=new Element('section');const items=Array.from({length:65},(_,i)=>({sku:'LHC32-'+String(i).padStart(3,'0'),name:'LHC32 bình '+i,brand:'Lock',price:1000,available:i===64?5:0,onHand:i===64?5:0,reserved:0}));
+  const snapshot={version:1,registerId:'r',pricePolicyId:'vat',warehouseReady:true,asOf:'2099-01-01T00:00:00Z',catalog:items,rows:items.map(p=>[p.sku,p.price,p.onHand,0,[]])};
+  const api=async(path:string)=>{
+   if(path.startsWith('/pos/options'))return{registers:[{id:'r',name:'Quầy',pricePolicyId:'vat'}],current:{id:'s',registerId:'r',memberId:'emp'},shifts:[],templates:[],policies:[],stockSnapshot:snapshot};
+   if(path.startsWith('/pos/stock-snapshot'))return snapshot;
+   if(path.startsWith('/pos/catalog')){const q=new URLSearchParams(path.split('?')[1]);return{products:q.has('skus')?items.filter(p=>q.get('skus')!.split(',').includes(p.sku)):items.slice(0,60),nextOffset:60};}
+   return{orders:[],counts:{}};
+  };
+  const ui=initPos({root,api,toast(){},user:()=>({id:'emp'}),go(){},localSearch:()=>items});await ui.load();
+  const input=root.querySelectorAll('input').find(n=>n.placeholder==='Nhập tên, mã SKU, barcode')!;
+  input.value='lhc32';await input.fire('input');await new Promise(r=>originalTimer(r,350));
+  const cards=root.querySelectorAll('button').filter(n=>n.className==='pos-product');
+  assert.equal(cards[0]!.dataset.sku,'LHC32-064','available match after item 60 must reach page one');
+  assert.ok(cards.some(n=>n.dataset.sku==='LHC32-000'),'sold-out matches remain selectable results (disabled for sale)');
+  snapshot.asOf='2099-01-01T00:01:00Z';snapshot.rows=items.map((p,i)=>[p.sku,p.price,i===0?7:0,0,[]]);
+  await refreshers[0]!();
+  const after=root.querySelectorAll('button').filter(n=>n.className==='pos-product');
+  assert.equal(after[0]!.dataset.sku,'LHC32-064','stock refresh cannot move page membership');
+  assert.match(after[0]!.textContent,/Hết tại kho bán/,'quantities still refresh');
+  await root.querySelectorAll('button').find(n=>n.textContent==='Xem thêm sản phẩm')!.fire('click');
+  const all=root.querySelectorAll('button').filter(n=>n.className==='pos-product').map(n=>n.dataset.sku);
+  assert.equal(all.length,65);assert.equal(new Set(all).size,65,'no missing or repeated SKU after stock crosses ranking groups');
+
+ }finally{for(const timer of timers)clearTimeout(timer);Object.assign(globalThis,{document:previousDocument,window:previousWindow,setTimeout:originalTimer});}
+});
+
+test('API search retains its source after preload arrives; changed API order restarts explicitly',async()=>{
+ const prevDoc=globalThis.document,prevWin=globalThis.window,originalTimer=globalThis.setTimeout;
+ const timers:ReturnType<typeof setTimeout>[]=[];
+ Object.assign(globalThis,{document:doc,window:{addEventListener(){}},setTimeout:(fn:()=>void,ms:number)=>{const t=originalTimer(fn,ms);timers.push(t);return t;}});
+ let release:(v:any)=>void=()=>{};const snapshot=new Promise(r=>release=r);
+ try{
+  const root=new Element('section'),calls:string[]=[],messages:string[]=[];
+  const items=Array.from({length:65},(_,i)=>({sku:'LHC32-'+i,name:'Bình '+i,brand:'Lock',price:1000,available:1}));let changed=false;
+  const api=async(path:string)=>{calls.push(path);
+   if(path.startsWith('/pos/options'))return{stockSnapshotVersion:1,registers:[{id:'r',name:'Quầy',pricePolicyId:'vat'}],current:{id:'s',registerId:'r',memberId:'emp'},shifts:[],templates:[],policies:[]};
+   if(path.startsWith('/pos/stock-snapshot'))return snapshot;
+   if(path.startsWith('/pos/catalog')){const q=new URLSearchParams(path.split('?')[1]),offset=Number(q.get('offset'));if(changed&&offset)return{products:[],nextOffset:null,searchRestart:true};return{products:items.slice(offset,offset+60),nextOffset:offset+60,searchVersion:'version-one'};}
+   return{orders:[],counts:{}};
+  };
+  const ui=initPos({root,api,toast:(m:string)=>messages.push(m),user:()=>({id:'emp'}),go(){},localSearch:()=>items});await ui.load();
+  const input=root.querySelectorAll('input').find(n=>n.attributes['aria-label']==='Tìm hoặc quét sản phẩm')!;input.value='lhc32';await input.fire('input');await new Promise(r=>originalTimer(r,280));
+  release({version:1,registerId:'r',pricePolicyId:'vat',warehouseReady:true,asOf:'2099-01-01T00:00:00Z',catalog:items,rows:items.map((p,i)=>[p.sku,1000,i===64?10:0,0,[]])});await new Promise(r=>originalTimer(r,20));
+  const next=root.querySelectorAll('button').find(n=>n.textContent==='Xem thêm sản phẩm')!;await next.fire('click');
+  const last=calls.filter(p=>p.startsWith('/pos/catalog')).at(-1)!;assert.ok(last.includes('&q=lhc32'));assert.ok(last.includes('offset=60'));assert.ok(last.includes('searchVersion=version-one'));assert.ok(!last.includes('skus='));
+  const cards=()=>root.querySelectorAll('button').filter(n=>n.className==='pos-product');assert.equal(new Set(cards().map(n=>n.dataset.sku)).size,65);assert.equal(cards()[0]!.dataset.sku,'LHC32-0','background refresh keeps IDs in place');
+  // Start another API-only search, then model a changed ordering response.
+  // The response must discard old pages and notify rather than append duplicates.
+  changed=true;
+  await next.fire('click');
+  assert.ok(messages.some(m=>m.includes('làm mới từ trang đầu')));
+ }finally{release({});for(const timer of timers)clearTimeout(timer);Object.assign(globalThis,{document:prevDoc,window:prevWin,setTimeout:originalTimer});}
 });

@@ -319,6 +319,7 @@ body:has(#view-pos:not([hidden]) .pos-show-menu) .sidebar {
   font-size: var(--text-small);
   color: #66768d;
 }
+.pos-note.pos-deposit-error { color: #b3261e; }
 .pos-warning {
   background: #fff2d9;
   padding: 12px;
@@ -1466,6 +1467,17 @@ body:has(#view-pos:not([hidden])) #reminder-launcher { display:none; }
 
 /* Direct transfer actions use the existing QR-sharing and unpaid-bill flows. */
 
+/* Deposit controls are shared by desktop delivery and the mobile form. */
+.pos-deposit-controls{display:grid;grid-template-columns:repeat(4,minmax(0,1fr));gap:6px;min-width:0;margin-top:6px}
+.pos-deposit-presets{display:contents}
+.pos-deposit-controls .btn{min-width:0;min-height:44px;padding:8px 4px;white-space:normal;overflow-wrap:anywhere;line-height:1.3;border-radius:8px}
+.pos-deposit-presets .btn{color:#0057b8;background:#eff6ff;border-color:#bfdbfe}
+.pos-deposit-presets .btn:hover:not(:disabled){background:#dbeafe;border-color:#60a5fa}
+.pos-deposit-controls > .btn{color:#fff;background:#006fee;border-color:#006fee}
+.pos-deposit-controls > .btn:hover:not(:disabled){background:#005ac2;border-color:#005ac2}
+.pos-deposit-controls .btn:focus-visible{outline:3px solid #93c5fd;outline-offset:2px}
+.pos-deposit-controls > .btn:disabled{background:#dbeafe;color:#526b86;border-color:#bfdbfe;opacity:1}
+.pos-deposit-controls .pos-note{grid-column:1/-1;font-size:12px;margin:0;white-space:normal}
 /* Nested POS actions belong to the header menu's scroll flow, not a clipped flyout. */
 #view-pos :is(.pos-ref-menu-body,.pos-mobile-menu-body) .pos-more-menu {
   flex:1 0 100%;width:100%;min-width:0;grid-column:auto;justify-self:stretch;
@@ -1483,3 +1495,83 @@ body:has(#view-pos:not([hidden])) #reminder-launcher { display:none; }
 #view-pos :is(.pos-ref-menu-body,.pos-mobile-menu-body) .pos-head-tools {min-width:0;gap:8px;}
 #view-pos :is(.pos-ref-menu-body,.pos-mobile-menu-body) .pos-shift-status {max-width:100%;white-space:normal;}
 #view-pos :is(.pos-ref-menu-body,.pos-mobile-menu-body) {overscroll-behavior:contain;}
+
+.pos-deposit-controls.is-cash{grid-template-columns:repeat(3,minmax(0,1fr))}
+.pos-deposit-controls > .btn[hidden]{display:none}
+
+/* The deposit QR is displayed at its natural proportions in a compact payment dialog. */
+dialog.pos-modal.pos-deposit-qr-modal {
+  box-sizing: border-box;
+  width: min(352px, calc(100vw - 24px));
+  max-width: calc(100vw - 24px);
+  height: auto;
+  max-height: calc(100dvh - 24px);
+  margin: auto;
+  overflow: auto;
+  background: #fff;
+}
+.pos-deposit-qr-modal .pos-modal-content {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  gap: 10px;
+  padding: 16px 20px 20px;
+  text-align: center;
+}
+.pos-deposit-qr-modal .pos-modal-content > h2 {
+  margin: 0;
+  padding: 0 44px 0 0;
+  min-height: 32px;
+  text-align: left;
+  font-size: 16px;
+  line-height: 32px;
+}
+.pos-deposit-qr-modal .pos-modal-close { top: 8px; right: 8px; width: 44px; height: 44px; }
+.pos-deposit-qr-amount { font-size: 24px; line-height: 1.2; font-variant-numeric: tabular-nums; }
+.pos-deposit-qr-modal .pos-qr { width: min(280px, 100%); height: auto; margin: 0 auto; }
+.pos-deposit-qr-modal :is(.pos-deposit-qr-reference, .pos-note) { margin: 0; overflow-wrap: anywhere; }
+.pos-deposit-qr-modal select { width: 100%; min-width: 0; }
+
+/* The order identity stays visible while staff review returned goods and refund details. */
+dialog.pos-quick-cancel-modal, dialog.pos-return-modal {
+  box-sizing:border-box; margin:auto; height:auto; max-height:calc(100dvh - 24px);
+  border-radius:14px; padding:0; overflow:auto; overflow-wrap:anywhere;
+}
+dialog.pos-quick-cancel-modal { width:min(550px,calc(100vw - 24px)); }
+dialog.pos-return-modal { width:min(700px,calc(100vw - 24px)); }
+.pos-quick-cancel-modal > form, .pos-return-modal > .pos-modal-content { display:block; margin:0; padding:0; }
+.pos-quick-cancel-modal .modal-head, .pos-return-modal .pos-return-head {
+  position:sticky; top:0; z-index:2; margin:0; padding:12px 18px;
+  background:white; border-bottom:1px solid #dce3eb;
+}
+.pos-quick-cancel-modal .modal-head { display:grid; gap:4px; }
+.pos-quick-cancel-modal .modal-head h2, .pos-cancel-order { margin:0; }
+.pos-cancel-order { color:#495970; font-size:14px; }
+.pos-return-head button { flex:none; }
+.pos-return-modal .pos-return-head + div { padding:16px 18px; min-width:0; }
+.pos-return-modal .pos-return-summary { grid-template-columns:minmax(0,1fr) auto; background:#f3f6fa; }
+.pos-return-summary > strong { text-align:right; font-variant-numeric:tabular-nums; }
+.pos-return-modal .pos-return-line { grid-template-columns:repeat(2,minmax(0,1fr)); padding-block:10px; border-bottom:1px solid #dce3eb; }
+.pos-return-line > .pos-field { min-width:0; margin:0; }
+.pos-return-line :is(input,select), .pos-cancel-body :is(input:not([type=checkbox]),textarea,select) {
+  width:100%; min-width:0; box-sizing:border-box; min-height:44px;
+}
+.pos-quick-cancel-modal .pos-cancel-body { display:grid; grid-template-columns:minmax(0,1fr); gap:12px; padding:16px 18px; }
+.pos-cancel-body > :is(p,ul) { margin:0; }
+.pos-cancel-body > ul { padding-left:20px; }
+.pos-cancel-body > label:not([hidden]) { display:grid; gap:5px; }
+.pos-cancel-body textarea { resize:vertical; min-height:64px; }
+.pos-cancel-body > .pos-cancel-check:not([hidden]) { grid-template-columns:20px minmax(0,1fr); align-items:start; gap:10px; padding:12px; background:#f3f6fa; border-radius:8px; }
+.pos-cancel-check input[type=checkbox] { width:20px; height:20px; margin:0; }
+.pos-quick-cancel-modal .modal-foot { position:sticky; bottom:0; z-index:1; display:flex; justify-content:flex-end; gap:8px; padding:12px 18px; background:white; border-top:1px solid #dce3eb; }
+.pos-quick-cancel-modal .modal-foot button { min-height:44px; white-space:normal; }
+.pos-cancel-body .error:empty { display:none; }
+@media(max-width:600px){
+ .pos-return-modal .pos-return-line { grid-template-columns:minmax(0,1fr); gap:6px; }
+ .pos-quick-cancel-modal .modal-foot { display:grid; grid-template-columns:auto minmax(0,1fr); }
+ .pos-quick-cancel-modal :is(select,textarea,input:not([type=checkbox])), .pos-return-modal :is(select,textarea,input:not([type=checkbox])) { font-size:16px; }
+}
+.pos-return-modal .pos-field:has(> input[type=checkbox]) {
+  display:grid; grid-template-columns:20px minmax(0,1fr); align-items:start; column-gap:10px;
+}
+.pos-return-modal .pos-field > input[type=checkbox] { grid-area:1 / 1; margin:0; }
+.pos-return-modal .pos-field:has(> input[type=checkbox]) > span { grid-area:1 / 2; }

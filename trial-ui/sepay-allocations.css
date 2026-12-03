@@ -54,7 +54,7 @@
 }
 .sa-entry {
   display: grid;
-  grid-template-columns: minmax(140px, 1fr) minmax(80px, .5fr) auto auto;
+  grid-template-columns: minmax(140px, 1fr) minmax(80px, .5fr) auto auto auto;
   gap: 10px;
   align-items: end;
 }
@@ -160,3 +160,16 @@
     grid-column: 1/-1;
   }
 }
+
+.sa-candidates .sa-payment-unpaid { border-left: 4px solid #b91c1c; background: #fff7f7; }
+.sa-candidates .sa-payment-partial { border-left: 4px solid #b45309; background: #fffbeb; }
+.sa-candidates .sa-payment-review { border-left: 4px solid #475569; background: #f1f5f9; }
+.sa-candidates .sa-payment-paid { border-left: 4px solid #15803d; background: #f0fdf4; }
+.sa-payment-label { display: inline-block; margin-bottom: 6px; font-size: 12px; }
+.sa-payment-unpaid .sa-payment-label { color: #991b1b; }
+.sa-payment-partial .sa-payment-label { color: #92400e; }
+.sa-payment-review .sa-payment-label { color: #334155; }
+.sa-payment-paid .sa-payment-label { color: #166534; }
+.sa-paid-receipts { margin-top: 12px; }
+.sa-paid-receipts summary { cursor: pointer; }
+.sa-paid-receipts p { margin: 10px 0; }

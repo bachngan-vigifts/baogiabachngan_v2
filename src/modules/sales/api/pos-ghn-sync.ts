@@ -2,13 +2,13 @@ import {manualPosDelivery} from '../domain/pos-delivery-method.ts';
 import { enqueueSyncJob, type SyncStep } from '../../../core/jobs/sync-jobs.ts';
 import { externalText } from '../../../core/http/external-request.ts';
 import { pendingGhnEdit } from '../domain/pos-ghn-edit.ts';
-import { and, asc, eq, gt, inArray, isNull, sql } from 'drizzle-orm';
+import { and, asc, eq, gt, inArray, sql } from 'drizzle-orm';
 import type { Router } from '../../../core/http/router.ts';
 import { json, readJson } from '../../../core/http/router.ts';
 import { AppError } from '../../../core/errors.ts';
 import type { StaffEnv } from '../../staff/api/auth-routes.ts';
 import { posRegisters, posShifts } from '../pos-schema.ts';
-import { customerPayments, deliveries, deliveryLines, paymentSchedules, salesOrderLines, salesOrders } from '../schema.ts';
+import { deliveries, deliveryLines, salesOrderLines, salesOrders } from '../schema.ts';
 import { cashLock } from './cash-store.ts';
 import { assertNoStockRecovery } from './pos-order-flow-guards.ts';
 import { recordDispatch } from './cancellation-guards.ts';
@@ -84,20 +84,7 @@ export async function applyGhnStatus(env: StaffEnv, deliveryId: string, status: 
     await refreshOrderStatus(tx, row.order.id, deliveredOn);
     await recordDeliveryMovements(tx, row.delivery);
 
-    if (row.delivery.codAmount > 0) {
-      const requestKey = `ghn-cod:${row.delivery.id}`;
-      const [prior] = await tx.select({ id: customerPayments.id }).from(customerPayments).where(eq(customerPayments.requestKey, requestKey)).limit(1);
-      if (!prior) {
-        const [paid] = await tx.select({ amount: sql<number>`coalesce(sum(${customerPayments.amount}),0)`.mapWith(Number) }).from(customerPayments)
-          .where(and(eq(customerPayments.deliveryId, deliveryId), isNull(customerPayments.voidedAt)));
-        const amount = Math.max(0, row.delivery.codAmount - (paid?.amount ?? 0));
-        const [schedule] = await tx.select({ id: paymentSchedules.id }).from(paymentSchedules).where(eq(paymentSchedules.orderId, row.order.id)).limit(1);
-        if (amount > 0) await tx.insert(customerPayments).values({ id: crypto.randomUUID(), orderId: row.order.id, scheduleId: schedule?.id,
-          customerId: row.order.customerId, deliveryId, shiftId: null, requestKey, paymentSource: 'ghn_cod', amount, method: 'other',
-          reference: row.delivery.trackingCode, note: 'GHN xác nhận đã giao và đã thu COD', paidAt: deliveredOn,
-          createdBy: row.order.createdBy, createdAt: now });
-      }
-    }
+    // GHN giao thành công chưa phải tiền về ngân hàng. Ghi thu khi đối soát kỳ thanh toán.
     return { changed: true, delivered: true, orderId: row.order.id };
   });
   if (result.delivered) await invoiceTasksChanged(env, { orderId: result.orderId });
@@ -238,7 +225,7 @@ export function registerPosGhnSyncRoutes(router: Router<StaffEnv>) {
   }, 'sapo-sync');
   /**
    * Đồng bộ trạng thái vận đơn GHN (shop Lock) ngay trong CRM: nhân viên bán hàng nhanh bấm "Đồng bộ GHN" hoặc mở Ship COD.
-   * Giao xong → tự xuất kho, ghi thu COD (nguồn ghn_cod); hoàn / huỷ → chuyến giao "thất bại". Kiểm quyền ở máy chủ.
+   * Giao xong → tự xuất kho, không tự ghi thu COD; hoàn / huỷ → chuyến giao "thất bại". Kiểm quyền ở máy chủ.
    */
   router.post('/pos/ghn/sync', async c => {
     posPermission((c.state.session as SessionState).member);

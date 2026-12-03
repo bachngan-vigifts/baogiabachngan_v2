@@ -11,6 +11,7 @@ export async function awardHistory(db:AnyDb){
 export async function proposeAwards(db:AnyDb,month:string,from:string,facts:ContractFact[],history:Awaited<ReturnType<typeof awardHistory>>,policyOf:(m:string)=>Promise<{params:PayrollParams;effectiveMonth:string|null}>){
  const proposals:AwardProposal[]=[],factOf=new Map(facts.map(f=>[f.contractId,f]));
  const append=(account:typeof accounts.$inferSelect|undefined,fact:ContractFact,kind:AwardKind,p:AwardPolicy,origin:string)=>{
+  if(fact.rewardEligible===false)return; // No new award or adjustment for an Admin outside the assigned/creator scope; settled entries remain intact.
   const id=account?.id||fact.contractId+':'+kind,bookedRows=history.entries.filter(e=>e.accountId===id),booked=bookedRows.reduce((n,e)=>n+e.amount,0);
   // An earlier month cannot steal/rewrite an award already booked in a later month.
   if(bookedRows.some(e=>e.month>month))return;

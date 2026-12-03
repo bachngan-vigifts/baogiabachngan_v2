@@ -34,7 +34,7 @@ test('store staff see only their own store with target, achievement, tiers and p
  await f.db.insert(storeManagers).values({registerId:f.registerId,memberId:'cashier2',assignedBy:'mgr',assignedAt:now});
  const lock=await f.call('/dashboard/store?month='+month,f.other);assert.equal(lock.status,200,JSON.stringify(lock.data));assert.equal(lock.data.available,true);
  assert.deepEqual(lock.data.stores.map((s:any)=>s.key),['lock']);
- const l=store(lock,'lock');assert.equal(l.revenue,80_000_000);assert.equal(l.target,300_000_000);assert.equal(l.rate,0);assert.equal(l.bonusPerPerson,0);
+ const l=store(lock,'lock');assert.equal(l.revenue,80_000_000);assert.equal(l.target,300_000_000);assert.equal(l.rate,0);assert.equal(l.bonusFund,0);
  assert.deepEqual(l.tiers,TIERS);
  // CHT luôn có tên trong cửa hàng; DS POS chia theo người mở ca (emp mở ca Lock).
  assert.deepEqual(l.members.map((m:any)=>[m.id,m.pos,m.storeManager]),[['emp',80_000_000,false],['cashier2',0,true]]);
@@ -48,12 +48,12 @@ test('store staff see only their own store with target, achievement, tiers and p
 test('bonus rate and per-person estimate follow the payroll formula at each milestone',async()=>{
  const f=await seed();await f.order('ml-big',300_000_000,'ml-shift');
  const bn=store(await f.call('/dashboard/store?month='+month,f.mgr),'bn');
- assert.equal(bn.rate,0.01);assert.equal(bn.split,2);assert.equal(bn.bonusPerPerson,1_500_000);
- assert.equal(bn.bonusPerPerson,monthlyStoreBonus(mergeParams({}),'bn',300_000_000));
+ assert.equal(bn.rate,0.01);assert.equal(bn.totalWeight,1);assert.equal(bn.bonusFund,3_000_000);
+ assert.equal(bn.members.find((m:any)=>m.id==='emp').bonusAmount,3_000_000);
  // Cấu hình nguồn cũ "threshold" không còn chặn mốc 85%.
  const t=await seed('threshold');await t.order('ml-mid',260_000_000,'ml-shift');
  const tiered=store(await t.call('/dashboard/store?month='+month,t.emp),'bn');
- assert.deepEqual(tiered.tiers,TIERS);assert.equal(tiered.rate,0.005);assert.equal(tiered.bonusPerPerson,650_000);
+ assert.deepEqual(tiered.tiers,TIERS);assert.equal(tiered.rate,0.005);assert.equal(tiered.bonusFund,1_300_000);
  assert.equal((await t.call('/dashboard/store?month=2026-10',t.emp)).data.available,false);
 });
 test('store bonus tiers mirror monthlyStoreBonus: same scale for both stores, 120% exactly stays at 1%',()=>{
@@ -68,4 +68,31 @@ test('store bonus tiers mirror monthlyStoreBonus: same scale for both stores, 12
  }
  // Sửa mức trong Tham số lương → cả hai cửa hàng theo.
  assert.equal(storeBonusRate(mergeParams({storeLevel1Rate:0.007}),260_000_000),0.007);
+});
+
+test('dashboard and payroll share the weighted store fund, including single-member reads',async()=>{
+ const f=await seed();
+ for(const id of ['seller-a','seller-b','seller-c']){
+  await f.db.insert(employees).values({id,name:id,email:id+'@test.vn',role:'employee',positionId:'sales-ml',createdAt:now});
+ }
+ await f.db.insert(storeManagers).values({registerId:'ml-register',memberId:'emp',assignedBy:'mgr',assignedAt:now});
+ await f.order('example',310_252_962,'ml-shift');
+ const s=store(await f.call('/dashboard/store?month='+month,f.mgr),'bn');
+ assert.equal(s.bonusFund,3_102_530);assert.equal(s.totalWeight,4.5);
+ assert.equal(s.members.find((m:any)=>m.id==='emp').bonusAmount,1_034_177);
+ assert.equal(s.members.reduce((n:number,m:any)=>n+m.bonusAmount,0),s.bonusFund);
+ const board=(await f.call('/hr/payroll/'+month,f.mgr)).data;
+ for(const m of s.members.filter((m:any)=>m.bonusWeight)){
+  assert.equal(board.rows.find((r:any)=>r.member.id===m.id).payslip.income.find((l:any)=>l.key==='salesBonus').amount,m.bonusAmount);
+ }
+ const own=(await f.call('/members/emp/overview?month='+month,f.mgr)).data.payroll;
+ assert.equal(own.payslip.income.find((l:any)=>l.key==='salesBonus').amount,1_034_177);
+ // Exclude disabled and probation profiles; cashiers from another team contribute sales, never a second bonus share.
+ await f.db.insert(hrSalaryProfiles).values([
+  {memberId:'seller-a',effectiveMonth:month,payrollGroup:'bn',positionLabel:'TV',teamBonus:true,updatedBy:'mgr',updatedAt:now},
+  {memberId:'seller-b',effectiveMonth:month,payrollGroup:'bn',positionLabel:'NVBH',teamBonus:false,updatedBy:'mgr',updatedAt:now},
+ ]);
+ const after=store(await f.call('/dashboard/store?month='+month+'&refresh=1',f.mgr),'bn');
+ assert.equal(after.totalWeight,2.5);assert.equal(after.members.find((m:any)=>m.id==='seller-a').bonusAmount,0);
+ assert.equal(after.members.find((m:any)=>m.id==='seller-b').bonusAmount,0);
 });

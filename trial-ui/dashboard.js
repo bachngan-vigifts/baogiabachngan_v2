@@ -1,3 +1,5 @@
+import {mountDashboardExports} from './dashboard-export.js';
+import {openKpiDetail} from './dashboard-kpi-detail.js';
 import {createReportScoreCard,reportScoreOverview,reportScoreText} from './report-scores.js';
 import { cacheLineNode } from './report-cache.js';
 /** Dashboard doanh số (read-only): biểu đồ SVG dựng bằng DOM API (không chuỗi HTML), dùng API đã xác thực của app. */
@@ -50,7 +52,7 @@ const monthLabel = (ym, i) => `T${Number(ym.slice(5))}${i === 0 || ym.endsWith('
 const barUp = (x, y, w, h) => { const r = Math.min(4, w / 2, h); return `M${x},${y + h}V${y + r}A${r},${r} 0 0 1 ${x + r},${y}H${x + w - r}A${r},${r} 0 0 1 ${x + w},${y + r}V${y + h}Z`; };
 const barRight = (x, y, w, h) => { const r = Math.min(4, h / 2, w); return `M${x},${y}H${x + w - r}A${r},${r} 0 0 1 ${x + w},${y + r}V${y + h - r}A${r},${r} 0 0 1 ${x + w - r},${y + h}H${x}Z`; };
 
-export function initDashboard({ api, root, isManager, money, user=()=>null }) {
+export function initDashboard({ api, root, isManager, canOpenQuotes = () => false, money, user=()=>null }) {
   const node = (tag, text, cls) => { const n = document.createElement(tag); if (text != null) n.textContent = String(text); if (cls) n.className = cls; return n; };
   const svgRoot = (W, H, label) => { const s = svg('svg', { width: W, height: H, viewBox: `0 0 ${W} ${H}`, role: 'img', 'aria-label': label }); s.style.width = W + 'px'; s.style.height = H + 'px'; return s; };
   const svg = (tag, attrs = {}, text) => { const n = document.createElementNS(SVG_NS, tag); for (const [k, v] of Object.entries(attrs)) n.setAttribute(k, String(v)); if (text != null) n.textContent = String(text); return n; };
@@ -65,11 +67,15 @@ export function initDashboard({ api, root, isManager, money, user=()=>null }) {
   const head = node('div', null, 'dash-head'), meta = node('p', null, 'dash-meta');
   // Bản tính sẵn 30 phút (máy chủ) – "Cập nhật" tính lại mọi khối của trang.
   const cacheSlot = node('div', null, 'dash-cache');
-  head.append(node('h1', 'Tổng quan'), meta, cacheSlot);
+  const quoteLink = node('a', 'Danh sách báo giá', 'btn secondary dash-quotes');
+  quoteLink.href = '#/quotes';
+  head.append(node('h1', 'Tổng quan'), meta, cacheSlot, quoteLink);
   const fresh = refresh => refresh === true ? { refresh: '1' } : {};
   const form = node('form', null, 'dash-filters'), content = node('div', null, 'dash-content');
   const tip = node('div', null, 'dash-tip'); tip.hidden = true; tip.setAttribute('role', 'tooltip');
-  wrap.append(head, form, content, tip);
+  const exportSlot=node('div',null,'dash-export-slot');
+  wrap.append(head, form, exportSlot, content, tip);
+  mountDashboardExports({host:exportSlot,api,getFilters:()=>filters,getViewer:viewerKey,isCurrent:()=>root.isConnected&&location.hash.startsWith('#/dashboard')});
 
   // ---- Bộ lọc: một hàng, kỳ trước tiên (preset → tuỳ chọn), áp dụng cho mọi biểu đồ bên dưới.
   const seg = node('div', null, 'dash-seg'); seg.setAttribute('role', 'group'); seg.setAttribute('aria-label', 'Kỳ xem');
@@ -239,8 +245,12 @@ export function initDashboard({ api, root, isManager, money, user=()=>null }) {
       const tr = node('tr'), name = node('td'), sw = node('i', null, 'dash-kpi-key'); sw.style.background = KPI_PARTS[p.key]; name.append(sw, document.createTextNode(p.label));
       // Hai dòng mỗi ô: số chính + chỉ tiêu / điểm tối đa (vừa màn hình điện thoại, không cuộn ngang).
       const two = (main, sub) => { const td = node('td'); td.append(node('strong', main), node('small', sub)); return td; };
-      const actual = p.key === 'revenue' ? money(p.actual ?? 0) : count(p.actual) + (p.extra ? ` + ${p.extra.toLocaleString('vi-VN')} quy đổi` : '');
-      tr.append(name, two(actual, (p.own ? 'chỉ tiêu riêng ' : 'chỉ tiêu ') + (p.key === 'revenue' ? money(p.target) : p.target.toLocaleString('vi-VN'))),
+      const actual = p.key === 'revenue' ? (m.revenueIssues && !p.actual ? 'Chưa đủ dữ liệu' : money(p.actual ?? 0)) : count(p.actual) + (p.extra ? ` + ${p.extra.toLocaleString('vi-VN')} quy đổi` : '');
+      const actualCell=two(actual, (p.own ? 'chỉ tiêu riêng ' : 'chỉ tiêu ') + (p.key === 'revenue' ? money(p.target) : p.target.toLocaleString('vi-VN')));
+      const detailButton=node('button',null,'dash-kpi-drilldown');detailButton.type='button';detailButton.setAttribute('aria-label','Xem chi tiết '+p.label+' của '+m.name);
+      detailButton.append(...actualCell.childNodes);actualCell.append(detailButton);
+      detailButton.onclick=()=>openKpiDetail({api,member:m,part:p,query:{from:filters.from,to:filters.to,owner:filters.owner,group:filters.group,month:kpiMonth},money});
+      tr.append(name, actualCell,
         two(kpiPercent(p.points), p.max == null ? 'không giới hạn' : 'tối đa ' + kpiPercent(p.max)));
       body.append(tr);
     }
@@ -253,7 +263,9 @@ export function initDashboard({ api, root, isManager, money, user=()=>null }) {
     note((m.adjustedBy ? 'Theo KPI áp dụng trên bảng lương: ' : '') + kpiBonusText(m) + '.');
     note(m.trackingOnly ? 'Điểm theo dữ liệu CRM hiện tại; không đưa vào tính thưởng hoặc thay đổi phiếu lương đã chốt.' : m.status === 'estimate' ? 'Tạm tính theo số liệu hiện tại; chốt lương sẽ giữ cố định.' : 'Theo phiếu lương đã chốt (số lúc chốt).');
     note(m.source === 'crm' ? 'KH mới: hồ sơ đã duyệt trong kỳ, tính cho người tạo, không cần đơn hàng. Giao dịch lấy tự động từ CRM. Đơn hàng / HĐKT: mỗi đơn đã duyệt tính một lần theo ngày đơn, kể cả HĐKT chưa ký.' : 'KH mới, giao dịch, số đơn hàng / HĐKT theo số nhập trên bảng lương.');
+    if(m.revenueIssues)note(`Có ${m.revenueIssues} đơn chưa đủ căn cứ hoa hồng để tính doanh số net. Số đã xác minh chưa bao gồm các đơn này; không phải doanh số thực tế bằng 0.`);
     if (m.crmPreview != null) note(`KPI tính từ CRM (đối chiếu, chưa áp dụng): ${kpiPercent(m.crmPreview)}.`);
+    if (m.delivered) note(`Doanh số theo ngày giao thành công (đối chiếu, chưa áp vào lương, đơn từ tháng ${m.delivered.from}): ${money(m.delivered.amount)}; đã duyệt, chờ giao ${money(m.delivered.pending)}${m.delivered.issues ? `; ${m.delivered.issues} lần giao chưa đối chiếu hoa hồng` : ''}.`);
     if (m.merchDays || m.tripDays) note(`Đã cộng quy đổi ${m.merchDays} ngày làm hàng, ${m.tripDays} ngày công tác.`);
     box.append(scroll, notes); return box;
   }
@@ -364,9 +376,10 @@ export function initDashboard({ api, root, isManager, money, user=()=>null }) {
       tile('DS chung cửa hàng', compact(st.revenue), `${money(st.revenue)} · CRM ${compact(st.crm)} + POS ${compact(st.pos)}`, 'is-hero'),
       tile('Chỉ tiêu tháng', compact(st.target), money(st.target)),
       tile('Tỷ lệ đạt', kpiPercent(ratio), ratio >= 1 ? 'Đã vượt chỉ tiêu' : `Còn thiếu ${money(Math.max(0, st.target - st.revenue))}`),
-      tile('Mức thưởng đang đạt', st.rate > 0 ? rateText(st.rate) : 'Chưa đạt', st.rate > 0 ? `≈ ${money(st.bonusPerPerson)}/người (chia ${st.split})` : nextTier ? `Mốc đầu: ${money(nextTier.at)}` : ''),
+      tile('Quỹ thưởng cửa hàng', money(st.bonusFund ?? Math.round(st.revenue * st.rate)), `${rateText(st.rate)} × doanh số thực tế · Quỹ chung`),
       tile('Mốc tiếp theo', nextTier ? `+${compact(nextTier.at - st.revenue)}` : 'Đã đạt hết', nextTier ? `${nextTier.strict ? 'Vượt' : 'Đạt'} ${money(nextTier.at)} → thưởng ${rateText(nextTier.rate)}` : 'Đã đạt mốc cao nhất'),
-      ...(forecast != null ? [tile('Dự báo cuối tháng', compact(forecast), `Theo nhịp ${day}/${days} ngày · ${kpiPercent(st.target ? forecast / st.target : 0)} chỉ tiêu`)] : []));
+      ...(forecast != null ? [tile('Dự báo cuối tháng', compact(forecast), `Theo nhịp ${day}/${days} ngày · ${kpiPercent(st.target ? forecast / st.target : 0)} chỉ tiêu`)] : []),
+      ...(st.delivered ? [tile('Theo ngày giao (đối chiếu)', compact(st.delivered.revenue), `${money(st.delivered.revenue)} · CRM ${compact(st.delivered.crm)} + POS ${compact(st.delivered.pos)} · chưa áp vào thưởng`)] : []));
     // Thanh tiến độ: vạch tại từng mốc thưởng; thang tới max(mốc cao nhất × 1,1, DS).
     const top = Math.max(st.target, ...st.tiers.map(t => t.at), st.revenue) * 1.1 || 1;
     const bar = node('div', null, 'dash-store-bar'), fill = node('i', null, reached.length ? 'is-on' : '');
@@ -374,34 +387,37 @@ export function initDashboard({ api, root, isManager, money, user=()=>null }) {
     fill.style.width = Math.min(100, st.revenue / top * 100) + '%'; bar.append(fill);
     for (const t of st.tiers) { const mark = node('span', null, 'dash-store-mark' + (hit(t) ? ' is-done' : '')); mark.style.left = (t.at / top * 100) + '%'; mark.title = `${money(t.at)} → ${rateText(t.rate)}`; bar.append(mark); }
     const tierTable = node('table', null, 'dash-kpi-table dash-store-tiers'), th = node('thead'), hr = node('tr'), tb = node('tbody');
-    for (const h of ['Mốc thưởng', 'DS cần đạt', 'Tỷ lệ thưởng', 'Thưởng tối thiểu / người', 'Trạng thái']) hr.append(node('th', h));
+    for (const h of ['Mốc thưởng', 'DS cần đạt', 'Tỷ lệ thưởng', 'Quỹ thưởng tại mốc', 'Trạng thái']) hr.append(node('th', h));
     th.append(hr); tierTable.append(th);
     st.tiers.forEach((t, i) => {
       const tr = node('tr', null, hit(t) ? 'is-done' : '');
       tr.append(node('td', `Mốc ${i + 1} · ${t.strict ? 'trên' : 'từ'} ${kpiPercent(st.target ? t.at / st.target : 0)} chỉ tiêu`), node('td', money(t.at)), node('td', rateText(t.rate) + ' DS'),
-        node('td', money(Math.round(t.at * t.rate / st.split))), node('td', hit(t) ? 'Đã đạt' : `Còn ${money(Math.max(0, t.at - st.revenue))}${t.strict ? ' (phải vượt)' : ''}`));
+        node('td', money(Math.round(t.at * t.rate)) + (t.strict ? ' (*)' : '')), node('td', hit(t) ? 'Đã đạt' : `Còn ${money(Math.max(0, t.at - st.revenue))}${t.strict ? ' (phải vượt)' : ''}`));
       tb.append(tr);
     });
     tierTable.append(tb);
     const tierScroll = node('div', null, 'revenue-table-scroll'); tierScroll.append(tierTable);
     const people = node('table', null, 'dash-kpi-table dash-store-people'), ph = node('thead'), phr = node('tr'), pb = node('tbody');
-    for (const h of ['Nhân viên', 'DS CRM', 'DS POS', 'Tổng', 'Đóng góp', 'So chỉ tiêu']) phr.append(node('th', h));
+    for (const h of ['Nhân viên', 'DS CRM', 'DS POS', 'Tổng', 'Đóng góp', 'So chỉ tiêu', 'Hệ số hưởng', 'Phân bổ từ quỹ chung']) phr.append(node('th', h));
     ph.append(phr); people.append(ph);
     for (const m of st.members) {
       const tr = node('tr', null, m.id === x.me ? 'is-me' : ''), name = node('td');
       name.append(document.createTextNode(m.name + (m.active ? '' : ' (nghỉ)')));
       if (m.storeManager) name.append(node('span', 'CHT', 'dash-pill'));
       tr.append(name, node('td', money(m.crm)), node('td', money(m.pos)), node('td', money(m.total)),
-        node('td', st.revenue > 0 ? kpiPercent(m.total / st.revenue) : '—'), node('td', st.target > 0 ? kpiPercent(m.total / st.target) : '—'));
+        node('td', st.revenue > 0 ? kpiPercent(m.total / st.revenue) : '—'), node('td', st.target > 0 ? kpiPercent(m.total / st.target) : '—'), node('td', m.bonusWeight ? String(m.bonusWeight).replace('.', ',') : '—'), node('td', m.bonusWeight ? money(m.bonusAmount) : 'Không thuộc danh sách hưởng'));
       pb.append(tr);
     }
-    if (!st.members.length) { const tr = node('tr'), td = node('td', 'Chưa có nhân viên trong cửa hàng.'); td.colSpan = 6; tr.append(td); pb.append(tr); }
-    const sum = node('tr', null, 'is-total'); sum.append(node('td', 'Cả cửa hàng'), node('td', money(st.crm)), node('td', money(st.pos)), node('td', money(st.revenue)), node('td', '100%'), node('td', kpiPercent(ratio))); pb.append(sum);
+    if (!st.members.length) { const tr = node('tr'), td = node('td', 'Chưa có nhân viên trong cửa hàng.'); td.colSpan = 8; tr.append(td); pb.append(tr); }
+    const sum = node('tr', null, 'is-total'); sum.append(node('td', 'Cả cửa hàng'), node('td', money(st.crm)), node('td', money(st.pos)), node('td', money(st.revenue)), node('td', '100%'), node('td', kpiPercent(ratio)), node('td', String(st.totalWeight ?? '—').replace('.', ',')), node('td', money(st.bonusFund ?? Math.round(st.revenue * st.rate)))); pb.append(sum);
     people.append(pb);
     const peopleScroll = node('div', null, 'revenue-table-scroll'); peopleScroll.append(people);
     const notes = node('ul', null, 'dash-kpi-notes');
-    notes.append(node('li', `Thưởng DS cửa hàng = DS chung × tỷ lệ mốc đạt, chia đều ${st.split} người. Dưới mốc 1 không thưởng. Tạm tính – số chốt theo phiếu lương.`),
+    notes.append(node('li', `Quỹ thưởng CHUNG cửa hàng = doanh số thực tế × tỷ lệ mốc đạt. Dưới 85% không thưởng; từ 85% đến dưới 100%: 0,5%; từ 100% đến hết 120%: 1%; trên 120%: 1,5%.`),
+      node('li', '(*) Mốc trên 120% chỉ áp dụng khi vượt; số quỹ tại mốc là minh họa, quỹ thực tế tính trên doanh số thực tế.'),
+      node('li', `Phân bổ từ quỹ chung theo hệ số CHT 1,5; NVBH 1,0. Tổng hệ số ${String(st.totalWeight ?? '—').replace('.', ',')}. Người hưởng theo hồ sơ lương của tháng; mở ca bán hộ không tự được hưởng. Làm tròn từng đồng, phần dư ưu tiên phần lẻ lớn nhất để tổng khớp quỹ. Tạm tính; phiếu đã chốt giữ nguyên.`),
       node('li', 'DS CRM: đơn đã duyệt của nhân viên thuộc cửa hàng (cùng cách tính bảng lương). DS POS: đơn bán quầy, chia theo người mở ca.'));
+    if (!st.totalWeight) notes.append(node('li', 'Chưa có người đủ điều kiện hưởng: quỹ chưa được phân bổ. Kiểm tra nhóm lương và quyền hưởng thưởng.', 'error'));
     if (st.issues) notes.append(node('li', `Còn ${st.issues} đơn chưa đối chiếu – doanh số có thể thay đổi.`, 'error'));
     box.append(tiles, bar, node('h4', 'Các mốc thưởng', 'dash-store-sub'), tierScroll, node('h4', 'Doanh số từng nhân viên', 'dash-store-sub'), peopleScroll, notes);
     return box;
@@ -498,6 +514,7 @@ export function initDashboard({ api, root, isManager, money, user=()=>null }) {
   }
 
   async function load(refresh) {
+    quoteLink.hidden = !canOpenQuotes();
     const nextViewer=viewerKey();
     if(nextViewer!==viewer){
       viewer=nextViewer;data=null;kpiPick='';kpiMonth='';preset=1;reportDetailsOpen.clear();

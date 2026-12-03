@@ -29,7 +29,9 @@ import {outstandingLines} from '../modules/suppliers/api/incoming-stock.ts';
 import {activityQuotes} from '../modules/quotes/api/activity-quotes.ts';
 import {teamPayrollRevenues} from './team-payroll-revenues.ts';
 import {registerTeamPayrollSources} from './team-payroll-source-routes.ts';
+import {registerDeliveredRevenueRoutes} from './delivered-revenue-routes.ts';
 import {crmFactsOf} from './sales-payroll-facts.ts';
+import {dashboardKpiDetailOf} from './dashboard-kpi-detail.ts';
 import {dashboardKpiOf} from './dashboard-kpi.ts';
 import {dashboardStoreOf} from './dashboard-store.ts';
 import {assertActivityKpiOpen} from '../modules/hr/api/activity-lock.ts';
@@ -43,6 +45,7 @@ import { registerPosOrderFlowRoutes } from '../modules/sales/api/pos-order-flow-
 import { supplierRegistrationHooks } from '../modules/portal/api/registration.ts';
 import { bindSupplier, boundSupplier, supplierOf } from '../modules/suppliers/api/registration-hooks.ts';
 import { registerPosReturnRoutes } from '../modules/sales/api/pos-return-routes.ts';
+import { registerRefundCorrectionRoutes } from '../modules/sales/api/refund-correction-routes.ts';
 import { registerPosGhnQuickCancel } from '../modules/sales/api/pos-ghn-quick-cancel.ts';
 import { authorizePosStore } from '../modules/sales/api/pos-access.ts';
 import { registerCashRoutes } from './cash-routes.ts';
@@ -192,6 +195,7 @@ export function createAppRouter() {
   registerPosGhnSyncRoutes(router);
   registerPosGhnCreateRoutes(router);
   registerPosReturnRoutes(router);
+  registerRefundCorrectionRoutes(router);
   registerPosGhnQuickCancel(router);
   registerPosOrderFlowRoutes(router);
   registerCashRoutes(router);
@@ -220,12 +224,13 @@ export function createAppRouter() {
   registerSynctimeRoutes(router);
   registerStaffHubRoutes(router,{crmFactsOf,teamRevenueOf:teamPayrollRevenues,warehouseBonusOf,weeklyReportOf:weeklyPointsFor});
   registerTeamPayrollSources(router);
+  registerDeliveredRevenueRoutes(router); // đối chiếu DS theo ngày giao thành công (chỉ đọc, Manager)
   registerFeedbackRoutes(router); // góp ý phát triển phần mềm (mọi nhân viên)
   registerProfitRoutes(router, { staffCostOf, lineCostFallbackOf }); // phân tích lợi nhuận (chỉ Manager); chi phí nhân sự từ bảng lương; giá vốn bổ sung từ đơn NCC / công thức thương hiệu
   setLineCostFallback(lineCostFallbackOf); // giá vốn lúc bán: cùng nguyên tắc (sales không đọc dữ liệu NCC trực tiếp)
   registerStaffReportRoutes(router, { workspaceTasks: {sync:syncWorkspaceActions,actions:weeklyReportActions,reminders:weeklyEventReminders}, targetOf: saleTargetOf, payrollPreviewOf: salePayrollPreviewOf }); // báo cáo tuần Sale / Sale Admin (căn cứ Tiền trách nhiệm)
   registerStoreRoutes(router, { targetOf: storeTargetOf, attendanceOf: storeAttendanceOf }); // báo cáo Cửa hàng trưởng (CHT): nộp, duyệt, Tiền Trách nhiệm, nhắc nhở
-  registerDashboardRoutes(router, { kpiOf: dashboardKpiOf, storeOf: dashboardStoreOf,reportScoresOf:dashboardReportScoresOf }); // KPI Sale lấy đúng cách tính của bảng lương (HR), dashboard không import HR
+  registerDashboardRoutes(router, { kpiOf: dashboardKpiOf,kpiDetailOf:dashboardKpiDetailOf, storeOf: dashboardStoreOf,reportScoresOf:dashboardReportScoresOf }); // KPI Sale lấy đúng cách tính của bảng lương (HR), dashboard không import HR
   registerAuditRoutes(router);
   registerReportRoutes(router);
   registerPermissionRoutes(router);

@@ -1,7 +1,7 @@
 import { normalizeHeader, findHeader, parseProductFile } from './product-file.js';
 
 let excelPromise;
-function excel() {
+export function excel() {
   if (globalThis.XLSX) return Promise.resolve(globalThis.XLSX);
   return excelPromise ||= new Promise((resolve, reject) => {
     const script = document.createElement('script'); script.src = new URL('./xlsx.full.min.js', import.meta.url).href;

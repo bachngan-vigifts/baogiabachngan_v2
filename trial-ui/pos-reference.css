@@ -37,7 +37,7 @@
   .pos-workspace.pos-reference.pos-pc-scan .pos-ref-header-actions { display:flex;align-items:center;gap:12px;margin-left:auto;min-width:0; }
   .pos-ref-store { max-width:185px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;font-size:13px; }
   .pos-workspace.pos-reference.pos-pc-scan .pos-layout { padding:10px;gap:10px;grid-template-columns:minmax(0,1fr) clamp(350px,28vw,600px);overflow:hidden; }
-  .pos-workspace.pos-reference.pos-pc-scan .pos-catalog { border:0;border-radius:0;background:transparent;padding:0;gap:0;position:relative;overflow:visible; }
+  .pos-workspace.pos-reference.pos-pc-scan .pos-catalog { border:0;border-radius:0;background:transparent;padding:0;gap:0;position:relative;overflow:auto; }
   .pos-workspace.pos-reference.pos-pc-scan .pos-checkout { border:0;border-radius:12px;background:white;padding:14px 16px 12px;gap:0;overflow:hidden; }
   .pos-workspace.pos-reference.pos-pc-scan .pos-checkout-scroll { gap:0!important;scrollbar-width:thin; }
   .pos-workspace.pos-reference.pos-pc-scan .pos-ref-cashier { display:flex;justify-content:space-between;align-items:center;gap:12px;margin:0 0 12px;min-height:23px; }
@@ -48,9 +48,10 @@
   .pos-workspace.pos-reference.pos-pc-scan .pos-customer-trigger { width:100%;justify-content:flex-start;text-align:left;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;min-height:38px;background:#f0f1f3;color:#697887;border:0;border-radius:6px;font-size:14px;padding:8px 34px;position:relative;font-weight:400;box-shadow:none; }
   .pos-workspace.pos-reference.pos-pc-scan .pos-customer-trigger::before { content:'⌕';position:absolute;left:9px;font:22px Arial;top:3px; }
   .pos-workspace.pos-reference.pos-pc-scan .pos-customer-trigger::after { content:'+';position:absolute;right:10px;font:24px Arial;top:3px; }
-  .pos-workspace.pos-reference.pos-pc-scan .pos-workspace-cart { border:0;border-radius:0;min-height:60px;overflow:visible; }
+  /* Keep one full row usable on short screens; the catalog can scroll to totals below. */
+  .pos-workspace.pos-reference.pos-pc-scan .pos-workspace-cart { border:0;border-radius:0;flex:1 1 0px;min-height:min(240px,40dvh);overflow:hidden; }
   .pos-workspace.pos-reference.pos-pc-scan .pos-cart-table-head { display:none!important; }
-  .pos-workspace.pos-reference.pos-pc-scan .pos-lines { overflow:auto;scrollbar-width:thin;overscroll-behavior:contain;max-height:none!important;padding:0 2px 10px!important; }
+  .pos-workspace.pos-reference.pos-pc-scan .pos-lines { flex:1 1 0px;height:0;min-height:0;overflow-x:hidden;overflow-y:scroll;scrollbar-width:auto;scrollbar-gutter:stable;overscroll-behavior:contain;max-height:none!important;padding:0 2px 10px!important; }
   .pos-workspace.pos-reference.pos-pc-scan .pos-lines>.pos-note { color:#8b969f;text-align:center;margin-top:48px; }
   .pos-workspace.pos-reference.pos-pc-scan .pos-line { grid-template-columns:20px 24px 106px minmax(120px,1fr) 36px 100px 100px 142px 106px 32px;gap:9px;padding:12px 14px;border:1px solid #ced3da;border-radius:12px;min-height:56px;box-shadow:0 2px 6px #26394d25;margin:0 0 9px;align-content:center; }
   .pos-workspace.pos-reference.pos-pc-scan .pos-line[aria-selected=true] { background:white;box-shadow:0 2px 6px #26394d25;border-color:#c9cfd7; }
@@ -340,7 +341,7 @@
 
 /* Normal-sale catalog follows the supplied horizontal photo/name/price reference. */
 @media(min-width:851px) {
- .pos-workspace.pos-reference.pos-pc-scan.pos-mode-grid:not(.pos-reference-checkout) .pos-layout {grid-template-columns:minmax(0,1fr) clamp(350px,50vw,760px);}
+ .pos-workspace.pos-reference.pos-pc-scan.pos-mode-grid .pos-layout {grid-template-columns:minmax(0,1fr) clamp(350px,50vw,760px);}
  .pos-workspace.pos-reference.pos-pc-scan.pos-mode-grid .pos-basket-head {align-items:center;flex-direction:row;flex-wrap:nowrap;gap:8px;}
  .pos-workspace.pos-reference.pos-pc-scan.pos-mode-grid .pos-customer-trigger {flex:1;min-width:0;width:auto;background:#f0f1f3;color:#697887;}
  .pos-workspace.pos-reference.pos-pc-scan.pos-mode-grid .pos-ref-catalog-actions {flex:none;width:auto;gap:4px;justify-content:flex-end;}
@@ -414,4 +415,61 @@
  .pos-ref-web-orders:focus-visible {outline:3px solid #fdba74;outline-offset:2px;}
 }
 
+.pos-ref-deposited:has(.pos-deposit-controls){display:block;width:100%;font-weight:400}
+
+.pos-ref-deposit-summary > .pos-total-row:has(.pos-deposit-controls){display:block;position:relative}
+.pos-ref-deposit-summary > .pos-total-row:has(.pos-deposit-controls)>span{position:absolute;top:10px;left:0}
+.pos-ref-deposited:has(.pos-deposit-controls)>input{display:block;margin-left:auto}
 .pos-ref-crm {white-space:nowrap;flex-shrink:0;}
+
+/* Keep payment method and amount on the deposit heading row. */
+.pos-ref-deposited:has(.pos-deposit-controls){display:grid;grid-template-columns:minmax(45px,1fr) minmax(110px,180px) minmax(90px,150px);gap:6px;align-items:center}
+.pos-ref-deposited:has(.pos-deposit-controls)>.pos-deposit-method{grid-column:2;grid-row:1;margin:0;min-width:0}
+.pos-ref-deposited>.pos-deposit-method>span{display:none}
+.pos-ref-deposited>.pos-deposit-method select{width:100%;min-width:0;min-height:38px;padding:6px 8px;border:1px solid #cbd5e1;border-radius:6px;background:#fff}
+.pos-ref-deposited:has(.pos-deposit-controls)>input{grid-column:3;grid-row:1;width:100%;box-sizing:border-box;margin:0;min-width:0;min-height:38px}
+.pos-ref-deposited>.pos-deposit-controls,.pos-ref-deposited>.pos-cod-confirm{grid-column:1/-1}
+
+/* Cash tender: one amount row, compact suggestions, then change owed. */
+.pos-payment-cash .pos-tender{display:block!important;margin:0}
+.pos-payment-cash .pos-tender .pos-field{display:flex;align-items:center;justify-content:space-between;gap:12px;min-height:44px;border:0;border-radius:0;background:transparent;padding:0!important;margin:0}
+.pos-payment-cash .pos-tender .pos-field>span{color:#172336;font-size:14px;white-space:nowrap}
+.pos-payment-cash .pos-tender input{width:48%;min-width:0;min-height:40px;border:0;border-bottom:1px solid #cbd5e1;border-radius:0;background:transparent;text-align:right;box-shadow:none}
+.pos-payment-cash .pos-cash-quick{display:grid;grid-template-columns:repeat(4,minmax(0,1fr));gap:8px;padding:12px;background:#f0f2f5;border-radius:10px;margin:10px 0 14px}
+.pos-workspace.pos-reference.pos-pc-scan .pos-payment-cash .pos-cash-quick .btn,.pos-payment-modal .pos-payment-cash .pos-cash-quick .btn{min-height:40px;min-width:0;padding:6px 3px;border-radius:24px;background:#fff;border:1px solid #c5cdd8;color:#172336;font-size:14px}
+.pos-workspace.pos-reference.pos-pc-scan .pos-payment-cash .pos-cash-quick .btn[aria-pressed=true],.pos-payment-modal .pos-payment-cash .pos-cash-quick .btn[aria-pressed=true]{background:#006fee;color:#fff;border-color:#006fee}
+.pos-workspace.pos-reference.pos-pc-scan .pos-payment-cash .pos-change-card,.pos-payment-modal .pos-payment-cash .pos-change-card{display:flex;align-items:center;justify-content:space-between;gap:12px;min-height:36px;padding:0;background:transparent;border:0;border-radius:0;color:#172336}
+.pos-payment-cash .pos-change-card .pos-note{font-size:14px;color:inherit;margin:0}
+.pos-payment-cash .pos-change{font-size:18px;color:#172336}
+.pos-payment-cash .pos-tender .pos-field{flex-direction:row;text-align:left}
+.pos-payment-cash .pos-cash-quick .btn[aria-pressed=true]{background:#006fee!important;color:#fff!important;border-color:#006fee!important}
+.pos-payment-cash .pos-cash-quick .btn{white-space:normal;overflow-wrap:anywhere}
+/* Delivery lines retain a direct remove action and keep unit after quantity. */
+@media(min-width:851px){
+ .pos-workspace.pos-reference.pos-pc-scan.pos-mode-delivery .pos-line{grid-template-columns:32px 100px 44px minmax(70px,1fr) 140px 100px 32px;gap:6px}
+ .pos-workspace.pos-reference.pos-pc-scan.pos-mode-delivery .pos-line-top>button{display:flex;grid-column:1;grid-row:1;align-items:center;justify-content:center;width:32px;min-height:36px;padding:4px}
+ .pos-workspace.pos-reference.pos-pc-scan.pos-mode-delivery .pos-line-code{grid-column:2;grid-row:1;overflow-wrap:anywhere}
+ .pos-workspace.pos-reference.pos-pc-scan.pos-mode-delivery .pos-line-name{grid-column:3 / 7;grid-row:1}
+ .pos-workspace.pos-reference.pos-pc-scan.pos-mode-delivery .pos-ref-line-more{grid-column:7;grid-row:1}
+ .pos-workspace.pos-reference.pos-pc-scan.pos-mode-delivery .pos-qty{grid-column:2;grid-row:2}
+ .pos-workspace.pos-reference.pos-pc-scan.pos-mode-delivery .pos-ref-unit{grid-column:3;grid-row:2;justify-self:start;align-self:center}
+ .pos-workspace.pos-reference.pos-pc-scan.pos-mode-delivery .pos-line-price{grid-column:4;grid-row:2;width:100%;min-width:0}
+ .pos-workspace.pos-reference.pos-pc-scan.pos-mode-delivery .pos-line-discount{grid-column:5;grid-row:2}
+ .pos-workspace.pos-reference.pos-pc-scan.pos-mode-delivery .pos-line-top>strong{grid-column:6 / 8;grid-row:2}
+}
+@media(min-width:851px) and (max-width:1550px){
+ .pos-workspace.pos-reference.pos-pc-scan.pos-mode-delivery .pos-line{grid-template-columns:32px 90px minmax(40px,1fr) 100px 32px}
+ .pos-workspace.pos-reference.pos-pc-scan.pos-mode-delivery .pos-line-name{grid-column:3 / 5}
+ .pos-workspace.pos-reference.pos-pc-scan.pos-mode-delivery .pos-ref-line-more{grid-column:5}
+ .pos-workspace.pos-reference.pos-pc-scan.pos-mode-delivery .pos-line-top>strong{grid-column:4 / 6;grid-row:2}
+ .pos-workspace.pos-reference.pos-pc-scan.pos-mode-delivery .pos-line-price{grid-column:2;grid-row:3}
+ .pos-workspace.pos-reference.pos-pc-scan.pos-mode-delivery .pos-line-discount{grid-column:3 / 6;grid-row:3;width:140px;justify-self:start}
+}
+
+@media (min-width: 851px) {
+  .pos-workspace.pos-reference.pos-pc-scan .pos-ref-fees { flex:none; min-height:36px; max-height:220px; overflow:auto; margin:6px 10px 0; padding:8px 12px; background:white; border-radius:8px; }
+  .pos-workspace.pos-reference.pos-pc-scan .pos-ref-fees summary { cursor:pointer; color:#005fce; }
+  .pos-workspace.pos-reference.pos-pc-scan .pos-ref-fees[open] summary { margin-bottom:8px; }
+  .pos-workspace.pos-reference.pos-pc-scan .pos-ref-fees .pos-service-fee { grid-template-columns:minmax(0,1fr) minmax(0,1fr) auto; }
+  .pos-workspace.pos-reference.pos-pc-scan .pos-ref-fees .pos-service-fee > :first-child { grid-column:1 / -1; }
+}

@@ -76,6 +76,6 @@ test('valid fractional before-VAT amounts remain eligible; salary lines round mo
  const f=await seed();await f.order('fractional-pos','pos',{subtotal:300_000_000.5,total:324_000_000.54});
  const facts=await teamPayrollRevenues(f.db,month);assert.equal(facts!.bn.revenue,300_000_000.5);assert.equal(facts!.bn.issues,0);
  const view=(await f.call('/members/emp/overview?month='+month,f.mgr)).data.payroll;
- assert.equal(view.payslip.income.find((l:any)=>l.key==='salesBonus').amount,1_500_000);
+ assert.equal(view.payslip.income.find((l:any)=>l.key==='salesBonus').amount,3_000_000);
  assert.equal((await f.call('/hr/members/emp/payslips/'+month,f.mgr,'POST',{confirmationHash:view.confirmationHash})).status,201);
 });

@@ -56,10 +56,11 @@ try{
   const [response]=await Promise.all([page.waitForResponse(r=>r.url().endsWith('/pos/returns')&&r.request().method()==='POST'),page.getByRole('button',{name:'Gửi yêu cầu duyệt',exact:true}).click()]);assert.equal(response.status(),201);
   const [saved]=await f.db.select().from(posReturns).where(eq(posReturns.orderId,order.id));assert.equal(saved.requestedServiceFee,10800);assert.equal(saved.requestedShippingFee,20000);
  });
- for(const width of [390,1280]){
+ for(const width of [320,390,1280]){
   await scenario(width,'delegated-fees',async page=>{
    const {order,r}=await newRequest(true);await openReturns(page,'delegated',order.id);
    const modal=page.locator('.pos-return-modal');
+   assert.ok(await modal.evaluate(d=>d.scrollWidth<=d.clientWidth+1 && d.getBoundingClientRect().width<=innerWidth));
    assert.equal(await page.getByLabel('Phí dịch vụ được hoàn').count(),0);assert.equal(await page.getByLabel('Phí ship được hoàn').count(),0);
    assert.match(await modal.innerText(),/Phí đề nghị: dịch vụ 10.800 đ.*ship 20.000 đ/);
    assert.equal(await modal.getByText('Chỉ Manager được hoàn phí dịch vụ/ship',{exact:true}).count(),1);assert.doesNotMatch(await modal.innerText(),/đang chờ quyết định của Manager/);

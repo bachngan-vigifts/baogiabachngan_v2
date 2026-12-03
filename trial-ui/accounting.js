@@ -72,7 +72,7 @@ export function initAccounting({ api, root }) {
       d = document.createElement("dialog");
     dialog = d;
     d.className = "ac-dialog";
-    d.innerHTML = `<form><header><h2>${esc(title)}</h2><button type="button" data-close aria-label="Đóng">×</button></header><div class="ac-modal-body">${body}<p role="alert" class="ac-error"></p></div><footer><button type="button" data-close>Hủy</button><button type="submit" class="primary">${esc(label)}</button></footer></form>`;
+    d.innerHTML = `<form><header><h2>${esc(title)}</h2><button type="button" data-close aria-label="Đóng">×</button></header><div class="ac-modal-body">${body}<p role="alert" class="ac-error"></p></div><footer><button type="button" data-close>Huỷ</button><button type="submit" class="primary">${esc(label)}</button></footer></form>`;
     root.append(d);
     d.querySelectorAll("[data-close]").forEach(
       (b) =>
@@ -191,7 +191,7 @@ export function initAccounting({ api, root }) {
       for (let index = page * pageSize; index < Math.min(rows.length, (page + 1) * pageSize); index++) {
         const row = document.createElement("div"); row.className = "ac-line"; row.dataset.index = index;
         row.innerHTML = [["sku", "SKU", "text"], ["name", "Tên hàng", "text"], ["unit", "Đơn vị", "text"], ["quantity", "Số lượng", "number"], ["netValue", "Tổng tiền trước VAT", "number"], ["taxRate", "Thuế suất %", "number"]]
-          .map(([key,label,type]) => `<label>${label}<input data-key="${key}" type="${type}" ${["quantity", "netValue", "taxRate"].includes(key) ? 'min="0" step="any"' : ""} ${key === "taxRate" ? "" : "required"}></label>`).join("") + '<button type="button" data-remove>Xóa</button>';
+          .map(([key,label,type]) => `<label>${label}<input data-key="${key}" type="${type}" ${["quantity", "netValue", "taxRate"].includes(key) ? 'min="0" step="any"' : ""} ${key === "taxRate" ? "" : "required"}${key === "netValue" ? ' data-money="1" data-money-decimal="integer"' : ""}></label>`).join("") + '<button type="button" data-remove>Xóa</button>';
         row.querySelectorAll("input").forEach(i => { i.value = rows[index][i.dataset.key] ?? ""; i.disabled = d.querySelector("[name=confirmedZero]").checked; });
         row.querySelector("[data-remove]").onclick = () => { syncRows(); rows.splice(index, 1); paintRows(); };
         if (rows[index].unitPrice !== undefined) {

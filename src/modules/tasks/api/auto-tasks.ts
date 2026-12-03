@@ -1,3 +1,5 @@
+import {deliveryConfirmations} from '../../sales/api/delivery-confirmation.ts';
+import {liquidationTasks} from './liquidation-tasks.ts';
 import {warehouseAssignmentHooks} from '../../../core/contracts/warehouse-source.ts';
 import { receivingReminderTasks } from './receiving-reminders.ts';
 import { supplierPaymentTasks } from './accounting-sources.ts';
@@ -162,6 +164,14 @@ export const RULES: Record<string, Rule> = {
       description: `${docRef(d.orderId, orderNo, contractNo).Label}${d.timeSlot ? ' · ' + d.timeSlot : ''}${d.address ? ' · ' + d.address : ''}`, link: docRef(d.orderId, orderNo, contractNo).link,
       assigneeId: d.assigneeId ?? ownerId, priority: d.plannedDate <= today ? 'high' as const : 'normal' as const, dueDate: d.plannedDate }));
   },
+  async deliveryConfirmation(db) {
+    const rows=await db.select({d:deliveries,owner:salesOrders.ownerId,customer:salesOrders.customerName}).from(deliveries).innerJoin(salesOrders,eq(salesOrders.id,deliveries.orderId))
+      .where(and(ne(deliveries.status,'cancelled'),ne(salesOrders.status,'cancelled')));
+    const proof=await deliveryConfirmations(db,rows.map(r=>r.d));
+    return rows.filter(r=>!proof.has(r.d.id)).map(({d,owner,customer})=>({autoKey:'delivery-confirm:'+d.id,source:'delivery' as const,sourceId:d.orderId,
+      title:`Xác nhận phiếu giao ${d.deliveryNo} – ${customer}`,description:'Kiểm tra và xác nhận trạng thái thực tế trên phiếu giao. Không đánh dấu đã giao nếu chưa giao hàng.',
+      link:'#/deliveries?deliveryId='+encodeURIComponent(d.id),assigneeId:d.assigneeId||owner,assigneePosition:d.assigneeId||owner?null:'warehouse',priority:'high' as const,dueDate:d.plannedDate}));
+  },
   /** HĐKT đã lập chưa ký. */
   async contractSign(db) {
     const rows = await db.select({ k: salesContracts, customerName: salesOrders.customerName, ownerId: salesOrders.ownerId, orderStatus: salesOrders.status })
@@ -169,13 +179,13 @@ export const RULES: Record<string, Rule> = {
     return rows.map(({ k, customerName, ownerId }) => ({ autoKey: `contract-sign:${k.id}`, source: 'contract' as const, sourceId: k.orderId, title: `Ký HĐKT ${k.contractNo} – ${customerName}`,
       description: 'Gửi hồ sơ HĐKT cho khách ký; khách ký xong báo Manager đánh dấu "Đã ký".', link: `#/contracts/${k.orderId}`, assigneeId: ownerId, priority: 'normal' as const, dueDate: addDaysIso(day(k.createdAt)!, 3) }));
   },
-  /** Công nợ quá hạn (đơn đã xác nhận / HĐKT đã ký). */
+  /** Công nợ đến hạn hôm nay hoặc quá hạn (đơn đã xác nhận / HĐKT đã ký). */
   async overdueDebt(db, today) {
     // Chỉ đơn còn nợ (tổng kỳ > đã thu, không tính phiếu huỷ) có kỳ đã quá hạn – lọc trong SQL, không cắt cụt theo số dòng.
     const due = sql`(SELECT coalesce(sum(s2.amount), 0) FROM ${paymentSchedules} s2 WHERE s2.order_id = ${paymentSchedules.orderId})`;
     const paid = sql`(SELECT coalesce(sum(p.amount), 0) FROM ${customerPayments} p WHERE p.order_id = ${paymentSchedules.orderId} AND p.voided_at IS NULL)`;
     const ids = (await db.selectDistinct({ id: paymentSchedules.orderId }).from(paymentSchedules)
-      .where(and(isNotNull(paymentSchedules.dueDate), sql`${paymentSchedules.dueDate} < ${today}`, sql`${due} > ${paid}`))).map(r => r.id);
+      .where(and(isNotNull(paymentSchedules.dueDate), sql`${paymentSchedules.dueDate} <= ${today}`, sql`${due} > ${paid}`))).map(r => r.id);
     if (!ids.length) return [];
     const [orders, allSch, pays, ks] = await Promise.all([
       db.select().from(salesOrders).where(inArray(salesOrders.id, ids)),
@@ -184,18 +194,18 @@ export const RULES: Record<string, Rule> = {
       db.select({ orderId: salesContracts.orderId, status: salesContracts.status, no: salesContracts.contractNo }).from(salesContracts).where(inArray(salesContracts.orderId, ids)),
     ]);
     // SQL lọc ứng viên; số nợ thật tính lại đã trừ hàng khách trả (trả hàng hết nợ → việc tự đóng).
-    const net = await netReceivables(db, ids, today);
+    const net = await netReceivables(db, ids, addDaysIso(today,1));
     return orders.flatMap(o => {
       if (!debtCounts(o.status, ks.find(k => k.orderId === o.id)?.status)) return [];
       const r = net.get(o.id)!;
       if (r.overdue <= 0) return [];
-      const oldest = allSch.filter(s => s.orderId === o.id && s.dueDate && s.dueDate < today).map(s => s.dueDate!).sort()[0] ?? today;
+      const oldest = allSch.filter(s => s.orderId === o.id && s.dueDate && s.dueDate <= today).map(s => s.dueDate!).sort()[0] ?? today;
       const ref = docRef(o.id, o.orderNo, ks.find(k => k.orderId === o.id)?.no);
-      return [{ autoKey: `debt-overdue:${o.id}`, source: 'receivable' as const, sourceId: o.id, title: `Thu công nợ quá hạn ${ref.label} – ${o.customerName}`,
-        description: `Quá hạn ${vnd(r.overdue)} (còn phải thu ${vnd(r.balance)}).`, link: ref.link, assigneeId: o.ownerId, priority: 'urgent' as const, dueDate: oldest },
+      return [{ autoKey: `debt-overdue:${o.id}`, source: 'receivable' as const, sourceId: o.id, title: `Thu công nợ đến hạn ${ref.label} – ${o.customerName}`,
+        description: `Đến hạn / quá hạn ${vnd(r.overdue)} (còn phải thu ${vnd(r.balance)}).`, link: ref.link, assigneeId: o.ownerId, priority: 'urgent' as const, dueDate: oldest },
       // Nhóm Kế toán theo dõi song song (đối chiếu tiền về, nhắc người phụ trách) – tự đóng khi khách trả hết phần quá hạn.
-      { autoKey: `debt-overdue-acc:${o.id}`, source: 'receivable' as const, sourceId: o.id, title: `Theo dõi nợ quá hạn ${ref.label} – ${o.customerName}`,
-        description: `Quá hạn ${vnd(r.overdue)} (còn phải thu ${vnd(r.balance)}). Đối chiếu tiền về và nhắc người phụ trách thu.`, link: ref.link,
+      { autoKey: `debt-overdue-acc:${o.id}`, source: 'receivable' as const, sourceId: o.id, title: `Theo dõi nợ đến hạn ${ref.label} – ${o.customerName}`,
+        description: `Đến hạn / quá hạn ${vnd(r.overdue)} (còn phải thu ${vnd(r.balance)}). Đối chiếu tiền về và nhắc người phụ trách thu.`, link: ref.link,
         assigneeId: null, assigneePosition: 'accounting', priority: 'high' as const, dueDate: oldest }];
     });
   },
@@ -232,10 +242,10 @@ export const RULES: Record<string, Rule> = {
     if (!sourceId) out.push(...await supplierPaymentTasks(db, today));
     return out;
   },
-  /** Đơn đến hạn giao (hôm nay / ngày mai / đã trễ) mà chưa giao xong → nhân viên phụ trách. */
+  /** Chuẩn bị giao trong ba ngày tới, hoặc đã trễ, cho nhân viên phụ trách. */
   async orderDue(db, today) {
     const rows = await db.select().from(salesOrders)
-      .where(and(inArray(salesOrders.status, ['confirmed', 'delivering']), isNotNull(salesOrders.expectedDeliveryDate), lte(salesOrders.expectedDeliveryDate, addDaysIso(today, 1)))).limit(500);
+      .where(and(inArray(salesOrders.status, ['confirmed', 'delivering']), isNotNull(salesOrders.expectedDeliveryDate), lte(salesOrders.expectedDeliveryDate, addDaysIso(today, 3)))).limit(500);
     const kNo = await contractNoMap(db, rows.map(o => o.id));
     return rows.map(o => {
       const late = o.expectedDeliveryDate! < today, ref = docRef(o.id, o.orderNo, kNo.get(o.id));
@@ -273,6 +283,7 @@ export const RULES: Record<string, Rule> = {
    * Kế toán nhập số hoá đơn vào đơn (PUT /orders/:id/invoice) thì việc tự hoàn thành.
    */
   invoiceIssue: db => invoiceTasks(db),
+  liquidation: db => liquidationTasks(db),
 
   /**
    * Xuất kho / đóng hàng: KHÔNG tự tạo – sinh khi nhân viên bấm "Yêu cầu kho đóng hàng" (POST /tasks/packing).

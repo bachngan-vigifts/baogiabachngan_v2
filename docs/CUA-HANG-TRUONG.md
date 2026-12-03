@@ -14,8 +14,8 @@ Theo *Bản mô tả công việc CHT* và *Quy định chính sách lương CHT
 |---|---|---|---|
 | Ngày | ngày có mở ca POS | trước 22h00 | doanh số, tiền mặt / CK / khác, chênh lệch quỹ theo từng ca |
 | Tuần | thứ Hai → Chủ nhật | trước 10h00 thứ Hai tuần sau | doanh số tuần, 10 mã bán chạy, 10 mã tồn không bán 30 ngày |
-| Tháng | tháng | trước ngày 02 tháng sau | doanh số, mã bán chạy, ngày / ca của từng người theo ca POS |
-| Kiểm tồn kho | tháng | trước ngày 02 tháng sau | phiếu kiểm kê kho cửa hàng, số mã lệch, giá trị lệch (giá nhập gần nhất) |
+| Tháng | tháng | trước 10h00 ngày 02 tháng sau | doanh số, mã bán chạy, ngày / ca của từng người theo ca POS |
+| Kiểm tồn kho | tháng | trước 10h00 ngày 02 tháng sau | phiếu kiểm kê kho cửa hàng, số mã lệch, giá trị lệch (giá nhập gần nhất) |
 
 ## Ngày bắt đầu áp dụng: 06/11/2026
 Báo cáo CHT triển khai từ **06/11/2026** (`STORE_REPORTS_LAUNCH_DAY` trong `domain/reports.ts`). Kỳ có **hạn nộp trước 00h00 ngày 06/11** mà chưa nộp được ghi **"Miễn – trước ngày triển khai"**: tính là hoàn thành (đủ Tiền Trách nhiệm), không nhắc việc. Gồm báo cáo ngày 01–05/11, báo cáo tuần 26/10–01/11 (hạn 02/11) và báo cáo tháng / kiểm tồn tháng 10 (hạn 02/11). Kỳ đã nộp vẫn xét theo giờ nộp thực tế.
@@ -63,8 +63,8 @@ Không làm: chấm chuyên cần Đủ / Trễ / Vắng, khách hỏi không c�
 - Ngày có ca POS chỉ để đối chiếu; **công chấm HR** lấy qua contract `StoreAttendanceOf` (chưa chấm → "Chưa chấm").
 
 ## Báo cáo kiểm tồn
-- Phiếu kiểm kê (dòng nguồn `stocktake`) của **đúng kho cửa hàng**, lập từ 00h ngày 01 tới hạn (00h ngày 02 tháng sau, giờ VN). Phiếu **chờ duyệt** vẫn được nộp báo cáo; phiếu từ chối không tính.
-- Phạm vi: số mã đã đếm so với số mã đang có tồn; liệt kê mã chưa kiểm. Một phiếu không mặc nhiên là đã kiểm đủ.
+- Phiếu kiểm kê (dòng nguồn `stocktake`) của **đúng kho cửa hàng**, lập từ 00h ngày 01 tới hạn (10h00 ngày 02 tháng sau, giờ VN). Phiếu **chờ duyệt** vẫn được nộp báo cáo; phiếu từ chối không tính.
+- Phạm vi: số mã đã đếm so với số mã đang có tồn; liệt kê mã chưa kiểm. Một phiếu không mặc nhiên là đã kiểm đủ. **Phải kiểm đủ mọi mã đang có tồn tại kho cửa hàng mới nộp chính thức được** (đạt); thiếu mã thì không nộp được, quá hạn tính trễ / không nộp.
 - Ghi nhận phiếu **không chênh lệch**. Lệch theo mã lấy lần đếm mới nhất (không cộng dồn giữa các phiếu); **thừa / thiếu** tách riêng; **hàng hỏng / bể** (khách trả, loại hỏng) riêng; số phiếu chờ duyệt.
 - Giá trị lệch = |SL lệch| × giá nhập gần nhất (lịch sử sản phẩm) – ghi rõ phương pháp, mã thiếu giá không tính, **không phải tiền bồi thường**. Giá vốn **chỉ Manager xem** (CHT thấy số lượng).
 - Mã có giá trị lệch ≥ **ngưỡng giải trình** (Cấu hình cửa hàng) phải giải trình riêng mới nộp chính thức được. Chưa cấu hình ngưỡng → không bắt buộc theo mã.

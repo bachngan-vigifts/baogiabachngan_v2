@@ -48,6 +48,7 @@
 <link rel="stylesheet" href="break-reminder.css">
 <link rel="stylesheet" href="product-list-compact.css">
 <link rel="stylesheet" href="stocktake-workspace.css">
+<link rel="stylesheet" href="ui-font.css">
 <link rel="stylesheet" href="control-sizes.css">
 <link rel="stylesheet" href="visual-theme.css" media="screen">
 </head>
@@ -85,6 +86,7 @@
 
 <!-- ============ KHÔNG GIAN LÀM VIỆC ============ -->
 <div id="workspace" class="workspace" hidden>
+  <a class="crm-skip" href="#crm-main">Đến nội dung chính</a>
   <aside class="sidebar"><!-- Biểu tượng menu: Tabler Icons (MIT, licenses/tabler-icons.txt); thanh dưới điện thoại dùng cùng bộ (mobile-design.js). -->
     <div class="brand light"><b class="brandmark">BN</b><div>BÁCH NGÂN<small>BÁO GIÁ &amp; CRM</small></div></div>
     <nav class="side-nav" aria-label="Điều hướng chính">
@@ -175,7 +177,7 @@
     <small class="menu-version">Phiên bản <span id="app-version">__BUILD__</span></small>
   </div>
 
-  <main class="main">
+  <main class="main" id="crm-main" tabindex="-1">
     <header class="topbar">
       <div class="crumbs"><button type="button" class="page-back" id="page-back" aria-label="Trở lại">‹ Trở lại</button><span class="muted">Bách Ngân</span><span class="slash">/</span><b id="breadcrumb">Báo giá</b></div>
       <div class="topbar-right">
@@ -217,13 +219,16 @@
     <section class="view" id="view-quotes" hidden>
       <div class="page-head">
         <div><span class="eyebrow">Kinh doanh</span><h1>Báo giá</h1><p class="muted">Tạo, sửa và in báo giá gửi khách hàng.</p></div>
-        <a class="btn-add" href="#/quotes/new" data-new-quote title="Tạo báo giá" aria-label="Tạo báo giá"><svg viewBox="0 0 24 24"><path d="M5 12h14"/><path d="M12 5v14"/></svg></a>
+        <a class="btn-add" href="#/quotes/new" data-new-quote title="Tạo báo giá" aria-label="Tạo báo giá"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M5 12h14"/><path d="M12 5v14"/></svg><span>Tạo báo giá</span></a>
       </div>
       <div class="stats">
         <article class="stat"><small>Báo giá</small><strong id="stat-count">–</strong><span id="stat-count-note" class="muted">Đang hiển thị</span></article>
         <article class="stat"><small>Tổng giá trị</small><strong id="stat-value">–</strong><span id="stat-value-note" class="muted">Đã gồm VAT</span></article>
         <article class="stat"><small>Tháng này</small><strong id="stat-month">–</strong><span id="stat-month-value" class="muted"></span></article>
         <article class="stat"><small>Khách hàng</small><strong id="stat-customers">–</strong><span class="muted">Trong danh bạ</span></article>
+      </div>
+      <div class="chips quote-status-filter" id="quote-status-filter" role="group" aria-label="Trạng thái báo giá">
+        <button class="chip active" data-status="" aria-pressed="true">Tất cả</button><button class="chip" data-status="draft" aria-pressed="false">Nháp</button><button class="chip" data-status="pending" aria-pressed="false">Chờ duyệt</button><button class="chip" data-status="approved" aria-pressed="false">Đã duyệt</button>
       </div>
       <div class="panel">
         <div class="toolbar">
@@ -235,6 +240,16 @@
           <select id="quote-sort" aria-label="Sắp xếp">
             <option value="created">Mới tạo</option><option value="updated">Mới cập nhật</option><option value="date">Ngày báo giá</option><option value="value">Giá trị cao nhất</option><option value="no">Số báo giá</option>
           </select>
+        </div>
+        <div class="quote-filter-grid">
+          <label>Nhân viên phụ trách<select id="quote-employee"><option value="">Tất cả nhân viên</option></select></label>
+          <label>Từ ngày báo giá<input id="quote-from" type="date"></label>
+          <label>Đến ngày báo giá<input id="quote-to" type="date"></label>
+          <button type="button" class="btn ghost" id="quote-clear-filters">Xóa bộ lọc</button>
+        </div>
+        <div class="quote-list-feedback">
+          <span id="quote-list-status" role="status"></span>
+          <button type="button" id="quote-list-retry" class="btn secondary" hidden>Thử tải lại</button>
         </div>
         <div class="table-wrap">
           <table class="data-table" id="quote-table">
@@ -257,7 +272,7 @@
         <div class="editor-head">
           <a href="#/quotes" class="btn ghost back" data-mobile-inline><svg viewBox="0 0 24 24"><path d="m15 18-6-6 6-6"/></svg>Báo giá</a>
           <div class="editor-title">
-            <h1 id="editor-title">Tạo báo giá</h1>
+            <h1 id="editor-title" tabindex="-1">Tạo báo giá</h1>
             <span class="pill" id="editor-revision" hidden></span>
             <span class="pill warn" id="editor-dirty" hidden>Chưa lưu</span>
             <span class="pill" id="editor-approval" hidden></span>
@@ -419,8 +434,8 @@
           <div class="table-wrap"><table class="data-table ship-table"><thead><tr><th>Mã / sản phẩm</th><th>Số lượng</th><th>SP/thùng</th><th>Kg/thùng đầy</th><th>Dài (cm)</th><th>Rộng (cm)</th><th>Cao (cm)</th></tr></thead><tbody id="ship-rows"></tbody></table></div>
           <div class="form-grid ship-rates">
             <label>Hệ số quy đổi cm³/kg<input id="ship-divisor" type="number" min="1" step="any" inputmode="decimal"></label>
-            <label>Cước nhập tay (đ/kg)<input id="ship-rate" type="number" min="0" step="any" inputmode="decimal"></label>
-            <label>Phụ phí (đ)<input id="ship-extra" type="number" min="0" step="any" inputmode="decimal"></label>
+            <label>Cước nhập tay (đ/kg)<input id="ship-rate" type="number" min="0" step="any" inputmode="decimal" data-money="1" data-money-decimal="1"></label>
+            <label>Phụ phí (đ)<input id="ship-extra" type="number" min="0" step="any" inputmode="decimal" data-money="1" data-money-decimal="1"></label>
           </div>
           <p class="muted small">Kg tính cước mỗi dòng = số thùng lẻ × số lớn hơn giữa kg/thùng và Dài × Rộng × Cao / hệ số. Hệ số mặc định 5.000; chỉnh theo nhà vận chuyển. Nhập đơn giá 0đ và điền cước trọn gói vào Phụ phí (ví dụ 100.000đ). Cước dự toán không cộng vào tiền báo giá.</p>
           <p class="ship-summary" id="ship-summary"></p>
@@ -446,6 +461,10 @@
           <button type="button" class="btn secondary" id="product-export">↓ Xuất Excel</button>
           <button type="button" class="btn primary" id="new-product" data-mobile-primary>＋ Thêm sản phẩm</button>
         </div>
+      </div>
+      <div class="toolbar manager-only product-tools" id="product-price-tools" data-mobile-actions="off">
+        <button type="button" class="btn secondary small" data-product-action="prices">Cập nhật giá bằng Excel</button>
+        <button type="button" class="btn secondary small" data-product-action="price-template">Tải mẫu giá Excel</button>
       </div>
       <div class="toolbar manager-only product-tools" id="product-actions">
         <span class="product-tools-label">Công cụ dữ liệu</span>
@@ -502,7 +521,7 @@
         <div><span class="eyebrow">Kinh doanh</span><h1>Khách hàng</h1><p class="muted">Bấm vào khách để xem báo giá, đơn hàng, HĐKT, công nợ, lịch sử mua, người liên hệ.</p></div>
         <button type="button" class="btn secondary manager-only" id="customer-share-province" hidden>Chia sẻ theo tỉnh</button>
         <button type="button" class="btn secondary manager-only" id="customer-appsheet" hidden>Nhập AppSheet</button>
-        <button type="button" class="btn secondary" id="customer-anniversaries">Kỷ niệm sắp tới</button> <button type="button" class="btn-add" id="new-customer" title="Thêm khách hàng" aria-label="Thêm khách hàng"><svg viewBox="0 0 24 24"><path d="M5 12h14"/><path d="M12 5v14"/></svg></button>
+        <button type="button" class="btn secondary" id="customer-anniversaries">Kỷ niệm sắp tới</button> <button type="button" class="btn-add" id="new-customer" title="Thêm khách hàng" aria-label="Thêm khách hàng"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M5 12h14"/><path d="M12 5v14"/></svg><span>Thêm khách hàng</span></button>
       </div>
       <div class="panel">
         <div class="toolbar">
@@ -578,7 +597,8 @@
     <section class="view" id="view-contracts" hidden>
       <div class="page-head">
         <div><span class="eyebrow">Bán hàng</span><h1>Hợp đồng kinh tế</h1><p class="muted">HĐKT lập từ báo giá đã duyệt; số HĐKT cấp tự động theo pháp nhân như web cũ.</p></div>
-        <button type="button" class="btn-add" id="contracts-new" title="Lập HĐKT từ báo giá đã duyệt" aria-label="Lập HĐKT"><svg viewBox="0 0 24 24"><path d="M5 12h14"/><path d="M12 5v14"/></svg></button>
+        <div class="row-gap"><button type="button" class="btn secondary" id="contracts-export" title="Xuất danh sách HĐKT theo bộ lọc đang chọn">↓ Xuất Excel</button>
+        <button type="button" class="btn-add" id="contracts-new" title="Lập HĐKT từ báo giá đã duyệt" aria-label="Lập HĐKT"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M5 12h14"/><path d="M12 5v14"/></svg><span>Lập HĐKT</span></button></div>
       </div>
       <div class="orders-status-tabs chips" id="contracts-status-tabs" role="group" aria-label="Lọc trạng thái HĐKT">
         <button type="button" class="chip active" data-status="" aria-pressed="true">Tất cả</button><button type="button" class="chip" data-status="unsubmitted" aria-pressed="false">Nháp</button><button type="button" class="chip" data-status="draft" aria-pressed="false">Chờ duyệt</button><button type="button" class="chip" data-status="confirmed" aria-pressed="false">Đã duyệt</button><button type="button" class="chip" data-status="delivering" aria-pressed="false">Đang giao</button><button type="button" class="chip" data-status="delivered" aria-pressed="false">Hoàn thành</button><button type="button" class="chip" data-status="cancelled" aria-pressed="false">Đã huỷ</button>
@@ -671,7 +691,7 @@
           <dialog class="task-quick-dialog" id="tasks-quick-dialog" aria-labelledby="task-quick-title">
             <form class="task-quick" id="tasks-quick" autocomplete="off" data-no-busy hidden>
               <div class="task-quick-handle" aria-hidden="true"></div>
-              <header class="task-quick-head"><h2 id="task-quick-title">Giao việc nhanh</h2><button type="button" class="task-quick-close" data-cancel aria-label="Đóng">×</button></header>
+              <header class="task-quick-head"><h2 id="task-quick-title">Giao việc nhanh</h2><button type="button" class="icon-btn task-quick-close" data-cancel aria-label="Đóng">×</button></header>
               <div class="task-quick-body">
               <label>Tên việc<input name="title" placeholder="VD: Gửi mẫu quà Tết cho khách ABC" maxlength="300" required></label>
               <label>Người nhận<select name="assigneeId" id="tasks-quick-assignee"></select></label>
@@ -679,6 +699,7 @@
               <fieldset><legend>Ưu tiên</legend><input type="hidden" name="priority" value="normal"><div class="task-quick-choices" role="group" aria-label="Ưu tiên"><button type="button" data-priority="low">Thấp</button><button type="button" data-priority="normal">Bình thường</button><button type="button" data-priority="high">Cao</button><button type="button" data-priority="urgent">Khẩn</button></div></fieldset>
               <p class="error" role="alert" data-quick-error></p>
               </div><footer class="task-quick-foot">
+              <button type="button" class="btn secondary" data-cancel>Huỷ</button>
               <button type="submit" class="btn primary task-quick-submit">Giao việc</button>
               <button type="button" class="btn ghost" data-discard data-no-busy hidden>Bỏ lần giao việc này</button>
               </footer>
@@ -702,7 +723,7 @@
               <p class="muted task-empty" id="tasks-empty" hidden><span id="tasks-empty-text"></span></p>
             </div>
             <div class="task-foot"><span id="tasks-count"></span><span class="task-keys">Phím: <kbd>N</kbd> giao việc · <kbd>/</kbd> tìm · <kbd>↑</kbd><kbd>↓</kbd> chọn việc · <kbd>Enter</kbd> mở</span>
-              <span class="task-group-by" id="tasks-group" role="group" aria-label="Nhóm theo">Nhóm theo <button type="button" data-group="due" aria-pressed="true">Hạn</button><button type="button" data-group="category" aria-pressed="false">Nhóm việc</button></span></div>
+              <span class="task-group-by" id="tasks-group" role="group" aria-label="Nhóm theo">Nhóm theo <button type="button" data-group="due" aria-pressed="true">Hạn</button><button type="button" data-group="category" aria-pressed="false">Nhóm việc</button><button type="button" data-group="daily" aria-pressed="false">Bảng hằng ngày</button></span></div>
           </div>
         </div>
         <aside class="task-panel" id="tasks-panel" hidden aria-label="Chi tiết việc"></aside>
@@ -814,7 +835,7 @@
         <div><span class="eyebrow">Quản trị</span><h1>Nhân viên</h1><p class="muted">Tạo tài khoản, phân chức vụ, cấp lại liên kết đặt mật khẩu.</p></div>
         <div class="row-gap head-actions">
           <a class="btn secondary" href="#/payroll">Bảng lương</a>
-          <button type="button" class="btn-add" id="new-member" title="Thêm nhân viên" aria-label="Thêm nhân viên"><svg viewBox="0 0 24 24"><path d="M5 12h14"/><path d="M12 5v14"/></svg></button>
+          <button type="button" class="btn-add" id="new-member" title="Thêm nhân viên" aria-label="Thêm nhân viên"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M5 12h14"/><path d="M12 5v14"/></svg><span>Thêm nhân viên</span></button>
         </div>
       </div>
       <div class="stats" id="sapo-sync" aria-label="Đồng bộ từ Sapo">
@@ -1073,9 +1094,9 @@
 <!-- Kiểm tồn cả báo giá (giống trang Khách hỏi tồn) -->
 <dialog id="commission-dialog" class="modal wide">
   <form method="dialog" id="commission-form">
-    <div class="modal-head"><div><span class="eyebrow">Lợi nhuận tạm tính · chỉ Manager</span><h2>CK cho khách (tiền cà phê)</h2></div><button type="button" class="icon-btn" data-close aria-label="Đóng">×</button></div>
+    <div class="modal-head"><div><span class="eyebrow">Khai báo CK khách</span><h2>CK cho khách (tiền cà phê)</h2></div><button type="button" class="icon-btn" data-close aria-label="Đóng">×</button></div>
     <div class="modal-body">
-      <p class="muted small">Đơn giá = giá sau chiết khấu, <b>không</b> gồm phí in. CK nhập theo % hoặc số tiền mỗi sản phẩm (đ/SP). Bấm × để bỏ dòng không tính CK (vd. bao bì).</p>
+      <p class="muted small">Đơn giá = giá sau chiết khấu, <b>không</b> gồm phí in. CK nhập theo % hoặc số tiền mỗi sản phẩm (đ/SP). Không có CK phải nhập 0. Số tiền đ/SP được nhân với số lượng sản phẩm.</p>
       <div class="commission-all"><label>Áp cùng mức cho mọi dòng <input class="num-input" type="number" inputmode="decimal" min="0" step="any" id="commission-all-value" placeholder="0"></label>
         <select id="commission-all-mode" aria-label="Kiểu CK"><option value="percent">%</option><option value="amount">đ/SP</option></select><button type="button" class="btn secondary small" id="commission-all-apply">Áp dụng</button></div>
       <div class="table-wrap"><table class="data-table commission-table"><thead><tr><th>Mã hàng</th><th class="right">Đơn giá sau CK</th><th class="right">SL</th><th>CK cho khách</th><th class="right">Tiền CK</th><th><span class="sr-only">Bỏ dòng</span></th></tr></thead>
@@ -1277,7 +1298,7 @@
       <label>Điện thoại<input name="receiverPhone" inputmode="tel"></label>
       <label class="span-2">Địa chỉ<input name="address"></label>
       <label>Đơn vị giao<input name="carrier" placeholder="Xe công ty, Lalamove…"></label>
-      <label>Phí giao (đ)<input name="shippingFee" inputmode="numeric"></label>
+      <label>Phí giao (đ)<input name="shippingFee" inputmode="numeric" data-money="1"></label>
       <div class="span-2"><span class="field-label">Số lượng giao</span><div class="table-wrap"><table class="data-table"><thead><tr><th>Sản phẩm</th><th class="right">Còn lại</th><th class="right">Giao lần này</th></tr></thead><tbody id="delivery-lines"></tbody></table></div></div>
       <label class="span-2">Ghi chú<input name="note"></label>
       <p class="error span-2" id="delivery-error" role="alert"></p>
@@ -1290,7 +1311,7 @@
   <form id="payment-form" novalidate>
     <div class="modal-head"><div><span class="eyebrow">Ghi nhận thanh toán</span><h2 id="payment-title">Phiếu thu</h2></div><button type="button" class="icon-btn" data-close aria-label="Đóng">×</button></div>
     <div class="modal-body form-grid">
-      <label>Số tiền (đ)<input name="amount" inputmode="numeric" required></label>
+      <label>Số tiền (đ)<input name="amount" inputmode="numeric" data-money="1" required></label>
       <label>Ngày thu<input name="paidAt" type="date" required></label>
       <label>Hình thức<select name="method"><option value="transfer">Chuyển khoản</option><option value="cash">Tiền mặt</option><option value="other">Khác</option></select></label>
       <label>Số chứng từ / ghi chú<input name="reference" placeholder="Ví dụ: UNC 0123"></label>

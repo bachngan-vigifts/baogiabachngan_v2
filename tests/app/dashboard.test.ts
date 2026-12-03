@@ -1,4 +1,4 @@
-import { eq } from 'drizzle-orm';
+import { eq,sql } from 'drizzle-orm';
 import { employees } from '../../src/modules/staff/schema.ts';
 import { afterEach, beforeEach, mock, test } from 'node:test';
 import assert from 'node:assert/strict';
@@ -158,4 +158,46 @@ test('dashboard: neglected customers change at Vietnam midnight, independent of 
   const after=(await call('/dashboard/revenue'+month,mgr)).data.neglected;
   assert.equal(after.total,2);
   assert.deepEqual(after.customers.map((c:any)=>c.id).sort(),['never','two']);
+});
+
+test('dashboard export: scoped full document set matches revenue, separates product rows and excludes draft/cancelled',async()=>{
+ const {call,db,mgr,emp,ncc}=await fixture();
+ const {salesOrderLines}=await import('../../src/modules/sales/schema.ts');
+ await db.insert(salesOrderLines).values([{id:'export-a',orderId:'o0',lineNo:1,sku:'A',name:'=SUM(A1:A2)',unit:'Cái',qty:2,amount:0.5},{id:'export-b',orderId:'o0',lineNo:2,sku:'B',name:'B',qty:1,amount:0.5},{id:'private-line',orderId:'mgr-order',lineNo:1,sku:'PRIVATE',name:'Private',qty:1,amount:300}]);
+ assert.equal((await call('/dashboard/export'+month)).status,401);
+ assert.equal((await call('/dashboard/export'+month,ncc)).status,403);
+ assert.equal((await call('/dashboard/export'+month+'&owner=mgr',emp)).status,403);
+ assert.equal((await call('/dashboard/export'+month+'&group=sale',emp)).status,403);
+ const mine=await call('/dashboard/export'+month,emp);assert.equal(mine.status,200,JSON.stringify(mine.data));
+ assert.equal(mine.data.documents.length,1002);assert.equal(mine.data.documents.reduce((n:number,o:any)=>n+o.total,0),1201);
+ assert.equal(mine.data.lines.length,2);assert.ok(!JSON.stringify(mine.data).includes('PRIVATE'));
+ assert.equal(mine.data.documents.find((o:any)=>o.id==='signed').contractNo,'contract');assert.ok(!mine.data.documents.some((o:any)=>['draft','cancel'].includes(o.id)));
+ const all=await call('/dashboard/export'+month,mgr);assert.equal(all.data.documents.length,1003);assert.equal(all.data.documents.reduce((n:number,o:any)=>n+o.total,0),1501);
+ assert.equal(all.data.lines.length,3);assert.ok(all.data.documents.every((o:any)=>o.branchName==='VIGIFTS / CRM'));
+ const filtered=await call('/dashboard/export'+month+'&owner=emp',mgr);assert.equal(filtered.data.documents.length,mine.data.documents.length);
+ assert.equal((await call('/dashboard/export?from=2026-10&to=2026-10',mgr)).data.documents.length,0);
+ assert.equal((await call('/dashboard/export?from=2025-01&to=2026-12',mgr)).status,400);
+});
+
+
+test('dashboard.all exposes aggregates but never expands order/customer/product detail permissions',async()=>{
+ const {call,db,mgr}=await fixture();
+ await db.execute(sql`insert into staff_positions(id,name,data_scope) values('dash-reader','Chỉ đơn cá nhân','own')`);
+ await db.execute(sql`insert into staff_position_permissions(position_id,permission) values('dash-reader','page.dashboard'),('dash-reader','dashboard.all'),('dash-reader','page.orders')`);
+ await db.update(employees).set({positionId:'dash-reader'}).where(eq(employees.id,'emp'));
+ await db.execute(sql`update sales_orders set customer_name='PRIVATE-CUSTOMER' where id='mgr-order'`);
+ await db.execute(sql`insert into sales_order_lines(id,order_id,line_no,sku,name,qty,amount) values('secret-line','mgr-order',1,'SECRET-SKU','SECRET-PRODUCT',1,300)`);
+ const emp=(await call('/login','emp@x.vn','POST')).cookie;
+ assert.equal((await call('/orders/mgr-order',emp)).status,404);
+ const r=await call('/dashboard/export'+month,emp);assert.equal(r.status,200,JSON.stringify(r.data));assert.equal(r.data.summary.total,1501);assert.equal(r.data.summary.count,1003);assert.equal(r.data.documents.length,1002);assert.equal(r.data.detailScope.excludedCount,1);
+ for(const secret of ['PRIVATE-CUSTOMER','SECRET-SKU','SECRET-PRODUCT','mgr-order'])assert.ok(!JSON.stringify(r.data).includes(secret),secret);
+ const other=await call('/dashboard/export'+month+'&owner=mgr',emp);assert.equal(other.data.summary.total,300);assert.equal(other.data.documents.length,0);assert.equal(other.data.lines.length,0);
+ const manager=await call('/dashboard/export'+month,mgr);assert.equal(manager.data.documents.length,1003);assert.equal(manager.data.lines.length,1);
+ await db.execute(sql`delete from staff_position_permissions where position_id='dash-reader' and permission='page.orders'`);
+ const noPage=(await call('/login','emp@x.vn','POST')).cookie;
+ const none=await call('/dashboard/export'+month,noPage);assert.equal(none.data.summary.total,1501);assert.equal(none.data.documents.length,0);assert.equal(none.data.lines.length,0);
+ await db.update(employees).set({positionId:'accounting'}).where(eq(employees.id,'emp'));
+ const accounting=(await call('/login','emp@x.vn','POST')).cookie;
+ assert.equal((await call('/orders/mgr-order',accounting)).status,200);
+ const acc=await call('/dashboard/export'+month,accounting);assert.equal(acc.data.documents.length,1003);assert.equal(acc.data.lines.length,1);
 });

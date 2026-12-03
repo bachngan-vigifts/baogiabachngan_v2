@@ -106,3 +106,39 @@ test('cached KPI uses current staff names and excludes an accounting transfer wi
  assert.equal((await f.call(url,f.mgr)).data.members.some((p:any)=>p.id==='emp'),false);
  assert.deepEqual((await f.overview()).data.payroll.payslip,salary,'historical salary remains available unchanged');
 });
+
+
+test('Sale Admin exposes incomplete net revenue instead of silently treating missing commissions as no sales',async()=>{
+ const f=await sale();await f.db.update(employees).set({positionId:'sale-admin'}).where(eq(employees.id,'emp'));
+ await f.setPolicy(1,'2026-10',{saleKpiNetFrom:202610});
+ const before=(await f.overview()).data.payroll.payslip;
+ const member=(await kpi(f,f.emp)).data.members[0];
+ assert.equal(member.trackingOnly,true);assert.equal(member.revenueIssues,1);
+ assert.equal(member.parts.find((p:any)=>p.key==='revenue').actual,0);
+ assert.equal(member.bonusRate,0);
+ assert.deepEqual((await f.overview()).data.payroll.payslip,before);
+});
+
+test('Admin revenue is assigned OR self-created, never merely owner; details agree and no duplicate credit',async()=>{
+ const f=await sale();await f.db.update(employees).set({positionId:'sale-admin'}).where(eq(employees.id,'emp'));
+ const {salesOrders}=await import('../../src/modules/sales/schema.ts');
+ const {quotations}=await import('../../src/modules/quotes/schema.ts');
+ await f.db.insert(quotations).values({id:'attribution-q',creatorId:'mgr',quoteNo:'ATTR',quoteType:'HRC',customer:'Test',data:'{}',createdAt:f.stamp,updatedAt:f.stamp});
+ await f.db.update(salesOrders).set({quoteId:'attribution-q',createdBy:'mgr'}).where(eq(salesOrders.id,'liq-order'));
+ const revenue=async()=>{const r=await kpi(f,f.emp);assert.equal(r.status,200);return r.data.members[0].parts.find((p:any)=>p.key==='revenue').actual;};
+ assert.equal(await revenue(),0,'owner-only Admin is excluded');
+ const slip=(await f.overview()).data.payroll.payslip;assert.equal(slip.salesCrm.awards.length,0,'no contract award from owner-only Admin');
+ await f.db.update(quotations).set({supportAssigneeId:'emp'}).where(eq(quotations.id,'attribution-q'));
+ assert.equal(await revenue(),21_600_000,'assigned Admin qualifies');
+ await f.db.update(salesOrders).set({createdBy:'emp'}).where(eq(salesOrders.id,'liq-order'));
+ assert.equal(await revenue(),21_600_000,'both conditions count once');
+ await f.db.update(quotations).set({supportAssigneeId:null}).where(eq(quotations.id,'attribution-q'));
+ assert.equal(await revenue(),21_600_000,'self-created survives no assignment');
+ await f.db.update(salesOrders).set({ownerId:'mgr'}).where(eq(salesOrders.id,'liq-order'));
+ assert.equal(await revenue(),21_600_000,'creator Admin does not require sales ownership');
+ const detail=await f.call('/dashboard/kpi/detail?from=2026-10&to=2026-10&month=2026-10&member=emp&metric=revenue',f.mgr);
+ assert.equal(detail.data.total,21_600_000);assert.equal(detail.data.sourceCount,1);
+ await f.db.update(quotations).set({data:JSON.stringify({rows:[{name:'Dịch vụ hoàn tất',qty:1,price:20_000_000}]})}).where(eq(quotations.id,'attribution-q'));
+ await f.setPolicy(1,'2026-10',{saleKpiNetFrom:202610});assert.equal(await revenue(),20_000_000,'net revenue uses the same attribution');
+
+});

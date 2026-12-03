@@ -227,6 +227,7 @@ export function computePayslip(a: {
   attendanceDays: number; systemRevenue: number; groupMonth: GroupMonth; quarterBonusAuto: number;kpiPolicy?:'legacy'|'appsheet';kpiNetRevenue?:number;kpiNetRevenueIssues?:number;contractBonus?:number;contractBonusAdjustment?:number;
   /** Sale / Sale Admin từ 11/2026: điểm báo cáo (4 tuần + 1 tháng, tối đa 5) → Tiền trách nhiệm = mức × ngày công ÷ công chuẩn × điểm ÷ điểm tối đa. */
   weeklyReport?: { points: number; required: number };
+  storeBonusShare?:{amount:number;weight:number;totalWeight:number;fund:number};
 }): PayslipCalc {
   const { profile: f, params: p, input: inp, groupMonth: gm } = a, g = f.payrollGroup;
   const adj = (k: AdjustmentKind) => a.adjustments.filter(x => x.kind === k).reduce((s, x) => s + x.amount, 0);
@@ -239,7 +240,7 @@ export function computePayslip(a: {
     : f.responsibilityMode === 'per_day' ? p.responsibilityDay * days
     : f.responsibilityMode === 'prorated' ? f.responsibility * days / p.standardDays : f.responsibility;
   const mealOff = g === 'sale' ? p.mealOffSale : g === 'bn' ? p.mealOffBn : p.mealOffLock;
-  const salesBonus = !f.teamBonus ? 0 : (g==='bn'||g==='lock')&&gm.teamRevenue?monthlyStoreBonus(p,g,gm.teamRevenue[g].revenue,gm.teamRevenue.bonusMode):g === 'bn' ? bnSalesBonus(p, gm.bnRevenue, gm.bnAvgRevenue) : g === 'lock' ? lockSalesBonus(p, gm.lockRevenue) : 0;
+  const salesBonus = !f.teamBonus ? 0 : a.storeBonusShare ? a.storeBonusShare.amount : (g==='bn'||g==='lock')&&gm.teamRevenue?monthlyStoreBonus(p,g,gm.teamRevenue[g].revenue,gm.teamRevenue.bonusMode):g === 'bn' ? bnSalesBonus(p, gm.bnRevenue, gm.bnAvgRevenue) : g === 'lock' ? lockSalesBonus(p, gm.lockRevenue) : 0;
   const netPolicy=a.kpiNetRevenue!==undefined,rate = netPolicy?netKpiBonusRate(p,kpi?.used??null):kpiBonusRate(p, kpi?.used ?? null),bonusRevenue=netPolicy?Math.max(0,a.kpiNetRevenue!):revenue, phone = g === 'lock' ? 0 : f.phoneAllowance, phoneAdvance = adj('phone_advance');
   const amounts: Record<LineKey, [number, string]> = {
     warehouseBonus:[0,''],
@@ -249,7 +250,7 @@ export function computePayslip(a: {
     kpiBonus: [bonusRevenue * rate, kpi ? `KPI CV ${pct(kpi.used)} → ${pct(rate)} × ${netPolicy?'DS net':'DS'} ${vnd(bonusRevenue)}` : ''],
     outputBonus: [inp.outputQty * f.outputRate, inp.outputQty ? `${inp.outputQty.toLocaleString('vi-VN')} × ${f.outputRate < 1 ? pct(f.outputRate) : vnd(f.outputRate)}` : ''],
     quarterBonus: [inp.quarterBonus ?? a.quarterBonusAuto, inp.quarterBonus === null && a.quarterBonusAuto ? 'Tự tính theo DS quý của team' : ''],
-    salesBonus: [salesBonus, salesBonus ? (gm.teamRevenue&&(g==='bn'||g==='lock')?`DS chung cửa hàng ${vnd(gm.teamRevenue[g].revenue)} / chỉ tiêu 300.000.000 đ (${pct(gm.teamRevenue[g].revenue/300_000_000)}) → ${pct(storeBonusRate(p,gm.teamRevenue[g].revenue))}; chia thưởng ${g==='bn'?p.bnSplit:p.lockSplit}`:g === 'bn' ? `DS cửa hàng ${vnd(gm.bnRevenue)} (TB 6 tháng ${vnd(gm.bnAvgRevenue)}) ÷ ${p.bnSplit}` : `DS team ${vnd(gm.lockRevenue)} ÷ ${p.lockSplit}`) : ''],
+    salesBonus: [salesBonus, a.storeBonusShare ? `Quỹ Sale-out ${vnd(a.storeBonusShare.fund)} ÷ tổng hệ số ${a.storeBonusShare.totalWeight} × hệ số ${a.storeBonusShare.weight}; phân bổ làm tròn khớp quỹ` : salesBonus ? (gm.teamRevenue&&(g==='bn'||g==='lock')?`DS chung cửa hàng ${vnd(gm.teamRevenue[g].revenue)} / chỉ tiêu 300.000.000 đ (${pct(gm.teamRevenue[g].revenue/300_000_000)}) → ${pct(storeBonusRate(p,gm.teamRevenue[g].revenue))}; chia thưởng ${g==='bn'?p.bnSplit:p.lockSplit}`:g === 'bn' ? `DS cửa hàng ${vnd(gm.bnRevenue)} (TB 6 tháng ${vnd(gm.bnAvgRevenue)}) ÷ ${p.bnSplit}` : `DS team ${vnd(gm.lockRevenue)} ÷ ${p.lockSplit}`) : ''],
     otherBonus: [adj('bonus'), ''],
     contractBonus:[a.contractBonus||0,'Theo từng HĐKT trước VAT'],
     contractBonusAdjustment:[a.contractBonusAdjustment||0,'Chênh lệch với khoản đã chốt / đã trả'],

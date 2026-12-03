@@ -1,3 +1,5 @@
+import {contractsQuery,bindContractExport} from './contract-list-export.js';
+import {openPriceImport} from './product-price-import.js';
 import { initSapoBrowserConnect } from './sapo-browser-connect.js';
 import {openSaleAdminHandoff} from './sale-admin-handoff.js';
 import {initQrPhoneReceiver} from './pos-qr-phone.js';
@@ -7,7 +9,7 @@ import {createProductionFiles,mountProductionFiles} from './production-files.js'
 import {initProductBrandFilter} from './product-brand-filter.js';
 import {initWarehouseAssignment} from './warehouse-assignment.js';
 import {initBulkQuoteDiscount,discountProduct} from './quote-bulk-discount.js';
-import {saleLineHead,saleLineCell,saleDesignProblem,createSalePriceSuggestions,fetchSaleSuggestions} from './sale-quote-layout.js';
+import {saleLineHead,quoteProductLink,saleLineCell,saleDesignProblem,createSalePriceSuggestions,fetchSaleSuggestions} from './sale-quote-layout.js';
 import {deliveryTone,deliveryIsOverdue,fulfilmentLegend,fulfilmentBadge,compactFulfilmentTable} from './fulfilment-display.js';
 import {initWarehouseWorkspace} from './warehouse-workspace.js';
 import { createNotificationFeed } from './notification-feed.js';
@@ -456,7 +458,7 @@ initAvatars(api); // ô nào có data-av tự hiện ảnh đại diện
 let approvalUi = null;
 const state = {
   user: null, quotes: null, customers: null, members: null, positions: [],
-  quoteFilter: { q: '', type: '', owner: '', sort: 'created' },
+  quoteFilter: { q: '', type: '', owner: '', status: '', employee: '', from: '', to: '', sort: 'created' },
   customerQuery: '', customerTotal: 0, memberQuery: '', memberStatus: '',
   products: null, productTotal: 0, productQuery: '', productBrand: '', productBrands: [], productWarehouse: '', productMinStock: '', policies: [], warehouses: [], selected: new Map(),
 };
@@ -745,16 +747,37 @@ let quoteReq = 0;
 async function loadQuotes() {
   if (!can('page.quotes')) return;
   const req = ++quoteReq, f = state.quoteFilter;
+  const status = $('#quote-list-status'), retry = $('#quote-list-retry');
+  status.textContent = 'Đang tải báo giá…';
+  retry.hidden = true;
+  $('#quote-empty').hidden = true;
+  $('#quote-table').setAttribute('aria-busy', 'true');
   try {
-    const d = await api(`/quotes?limit=${quotePager.limit}&offset=${quotePager.offset}&q=${encodeURIComponent(f.q)}&type=${encodeURIComponent(f.type)}&owner=${encodeURIComponent(f.owner)}&sort=${encodeURIComponent(f.sort)}&month=${todayIso().slice(0, 7)}`);
+    const d = await api(`/quotes?limit=${quotePager.limit}&offset=${quotePager.offset}&q=${encodeURIComponent(f.q)}&type=${encodeURIComponent(f.type)}&owner=${encodeURIComponent(f.owner)}&sort=${encodeURIComponent(f.sort)}&status=${encodeURIComponent(f.status)}&employee=${encodeURIComponent(f.employee)}&from=${encodeURIComponent(f.from)}&to=${encodeURIComponent(f.to)}&month=${todayIso().slice(0, 7)}`);
     if (req !== quoteReq) return;
-    state.quotes = d.quotes; state.quoteMeta = d;
     // Báo giá đã sinh đơn hàng / HĐKT → nút xem chứng từ (thay chỗ nhãn loại báo giá).
     const ids = d.quotes.map(q => q.id);
-    state.quoteDocs = ids.length ? (await api('/quote-docs?ids=' + encodeURIComponent(ids.join(','))).catch(() => ({ docs: {} }))).docs : {};
+    const docs = ids.length ? (await api('/quote-docs?ids=' + encodeURIComponent(ids.join(','))).catch(() => ({ docs: {} }))).docs : {};
     if (req !== quoteReq) return;
+    state.quotes = d.quotes;
+    state.quoteMeta = d;
+    $('#quote-employee').innerHTML = '<option value="">Tất cả nhân viên</option>' + (d.filterEmployees || []).map(e => `<option value="${esc(e.id)}">${esc(e.name)}</option>`).join('');
+    $('#quote-employee').value = f.employee;
+    state.quoteDocs = docs;
     clearGlobalError('quotes');
-  } catch (e) { if (req !== quoteReq) return; state.quotes = state.quotes || []; if (e.status !== 401) showGlobalError(e.message, 'quotes'); }
+    status.textContent = (d.total ?? d.quotes.length).toLocaleString('vi-VN') + ' báo giá';
+  } catch (e) {
+    if (req !== quoteReq) return;
+    status.textContent = 'Chưa tải được danh sách báo giá.';
+    if (e.status !== 401) {
+      retry.hidden = false;
+      showGlobalError(e.message, 'quotes');
+    }
+    if (!state.quotes?.length) $('#quote-table').hidden = true;
+    return;
+  } finally {
+    if (req === quoteReq) $('#quote-table').removeAttribute('aria-busy');
+  }
   renderQuotes();
 }
 // Danh bạ có thể hàng nghìn khách: tìm và phân trang trên máy chủ.
@@ -948,7 +971,14 @@ window.addEventListener('hashchange', async () => {
     if (!await confirmBox('Báo giá có thay đổi chưa lưu. Rời trang sẽ mất các thay đổi này.', { title: 'Rời khỏi báo giá?', ok: 'Rời trang', danger: true })) return;
     editor.dirty = false; location.hash = target; return;
   }
+  const previous = currentHash;
   currentHash = target; route();
+  if (target === '#/quotes' && previous.startsWith('#/quotes/') && !$('#view-quotes').hidden) {
+    const link = $('#quote-list').querySelector('[href="' + CSS.escape(previous) + '"]');
+    (link || $('#quote-search')).focus();
+  } else if (previous === '#/quotes' && !$('#view-editor').hidden) {
+    $('#editor-title').focus();
+  }
 });
 window.addEventListener('beforeunload', e => { if (editor.dirty || stocktakeUi?.hasDraft()) { e.preventDefault(); e.returnValue = ''; } });
 
@@ -966,6 +996,10 @@ function thuChiTabs(view) {
   }
   $('#view-' + view).before(nav);
 }
+$('.crm-skip').addEventListener('click', event => {
+  event.preventDefault();
+  $('#crm-main').focus();
+});
 function route() {
   if (globalErrorPage() !== globalErrorOwner) clearGlobalError();
   // #/chat/<id> (bấm thông báo tin nhắn): mở khung chat nổi, giữ nguyên trang đang xem.
@@ -991,7 +1025,12 @@ function route() {
   if (view === 'products' && id) view = 'product';
   for (const v of Object.keys(VIEWS)) $('#view-' + v).hidden = v !== view;
   const navKey = view === 'packing' ? (id ? 'tasks' : 'packing') : view === 'editor' ? 'quotes' : view === 'order' ? (page === 'contracts' ? 'contracts' : 'orders') : view === 'customer' ? 'customers' : view === 'product' ? 'products' : view === 'member' ? 'staff' : view;
-  $$('[data-nav]').forEach(a => a.classList.toggle('active', a.dataset.nav === navKey));
+  $$('[data-nav]').forEach(a => {
+    const active = a.dataset.nav === navKey;
+    a.classList.toggle('active', active);
+    if (active) a.setAttribute('aria-current', 'page');
+    else a.removeAttribute('aria-current');
+  });
   $$('[data-home-link]').forEach(a => a.classList.toggle('active', view === 'home'));
   const viewTitle = view === 'customers' && new URLSearchParams(query).get('tab') === 'center' ? 'Trung tâm khách hàng' : VIEWS[view];
   $('#breadcrumb').textContent = view === 'editor' ? (id === 'new' ? 'Tạo báo giá' : 'Sửa báo giá') : view === 'order' && page === 'contracts' ? 'HĐKT' : viewTitle;
@@ -1095,6 +1134,7 @@ function hydrateMobileQuoteOwners(){
 }
 function renderQuotes() {
   const tbody = $('#quote-list');
+  const focusedQuote = document.activeElement.closest('[data-quote-link]')?.getAttribute('href');
   if (!state.quotes) { tbody.innerHTML = skeleton(7); return; }
   $('#quote-owner').hidden = !state.quoteMeta?.hasOthers;
   const list = state.quotes;
@@ -1102,7 +1142,7 @@ function renderQuotes() {
   $('#view-quotes').dataset.resultCount=String(state.quoteMeta?.total??list.length);
   tbody.innerHTML = list.map(q => `
     <tr class="clickable" data-open="${esc(q.id)}">
-      <td class="first"><span class="strong">${esc(q.quoteNo)}</span><small>${q.lineCount ?? ''} sản phẩm · phiên bản ${esc(q.revision)} · ${q.approvalStatus === 'approved' ? '<span class="pill ok">Đã duyệt</span>' : q.approvalStatus === 'draft' ? '<span class="pill">Nháp</span>' : '<span class="pill warn">Chờ duyệt</span>'}${q.fromCustomer ? ' · <span class="pill blue">Khách gửi</span>' : q.mine ? '' : ' · <span class="pill blue">Được chia sẻ</span>'}</small></td>
+      <td class="first"><a class="strong" data-quote-link href="#/quotes/${esc(encodeURIComponent(q.id))}">${esc(q.quoteNo)}</a><small>${q.lineCount ?? ''} sản phẩm · phiên bản ${esc(q.revision)} · ${q.approvalStatus === 'approved' ? '<span class="pill ok">Đã duyệt</span>' : q.approvalStatus === 'draft' ? '<span class="pill">Nháp</span>' : '<span class="pill warn">Chờ duyệt</span>'}${q.fromCustomer ? ' · <span class="pill blue">Khách gửi</span>' : q.mine ? '' : ' · <span class="pill blue">Được chia sẻ</span>'}</small></td>
       <td data-label="Khách">${esc(q.customer) || '<span class="muted">—</span>'}${q.contact || q.phone ? `<small>${esc([q.contact, q.phone].filter(Boolean).join(' · '))}</small>` : ''}</td>
       <td data-label="Đơn / HĐKT">${quoteDocCell(q)}</td>
       <td data-label="Ngày"><span class="quote-desktop-date">${fmtDate(q.quoteDate) || '—'}</span><span class="mobile-quote-owner" data-mobile-quote-id="${esc(q.id)}" data-mobile-quote-updated="${esc(q.updatedAt)}">Phụ trách: đang tải…</span></td>
@@ -1120,6 +1160,7 @@ function renderQuotes() {
   $('#quote-empty-text').textContent = none ? 'Tạo báo giá đầu tiên để bắt đầu làm việc.' : 'Thử từ khoá khác hoặc bỏ bớt bộ lọc.';
   $('#quote-empty-action').hidden = !none;
   $('#quote-table').hidden = list.length === 0;
+  if (focusedQuote) tbody.querySelector('[href="' + CSS.escape(focusedQuote) + '"]')?.focus();
   hydrateMobileQuoteOwners();
 }
 $('#quote-list').addEventListener('click', e => {
@@ -1127,15 +1168,35 @@ $('#quote-list').addEventListener('click', e => {
   if (dup) { e.stopPropagation(); duplicateFromList(dup.dataset.dup); return; }
   const buy = e.target.closest('[data-buy]');
   if (buy) { e.stopPropagation(); go('#/purchases/new?type=quote&id=' + encodeURIComponent(buy.dataset.buy)); return; }
-  if (e.target.closest('[data-doc-link]')) return; // nút xem đơn / HĐKT: theo link, không mở báo giá
+  if (e.target.closest('[data-doc-link], [data-quote-link]')) return; // nút xem đơn / HĐKT: theo link, không mở báo giá
   const open = e.target.closest('[data-open]');
   if (open) go('#/quotes/' + encodeURIComponent(open.dataset.open));
+});
+$('#quote-list-retry').addEventListener('click', () => {
+  $('#quote-search').focus();
+  loadQuotes();
 });
 let quoteTimer;
 const reloadQuotes = () => { quotePager.reset(); loadQuotes(); };
 $('#quote-search').addEventListener('input', e => { state.quoteFilter.q = e.target.value; clearTimeout(quoteTimer); quoteTimer = setTimeout(reloadQuotes, 250); });
 $('#quote-sort').addEventListener('change', e => { state.quoteFilter.sort = e.target.value; reloadQuotes(); });
 $('#quote-owner').addEventListener('change', e => { state.quoteFilter.owner = e.target.value; reloadQuotes(); });
+for (const field of ['employee', 'from', 'to']) $('#quote-' + field).addEventListener('change', e => { state.quoteFilter[field] = e.target.value; reloadQuotes(); });
+$('#quote-status-filter').addEventListener('click', e => {
+  const chip = e.target.closest('[data-status]'); if (!chip) return;
+  state.quoteFilter.status = chip.dataset.status;
+  $$('#quote-status-filter .chip').forEach(c => { c.classList.toggle('active', c === chip); c.setAttribute('aria-pressed', String(c === chip)); });
+  reloadQuotes();
+});
+$('#quote-clear-filters').addEventListener('click', () => {
+  clearTimeout(quoteTimer);
+  Object.assign(state.quoteFilter, {q: '', type: '', owner: '', status: '', employee: '', from: '', to: '', sort: 'created'});
+  for (const field of ['search', 'owner', 'employee', 'from', 'to']) $('#quote-' + field).value = '';
+  $('#quote-sort').value = 'created';
+  $$('#type-filter .chip').forEach(c => c.classList.toggle('active', c.dataset.type === ''));
+  $$('#quote-status-filter .chip').forEach(c => { const active = c.dataset.status === ''; c.classList.toggle('active', active); c.setAttribute('aria-pressed', String(active)); });
+  reloadQuotes();
+});
 $('#type-filter').addEventListener('click', e => {
   const chip = e.target.closest('.chip'); if (!chip) return;
   $$('#type-filter .chip').forEach(c => c.classList.toggle('active', c === chip));
@@ -1441,7 +1502,7 @@ function lineHead() {
   const mode = modes.size > 1 ? 'mixed' : [...modes][0] || editor.discountMode || 'percent';
   const disc = `<span class="disc-head">CK (F6)<select id="discount-mode" aria-label="Đơn vị chiết khấu cả cột">${mode === 'mixed' ? '<option value="mixed" selected disabled>Nhiều loại</option>' : ''}<option value="percent" ${mode === 'percent' ? 'selected' : ''}>%</option><option value="amount" ${mode === 'amount' ? 'selected' : ''}>đ/SP</option></select></span>`;
   const hrc = editor.type === 'HRC';
-  return `<tr><th class="col-idx">STT</th><th class="col-img">Hình ảnh</th><th class="col-product">${hrc ? 'Sản phẩm / Mã hàng' : 'Tên hàng / Mã hàng'}</th><th class="col-unit">ĐVT</th><th class="col-qty">Số lượng</th><th class="col-price">Đơn giá</th><th class="col-disc">${disc}</th>${hrc ? '' : '<th class="col-print">Phí in (F7)</th>'}<th class="col-after right">${hrc ? 'Đơn giá CK' : 'Giá sau CK'}</th><th class="col-total right">Thành tiền</th>${showCostCols() ? '<th class="col-pd">Giá nhập / CK mua</th><th class="col-cost right">Giá nhập</th>' : ''}<th class="col-act"><span class="sr-only">Xoá</span></th></tr>`;
+  return `<tr><th class="col-idx">STT</th><th class="col-img">Hình ảnh</th><th class="col-product">${hrc ? 'Sản phẩm / Mã hàng' : 'Tên hàng / Mã hàng'}</th><th class="col-unit">ĐVT</th><th class="col-qty">Số lượng</th><th class="col-price">Đơn giá <span class="quote-vat-label">(-VAT)</span></th><th class="col-disc">${disc}</th>${hrc ? '' : '<th class="col-print">Phí in (F7)</th>'}<th class="col-after right">${hrc ? 'Đơn giá CK' : 'Giá sau CK'} <span class="quote-vat-label">(-VAT)</span></th><th class="col-total right">Thành tiền <span class="quote-vat-label">(-VAT)</span></th>${showCostCols() ? '<th class="col-pd">Giá nhập / CK mua</th><th class="col-cost right">Giá nhập</th>' : ''}<th class="col-act"><span class="sr-only">Xoá</span></th></tr>`;
 }
 function packingSpec(r) {
   const n = v => Number(v).toLocaleString('vi-VN', { maximumFractionDigits: 3 }), parts = [];
@@ -1464,8 +1525,9 @@ function lineCell(r, i) {
     <td class="col-idx">${i + 1}</td>
     <td class="col-img"><button type="button" class="img-btn" data-image title="${r.image ? 'Đổi hình' : 'Chèn hình'}">${r.image ? imgTag(r.image) : `<span class="thumb add">${PLACEHOLDER}<small>Chèn hình</small></span>`}</button></td>
     <td class="col-product" data-label="Sản phẩm">
-      <input class="name-input" data-k="name" value="${esc(r.name)}" placeholder="${manual ? 'Tên phụ phí / nội dung thêm…' : 'Gõ tên hoặc mã để tìm sản phẩm…'}" maxlength="4000" aria-label="Tên sản phẩm dòng ${i + 1}">
+      <textarea class="name-input" data-k="name" rows="1" placeholder="${manual ? 'Tên phụ phí / nội dung thêm…' : 'Gõ tên hoặc mã để tìm sản phẩm…'}" maxlength="4000" aria-label="Tên sản phẩm dòng ${i + 1}">${esc(r.name)}</textarea>
       ${custom ? '' : `<div class="sku-line"><input class="plain sku-input" data-k="sku" value="${esc(r.sku)}" placeholder="Mã hàng" maxlength="4000" aria-label="Mã hàng dòng ${i + 1}"><span class="quote-stock-warning" data-stock-warning hidden role="img" aria-label="">!</span>${r.sku ? '<button type="button" class="link-btn" data-stock title="Tồn các kho + lịch sử 20 giao dịch gần nhất">Tồn kho · Lịch sử</button>' : ''}</div>`}
+      <span data-product-link>${quoteProductLink(r.sku, esc)}</span>
       ${!custom && meta ? `<div class="product-meta">${esc(meta)}</div>` : ''}
       ${!custom && hrc && packingSpec(r) ? `<div class="product-meta">Đóng gói: ${esc(packingSpec(r))}</div>` : ''}
       ${custom ? '<small class="muted">Phụ phí · Không kiểm tồn / xuất kho</small>' : ''}
@@ -1473,11 +1535,11 @@ function lineCell(r, i) {
     </td>
     <td class="col-unit" data-label="ĐVT"><input class="plain" data-k="unit" value="${esc(r.unit)}" placeholder="—" maxlength="40" aria-label="Đơn vị tính dòng ${i + 1}"></td>
     <td class="col-qty" data-label="Số lượng">${n('qty', 'Số lượng')}</td>
-    <td class="col-price" data-label="Đơn giá"><div class="unit-field">${n('price', 'Đơn giá')}<b>đ</b></div></td>
+    <td class="col-price" data-label="Đơn giá (-VAT)"><div class="unit-field">${n('price', 'Đơn giá')}<b>đ</b></div></td>
     <td class="col-disc" data-label="CK (F6)">${manual ? '' : `<div class="unit-field">${n('discount', 'Chiết khấu')}<b>${r.discountType === 'amount' ? 'đ' : '%'}</b></div>`}</td>
     ${hrc ? '' : `<td class="col-print" data-label="Phí in (F7)">${manual ? '' : `<div class="unit-field">${n('printFee', 'Phí in')}<b>đ</b></div>`}</td>`}
-    <td class="col-after num-cell" data-label="${hrc ? 'Đơn giá CK' : 'Giá sau CK'}"></td>
-    <td class="line-total" data-label="Thành tiền"></td>
+    <td class="col-after num-cell" data-label="${hrc ? 'Đơn giá CK' : 'Giá sau CK'} (-VAT)"></td>
+    <td class="line-total" data-label="Thành tiền (-VAT)"></td>
     ${showCostCols() ? `<td class="col-pd" data-label="Giá nhập / CK mua"><select data-cost-mode aria-label="Cách nhập giá vốn dòng ${i + 1}"><option value="discount"${costMode === 'discount' ? ' selected' : ''}>CK mua vào %</option><option value="manual"${costMode === 'manual' ? ' selected' : ''}>Giá trực tiếp</option></select><div class="unit-field"><input class="num-input" inputmode="text" data-k="purchaseCost" value="${Number.isFinite(costValue) ? fmtNum(costValue, 2) : ''}" placeholder="${costMode === 'manual' ? 'VD: 160k' : 'VD: 58%'}" aria-label="Giá nhập hoặc CK mua dòng ${i + 1}"><b data-cost-unit>${costMode === 'manual' ? 'đ' : '%'}</b></div></td><td class="col-cost num-cell" data-label="Giá nhập"></td>` : ''}
     <td class="line-actions"><button type="button" class="icon-btn danger" data-del title="Xoá dòng" aria-label="Xoá dòng ${i + 1}">×</button></td>
   </tr>`;
@@ -1498,6 +1560,11 @@ const salePriceSuggestions = createSalePriceSuggestions({api, changed: () => {
   if (!isSaleEditor() || $('#view-editor').hidden) return;
   $$('#line-list tr[data-i]').forEach(tr => { const row = editor.rows[Number(tr.dataset.i)], cell = tr.querySelector('.col-average'); if (cell && row) cell.innerHTML = salePriceSuggestions.view(row.sku, {esc, money}); });
 }});
+// Ô tên sản phẩm tự cao theo nội dung: trình duyệt có `field-sizing: content` thì CSS lo; trình duyệt cũ thì đặt chiều cao ở đây.
+function fitNameInputs(list = $$('#line-list textarea.name-input')) {
+  if (typeof CSS !== 'undefined' && CSS.supports?.('field-sizing', 'content')) return;
+  for (const t of list) { if (t.tagName !== 'TEXTAREA') continue; t.style.height = 'auto'; t.style.height = t.scrollHeight + t.offsetHeight - t.clientHeight + 'px'; }
+}
 function renderLines(focus) {
   $('#line-head').innerHTML = lineHead();
   // Báo giá chưa có sản phẩm: thay dòng trống số 1 bằng lời mời "+ Thêm sản phẩm".
@@ -1512,6 +1579,7 @@ function renderLines(focus) {
   $('#bulk-discount').hidden = isSaleEditor();
   if (isSaleEditor()) salePriceSuggestions.request(state.user?.id || '', editor.rows); // HRC không có 3 dòng mô tả
   calculate();
+  fitNameInputs();
   if (focus !== undefined) $(`#line-list tr[data-i="${focus}"] [data-k="name"]`)?.focus();
 }
 function validateRowInput(input, r) {
@@ -1563,7 +1631,13 @@ $('#line-list').addEventListener('input', e => {
     r[k] = input.value.trim() === '' && ['price','qty','discount'].includes(k) ? '' : v ?? 0;
     if (k === 'price') { const d = input.closest('tr').querySelector('[data-k="discount"]'); if (d) validateRowInput(d, r); }
     syncCost(r);
-  } else r[k] = input.value;
+  } else {
+    // Tên sản phẩm là ô nhiều dòng (để hiện đủ tên dài) nhưng giá trị vẫn là một dòng như ô nhập cũ.
+    if (k === 'name' && /[\r\n]/.test(input.value)) input.value = input.value.replace(/\s*[\r\n]+\s*/g, ' ');
+    r[k] = input.value;
+    if (k === 'sku') input.closest('tr').querySelector('[data-product-link]').innerHTML = quoteProductLink(r.sku, esc);
+    if (k === 'name') fitNameInputs([input]);
+  }
   markDirty(); calculate();
 });
 $('#line-list').addEventListener('focusout', e => {
@@ -1583,7 +1657,7 @@ $('#line-list').addEventListener('focusin', e => {
 });
 $('#line-list').addEventListener('keydown', e => {
   // Enter → xuống ô cùng cột ở dòng dưới; ở dòng cuối thì thêm dòng trống.
-  if (e.key !== 'Enter' || !e.target.matches('input')) return;
+  if (e.key !== 'Enter' || !e.target.matches('input, textarea.name-input')) return;
   e.preventDefault();
   const tr = e.target.closest('tr'), i = Number(tr.dataset.i);
   if (i === editor.rows.length - 1) addLine(); else $(`#line-list tr[data-i="${i + 1}"] [data-k="${e.target.dataset.k}"]`)?.focus();
@@ -1641,7 +1715,7 @@ async function showProductCard(sku, name) {
     <div class="modal-body"><h3 class="pc-title">Tồn kho hiện tại</h3><div data-stock-box><p class="muted">Đang tải tồn kho…</p></div>
       <div class="pc-head"><h3 class="pc-title">Lịch sử nhập / xuất kho <small class="muted">· số lượng +/− và tồn trước → sau</small></h3><select class="pc-wh" data-ledger-wh aria-label="Lọc theo kho"><option value="">Tất cả kho</option></select></div><div data-ledger><p class="muted">Đang tải sổ kho…</p></div>
       <div class="pc-head"><h3 class="pc-title">Lịch sử bán &amp; chứng từ <small class="muted">· 20 giao dịch gần nhất</small></h3><div class="chips pc-filter" data-filter></div></div><div data-history><p class="muted">Đang tải lịch sử…</p></div></div>
-    <div class="modal-foot"><a class="btn primary" href="#/products/${encodeURIComponent(sku)}">Xem trang chi tiết</a>${canUpdateProducts() ? '<button type="button" class="btn secondary" data-update-product-card>Cập nhật sản phẩm</button>' : ''}<button type="button" class="btn navy" data-x>Đóng</button></div>`;
+    <div class="modal-foot"><button type="button" class="btn secondary" data-x>Đóng</button>${canUpdateProducts() ? '<button type="button" class="btn secondary" data-update-product-card>Cập nhật sản phẩm</button>' : ''}<a class="btn primary" href="#/products/${encodeURIComponent(sku)}">Xem trang chi tiết</a></div>`;
   document.body.append(dlg); dlg.showModal();
   const close = () => { dlg.close(); };
   dlg.querySelector('[data-update-product-card]')?.addEventListener('click', () => { close(); productAdmin().openEdit(sku); });
@@ -1864,51 +1938,54 @@ function renderProfit(doc = currentDoc()) {
   const ship = shippingCalc(editor.rows, shipOpts()), manager = isManager(), p = manager ? profit(doc, ship.fee) : null, payer = shipOpts().payer || 'receiver';
   if (manager) renderPrintingCosts(doc); else $('#profit-printing').hidden = true;
   $('#sum-revenue').textContent = money(p ? p.revenue : totals(doc).subtotal);
-  const commission = p ? p.commission : editor.base.staffSummary?.customerCommission;
-  $('#sum-commission').textContent = Number.isFinite(commission) ? money(commission) + (!manager && editor.dirty ? ' (bản đã lưu)' : '') : editor.id ? 'Chưa xác minh' : '0 ₫';
-  $('#open-commission').disabled = !manager; $('#open-commission').textContent = manager ? 'CK khách (tiền cà phê) ›' : 'CK khách (tiền cà phê)';
+  const commission = doc.rows.reduce((sum,r)=>sum+commissionOf(r),0);
+  $('#sum-commission').textContent = Number.isFinite(commission) ? money(commission) : editor.id ? 'Chưa xác minh' : '0 ₫';
+  $('#open-commission').disabled = commissionLocked(); $('#open-commission').textContent = 'CK khách (tiền cà phê) ›';
   $('#sum-cost').textContent = p ? money(p.cost) : '';
   $('#sum-shipping').textContent = manager&&Number.isFinite(doc.shipping?.cost)?money(p.shippingCost)+' (chi phí đã khai báo)':ship.fee===null?'Chưa có cước dự toán':money(ship.fee);
   $$('input[name="profitShippingPayer"]').forEach(i => { i.checked = i.value === payer; });
   $('#profit-shipping-hint').hidden = !manager || payer !== 'sender' || ship.fee !== null;
   $('#sum-gross').textContent = p ? money(p.gross) : ''; $('#sum-gross').className = p && p.gross < 0 ? 'neg' : '';
   $('#sum-margin').textContent = p ? fmtNum(p.margin, 1) + '%' : ''; $('#sum-margin').classList.toggle('neg', !!p && p.margin < 0);
-  $('#profit-privacy-note').textContent = manager ? 'Giá nhập, chi phí in gia công và lợi nhuận chỉ Manager xem được.' : 'CK khách là số tiền trên bản đã lưu, chỉ xem. Lưu thay đổi để cập nhật số liệu.';
+  $('#profit-privacy-note').textContent = manager ? 'Giá nhập, chi phí in gia công và lợi nhuận chỉ Manager xem được.' : 'Nhập CK khách theo từng mã; không có CK thì nhập 0. Giá nhập và lợi nhuận chỉ Manager xem được.';
 }
 /**
  * CK cho khách ("tiền cà phê"): popup theo từng mã hàng – đơn giá sau CK (không phí in), SL, CK theo % hoặc đ/SP, tiền CK.
  * Lưu ở `row.commission` {mode, value, excluded}; lợi nhuận gộp trừ tổng CK (quote-math `commissionOf`).
  */
+const commissionLocked = () => editor.loading || qf.inert || editor.approval?.canEdit===false || (editor.approval?.status==='approved'&&!isManager()&&!editor.approval?.editRequest?.canEditApproved);
+let commissionSubmitting=false;
 const commissionRows = () => editor.rows.filter(r => (r.name || '').trim() || (r.sku || '').trim() || Number(r.price));
 function renderCommission() {
-  const rows = commissionRows(), active = rows.filter(r => !r.commission?.excluded), off = rows.filter(r => r.commission?.excluded);
+  const rows = commissionRows(), active = rows.filter(r => !isManager()||!r.commission?.excluded), off = rows.filter(r => isManager()&&r.commission?.excluded);
   const host = $('#commission-rows'), typing = host.contains(document.activeElement) && document.activeElement.matches('[data-commission-value]');
   if (typing) host.querySelectorAll('[data-commission-total]').forEach(el => { const r = editor.rows.find(x => x.id === el.dataset.commissionTotal); if (r) el.textContent = money(commissionOf(r)); });
   else host.innerHTML = active.length ? active.map(r => `<tr data-commission-id="${esc(r.id)}"><td><b>${esc(r.sku || 'Chưa có mã')}</b><small>${esc(r.name || '')}</small></td>
       <td class="right num" data-label="Đơn giá sau CK">${money(discounted(r))}</td><td class="right" data-label="SL">${fmtNum(Number(r.qty || 0))}</td>
-      <td><div class="commission-input"><input class="num-input" type="number" inputmode="decimal" min="0" step="any" data-commission-value aria-label="CK cho khách ${esc(r.sku || r.name || '')}" value="${r.commission?.value || ''}" placeholder="0">
+      <td><div class="commission-input"><input class="num-input" type="number" inputmode="decimal" min="0" step="any" data-commission-value aria-label="CK cho khách ${esc(r.sku || r.name || '')}" value="${r.commission?.value ?? ''}" placeholder="0">
         <select data-commission-mode aria-label="Kiểu CK"><option value="percent"${r.commission?.mode !== 'amount' ? ' selected' : ''}>%</option><option value="amount"${r.commission?.mode === 'amount' ? ' selected' : ''}>đ/SP</option></select></div></td>
       <td class="right num" data-label="Tiền CK"><b data-commission-total="${esc(r.id)}">${money(commissionOf(r))}</b></td>
-      <td><button type="button" class="icon-btn" data-commission-exclude title="Không tính CK cho dòng này" aria-label="Bỏ dòng ${esc(r.sku || r.name || '')}">×</button></td></tr>`).join('')
+      <td><button type="button" class="icon-btn" data-commission-exclude ${!isManager()?'hidden':''} title="Không tính CK cho dòng này" aria-label="Bỏ dòng ${esc(r.sku || r.name || '')}">×</button></td></tr>`).join('')
     : '<tr><td colspan="6" class="muted">Không có dòng nào tính CK.</td></tr>';
   $('#commission-total').textContent = money(rows.reduce((s, r) => s + commissionOf(r), 0));
   $('#commission-excluded').innerHTML = off.length ? `<p class="muted small">Không tính CK: ${off.map(r => `<button type="button" class="chip" data-commission-include="${esc(r.id)}" title="Tính CK lại cho dòng này">${esc(r.sku || r.name || 'Dòng')} ↺</button>`).join(' ')}</p>` : '';
 }
 const commissionRowOf = el => editor.rows.find(x => x.id === el.closest('[data-commission-id]')?.dataset.commissionId);
 function commissionChanged() { markDirty(); renderCommission(); renderProfit(); }
-$('#open-commission').addEventListener('click', () => { if (!isManager()) return; renderCommission(); $('#commission-dialog').showModal(); });
+$('#open-commission').addEventListener('click', () => { if (commissionLocked()) return; commissionSubmitting=false; $('#commission-form button.btn.primary').textContent='Xong'; renderCommission(); $('#commission-dialog').showModal(); });
 $('#commission-rows').addEventListener('input', e => {
   if (!e.target.matches('[data-commission-value]')) return;
   const r = commissionRowOf(e.target); if (!r) return;
   const mode = r.commission?.mode === 'amount' ? 'amount' : 'percent';
-  r.commission = { ...r.commission, mode, value: Math.min(mode === 'percent' ? 100 : 1e12, Math.max(0, Number(e.target.value) || 0)), excluded: false };
+  r.commission = { ...r.commission, mode, value: Number(e.target.value), excluded: false };
+  if(e.target.value.trim()==='')r.commission=null;
   commissionChanged();
 });
 $('#commission-rows').addEventListener('change', e => {
   if (!e.target.matches('[data-commission-mode]')) return;
   const r = commissionRowOf(e.target); if (!r) return;
   const mode = e.target.value === 'amount' ? 'amount' : 'percent';
-  r.commission = { ...r.commission, mode, value: Math.min(mode === 'percent' ? 100 : 1e12, Number(r.commission?.value) || 0), excluded: false };
+  r.commission = { ...r.commission, mode, ...(r.commission?.value!=null?{value:r.commission.value}:{}), excluded: false };
   commissionChanged();
 });
 $('#commission-rows').addEventListener('click', e => {
@@ -1923,6 +2000,7 @@ $('#commission-excluded').addEventListener('click', e => {
   r.commission = { ...r.commission, excluded: false }; commissionChanged();
 });
 $('#commission-all-apply').addEventListener('click', () => {
+  if($('#commission-all-value').value.trim()==='')return toast('Nhập CK; không có CK thì nhập 0.','err');
   const mode = $('#commission-all-mode').value === 'amount' ? 'amount' : 'percent', value = Math.min(mode === 'percent' ? 100 : 1e12, Math.max(0, Number($('#commission-all-value').value) || 0));
   for (const r of commissionRows()) if (!r.commission?.excluded) r.commission = { mode, value, excluded: false };
   commissionChanged();
@@ -1997,17 +2075,19 @@ async function refreshPurchaseCosts({ onlyMissing = false, approval = false } = 
   const targetId=editor.id, targetRevision=editor.revision, sourceRows=editor.rows;
   btn.disabled = true; btn.textContent = 'Đang tải CK…';
   try {
-    const selectedRows=onlyMissing?sourceRows.filter(missingPurchaseCost):sourceRows;
+    const selectedRows=onlyMissing?sourceRows.filter(r=>missingPurchaseCost(r)||(isSaleEditor()&&!String(r.supplierInfo||'').trim())):sourceRows;
     if(!selectedRows.length)return true;
     const skus=[...new Set(selectedRows.map(r=>(r.sku||'').trim()).filter(Boolean))],found=[];
     try { for(let i=0;i<skus.length;i+=200)found.push(...(await api('/products?skus='+encodeURIComponent(skus.slice(i,i+200).join(',')))).products); }
     catch { /* Review can use the product information already saved on each row. */ }
     if(editor.id!==targetId || editor.revision!==targetRevision || editor.rows!==sourceRows)return false;
     btn.textContent='Đang kiểm tra CK…';
-    const edits=await reviewPurchaseCosts(sourceRows,found,{onlyMissing,approval});
+    // Supplier directory needs the same suppliers.edit permission the server checks; the quote still stores plain text.
+    const suppliers=isSaleEditor()&&canEditSuppliers()?{list:()=>api('/suppliers?active=1').then(d=>d.suppliers),detail:id=>api('/suppliers/'+encodeURIComponent(id)),create:host=>suppliersView().createIn(host)}:null;
+    const edits=await reviewPurchaseCosts(sourceRows,found,{onlyMissing,approval,sale:isSaleEditor(),suppliers});
     if(!edits)return false;
     if(editor.id!==targetId || editor.revision!==targetRevision || editor.rows!==sourceRows)throw new Error('Báo giá đang xem đã thay đổi. Vui lòng kiểm tra CK lại.');
-    for(const entry of edits)applyPurchaseCost(sourceRows[entry.index],entry);
+    for(const entry of edits){applyPurchaseCost(sourceRows[entry.index],entry);if(entry.supplierInfo!==undefined)sourceRows[entry.index].supplierInfo=entry.supplierInfo;}
     editor.showCostFields=true;refreshCostToggle();markDirty();renderLines();
     await saveQuote();
     if(editor.dirty)throw new Error('Chưa lưu được CK mua vào lên hệ thống.');
@@ -2168,7 +2248,7 @@ function renderShippingRows() {
 function renderShippingSummary() {
   const c = shippingCalc(editor.rows, shipOpts()), shown = v => v > 0 ? fmtNum(v, 3) : '—';
   $('#ship-summary').textContent = `${fmtNum(c.cartons, 3)} thùng · ${fmtNum(c.kg, 3)} kg dự toán · ${fmtNum(c.m3, 3)} m³ · ${fmtNum(c.billable, 3)} kg tính cước${c.missing ? ` · ${c.missing} dòng còn thiếu dữ liệu cước` : ''}`;
-  $('#ship-fee').textContent = c.fee === null ? 'Chưa đủ dữ liệu hoặc chưa nhập đơn giá' : money(c.fee);
+  $('#ship-fee').textContent = ['#ship-rate','#ship-extra'].some(id=>!$(id).checkValidity()) ? 'Số tiền không hợp lệ: kiểm tra cước/phụ phí.' : c.fee === null ? 'Chưa đủ dữ liệu hoặc chưa nhập đơn giá' : money(c.fee);
   $('#ship-groups').innerHTML = c.groups.map(g => `<tr><td>${esc(g.sku || '—')}<br><small class="muted">${esc(g.name || '')}</small></td><td>${fmtNum(g.qty)}</td><td>${fmtNum(g.count, 3)}</td><td>${esc(g.note)}</td><td>${g.dims ? g.dims.map(shown).join(' × ') : '— × — × —'}</td><td>${shown(g.kg)}</td></tr>`).join('')
     || '<tr><td colspan="6" class="muted">Nhập SP/thùng để tính số thùng.</td></tr>';
 }
@@ -2178,7 +2258,7 @@ $('#ship-rows').addEventListener('change', e => {
   if (el.value === '' || !Number.isFinite(v) || v < 0 || v > 1e6 || (el.dataset.pack === 'perCarton' && !Number.isInteger(v))) { if (el.value !== '') toast('Quy cách không hợp lệ (SP/thùng phải là số nguyên).', 'err'); el.value = ''; v = 0; }
   editor.rows[Number(el.dataset.i)][el.dataset.pack] = v; markDirty(); renderShippingSummary();
 });
-for (const [id, key] of [['#ship-divisor', 'divisor'], ['#ship-rate', 'rate'], ['#ship-extra', 'extra']]) $(id).addEventListener('change', e => {
+for (const [id, key] of [['#ship-divisor', 'divisor'], ['#ship-rate', 'rate'], ['#ship-extra', 'extra']]) for(const event of key === 'divisor' ? ['change'] : ['input','change']) $(id).addEventListener(event, e => {
   let v = Number(e.target.value); if (!Number.isFinite(v) || v < 0 || v > 1e12) v = 0;
   if (key === 'divisor') v = Math.max(1, v || 5000);
   editor.base.shipping = { divisor: 5000, rate: 0, extra: 0, payer: 'receiver', ...shipOpts(), [key]: v };
@@ -2342,6 +2422,7 @@ let quoteCarePrompt;
 const quoteCareAfterSave=()=>quoteCarePrompt ||=initQuoteCarePrompt({api,toast,onChanged:()=>{if(state.user)void loadBadges().catch(()=>{});}});
 let saving = false;
 async function saveQuote({promptCare=false}={}) {
+  for(const id of ['#ship-rate','#ship-extra'])if(!$(id).checkValidity()){toast($(id).validationMessage,'err');$(id).focus();return null;}
   if (saving) return;
   if (editor.id && !isManager() && editor.approval?.status === 'approved' && !editor.approval?.editRequest?.canEditApproved) return toast('Báo giá đã duyệt. Gửi yêu cầu và chờ Manager cho phép sửa.', 'err');
   const err = $('#quote-error'); err.textContent = '';
@@ -2576,6 +2657,9 @@ $('#print-quote').addEventListener('click', () => {
 const POLICY_KEY = 'bn-price-policy';
 let preferredPolicy = '';
 try { preferredPolicy = localStorage.getItem(POLICY_KEY) || ''; } catch { /* bỏ qua */ }
+// Sapo/import policy IDs vary; exclude retail VAT by normalized name only for quotes.
+const quotePolicies = () => state.policies.filter(p => !/^gia(ban)?levat$/.test(String(p.name || '').normalize('NFD').replace(/[\u0300-\u036f]/g, '').toLowerCase().replace(/[^a-z0-9]/g, '')));
+const quotePolicy = () => (quotePolicies().find(p => p.id === preferredPolicy) || quotePolicies()[0])?.id || '';
 const currentPolicy = () => (state.policies.find(p => p.id === preferredPolicy) || state.policies[0])?.id || '';
 /** Giá theo bảng giá đang chọn; nếu trống thì lấy bảng giá đầu tiên có giá. */
 const priceOf = (p, policyId) => {
@@ -2813,9 +2897,10 @@ async function openProductExport() {
   dlg.showModal();
 }
 $('#product-export').addEventListener('click', openProductExport);
-$('#product-actions').addEventListener('click', e => {
+$('#view-products').addEventListener('click', e => {
   const action = e.target.closest('[data-product-action]')?.dataset.productAction;
-  if (action === 'value' || action === 'audit') productActions().report(action);
+  if(action === 'prices' || action === 'price-template')openPriceImport({api,esc,templateOnly:action==='price-template',onChanged:()=>{catalog.checkedAt=0;catalog.items=null;loadProducts();loadCatalogSnapshot();}}).catch(ex=>toast(ex.message,'err'));
+  else if (action === 'value' || action === 'audit') productActions().report(action);
   else if (action === 'sapo-stock') openSapoStockImport({ api, isManager, toast, onChanged: () => { catalog.checkedAt = 0; catalog.items = null; loadProducts(); loadCatalogSnapshot(); } }).catch(ex => toast(ex.message, 'err'));
   else if (action === 'stock' || action === 'packing') productActions().openImport(action).catch(ex => toast(ex.message, 'err'));
 });
@@ -2880,7 +2965,7 @@ async function loadBrandDiscounts({ strict = false } = {}) {
  * Trả null (kèm thông báo) nếu bảng giá chưa có giá hoặc sản phẩm chịu thuế mà chưa có thuế đầu ra.
  */
 function rowFromProduct(p, { allowMissingPrice = false } = {}) {
-  const policy = state.policies.find(x => x.id === currentPolicy()), raw = priceOf(p, currentPolicy());
+  const policy = state.policies.find(x => x.id === quotePolicy()), raw = priceOf(p, quotePolicy());
   if (raw === null && !allowMissingPrice) { toast(`${p.sku}: bảng giá "${policy?.name || ''}" chưa có giá. Chọn bảng giá khác.`, 'err'); return null; }
   if (p.taxable && !Number.isFinite(p.taxOut)) { toast(`${p.sku}: chưa có thuế đầu ra. Cập nhật thuế trên Sapo trước.`, 'err'); return null; }
   const tax = p.taxable ? p.taxOut : 0;
@@ -2985,7 +3070,7 @@ function searchProducts(input) {
     pItems = found; pIndex = pItems.length ? 0 : -1;
     if (!pItems.length) { hideProductSuggest(); return; }
     pSuggest.innerHTML = pItems.map((p, i) => {
-      const price = productPrice(p);
+      const price = priceOf(p, quotePolicy());
       return `<li role="option" data-i="${i}" aria-selected="${i === pIndex}"><span class="prod-opt">${thumb(p)}<span class="prod-text"><b>${esc(p.name)}</b><small>${esc([p.sku, p.brand, p.unit].filter(Boolean).join(' · '))} · tồn ${fmtNum(availableStock(p))}</small></span><span class="price">${price === null ? '' : money(price)}</span></span></li>`;
     }).join('');
     pSuggest.hidden = false; placeProductSuggest();
@@ -3048,7 +3133,7 @@ async function showIncoming(sku) {
 }
 /** Bộ lọc giống "Tìm nhanh sản phẩm" của web cũ: phạm vi theo loại báo giá, nhóm, khoảng giá theo chính sách đang chọn. */
 function pickerQuery(offset) {
-  const v = id => $(id).value.trim(), params = new URLSearchParams({ limit: '20', offset: String(offset), q: v('#picker-search'), policy: currentPolicy() });
+  const v = id => $(id).value.trim(), params = new URLSearchParams({ limit: '20', offset: String(offset), q: v('#picker-search'), policy: quotePolicy() });
   if (!$('#picker-all').checked) params.set('scope', editor.type === 'VIGIFTS' ? 'other' : 'minhlong');
   if (v('#picker-group')) params.set('group', v('#picker-group'));
   if (v('#picker-min')) params.set('min', v('#picker-min'));
@@ -3056,8 +3141,8 @@ function pickerQuery(offset) {
   return params;
 }
 function pickerPolicyOptions() {
-  $('#picker-policy').innerHTML = state.policies.map(p => `<option value="${esc(p.id)}">${esc(p.name)}</option>`).join('');
-  $('#picker-policy').value = currentPolicy();
+  $('#picker-policy').innerHTML = quotePolicies().map(p => `<option value="${esc(p.id)}">${esc(p.name)}</option>`).join('');
+  $('#picker-policy').value = quotePolicy();
 }
 // ----- Danh mục tải sẵn về trình duyệt (như web cũ): gõ là lọc ngay, không phải hỏi máy chủ mỗi lần.
 const IDB = { db: 'bn-catalog', store: 'snapshot', key: 'current' };
@@ -3111,7 +3196,7 @@ function loadCatalogSnapshot({ maxAgeMs = 120000 } = {}) {
 let pickerShown = 20;
 function pickerOptions() {
   const v = id => $(id).value.trim();
-  return { q: v('#picker-search'), group: v('#picker-group'), policy: currentPolicy(), min: v('#picker-min'), max: v('#picker-max'),
+  return { q: v('#picker-search'), group: v('#picker-group'), policy: quotePolicy(), min: v('#picker-min'), max: v('#picker-max'),
     scope: $('#picker-all').checked ? '' : editor.type === 'VIGIFTS' ? 'other' : 'minhlong' };
 }
 async function loadPicker(more = false) {
@@ -3160,7 +3245,7 @@ function renderPicker(observedAt, min, max) {
   if (state.holdsLoaded && editor.id && pickerItems.some(p => (state.holds.get(p.sku) || []).some(h => h.quoteId === editor.id && h.qty > 0))) $('#picker-snapshot').textContent += ' Có thể bán gồm phần báo giá này đang giữ.';
   // Background stock refresh / pagination must preserve quantities and open details.
   const inQuote = new Set(editor.rows.map(r => r.sku).filter(Boolean));
-  const policy = state.policies.find(x => x.id === currentPolicy());
+  const policy = state.policies.find(x => x.id === quotePolicy());
   $('#picker-list').innerHTML = pickerItems.map((p, i) => {
     const view = pickerRowState.get(p.sku), expanded = pickerDetailsExpanded, has = inQuote.has(p.sku), quantities = pickerStockColumns(p);
     return `<li data-i="${i}" data-sku="${esc(p.sku)}" class="picker-product ${has ? 'added' : ''} ${expanded ? 'is-expanded' : ''}">
@@ -3184,7 +3269,7 @@ function renderPicker(observedAt, min, max) {
   $('#picker-more-row').hidden = pickerItems.length >= pickerTotal;
 }
 function pickerProductDetails(p) {
-  const policy = state.policies.find(x => x.id === currentPolicy()), price = productPrice(p), quantities = pickerStockColumns(p);
+  const policy = state.policies.find(x => x.id === quotePolicy()), price = priceOf(p, quotePolicy()), quantities = pickerStockColumns(p);
   const included = /VAT/i.test(policy?.name || '') || p.taxBasis === 'Giá đã bao gồm thuế';
   const vat = p.taxable ? (Number.isFinite(p.taxOut) ? `VAT ${p.taxOut}%` : 'Chưa có thuế đầu ra') : 'Không áp dụng thuế';
   return `${thumb(p)}<div><strong>${esc(p.name)}</strong>
@@ -3857,10 +3942,7 @@ async function loadContracts() {
   contractsPager ||= createPager($('#contracts-pager'), 'contracts', () => loadContracts(), 50);
   $('#contracts-list').innerHTML = skeleton(9);
   try {
-    const p = new URLSearchParams({ limit: String(contractsPager.limit), offset: String(contractsPager.offset), q: $('#contracts-search').value });
-    const status = $('#contracts-status-tabs .chip.active')?.dataset.status || '', inv = $('#contracts-filters .chip.active')?.dataset.invoice || '';
-    for (const [key, value] of [['status', status], ['invoice', inv], ['entity', $('#contracts-entity').value], ['owner', $('#contracts-owner').value],
-      ['dateBy', $('#contracts-date-by').value], ['from', $('#contracts-from').value], ['to', $('#contracts-to').value]]) if (value) p.set(key, value);
+    const p = contractsQuery(document,{limit:contractsPager.limit,offset:contractsPager.offset});
     const d = await api('/contracts?' + p);
     invoiceCount('contracts', d.invoicePending);
     if (req !== contractsReq) return;
@@ -3981,7 +4063,7 @@ async function loadReceivables() {
       <td>${r.aging?.oldestDue ? `<span class="danger-text">Quá ${r.aging.overdueDays} ngày</span><small>hạn ${fmtDate(r.aging.oldestDue)}</small>` : r.nextDueDate ? fmtDate(r.nextDueDate) : r.status === 'paid' ? '—' : '<span class="muted">Chưa có hạn</span>'}</td>
       <td>${r.invoiceNo?.trim() ? esc(r.invoiceNo) : r.invoiceStatus === 'requested' ? '<span class="pill warn">Chờ xuất</span>' : '<span class="muted">Chưa xuất</span>'}</td>
       <td>${r.deliveryStatus ? pill(DELIVERY_STATUS, r.deliveryStatus) : '<span class="muted">—</span>'}<small>${esc(r.deliveryCarrier || '')}</small></td>
-      <td class="right num">${money(r.due)}</td><td class="right num">${money(r.paid)}</td><td class="right num">${money(r.balance)}</td>
+      <td class="right num">${money(r.due)}</td><td class="right num">${money(r.paid)}</td><td class="right num">${r.balance<0?`Khách trả dư ${money(-r.balance)}`:money(r.balance)}</td>
       <td class="right num ${r.overdue ? 'danger-text' : ''}">${r.overdue ? money(r.overdue) + `<button type="button" class="btn ghost small remind-btn" data-remind="${esc(r.orderId)}">Nhắc nợ</button>` : '—'}</td></tr>`),
       status === 'paid' ? 'Chưa có đơn nào đã thu đủ.' : status === 'overdue' ? 'Không có công nợ quá hạn.' : 'Không còn công nợ phải thu. Công nợ xuất hiện khi có đơn hàng / HĐKT đã duyệt.');
   } catch (e) { listError('receivables', e); }
@@ -4011,7 +4093,8 @@ $('#bank-statement-open').addEventListener('click', () => {
   const file = el('input'); file.type = 'file'; file.accept = '.xlsx,.xls,.csv'; file.setAttribute('aria-label', 'Chọn file sao kê');
   const tools = el('div', 'bank-tools'); tools.append(sample, file);
   const status = el('p', 'muted small'), wrap = el('div', 'table-wrap'), foot = el('div', 'acct-quick-foot'), save = el('button', 'btn primary', 'Ghi thu các dòng đã chọn'); save.type = 'button'; save.disabled = true;
-  foot.append(save); box.append(head, intro, tools, status, wrap, foot); dlg.append(box);
+  const shut = el('button', 'btn secondary', 'Đóng'); shut.type = 'button'; shut.addEventListener('click', () => dlg.close());
+  foot.append(shut, save); box.append(head, intro, tools, status, wrap, foot); dlg.append(box);
   let items = [];
   const money0 = n => Number(n).toLocaleString('vi-VN') + ' đ';
   function render() {
@@ -4135,6 +4218,12 @@ $('#orders-export').addEventListener('click', async e => {
     }));
   } catch (ex) { toast(ex.message, 'err'); } finally { b.disabled = false; b.textContent=label; }
 });
+bindContractExport({button:$('#contracts-export'),api,downloadExcel,toast,labels:{
+ order:k=>ORDER_STATUS[k.orderStatus==='draft'&&!k.submittedAt?'unsubmitted':k.orderStatus]?.[0]||k.orderStatus,
+ contract:k=>CONTRACT_STATUS[k.status]?.[0]||k.status,
+ payment:k=>PAY_STATE[k.receivable?.payState]?.[0]||'',
+ invoice:k=>INVOICE_STATUS[k.invoiceStatus||'none']?.[0]||'',
+}});
 $('#contracts-search').addEventListener('input', debounce(() => { contractsPager?.reset(); loadContracts(); }));
 $('#deliveries-search').addEventListener('input', debounce(loadDeliveries, 350));
 $('#deliveries-retry').addEventListener('click', loadDeliveries);
@@ -4297,7 +4386,7 @@ var dashboardUi = null;
 /** Phân tích lợi nhuận: chỉ Manager (máy chủ kiểm tra lại). */
 var profitUi = null;
 function profitView() { return profitUi ||= initProfit({ api, root: $('#view-profit'), toast, esc, money }); }
-function dashboardView() { return dashboardUi ||= initDashboard({ api, root: $('#view-dashboard'), isManager, money, user:()=>state.user }); }
+function dashboardView() { return dashboardUi ||= initDashboard({ api, root: $('#view-dashboard'), isManager, canOpenQuotes: () => can('page.quotes'), money, user:()=>state.user }); }
 var storeUi = null;
 /** Báo cáo Cửa hàng trưởng: trang #/store-reports + hộp nhắc việc 30 phút (chỉ CHT được gán). */
 /** Báo cáo tuần Sale / Sale Admin: trang #/weekly-reports + nhắc tuần trước chưa nộp. */
@@ -4662,7 +4751,7 @@ async function openOrder(id, confirmed = null) {
     + `<dt>Giao dự kiến</dt><dd>${duePill(o.expectedDeliveryDate, { done: shipDone, fmt: fmtDate })}</dd>`;
   $('#order-lines-title').textContent = isK ? 'Hàng trong HĐKT' : 'Hàng trong đơn';
   $('#order-debt').innerHTML = `<dl class="totals"><div><dt>Giá trị ${what} (gồm VAT)</dt><dd>${money(o.total)}</dd></div><div><dt>Đã thu</dt><dd class="${r.paid > 0 ? 'paid-text' : ''}">${money(r.paid)}</dd></div>
-    <div class="grand"><dt>Còn phải thu</dt><dd>${money(r.balance)}</dd></div>${r.overdue ? `<div><dt class="danger-text">Quá hạn</dt><dd class="danger-text">${money(r.overdue)}</dd></div>` : ''}</dl>
+    <div class="grand"><dt>${r.balance<0?"Khách trả dư":"Còn phải thu"}</dt><dd>${money(Math.abs(r.balance))}</dd></div>${r.overdue ? `<div><dt class="danger-text">Quá hạn</dt><dd class="danger-text">${money(r.overdue)}</dd></div>` : ''}</dl>
     <ul class="plain-list">${allocatePayments(d.effectiveSchedules || d.schedules, r.paid).map(s => `<li class="${s.left <= 0 ? 'installment-paid' : ''}"><span>${esc(s.note || s.kind)}<small>${installmentStatus(s)}</small></span><b>${money(s.amount)}</b><small>${s.left <= 0 ? 'Đã hoàn tất' : s.dueDate ? 'Hạn ' + fmtDate(s.dueDate) : 'Hạn: sau khi giao xong'}</small></li>`).join('')}</ul>`;
   renderOrderLineDetails({ head: $('#order-lines-head'), body: $('#order-lines'), details: $('#order-line-details'), order: o, lines: d.lines,returnSummary:d.returnSummary });
   const k = d.contract;
@@ -4675,13 +4764,13 @@ async function openOrder(id, confirmed = null) {
     <dt>Thanh toán còn lại</dt><dd>${k.paymentDays} ngày sau khi giao xong</dd>${saleWarehouseRow(o)}</dl>
     <div class="row-gap"><button class="btn primary small" data-contract-docs title="Xem, sửa rồi tải HĐKT + đề nghị tạm ứng + biên bản nghiệm thu (file Word theo mẫu)">Xem / sửa / tải hồ sơ HĐKT</button>${isManager() && k.status === 'draft' && o.status !== 'draft' ? `<button class="btn secondary small" data-contract-sign="${esc(k.id)}">Đánh dấu đã ký</button>` : ''}</div><div class="contract-liquidation-actions"></div>`
     : `<dl class="kv"><dt>Số đơn</dt><dd><b>${esc(o.orderNo)}</b></dd><dt>Trạng thái</dt><dd>${o.external?'<span class="pill info">'+esc(o.statusLabel)+'</span>':pill(ORDER_STATUS, (o.status === 'draft' && o.submittedAt === null ? 'unsubmitted' : o.status))}</dd>
-    <dt>Ngày đặt</dt><dd>${fmtDate(o.orderDate)}</dd>${o.quoteNo ? `<dt>Từ báo giá</dt><dd>${o.quoteId ? `<a href="#/quotes/${encodeURIComponent(o.quoteId)}">${esc(o.quoteNo)}</a>` : esc(o.quoteNo)}</dd>` : ''}
+    ${o.external?'':'<dt>Thanh lý</dt><dd><span class="contract-liquidation-status pill muted">Chưa thanh lý</span></dd>'}<dt>Ngày đặt</dt><dd>${fmtDate(o.orderDate)}</dd><dt>Ngày duyệt</dt><dd>${o.approvedAt ? esc(new Date(o.approvedAt).toLocaleString('vi-VN', { timeZone: 'Asia/Ho_Chi_Minh', day: '2-digit', month: '2-digit', year: 'numeric', hour: '2-digit', minute: '2-digit' })) : o.status === 'draft' ? 'Chưa duyệt' : o.status === 'cancelled' ? '—' : 'Chưa ghi nhận (duyệt trước 12/2026)'}</dd>${o.quoteNo ? `<dt>Từ báo giá</dt><dd>${o.quoteId ? `<a href="#/quotes/${encodeURIComponent(o.quoteId)}">${esc(o.quoteNo)}</a>` : esc(o.quoteNo)}</dd>` : ''}
     <dt>Phụ trách</dt><dd>${esc(o.ownerName || '—')}</dd>${saleWarehouseRow(o)}<dt>Giá trị (gồm VAT)</dt><dd><b>${money(o.total)}</b></dd>
     <dt>Thanh toán</dt><dd>${o.channel === 'pos' ? esc(posPaymentText(d)) : 'Theo HĐ nguyên tắc với khách'}</dd></dl>
-    <div class="row-gap"><button class="btn primary small" id="order-print-card" title="Xem, sửa rồi in / lưu PDF hoặc tải Excel đơn đặt hàng">In / Tải đơn hàng</button></div>`;
+    <div class="row-gap"><button class="btn primary small" id="order-print-card" title="Xem, sửa rồi in / lưu PDF hoặc tải Excel đơn đặt hàng">In / Tải đơn hàng</button></div><div class="contract-liquidation-actions"></div>`;
   if(d.submissionReview)$('#order-contract').insertAdjacentHTML('beforeend',submissionSummary(d.submissionReview,esc));
   if(d.purchases?.length) $('#order-contract').insertAdjacentHTML('beforeend', '<p class="small">Đơn mua NCC: ' + d.purchases.map(p => `<a class="data-link" href="#/purchases/${encodeURIComponent(p.id)}">${esc(p.number)}</a>`).join(' · ') + '</p>');
-  if(k)mountContractLiquidation({api,host:$('#order-contract'),contract:k,compressPhoto:f=>compressImage(f,[[1280,.72],[1024,.68],[800,.62],[640,.6]],450000,'Ảnh hồ sơ quá lớn. Chụp lại rồi thử lại.'),confirmBox,toast,isCurrent:()=>sales.order?.id===o.id&&token===session&&location.hash===route});
+  if(!o.external)mountContractLiquidation({api,host:$('#order-contract'),contract:k||o,order:!k,compressPhoto:f=>compressImage(f,[[1280,.72],[1024,.68],[800,.62],[640,.6]],450000,'Ảnh hồ sơ quá lớn. Chụp lại rồi thử lại.'),confirmBox,toast,isCurrent:()=>sales.order?.id===o.id&&token===session&&location.hash===route});
   renderInvoice(o); renderProgress(d);
   // Ngày giao dự kiến chỉ xem ở đây; đổi ngày bằng "＋ Lên lịch giao" (ngày của chuyến giao thành ngày giao dự kiến của đơn).
   $('#order-deliveries').innerHTML = (shipDone ? '' : `<div class="expected-row"><span class="muted small">Ngày giao dự kiến</span>
@@ -4709,7 +4798,7 @@ async function openOrder(id, confirmed = null) {
   const heldCash = d.cashHeld || 0, collectableCash = Math.max(0, r.balance-heldCash);
   $('#order-new-payment').hidden = (o.channel === 'pos' && (o.fulfillmentMode === 'cod' || !can('pos.sell'))) || o.status === 'cancelled' || (o.status === 'draft' && o.channel !== 'crm') || collectableCash <= 0;
   // Tóm tắt ở đầu ô Thanh toán (khớp ô Công nợ): đã thu đủ → xanh; còn nợ → ghi rõ số còn phải thu.
-  const paySummary = r.balance < 0 ? `<div class="pay-summary warn"><span>Còn phải hoàn / dùng đổi hàng</span><b>${money(-r.balance)}</b></div>` : o.status === 'cancelled' ? '' : r.balance <= 0 && r.due > 0
+  const paySummary = r.balance < 0 ? `<div class="pay-summary warn"><span>Khách trả dư / còn phải hoàn</span><b>${money(-r.balance)}</b></div>` : o.status === 'cancelled' ? '' : r.balance <= 0 && r.due > 0
     ? `<div class="pay-summary ok"><span class="pill ok">✓ Đã thanh toán đủ</span><b class="paid-text">${money(r.paid)}</b></div>`
     : `<div class="pay-summary ${r.overdue ? 'danger' : 'warn'}"><span>Còn phải thu${r.overdue ? ` <small class="danger-text">(quá hạn ${money(r.overdue)})</small>` : ''}</span><b>${money(r.balance)}</b>
        <small>Đã thu ${money(r.paid)} / ${money(r.due)}</small></div>`;
@@ -5473,6 +5562,8 @@ async function previewContractNo() {
     if (untouched || !input.value.trim()) input.value = r.contractNo || '';
     input.dataset.auto = r.contractNo || '';
     // Cọc / số ngày theo báo giá (ô còn trống thì máy chủ cũng tự lấy theo báo giá khi lập).
+    if (r.terms?.signedDate && f.signedDate.value === todayIso()) f.signedDate.value = r.terms.signedDate;
+    if (r.terms?.deliveryAddress && f.deliveryAddress.value === (t.address || '')) f.deliveryAddress.value = r.terms.deliveryAddress;
     if (r.terms?.depositRate != null && !f.depositRate.value.trim()) f.depositRate.value = String(r.terms.depositRate);
     if (r.terms?.paymentDays != null && !f.paymentDays.value.trim()) f.paymentDays.value = String(r.terms.paymentDays);
   } catch (ex) { input.placeholder = 'Nhập số HĐKT'; }
@@ -5848,8 +5939,8 @@ $('#approve-quote').addEventListener('click', async () => {
   try {
     const preflight = await api('/quotes/' + encodeURIComponent(targetId) + '/approval-preflight');
     if(editor.id!==targetId)return;
-    if (!isManager() && !preflight.purchaseCostsReady) { toast('Vui lòng nhờ Manager cập nhật giá mua trước khi duyệt báo giá.', 'err'); return; }
-    if (isManager() && editor.rows.some(missingPurchaseCost)) {
+    if (!isManager() && !preflight.purchaseCostsReady) { toast(isSaleEditor()?'Vui lòng nhờ Manager bổ sung giá nhập và thông tin NCC trước khi duyệt báo giá Sale.':'Vui lòng nhờ Manager cập nhật giá mua trước khi duyệt báo giá.', 'err'); return; }
+    if (isManager() && editor.rows.some(r=>missingPurchaseCost(r)||(isSaleEditor()&&!String(r.supplierInfo||'').trim()))) {
       if (!await refreshPurchaseCosts({onlyMissing:true,approval:true})) return;
     } else if (!await confirmBox('Duyệt báo giá này?', {title:'Duyệt báo giá',ok:'Duyệt báo giá'})) return;
     if(editor.id!==targetId)return;
@@ -5882,9 +5973,17 @@ $('#delete-quote').addEventListener('click', async () => {
     editor.dirty = false; editor.id = null; toast('Đã xoá báo giá.'); go('#/quotes'); loadQuotes();
   } catch (ex) { toast(ex.message, 'err'); }
 });
-async function submitQuoteForApproval() {
+$('#commission-form').addEventListener('submit',async e=>{
+  e.preventDefault();
+  const invalid=commissionRows().some(r=>!r.commission||!Number.isFinite(r.commission.value)||r.commission.value<0||r.commission.value>(r.commission.mode==='amount'?1e12:100));
+  if(invalid)return toast('Nhập CK khách cho từng mã; không có CK thì nhập 0.','err');
+  $('#commission-dialog').close();
+  if(commissionSubmitting){commissionSubmitting=false;await submitQuoteForApproval(true);}
+});
+async function submitQuoteForApproval(confirmed=false) {
   const designProblem = saleDesignProblem(collectQuote()); if (designProblem) return toast(designProblem, 'err');
   if (!editor.id || editor.approval?.status !== 'draft') return;
+  if(confirmed!==true){commissionSubmitting=true;renderCommission();$('#commission-form button.btn.primary').textContent='Xác nhận CK & gửi duyệt';$('#commission-dialog').showModal();return;}
   const btn = $('#submit-quote'); btn.disabled = true;
   try {
     if (editor.dirty) { await saveQuote(); if (editor.dirty) return; }

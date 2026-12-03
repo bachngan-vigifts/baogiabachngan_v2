@@ -7,6 +7,7 @@ import { computeKpiCv, kpiTargetsOf, type KpiTargetProfile } from '../modules/hr
 import type { PayrollParams } from '../modules/hr/domain/params.ts';
 import { memberRevenues } from '../modules/staff-hub/api/routes.ts';
 import { crmFactsOf } from './sales-payroll-facts.ts';
+import { deliveredRevenue } from './delivered-revenue.ts';
 
 /**
  * Điểm KPI Sale cho Tổng quan doanh số – lấy đúng kết quả của bảng lương (cùng tham số, KPI chốt / cố định, ngày làm hàng /
@@ -14,7 +15,7 @@ import { crmFactsOf } from './sales-payroll-facts.ts';
  */
 export const dashboardKpiOf: DashboardKpiOf = async (db, month, memberIds) => {
   if (!memberIds.length) return [];
-  const board = await buildPayroll(db, month, memberRevenues, memberIds, crmFactsOf,false,teamPayrollRevenues);
+  const [board,delivered] = await Promise.all([buildPayroll(db, month, memberRevenues, memberIds, crmFactsOf,false,teamPayrollRevenues),deliveredRevenue(db,month)]);
   // Sale Admin tracking is read-only, independent of payroll switches and closed payslips.
   // Keep salaryKpiEligible and every salary/bonus calculation unchanged.
   const trackingIds=board.rows.filter(r=>r.member.active&&r.member.positionId==='sale-admin').map(r=>r.member.id);
@@ -25,7 +26,7 @@ export const dashboardKpiOf: DashboardKpiOf = async (db, month, memberIds) => {
   for (const row of board.rows) {
     if(!row.member.active||!['sale','sale-admin','manager'].includes(row.member.positionId??''))continue;
     const trackingOnly=row.member.positionId==='sale-admin',fact=trackingFacts?.members.get(row.member.id);
-    const trackingInput={...row.input,kpiNewCustomers:fact?.newCustomers??0,kpiTransactions:fact?.transactions??0,kpiContracts:fact?.contracts??0,kpiRevenue:trackingNet?fact?.netRevenue??0:row.input.revenue??row.systemRevenue,kpiOverride:null};
+    const trackingInput={...row.input,kpiNewCustomers:fact?.newCustomers??0,kpiTransactions:fact?.transactions??0,kpiContracts:fact?.contracts??0,kpiRevenue:trackingNet?fact?.netRevenue??0:row.systemRevenue,kpiOverride:null};
     const view = (trackingOnly?{...row.calc,status:'estimate' as const,kpi:computeKpiCv(trackingInput,board.params,kpiTargetsOf(board.params,row.profile),row.systemRevenue,appsheetKpiApplies(board.params,month)?'appsheet':'legacy'),salesCrm:undefined}:payslipView(row)) as ReturnType<typeof payslipView> & {
       calculationContext?: { params?: PayrollParams; profile?: KpiTargetProfile & { fixedKpi?: number | null }; input?: PayrollInput; systemRevenue?: number };
     };
@@ -51,7 +52,11 @@ export const dashboardKpiOf: DashboardKpiOf = async (db, month, memberIds) => {
     out.push({
       id: row.member.id, name: row.member.name, status: view.status, source: trackingOnly || auto ? 'crm' : 'manual',
       total: kpi.total, used: kpi.used, adjustedBy, trackingOnly, bonusRate: trackingOnly ? 0 : net ? netKpiBonusRate(p, kpi.used) : kpiBonusRate(p, kpi.used),
+      revenueIssues:trackingOnly&&trackingNet?fact?.netRevenueIssues??0:undefined,
+      revenueBasis:(trackingOnly?trackingNet:kpi.policy==='appsheet')?'net-revenue':'invoice-total',approvedOnly:kpi.policy==='appsheet',
       crmPreview: crm && !crm.kpiApply && crm.previewKpi ? crm.previewKpi.used : null, parts, merchDays, tripDays,
+      // Sale Admin giữ cách cũ nên không có số theo ngày giao.
+      delivered: delivered.active&&!trackingOnly ? (()=>{const d=delivered.members.find(x=>x.id===row.member.id);return {amount:d?.delivered??0,pending:d?.pending??0,issues:d?.issues??0,from:delivered.fromMonth!};})() : null,
     });
   }
   return out;

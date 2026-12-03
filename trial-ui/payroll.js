@@ -1,6 +1,7 @@
 import {reportScoreText,scoreNumber} from './report-scores.js';
 import {downloadPayrollSheet} from './payroll-sheet-export.js';
 import {openTeamPayrollSources} from './payroll-team-sources.js';
+import {openDeliveredRevenue} from './payroll-delivered-revenue.js';
 import { createPayrollQuickEntry } from './payroll-quick-entry.js';
 import {openContractBonusDetails} from './contract-bonus-detail.js';
 import {openRevenueTargets} from './revenue-targets.js';
@@ -85,6 +86,7 @@ export function initPayroll(deps) {
       <div class="pr-grid">
         <form class="card pr-month" id="pr-month-form"><h3>Số liệu chung ${esc(monthLabel(d.month).toLowerCase())}</h3>
           <button type="button" class="btn small" data-act="team-sources">Cấu hình nguồn CRM + POS</button>
+          <button type="button" class="btn small secondary" data-act="delivered-revenue">Đối chiếu DS theo ngày giao</button>
           ${gm.teamRevenue?`<p class="muted">Tự tính theo tháng. Chỉ tiêu chung <b>300.000.000 đ/cửa hàng</b>, dùng cho toàn bộ nhân viên thuộc cửa hàng. Không chia chỉ tiêu theo người.</p>`:'<p class="muted">Chưa bật nguồn tự động cho kỳ này. Cấu hình nguồn CRM + POS để áp dụng chỉ tiêu tháng 300 triệu/cửa hàng.</p>'}
           <label>DS cửa hàng ML (Bách Ngân)<input name="bnRevenue" ${gm.teamRevenue?'readonly':''} data-money inputmode="numeric" value="${gm.bnRevenue ? Number(gm.bnRevenue).toLocaleString('vi-VN') : ''}" placeholder="0"></label>
 
@@ -205,6 +207,7 @@ export function initPayroll(deps) {
     try {
       if (act === 'adms') await openAdms({ api, toast }, st.month);
       else if(act==='team-sources')await openTeamPayrollSources({api,esc,toast},st.month,()=>open(st.month));
+      else if(act==='delivered-revenue')await openDeliveredRevenue({api,esc},st.month);
       else if(act==='target-requests')await openRevenueTargetReview({api,esc,toast},()=>open(st.month));
       else if(act==='revenue-targets')await openRevenueTargets({api,esc,toast,confirmBox},st.month.slice(0,4),()=>open(st.month));
       else if (act === 'params') await editParams();

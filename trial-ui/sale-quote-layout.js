@@ -7,12 +7,16 @@ export function saleDesignProblem(data) {
 }
 export function saleLineHead() {
   const classes = ['col-idx', 'col-img', 'col-product', 'col-qty', 'col-average', 'col-price', 'col-print', 'col-total'];
-  return '<tr>' + SALE_LAYOUT_COLUMNS.map((s, i) => `<th class="${classes[i]}">${s}</th>`).join('') + '</tr>';
+  return '<tr>' + SALE_LAYOUT_COLUMNS.map((s, i) => `<th class="${classes[i]}">${s}${[5, 7].includes(i) ? ' (-VAT)' : ''}</th>`).join('') + '</tr>';
 }
 /** Only customer-visible product notes; keep private catalogue and costing fields out of exports. */
 export function saleProductDescription(row) {
   const notes = [['Chất liệu', row.materialDescription], ['Thương hiệu', row.brandDescription ?? row.brand], ['Mã sản phẩm', row.sku], ['Thể tích', row.volumeDescription], ['Bộ gồm', row.bundleContents], ['Chế tác', row.printDescription], ['Đóng gói', row.packagingDescription ?? 'theo tiêu chuẩn nhà sản xuất']];
   return [String(row.name || ''), ...notes.filter(([,value])=>String(value??'').trim()).map(([label,value])=>`- ${label}: ${String(value).trim()}`)].join('\n');
+}
+export function quoteProductLink(sku, esc) {
+  const code = String(sku || '').trim();
+  return code ? `<a class="link-btn" target="_blank" rel="noopener" aria-label="Chi tiết sản phẩm (mở tab mới)" href="#/products/${esc(encodeURIComponent(code))}?tab=quotes">Chi tiết sản phẩm</a>` : '';
 }
 export function saleLineCell(r, i, {esc, fmtNum, image, average}) {
   const input = (k, label) => `<input class="num-input" inputmode="decimal" data-k="${k}" value="${r[k] === '' ? '' : fmtNum(Number(r[k] || 0), k === 'qty' ? 4 : 2)}" aria-label="${label} dòng ${i + 1}">`;
@@ -27,12 +31,12 @@ export function saleLineCell(r, i, {esc, fmtNum, image, average}) {
     +(String(r.bundleContents||'').trim()?detail('bundleContents','Bộ gồm','Các thành phần trong bộ'):'');
   return `<tr data-i="${i}"><td class="col-idx">${i + 1}<button type="button" class="icon-btn danger" data-del aria-label="Xoá dòng ${i + 1}">×</button></td>
     <td class="col-img" data-label="Hình ảnh"><button type="button" class="img-btn${r.image && r.designImage === true ? '' : ' sale-design-missing'}" data-image aria-label="Ảnh thiết kế dòng ${i + 1}">${r.image && r.designImage === true ? image(r.image) : '<span class="thumb add"><small>Đính kèm ảnh *</small></span>'}</button></td>
-    <td class="col-product" data-label="Tên sản phẩm"><input class="name-input" data-k="name" value="${esc(r.name || '')}" maxlength="4000" placeholder="Tên sản phẩm…" aria-label="Tên sản phẩm dòng ${i + 1}">${specs}</td>
+    <td class="col-product" data-label="Tên sản phẩm"><input class="name-input" data-k="name" value="${esc(r.name || '')}" maxlength="4000" placeholder="Tên sản phẩm…" aria-label="Tên sản phẩm dòng ${i + 1}">${quoteProductLink(r.sku, esc)}${specs}</td>
     <td class="col-qty" data-label="SL">${input('qty', 'Số lượng')}</td>
     <td class="col-average" data-label="Giá trung bình đề xuất">${average(r.sku)}</td>
-    <td class="col-price" data-label="Giá bán">${input('price', 'Giá bán')}</td>
+    <td class="col-price" data-label="Giá bán (-VAT)">${input('price', 'Giá bán')}</td>
     <td class="col-print" data-label="Phí in">${input('printFee', 'Phí in')}</td>
-    <td class="line-total col-total" data-label="Thành tiền"></td></tr>`;
+    <td class="line-total col-total" data-label="Thành tiền (-VAT)"></td></tr>`;
 }
 
 /** Keep URLs below proxy/header limits even for a 300-line quote; never issue one request per product. */

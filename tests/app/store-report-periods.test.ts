@@ -42,14 +42,18 @@ test('báo cáo tuần: chỉ tiêu lấy đúng nguồn đã cấu hình, tách
   assert.match(d.facts.target.reason, /cấu hình/);
   assert.equal(d.facts.restock.configured, false, 'chưa có ngưỡng: báo chưa cấu hình');
   // Cấu hình nguồn doanh số cửa hàng: quầy này là cửa hàng Lock.
-  const path = '/hr/team-revenue-sources/' + f.month, version = ok(await f.call(path, f.mgr)).version;
+  // Báo cáo tuần lấy chỉ tiêu theo tháng của ngày cuối tuần. Tuần vắt sang tháng sau (vd. thứ Hai 30/11)
+  // thì doanh số xét chỉ tiêu là của tháng sau; bill kiểm thử bán hôm nay nên khi đó bằng 0.
+  const targetMonth = new Date(Date.parse(monday + 'T00:00:00Z') + 6 * 86400_000).toISOString().slice(0, 7);
+  const path = '/hr/team-revenue-sources/' + targetMonth, version = ok(await f.call(path, f.mgr)).version;
   const [reg] = await f.db.select().from(posShifts).where(eq(posShifts.id, f.shift.id));
   await f.db.insert((await import('../../src/modules/sales/pos-schema.ts')).posRegisters).values({ ...(await f.db.select().from((await import('../../src/modules/sales/pos-schema.ts')).posRegisters))[0]!, id: 'ml-reg', name: 'ML' });
   ok(await f.call(path, f.mgr, 'PUT', { version, bnRegisterId: 'ml-reg', lockRegisterId: reg!.registerId, bonusMode: 'tiers', reason: 'Kiểm thử nguồn' }));
   d = await f.draft('weekly', monday);
   assert.equal(d.facts.target.configured, true); assert.equal(d.facts.target.target, 300_000_000);
   assert.equal(d.facts.revenue, 194_400, 'doanh thu POS của báo cáo gồm VAT');
-  assert.equal(d.facts.target.pos, 180_000, 'doanh số xét chỉ tiêu dùng giá trước VAT');
+  assert.equal(d.facts.target.month, targetMonth);
+  assert.equal(d.facts.target.pos, targetMonth === f.month ? 180_000 : 0, 'doanh số xét chỉ tiêu dùng giá trước VAT, theo tháng của ngày cuối tuần');
   assert.equal(d.facts.target.rate, 0); assert.ok(Array.isArray(d.facts.target.tiers));
   // Ngưỡng tồn: chỉ Manager đặt; mã lạ bị từ chối.
   assert.equal((await f.call('/store/restock-rules', f.emp, 'PUT', { registerId: f.registerId, rules: [{ sku: '00123', minQty: 50 }] })).status, 403);
@@ -119,13 +123,18 @@ test('kiểm tồn: đúng kho + kỳ, phiếu chờ duyệt vẫn nộp đượ
   const post = (inputs: Record<string, unknown>) => f.call('/store/reports', f.emp, 'POST', { registerId: f.registerId, kind: 'stocktake', period: prev, clientKey: crypto.randomUUID(), inputs });
   const missing = await post({ counted: true });
   assert.equal(missing.status, 400); assert.match(missing.data.error, /00123/);
-  ok(await post({ counted: true, skuExplanations: { '00123': 'Bể 3 cái khi xếp kệ, đã báo' }, scopeNote: 'C3 để kho phụ, kiểm tuần sau' }), 201);
-  const rep = await f.draft('stocktake', prev);
-  assert.equal(rep.report.data.facts.costHidden, true, 'bản chụp trả về CHT cũng ẩn giá vốn');
-  assert.equal((await f.draft('stocktake', prev, f.mgr)).report.data.facts.shortage.value, 180_000);
-  // Sản phẩm không có giá: ghi nhận thiếu giá, không tính giá trị.
+  const explained = { counted: true, skuExplanations: { '00123': 'Bể 3 cái khi xếp kệ, đã báo' } };
+  const partial = await post(explained);
+  assert.equal(partial.status, 400, 'chưa kiểm đủ mã đang có tồn → không nộp chính thức được');
+  assert.match(partial.data.error, /kiểm đủ mọi mã đang có tồn/); assert.match(partial.data.error, /còn 1 mã chưa kiểm \(C3\)/);
+  // Kiểm nốt C3 (phiếu sau, cộng vào phạm vi). Sản phẩm không có giá: ghi nhận thiếu giá, không tính giá trị.
   await f.db.insert(inventoryAdjustments).values(adj('a3', 'pos-wh', [{ sku: 'C3', source: 'stocktake', expectedQty: 2, countedQty: 1, qty: -1 }]));
   const later = await f.draft('stocktake', prev, f.mgr);
   assert.deepEqual(later.facts.missingCost, ['C3']); assert.equal(later.facts.scope.notCounted, 0);
+  ok(await post(explained), 201);
+  const rep = await f.draft('stocktake', prev);
+  assert.equal(rep.report.data.facts.costHidden, true, 'bản chụp trả về CHT cũng ẩn giá vốn');
+  assert.equal(rep.report.data.facts.scope.notCounted, 0, 'bản chụp lưu phạm vi đã kiểm đủ');
+  assert.equal((await f.draft('stocktake', prev, f.mgr)).report.data.facts.shortage.value, 180_000);
   assert.ok(t);
 });

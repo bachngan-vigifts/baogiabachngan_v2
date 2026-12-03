@@ -10,7 +10,7 @@ import { json, readJson } from '../../../core/http/router.ts';
 import { AppError } from '../../../core/errors.ts';
 import type { StaffEnv, SessionState } from '../../staff/api/auth-routes.ts';
 import { cleanQuotation } from '../domain/quotation-schema.ts';
-import { assertSaleTemplate, missingSaleDesign } from '../domain/sale-template.ts';
+import { assertSalePurchasing, missingSalePurchasing, assertSaleTemplate, missingSaleDesign } from '../domain/sale-template.ts';
 import { keepCosts, withoutCosts } from '../domain/cost-privacy.ts';
 import { autoQuoteHead, nextQuoteNoAfter, quoteHeadFor, quoteNumberPatterns } from '../domain/quote-number.ts';
 import { quoteHeaderIndex, quoteLineRows } from '../domain/quote-index.ts';
@@ -22,10 +22,10 @@ import { notify, notifyMany } from '../../notifications/api/routes.ts';
 
 
 const isManager = (m: { role: string }) => m.role === 'manager';
-/** Giá vốn (giá nhập, CK mua vào, chi phí in gia công, CK khách) chỉ Manager thấy. */
+/** Giá vốn (giá nhập, CK mua vào, chi phí in gia công) chỉ Manager thấy; CK khách cho nhân viên khai báo. */
 const forViewer = <T extends Record<string, unknown>>(viewer: { role: string }, data: T): T => isManager(viewer) ? data : {
-  ...withoutCosts(data),
-  // Staff may see the saved customer rebate total, never purchase/printing costs or margin inputs.
+  ...withoutCosts(data, true),
+  // Staff may declare customer rebates, never purchase/printing costs or margin inputs.
   staffSummary: { customerCommission: (Array.isArray(data.rows) ? data.rows as PriceRow[] : []).reduce((sum, row) => sum + commissionOf(row), 0) },
 };
 /** Re-project final transaction data, reusing only images resolved before writes. */
@@ -91,7 +91,19 @@ export function registerQuoteRoutes(router: Router<StaffEnv>, options: { remembe
     const viewer = (c.state.session as SessionState).member, p = c.url.searchParams, db = c.env.db;
     const { limit, offset } = paging(c.url, 100, 500);
     const scope = quotationPredicate(viewer), type = p.get('type') || '', owner = p.get('owner') || '', sort = p.get('sort') || 'created';
+    const status = p.get('status') || '', employee = p.get('employee') || '';
+    const from = p.get('from') || '', to = p.get('to') || '';
+    const validDate = (v: string) => /^\d{4}-\d{2}-\d{2}$/.test(v) && !Number.isNaN(Date.parse(v)) && new Date(v).toISOString().slice(0, 10) === v;
+    if ((status && !['draft', 'pending', 'approved'].includes(status)) || (from && !validDate(from)) || (to && !validDate(to)) || (from && to && from > to)) throw new AppError(400, 'Trạng thái hoặc khoảng ngày báo giá không hợp lệ.');
+    const responsible = sql<string>`coalesce(${quotations.assigneeId}, ${quotations.creatorId})`;
+    const quoteDay = sql<string>`coalesce(nullif(${quotations.quoteDate}, ''), left(${quotations.createdAt}, 10))`;
+    const filterEmployees = await db.selectDistinct({id: employees.id, name: employees.name}).from(quotations)
+      .innerJoin(employees, eq(employees.id, responsible)).where(scope).orderBy(asc(employees.name), asc(employees.id));
     const where = and(scope,
+      status ? eq(quotations.approvalStatus, status as 'draft' | 'pending' | 'approved') : undefined,
+      employee ? eq(responsible, employee) : undefined,
+      from ? sql`${quoteDay} >= ${from}` : undefined,
+      to ? sql`${quoteDay} <= ${to}` : undefined,
       type === 'SALE' ? sql`${quotations.data}::jsonb->>'template' = 'sale'`
         : type === 'HRC' || type === 'B2B' || type === 'VIGIFTS' ? and(eq(quotations.quoteType, type), sql`coalesce(${quotations.data}::jsonb->>'template', '') <> 'sale'`) : undefined,
       owner === 'mine' ? eq(quotations.creatorId, viewer.id) : owner === 'others' ? ne(quotations.creatorId, viewer.id) : undefined,
@@ -130,7 +142,7 @@ export function registerQuoteRoutes(router: Router<StaffEnv>, options: { remembe
         quoteDate: r.quoteDate, createdAt: r.createdAt, contact: data.contact || '', phone: data.phone || '', lineCount: data.rows.length, mine: r.creatorId === viewer.id,
         approvalStatus: r.approvalStatus, fromCustomer: customerCreators.has(r.creatorId), ...(data.template === 'sale' ? { template: 'sale' } : {}),
       };
-    }), total: n, all: Number(all), limit, offset, hasOthers: Number(others) > 0,
+    }), filterEmployees, total: n, all: Number(all), limit, offset, hasOthers: Number(others) > 0,
     value: valued && n <= VALUE_CAP ? valued.reduce((s, r) => s + r.total, 0) : null,
     month: month ? { month, count: monthRows.length, value: sum(monthRows) } : null });
   }, 'business');
@@ -187,7 +199,7 @@ export function registerQuoteRoutes(router: Router<StaffEnv>, options: { remembe
       const condition = and(eq(quotations.id, c.params.id!), eq(quotations.revision, Number(body.revision)));
       const [quote] = await tx.select({ data: quotations.data }).from(quotations).where(condition).limit(1).for('update');
       if (!quote) return [];
-      const data = JSON.parse(quote.data); assertSaleTemplate(data);
+      const data = JSON.parse(quote.data); assertSaleTemplate(data); assertSalePurchasing(data);
       if (data.template === 'sale') await withDesignImages(c.env, data, true);
       return tx.update(quotations).set({ approvalStatus: 'approved', approvedAt: now, approvedBy: viewer.id }).where(condition).returning({ id: quotations.id });
     });
@@ -233,6 +245,8 @@ export function registerQuoteRoutes(router: Router<StaffEnv>, options: { remembe
       const [quote] = await tx.select({ data: quotations.data }).from(quotations).where(condition).limit(1).for('update');
       if (!quote) return [];
       const data = JSON.parse(quote.data); assertSaleTemplate(data);
+      const missing=(data.rows||[]).filter((r:PriceRow)=>String(r.name||'').trim()&&Number(r.qty)>0).some((r:PriceRow)=>!r.commission||!Number.isFinite(r.commission.value));
+      if(missing)throw new AppError(400,'Nhập CK khách cho từng mã hàng trước khi gửi duyệt; không có CK thì nhập 0.','COMMISSION_REQUIRED');
       if (data.template === 'sale') await withDesignImages(c.env, data, true);
       return tx.update(quotations).set({ approvalStatus: 'pending', updatedAt: new Date().toISOString() }).where(condition).returning({ quoteNo: quotations.quoteNo, customer: quotations.customer });
     });
@@ -269,10 +283,10 @@ export function registerQuoteRoutes(router: Router<StaffEnv>, options: { remembe
   router.post('/quotes', async c => {
     const viewer = (c.state.session as SessionState).member;
     // Nhân viên không đặt giá vốn (Manager bổ sung sau).
-    const raw = await readJson(c.req), data = cleanQuotation(isManager(viewer) ? raw : keepCosts(raw, null));
+    const raw = await readJson(c.req), data = cleanQuotation(isManager(viewer) ? raw : keepCosts(raw, null, true));
     checkDesignKeys(viewer, data);
     const viewData = await withDesignImages(c.env, forViewer(viewer, data), true);
-    const id = crypto.randomUUID(), now = new Date().toISOString(), approval = missingSaleDesign(data)
+    const id = crypto.randomUUID(), now = new Date().toISOString(), approval = missingSaleDesign(data) || missingSalePurchasing(data)
       ? {approvalStatus: 'draft' as const, approvedAt: null, approvedBy: null} : approvalOnCreate(viewer, now);
     let customerMemory: Awaited<ReturnType<QuoteCustomerMemory>> | undefined;
     await c.env.db.transaction(async tx => {
@@ -300,7 +314,7 @@ export function registerQuoteRoutes(router: Router<StaffEnv>, options: { remembe
         throw new AppError(403, 'Báo giá đã duyệt. Gửi yêu cầu và chờ Manager cho phép sửa.', 'QUOTE_APPROVED');
       checkDesignKeys(viewer, data, JSON.parse(old.data));
       // Nhân viên không thấy giá vốn → giữ nguyên giá vốn cũ của từng dòng (theo id dòng).
-      if (!isManager(viewer)) data = cleanQuotation(keepCosts(body.data as Record<string, unknown>, JSON.parse(old.data)));
+      if (!isManager(viewer)) data = cleanQuotation(keepCosts(body.data as Record<string, unknown>, JSON.parse(old.data), true));
       // Resolve attachments before any write: storage failures cannot report failure after committing the quote.
       viewData = await withDesignImages(c.env, forViewer(viewer, data), true);
       for (const h of quoteSaveHooks.beforeSave) await h(tx, old, viewer);
