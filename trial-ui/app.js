@@ -1,3 +1,4 @@
+import {orderOpenHref} from './pos-saved-order.js';
 import {contractsQuery,bindContractExport} from './contract-list-export.js';
 import {openPriceImport} from './product-price-import.js';
 import { initSapoBrowserConnect } from './sapo-browser-connect.js';
@@ -3921,8 +3922,8 @@ async function loadOrders() {
     if (req !== ordersReq) return;
     salesListSummary('orders', d.summary);
     ordersPager.render(d.total ?? d.orders.length);
-    fillList('orders', d.orders.map(o => `<tr class="clickable" data-href="#/orders/${esc(o.id)}">
-      <td>${orderLink(o.id, o.orderNo)}<small>${esc(o.external?'Web '+o.sourceOrderNo:(o.quoteNo || 'Không từ báo giá'))} · ${fmtDate(String(o.createdAt || o.orderDate).slice(0, 10))}</small></td>
+    fillList('orders', d.orders.map(o => `<tr class="clickable" data-href="${esc(orderOpenHref(o,can('pos.sell')))}">
+      <td><a href="${esc(orderOpenHref(o,can('pos.sell')))}">${esc(o.orderNo)}</a><small>${esc(o.external?'Web '+o.sourceOrderNo:(o.quoteNo || 'Không từ báo giá'))} · ${fmtDate(String(o.createdAt || o.orderDate).slice(0, 10))}</small></td>
       <td>${esc(o.customerName)}<small>${esc([o.contact, o.phone].filter(Boolean).join(' · '))}</small></td>
       <td><span class="pill ${o.orderSource === 'ghn' ? 'warn' : o.orderSource === 'pos' ? 'ok' : 'blue'}">${esc(ORDER_SOURCE[o.orderSource] || o.orderSource)}</span><small>${esc(o.branchName || '—')}</small></td>
       <td>${esc(o.ownerName || '—')}</td>

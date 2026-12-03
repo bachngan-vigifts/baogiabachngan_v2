@@ -1,3 +1,4 @@
+import {mountSavedPosOrder,orderOpenHref} from './pos-saved-order.js';
 import {depositQrControls} from './pos-deposit-qr.js';
 import {mountPosReference,decorateReferenceLine,inlineCodSurface} from './pos-reference.js';
 import {mountMobileQuick,decorateMobileQuickLine} from './pos-mobile.js';
@@ -400,6 +401,8 @@ export function initPos({ api, root, toast, user, confirmBox, go, onCloseShift, 
     return !!st.pending || st.cart.length > 0 || !!st.exchangeAllocationId || !!workspace.invoiceSwitching || !!workspace.invoiceBook?.hasOtherDrafts();
   }
   async function load() {
+    const savedId=new URLSearchParams((globalThis.location?.hash||'').split('?')[1]||'').get('orderId');
+    if(savedId){const seq=++st.request;clearTimeout(stockRefreshTimer);root.replaceChildren(el('p','','Đang tải đơn POS…'));try{await mountSavedPosOrder({root,id:savedId,api,toast,go,isCurrent:()=>seq===st.request&&location.hash===('#/pos?orderId='+encodeURIComponent(savedId))});}catch(e){if(seq===st.request){root.replaceChildren(el('p','danger-text',e.message),button('← Đơn hàng','btn secondary',()=>go('#/orders')));}}return;}
     restorePending();saveDraft();
     const previousScope=JSON.stringify(scope());
     clearTimeout(stockRefreshTimer);
@@ -840,7 +843,7 @@ export function initPos({ api, root, toast, user, confirmBox, go, onCloseShift, 
         source,
         el('span', 'pos-order-state', orderLabels[o.bucket] + (o.bucket === 'cancelled' ? '' : ' · ' + (o.paymentStatusLabel || { paid: 'Đã thanh toán', debt: 'Còn nợ', unknown: 'Chưa rõ thanh toán' }[o.paymentStatus] || ''))),
       );
-      const open = () => {if(st.orderBoardLoading)return;return go('#/orders/' + encodeURIComponent(o.external ? 'web:' + o.id : o.id));};
+      const open = () => {if(st.orderBoardLoading)return;return go(orderOpenHref({...o,channel:o.external?'web':'pos',id:o.external?'web:'+o.id:o.id}));};
       row.addEventListener('click', open);
       row.addEventListener('keydown', e => { if (e.key === 'Enter' || e.key === ' ') { e.preventDefault(); open(); } });
       if (o.external && o.actionsAvailable && o.bucket === 'pending' && !o.ghnOrderCode) {
@@ -1218,7 +1221,7 @@ export function initPos({ api, root, toast, user, confirmBox, go, onCloseShift, 
     if(workspace.invoiceSwitching)return;
     const dialog=document.querySelector?.('dialog[open]');
     if(dialog){if(event.key==='F9'&&dialog.classList.contains('pos-cod-modal')&&!dialog.dataset.busy){const submit=dialog.querySelector('button[type=submit]');if(submit&&!submit.disabled){event.preventDefault();dialog.querySelector('form').requestSubmit();}}return;}
-    const action=posShortcut(event,{active:desktopPos()&&!root.hidden&&location.hash.startsWith('#/pos'),typing:!!event.target.closest?.('input,textarea,select,[contenteditable=true]')});if(!action)return;
+    const action=posShortcut(event,{active:desktopPos()&&!root.hidden&&location.hash.startsWith('#/pos')&&!new URLSearchParams(location.hash.split('?')[1]||'').has('orderId'),typing:!!event.target.closest?.('input,textarea,select,[contenteditable=true]')});if(!action)return;
     if(action==='complete'&&workspace.mode==='delivery'){event.preventDefault();nodes.deliveryEditor?.submit();return;}
     if(action==='complete'&&workspace.mode==='grid'&&!root.querySelector('.pos-reference-checkout')){event.preventDefault();openPayment();return;}
     let target;
