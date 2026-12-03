@@ -2,9 +2,9 @@
 export async function openPosQuickCancel({api,toast,orderId,money,onChanged,ghn=false}){
  const path='/pos/orders/'+encodeURIComponent(orderId)+(ghn?'/ghn-quick-cancel':'/quick-cancel'),d=await api(path);
  const el=(tag,text,cls)=>{const n=document.createElement(tag);if(text)n.textContent=text;if(cls)n.className=cls;return n;};
- const dialog=el('dialog',null,'modal'),form=el('form'),head=el('div',null,'modal-head'),body=el('div',null,'modal-body form-grid'),foot=el('div',null,'modal-foot');
+ const dialog=el('dialog',null,'modal pos-quick-cancel-modal'),form=el('form'),head=el('div',null,'modal-head'),body=el('div',null,'modal-body pos-cancel-body'),foot=el('div',null,'modal-foot');
  dialog.setAttribute('aria-label','Huỷ nhanh bill POS');form.dataset.mobileActions='off';
- head.append(el('h2','Huỷ nhanh '+d.orderNo));
+ head.append(el('h2','Huỷ nhanh bill POS'),el('p',d.orderNo,'pos-cancel-order'));
  body.append(el('p',ghn?`Huỷ đơn, bỏ giữ hàng và nhập lại số đã xuất vào ${d.warehouse}. ${d.amount>0?'Ghi hoàn đúng số đã thu: '+money(d.amount)+'.':'Đơn chưa thu tiền, không lập khoản hoàn tiền.'}`:`Nhập lại toàn bộ hàng vào ${d.warehouse} và ghi hoàn ${money(d.amount)} bằng ${d.method==='cash'?'tiền mặt':'chuyển khoản'}.`));
  if(ghn){for(const state of d.ghn)body.append(el('p',state.code+' · '+(state.status==='returned'?'GHN đã hoàn hàng thành công':'GHN đã huỷ vận đơn'),'muted small'));if(!d.lines.length)body.append(el('p','Không có hàng đã xuất cần cộng lại kho.','muted small'));}
  const list=el('ul');for(const l of d.lines)list.append(el('li',`${l.sku} · ${l.name}: ${l.qty} ${l.unit}`));body.append(list);
@@ -17,7 +17,7 @@ export async function openPosQuickCancel({api,toast,orderId,money,onChanged,ghn=
  let reference=null;if((ghn||d.method==='transfer')&&d.amount>0){reference=field('Mã giao dịch đã chuyển hoàn tiền',el('input'));reference.required=true;reference.maxLength=200;}
  if(method&&reference)method.addEventListener('change',()=>{reference.parentElement.hidden=method.value!=='transfer';reference.required=method.value==='transfer';});
  const accepted=el('input');accepted.type='checkbox';accepted.required=true;
- const check=el('label');check.append(accepted,document.createTextNode(ghn?' Tôi xác nhận huỷ đơn này'+(d.lines.length?', đã nhận lại số hàng nêu trên':'')+(d.amount>0?' và đã hoàn đúng tiền thực tế cho khách.':'.'):' Tôi xác nhận đã nhận lại đủ hàng nguyên vẹn và đã hoàn tiền thực tế cho khách.'));body.append(check);
+ const check=el('label',null,'pos-cancel-check');check.append(accepted,document.createTextNode(ghn?' Tôi xác nhận huỷ đơn này'+(d.lines.length?', đã nhận lại số hàng nêu trên':'')+(d.amount>0?' và đã hoàn đúng tiền thực tế cho khách.':'.'):' Tôi xác nhận đã nhận lại đủ hàng nguyên vẹn và đã hoàn tiền thực tế cho khách.'));body.append(check);
  const error=el('p',null,'error');error.setAttribute('role','alert');body.append(error);
  const cancel=el('button','Đóng','btn secondary'),save=el('button',ghn?'Xác nhận huỷ nhanh':'Huỷ đơn · hoàn tiền · nhập kho','btn primary');cancel.type='button';save.type='submit';
  foot.append(cancel,save);form.append(head,body,foot);dialog.append(form);document.body.append(dialog);
