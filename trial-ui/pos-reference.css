@@ -153,8 +153,8 @@
   .pos-workspace.pos-reference.pos-pc-scan.pos-mode-grid:not(.pos-reference-checkout) .pos-checkout-scroll> :not(.pos-basket-head):not(.pos-ref-products) { display:none!important; }
   .pos-workspace.pos-reference.pos-pc-scan.pos-mode-grid:not(.pos-reference-checkout) .pos-payment-footer { display:none!important; }
   .pos-workspace.pos-reference.pos-pc-scan.pos-mode-grid:not(.pos-reference-checkout) .pos-ref-normal-footer { display:block;padding-top:12px; }
-  .pos-workspace.pos-reference.pos-pc-scan.pos-mode-grid .pos-ref-cart-total { display:block;position:absolute;right:24px;bottom:29px;max-width:55%;background:white;font-size:15px;font-weight:600;white-space:pre-wrap; }
-  .pos-workspace.pos-reference.pos-pc-scan.pos-mode-grid .pos-order-note textarea { padding-right:55%; }
+  .pos-workspace.pos-reference.pos-pc-scan.pos-mode-grid .pos-ref-cart-total { display:none;position:absolute;right:24px;bottom:29px;max-width:55%;background:white;font-size:15px;font-weight:600;white-space:pre-wrap; }
+  .pos-workspace.pos-reference.pos-pc-scan.pos-mode-grid .pos-order-note textarea { padding-right:12px; }
   .pos-workspace.pos-reference.pos-pc-scan.pos-mode-grid .pos-ref-catalog-actions { display:flex; }
   .pos-workspace.pos-reference.pos-pc-scan.pos-mode-grid .pos-ref-products { display:flex;flex:1;min-height:0;flex-direction:column; }
   .pos-workspace.pos-reference.pos-pc-scan.pos-mode-grid .pos-ref-products .pos-grid { flex:1;max-height:none;overflow:auto;grid-template-columns:repeat(auto-fill,minmax(125px,1fr));align-content:start; }
@@ -221,8 +221,8 @@
   .pos-workspace.pos-reference.pos-pc-scan .pos-ref-carrier .pos-step-footer { padding:0;border:0;background:white;box-shadow:none; }
   .pos-workspace.pos-reference.pos-pc-scan .pos-ref-carrier .pos-step-footer>.btn.secondary { min-height:36px;border:0;font-size:12px;margin:0; }
   .pos-workspace.pos-reference.pos-pc-scan .pos-ref-delivery-totals { display:none; }
-  .pos-workspace.pos-reference.pos-pc-scan.pos-mode-delivery .pos-ref-delivery-totals { display:block;background:white;border-radius:12px;padding:10px 15px;margin:0 10px 10px; }
-  .pos-workspace.pos-reference.pos-pc-scan.pos-mode-delivery .pos-ref-delivery-totals .pos-total-row { min-height:28px;font-size:13px; }
+  .pos-workspace.pos-reference.pos-pc-scan:is(.pos-mode-delivery,.pos-mode-grid) .pos-ref-delivery-totals { display:block;background:white;border-radius:12px;padding:10px 15px;margin:0 10px 10px; }
+  .pos-workspace.pos-reference.pos-pc-scan:is(.pos-mode-delivery,.pos-mode-grid) .pos-ref-delivery-totals .pos-total-row { min-height:28px;font-size:13px; }
   .pos-workspace.pos-reference.pos-pc-scan .pos-gift-line .pos-gift-total { grid-column:9;grid-row:1; }
   .pos-workspace.pos-reference.pos-pc-scan.pos-mode-grid .pos-gift-line .pos-gift-total,.pos-workspace.pos-reference.pos-pc-scan.pos-mode-delivery .pos-gift-line .pos-gift-total { grid-column:3 / 5;grid-row:2; }
   @media (max-width:1200px) {
@@ -473,3 +473,5 @@
   .pos-workspace.pos-reference.pos-pc-scan .pos-ref-fees .pos-service-fee { grid-template-columns:minmax(0,1fr) minmax(0,1fr) auto; }
   .pos-workspace.pos-reference.pos-pc-scan .pos-ref-fees .pos-service-fee > :first-child { grid-column:1 / -1; }
 }
+
+.pos-ref-deposited>.pos-note,.pos-ref-deposited>.error{grid-column:1/-1;margin:0}

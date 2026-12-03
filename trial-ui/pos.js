@@ -139,16 +139,16 @@ export function initPos({ api, root, toast, user, confirmBox, go, onCloseShift, 
   const workspace = { mode:'scan', quantity:false, selectedSku:'', recent:[], tendered:'', quickOpen:true, recovery:false, recoveryError:'', draftScope:'', qrTimer:null };
   const scope = () => ({userId:user()?.id,registerId:st.register?.id,shiftId:st.shift?.id});
   let draftStore;try{if(typeof sessionStorage!=='undefined')draftStore=createPosDraftStore(sessionStorage);}catch{}
-  const invoiceDraft=()=>({cart:st.cart.map(({sku,qty,discountType,discountValue,note})=>({sku,qty,discountType,discountValue,note})),customerId:st.customer?.id||'',policy:st.policy,voucher:st.voucher,serviceFees:st.serviceFees,shippingFee:st.shippingFee,note:st.note,promotionOptOutReason:st.promotionOptOutReason,exchangeAllocationId:st.exchangeAllocationId,method:st.method,tendered:workspace.tendered,quantity:workspace.quantity,deliveryDraft:nodes.deliveryEditor?.draft()||workspace.deliveryDraft||null,qr:st.qr?{...st.qr,paid:false}:null});
+  const invoiceDraft=()=>({cart:st.cart.map(({sku,qty,discountType,discountValue,note})=>({sku,qty,discountType,discountValue,note})),customerId:st.customer?.id||'',policy:st.policy,voucher:st.voucher,serviceFees:st.serviceFees,shippingFee:st.shippingFee,note:st.note,promotionOptOutReason:st.promotionOptOutReason,exchangeAllocationId:st.exchangeAllocationId,method:st.method,tendered:workspace.tendered,quantity:workspace.quantity,counterDepositDraft:nodes.counterEditor?.draft()||workspace.counterDepositDraft||null,deliveryDraft:nodes.deliveryEditor?.draft()||workspace.deliveryDraft||null,qr:st.qr?{...st.qr,paid:false}:null});
   function ensureInvoiceBook(){
     const identity=JSON.stringify(scope());if(workspace.bookScope===identity)return true;
     try{let storage;try{storage=sessionStorage;}catch{}if(workspace.bookScope){const error=workspace.recoveryError;resetInvoice();workspace.recoveryError=error;}workspace.invoiceBook=createPosInvoiceBook(storage,scope(),draftStore?.read(scope())||null);workspace.bookScope=identity;return true;}
     catch(e){workspace.recoveryError='Không đọc được danh sách hóa đơn: '+e.message;return false;}
   }
-  const invoiceLocked=()=>st.busy||st.pending||st.qr||st.exchangeAllocationId||workspace.invoiceSwitching||workspace.recovery||workspace.recoveryError||nodes.deliveryEditor?.busy();
+  const invoiceLocked=()=>st.busy||st.pending||st.qr||st.exchangeAllocationId||workspace.invoiceSwitching||workspace.recovery||workspace.recoveryError||nodes.deliveryEditor?.busy()||nodes.counterEditor?.locked();
   function resetInvoice(){
     clearTimeout(previewTimer);++previewSeq;++customerPaymentRun;st.resumePaymentAt=0;
-    nodes.deliveryEditor=null;workspace.deliveryDraft=null;
+    nodes.counterEditor?.dispose();nodes.counterEditor=null;workspace.counterDepositDraft=null;nodes.deliveryEditor=null;workspace.deliveryDraft=null;
     st.cart=[];st.customer=null;st.serviceFees=[];st.shippingFee='';st.note='';st.promotionOptOutReason='';st.voucher=emptyVoucher();st.exchangeAllocationId='';st.preview=null;st.qr=null;st.method='cash';st.policy=st.register.pricePolicyId;workspace.tendered='';workspace.draftScope='';workspace.recoveryError='';
   }
   async function selectInvoice(id,create=false){
@@ -172,9 +172,9 @@ export function initPos({ api, root, toast, user, confirmBox, go, onCloseShift, 
   }
   function saveDraft(){
     if(!st.shift||st.pending||workspace.recovery||workspace.recoveryError||workspace.invoiceSwitching)return;
-    try{const draft=invoiceDraft();workspace.deliveryDraft=draft.deliveryDraft;workspace.invoiceBook?.save(draft);if(!st.cart.length){draftStore?.clear(scope());return true;}draftStore?.save(scope(),draft);return true;}catch{if(nodes.draftWarning)nodes.draftWarning.textContent='Chưa lưu được nháp trên máy này. Giữ trang mở khi chưa hoàn tất.';return false;}
+    try{const draft=invoiceDraft();workspace.counterDepositDraft=draft.counterDepositDraft;workspace.deliveryDraft=draft.deliveryDraft;workspace.invoiceBook?.save(draft);if(!st.cart.length){draftStore?.clear(scope());return true;}draftStore?.save(scope(),draft);return true;}catch{if(nodes.draftWarning)nodes.draftWarning.textContent='Chưa lưu được nháp trên máy này. Giữ trang mở khi chưa hoàn tất.';return false;}
   }
-  function clearDraft(){workspace.deliveryDraft=null;nodes.deliveryEditor=null;try{draftStore?.clear(scope());workspace.invoiceBook?.save(null);}catch{}}
+  function clearDraft(){workspace.counterDepositDraft=null;nodes.counterEditor?.dispose();nodes.counterEditor=null;workspace.deliveryDraft=null;nodes.deliveryEditor=null;try{draftStore?.clear(scope());workspace.invoiceBook?.save(null);}catch{}}
   async function recoverDraft(){
     const identity=JSON.stringify(scope());if(workspace.draftScope===identity||st.pending||st.cart.length||!st.shift||!active())return;
     workspace.draftScope=identity;let d;try{d=workspace.invoiceBook?workspace.invoiceBook.current().draft:draftStore?.read(scope());}catch{workspace.recoveryError='Không đọc được nháp. Kiểm tra giao dịch trước khi tạo đơn mới.';return;}
@@ -187,7 +187,7 @@ export function initPos({ api, root, toast, user, confirmBox, go, onCloseShift, 
       if(d.customerId){const found=await api('/pos/customers?id='+encodeURIComponent(d.customerId));if(identity!==JSON.stringify(scope()))return;st.customer=found.customers.find(c=>c.id===d.customerId)||null;if(!st.customer)throw Error('Khách của nháp không còn được phép chọn.');}
       for(const k of ['voucher','serviceFees','shippingFee','note','promotionOptOutReason','exchangeAllocationId','method'])if(d[k]!==undefined)st[k]=d[k];
       workspace.tendered=d.tendered||'';workspace.quantity=!!d.quantity;
-      workspace.deliveryDraft=d.deliveryDraft||null;
+      workspace.counterDepositDraft=d.counterDepositDraft||null;workspace.deliveryDraft=d.deliveryDraft||null;
       if(d.qr?.id){const q=await api('/pos/qr/'+encodeURIComponent(d.qr.id)+'/status');if(identity!==JSON.stringify(scope()))return;if(q.requiresReconciliation)throw Error('QR của nháp cần đối soát với Manager.');if(q.consumed){st.cart=[];st.customer=null;clearDraft();toast('Đơn đã được ghi nhận: '+q.order.orderNo);return;}if(Date.parse(d.qr.expiresAt)>Date.now()||q.paid){st.qr={...d.qr,paid:!!q.paid};if(st.qr.paid)st.method='transfer';}else toast('QR của nháp đã hết hạn. Kiểm tra giao dịch trước khi tạo mã mới.','err');}
       toast('Đã khôi phục nháp. Giá và tồn sẽ được máy chủ kiểm tra lại.');
     }catch(e){workspace.recoveryError='Nháp cần kiểm tra: '+e.message;toast(workspace.recoveryError,'err');}
@@ -249,7 +249,7 @@ export function initPos({ api, root, toast, user, confirmBox, go, onCloseShift, 
     pendingUser = user().id;
     st.qr = null;
     workspace.invoiceBook=null;workspace.bookScope='';workspace.invoiceSwitching=false;
-    workspace.deliveryDraft=null;nodes.deliveryEditor=null;
+    workspace.counterDepositDraft=null;nodes.counterEditor?.dispose();nodes.counterEditor=null;workspace.deliveryDraft=null;nodes.deliveryEditor=null;
     workspace.recent=[];workspace.mode='scan';workspace.tendered='';workspace.draftScope='';workspace.recoveryError='';
     st.register = null;
     st.policy = '';
@@ -302,6 +302,7 @@ export function initPos({ api, root, toast, user, confirmBox, go, onCloseShift, 
     })),
   });
   function invalidate() {
+    nodes.counterEditor?.refresh();
     nodes.deliveryEditor?.invalidate();
     const previousQr=st.qr;st.qr=null;
     saveDraft();
@@ -1098,6 +1099,7 @@ export function initPos({ api, root, toast, user, confirmBox, go, onCloseShift, 
     if(paymentModal?.dlg.open)return;
     if (!active() || !st.preview || !st.cart.length || st.pending || st.busy) return;
     if (!requireCustomer()) return;
+    if(desktopPos()&&workspace.mode==='grid'&&nodes.counterEditor?.hasDeposit()){nodes.counterEditor.checkout();return;}
     if(desktopPos()){nodes.reference?.openCheckout();nodes.modalPay?.focus();return;}
     const m = modal('Thanh toán'); m.dlg.classList.add('pos-payment-modal');
     paymentModal = m; m.dlg.addEventListener('close', () => { if (paymentModal === m) paymentModal = null; });
@@ -1183,11 +1185,13 @@ export function initPos({ api, root, toast, user, confirmBox, go, onCloseShift, 
     const footer=right.querySelector('.pos-payment-footer'),scroll=el('div','pos-checkout-scroll');for(const child of [...right.children])if(child!==footer)scroll.append(child);right.append(scroll,footer);
     const shortcuts=el('div','pos-keyboard-bar');shortcuts.append(el('span','','F2 Tìm · F3 Khách · F4 CK · F6 Tiền mặt · F7 Chuyển khoản · F8 COD · F9 Hoàn tất · F10 Bill tạm · F11 SL · F12 Đơn mới'));page.append(shortcuts);
     updateQrPanel();
+    nodes.counterEditor?.dispose();nodes.counterEditor=null;
     nodes.deliveryEditor=null;
     nodes.reference=mountPosReference({page,head,left,right,board:orderBoard,searchRow:row,nodes,user:user(),register:st.register,workspace,
       action:{cancel:()=>run(cancelCurrentOrder),orders:()=>web.click(),returns:openReturns,print:()=>run(printTemporary),web:()=>{orderBoard.hidden=false;st.orderStatus='web';run(loadOrderBoard);}},
-      onMode:id=>{if(st.busy||st.pending||nodes.deliveryEditor?.busy())return false;if(id==='delivery'&&st.qr){toast('Hoàn tất hoặc đối soát QR hiện tại trước khi chuyển sang giao hàng.','err');return false;}workspace.mode=id;st.catalogDisplayPage=0;renderProducts();if(id==='grid')run(()=>fillCatalogPage());return true;},
+      onMode:id=>{if(workspace.mode==='grid'&&nodes.counterEditor?.locked()){toast('Hoàn tất hoặc đối soát QR tiền cọc trước khi đổi chế độ.','err');return false;}if(st.busy||st.pending||nodes.deliveryEditor?.busy())return false;if((id==='delivery'||id==='grid')&&st.qr){toast('Hoàn tất hoặc đối soát QR hiện tại trước khi chuyển sang giao hàng.','err');return false;}workspace.mode=id;st.catalogDisplayPage=0;renderProducts();if(id==='grid')run(()=>fillCatalogPage());return true;},
       onDelivery:hosts=>{if(!nodes.deliveryEditor)nodes.deliveryEditor=codForm(hosts);},
+      onCounterDeposit:hosts=>{nodes.counterEditor=counterDepositForm(hosts);},
       onCheckout:openPayment,
     });
     nodes.reference.updateWebCount(st.orderBoardError?null:st.orderBoard?.counts?.web);
@@ -1505,6 +1509,7 @@ export function initPos({ api, root, toast, user, confirmBox, go, onCloseShift, 
     const invalid = workspace.recovery||workspace.invoiceSwitching||!!workspace.recoveryError||!active() || !st.preview || !st.cart.length || !!st.pending || st.busy;
     nodes.pay.disabled = invalid;
     nodes.reference?.update({quantity:st.cart.reduce((n,x)=>n+Number(x.qty||0),0),total:st.preview?money(st.preview.total):st.cart.length?'Đang tính…':'0 đ',valid:!invalid});
+    nodes.counterEditor?.refresh();
     if(st.preview)nodes.deliveryEditor?.refresh();
     if (nodes.temp) nodes.temp.disabled = invalid;
     if (nodes.qr) nodes.qr.disabled = invalid || (st.preview?.payable ?? st.preview?.total ?? 0)<=0 || !!st.qr?.paid;
@@ -2329,6 +2334,7 @@ export function initPos({ api, root, toast, user, confirmBox, go, onCloseShift, 
     return !!ownerId&&!!d&&st.qr===d&&user()?.id===ownerId&&!d.paid&&Date.now()<Date.parse(d.expiresAt)&&active()&&!!st.cart.length&&!!st.preview&&d.amount===(st.preview.payable??st.preview.total)&&!st.pending&&!st.busy&&!workspace.recovery&&!workspace.recoveryError&&!workspace.invoiceSwitching;
   }
   async function qr() {
+    if(desktopPos()&&workspace.mode==='grid'&&nodes.counterEditor?.hasDeposit())return toast('Dùng nút tạo mã trong khối tiền cọc để thu đúng khoản cọc.','err');
     if (!requireCustomer() || qrBusy || st.busy) return;
     qrBusy = true;
     const reuse=!!st.qr&&(st.qr.paid||Date.parse(st.qr.expiresAt)>Date.now());
@@ -2436,6 +2442,48 @@ export function initPos({ api, root, toast, user, confirmBox, go, onCloseShift, 
     }, 2000);workspace.statusTimer=timer;
   }
   /** Ship COD: nhập người nhận + địa chỉ chuẩn GHN → kiểm tra lại → tạo đơn. Form giữ nguyên tới khi máy chủ trả lời. */
+  function counterDepositForm(hosts) {
+    const recovered=workspace.counterDepositDraft;
+    const input=el('input'),method=select([['cash','Tiền mặt'],['transfer','Chuyển khoản']],recovered?.method||'transfer');
+    input.type='number';input.min='0';input.step='1';input.inputMode='numeric';input.value=recovered?.deposit||'0';input.setAttribute('aria-label','Đã cọc tại quầy (VNĐ)');
+    method.setAttribute('aria-label','Hình thức cọc tại quầy');
+    const methodBox=el('label','pos-field pos-deposit-method');methodBox.append(method);
+    const confirmed=el('input'),confirmation=el('label','pos-note pos-cod-confirm'),error=el('p','error');confirmed.type='checkbox';
+    confirmation.append(confirmed,document.createTextNode(' Tôi xác nhận cửa hàng đã thực nhận tiền cọc'));
+    const hint=el('p','pos-note','Có cọc: lưu đơn giữ hàng, thu phần còn lại khi nhận hàng trong “Đơn cọc đang xử lý”. Không cọc: thanh toán thường.');
+    let qr=null;
+    const total=()=>st.preview?.total||0;
+    const valid=()=>input.value!==''&&Number.isSafeInteger(Number(input.value))&&Number(input.value)>=0&&Number(input.value)<=total();
+    const refresh=()=>{qr?.refresh();input.max=String(total());hosts.onDeposit({remaining:valid()?money(total()-Number(input.value)):'—'});confirmation.hidden=Number(input.value)===0;error.textContent=valid()?'':'Nhập tiền cọc từ 0 đến tổng đơn, không có số lẻ.';};
+    const changed=()=>{refresh();saveDraft();};
+    qr=depositQrControls({el,button,modal,api,money,input,method,confirmed,total,payload,owner:()=>user()?.id,restore:recovered?.depositQr,changed});
+    input.addEventListener('input',()=>{confirmed.checked=false;changed();});method.addEventListener('change',()=>{confirmed.checked=false;changed();});confirmed.addEventListener('change',changed);
+    hosts.depositHost.replaceChildren(methodBox,input,qr.box,confirmation,hint,error);
+    refresh();
+    return {
+      draft:()=>({deposit:input.value,method:method.value,depositQr:qr.snapshot()}),
+      dispose:()=>qr.dispose(),refresh,
+      locked:()=>!!qr.snapshot(),
+      hasDeposit:()=>!valid()||Number(input.value)!==0||!!qr.snapshot(),
+      checkout(){
+        if(!valid()||Number(input.value)<=0)return toast('Nhập tiền cọc hợp lệ. Nếu đã tạo QR, giữ đúng số cọc để hoàn tất.','err');
+        if(!confirmed.checked)return toast('Chỉ lưu cọc khi cửa hàng đã thực nhận tiền.','err');
+        const known=qr.snapshot();
+        if(known&&(!qr.requestId()||method.value!=='transfer'))return toast('Khôi phục đúng giỏ và khoản QR trước khi lưu cọc.','err');
+        if(st.qr)return toast('Hoàn tất QR thanh toán đang có trước khi lưu cọc.','err');
+        const identity=JSON.stringify({cart:payload(),amount:input.value,method:method.value});
+        const m=formModal('Kiểm tra tiền cọc tại quầy'),save=el('button','btn primary','Xác nhận lưu đơn cọc');save.type='submit';
+        m.form.append(el('p','',`Tổng đơn: ${money(total())} · Đã nhận: ${money(Number(input.value))} · Còn lại: ${money(total()-Number(input.value))}`),el('p','pos-note','Đơn giữ hàng để nhận sau. Mở “Đơn cọc đang xử lý” để thu nốt và giao hàng.'),save);
+        m.form.addEventListener('submit',async event=>{
+          event.preventDefault();if(st.busy||st.pending||!active()||!st.preview||!requireCustomer())return;
+          if(!valid()||!confirmed.checked||identity!==JSON.stringify({cart:payload(),amount:input.value,method:method.value})){m.close();return toast('Giỏ hoặc tiền cọc đã đổi. Kiểm tra lại trước khi lưu.','err');}
+          save.disabled=true;
+          const result=await submit({...payload(),key:key(),counterDeposit:true,initialAmount:Number(input.value),method:method.value,confirmed:true,...(qr.requestId()?{paymentRequestId:qr.requestId()}: {})},()=>m.close());
+          if(result==='unknown')m.close();else save.disabled=false;
+        });m.show();
+      },
+    };
+  }
   function codForm(embedded=null) {
     let total = st.preview?.total || 0;
     const m = embedded ? inlineCodSurface(document,embedded.formHost,embedded.carrierBody,embedded.carrierFooter,embedded.depositHost) : formModal('Giao Hàng Nhanh · nhập địa chỉ');
@@ -2644,6 +2692,7 @@ export function initPos({ api, root, toast, user, confirmBox, go, onCloseShift, 
     };
   }
   async function pay(cod = false, qrId) {
+    if(desktopPos()&&workspace.mode==='grid'&&nodes.counterEditor?.hasDeposit()){if(requireCustomer())nodes.counterEditor.checkout();return;}
     if (!requireCustomer()) return;
     if (st.busy || st.pending||workspace.recovery||workspace.recoveryError) return;
     if (!active() || !st.preview || !st.cart.length) return toast('Mở ca và chọn hàng trước.', 'err');
@@ -2699,6 +2748,7 @@ export function initPos({ api, root, toast, user, confirmBox, go, onCloseShift, 
       const actions = el('div', 'pos-saved-actions');
       actions.dataset.mobileActions = 'off';
       actions.append(button('In lại bill', 'btn secondary', () => printPos(d)));
+      if (d.saleFlow === 'deposit') actions.append(button('Thu nốt / giao hàng', 'btn secondary', () => { saved.close(); run(flowOrders); }));
       if (body.fulfillmentMode === 'cod') actions.append(ghnPortalLink(d.ghnOrderCode || ''));
       // Vận đơn GHN tự tạo: hiện mã + phí, hoặc lỗi + nút tạo lại (đơn COD đã lưu dù GHN lỗi).
       const ghnInfo = el('div', 'pos-saved-ghn');

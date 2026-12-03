@@ -23,7 +23,7 @@ export function referenceIcon(doc, name) {
   icon.innerHTML = '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round">' + (paths[name] || paths.plus) + '</svg>';
   return icon;
 }
-export function mountPosReference({page, head, left, right, board, searchRow, nodes, user, register, workspace, action, onMode, onDelivery, onCheckout}) {
+export function mountPosReference({page, head, left, right, board, searchRow, nodes, user, register, workspace, action, onMode, onDelivery, onCounterDeposit, onCheckout}) {
   const doc = page.ownerDocument;
   // index.html preloads this. Standalone POS hosts use the same versioned asset;
   // the release stamper tracks this URL so immutable CSS cannot remain stale.
@@ -86,6 +86,11 @@ export function mountPosReference({page, head, left, right, board, searchRow, no
   const depositSummary=el('div','pos-ref-deposit-summary');
   const deposited=el('strong','pos-ref-deposited','—'),balance=el('strong','pos-ref-balance','—');
   for(const [label,value] of [['Đã cọc',deposited],['Còn lại',balance]]){const row=el('div','pos-total-row');row.append(el('span','',label),value);depositSummary.append(row);}
+  const counterParking=el('div');counterParking.hidden=true;left.append(counterParking);
+  const counterSummary=el('div','pos-ref-deposit-summary');
+  const counterHost=el('strong','pos-ref-deposited'),counterBalance=el('strong','pos-ref-balance','—');
+  for(const [label,value] of [['Đã cọc',counterHost],['Còn lại',counterBalance]]){const row=el('div','pos-total-row');row.append(el('span','',label),value);counterSummary.append(row);}
+  onCounterDeposit({depositHost:counterHost,onDeposit:({remaining})=>counterBalance.textContent=remaining});
   const onDeposit=({paid,remaining})=>{if(!deposited.querySelector('input'))deposited.textContent=paid;balance.textContent=remaining;};
   const onCarrier=label=>{carrierTitle.replaceChildren(referenceIcon(doc,'truck'),el('span','','Cổng '+label));carrierNote.textContent=label==='GHN'?'Chọn địa chỉ chuẩn GHN, kiểm tra người nhận và tiền COD trước khi xác nhận tạo vận đơn.':'Lưu đơn giao thủ công. Liên hệ đơn vị giao và nhập mã vận đơn nếu có; CRM không tự gửi đơn sang hãng.';};
   const restoreTotals=()=>{const scroll=right.querySelector('.pos-checkout-scroll');scroll.insertBefore(nodes.totals,nodes.methods);scroll.insertBefore(due,nodes.methods);};
@@ -94,7 +99,8 @@ export function mountPosReference({page, head, left, right, board, searchRow, no
     workspace.mode = id; page.classList.remove('pos-mode-scan','pos-mode-grid','pos-mode-delivery','pos-reference-checkout'); page.classList.add('pos-mode-'+id);
     for (const b of modeButtons) b.setAttribute('aria-pressed',String(b.dataset.posMode===id));
     if (id==='grid') { right.querySelector('.pos-checkout-scroll').append(products); normalFooter.prepend(catalogPages); } else { products.append(catalogPages); left.append(products); }
-    if(id==='delivery')cartSummary.append(nodes.totals,due,depositSummary);else restoreTotals();
+    depositSummary.remove();counterParking.append(counterSummary);
+    if(id==='delivery'||id==='grid')cartSummary.append(nodes.totals,due,id==='delivery'?depositSummary:counterSummary);else restoreTotals();
     if (id==='delivery') onDelivery({formHost, carrierBody, carrierFooter,onDeposit,onCarrier,depositHost:deposited});
     nodes.grid.hidden = id !== 'grid' && !nodes.search.value.trim();
   }
