@@ -60,7 +60,7 @@ test('chi tiết nhân viên: KPI tháng, khách / báo giá / đơn / HĐKT / g
 
   // Nhân viên xem hồ sơ của chính mình.
   const d = (await call(`/members/emp/overview?month=${month}`, emp)).data;
-  assert.deepEqual(d.access, { isSelf: true, canManage: false, canViewPayroll: true, salaryOpensOn: null });
+  assert.deepEqual(d.access, { isSelf: true, canManage: false, canViewPayroll: true, salaryOpensOn: null, salaryPendingApproval: true });
   assert.equal(d.member.name, 'Tên emp');
   assert.equal(d.kpi.revenue, 2_160_000); assert.equal(d.kpi.orders, 1); assert.equal(d.kpi.targetPercent, 50);
   assert.equal(d.kpi.quotes, 2); assert.equal(d.kpi.quotesWon, 1); assert.equal(d.kpi.conversion, 50);
@@ -70,15 +70,17 @@ test('chi tiết nhân viên: KPI tháng, khách / báo giá / đơn / HĐKT / g
   assert.equal(d.quotes.length, 2); assert.equal(d.quotes.find((x: any) => x.id === q.data.id).orderId, o.data.id);
   assert.equal(d.orders.length, 1); assert.equal(d.payments[0].amount, 1_000_000); assert.equal(d.debts[0].balance, 1_160_000);
   assert.equal(d.trend.length, 6); assert.equal(d.trend.at(-1).month, month); assert.equal(d.trend.at(-1).revenue, 2_160_000);
-  const p = d.payroll.payslip;
+  assert.equal(d.payroll,null,'unconfirmed salary is private');
+  const managerPayroll = (await call(`/members/emp/overview?month=${month}`, mgr)).data.payroll;
+  const p = managerPayroll.payslip;
   assert.equal(p.status, 'estimate');
   const line = (k: string) => [...p.income, ...p.deductions].find((l: any) => l.key === k).amount;
   assert.equal(p.group, 'sale'); assert.equal(p.workDays, 2.5, 'ngày công theo chấm công');
   assert.equal(line('salaryByDays'), 1_000_000); assert.equal(line('capacity'), 200_000); assert.equal(line('kpiBonus'), 20_000, '1% × doanh số chưa VAT 2.000.000, đã xác nhận không hoa hồng');
   assert.equal(line('otherBonus'), 500_000); assert.equal(line('meal'), 0, 'không hưởng cơm-xăng');
   assert.equal(p.gross, 1_720_000); assert.equal(line('socialInsurance'), 500_000); assert.equal(line('advance'), 1_000_000); assert.equal(p.net, 220_000);
-  assert.equal(d.payroll.profile.bankCode, 'vcb'); assert.equal(d.payroll.profile.bankAccount, '0123456'); assert.equal(d.payroll.profile.positionLabel, 'SALE');
-  assert.equal(d.payroll.attendance.length, 3); assert.equal(d.payroll.adjustments.length, 2);
+  assert.equal(managerPayroll.profile.bankCode, 'vcb'); assert.equal(managerPayroll.profile.bankAccount, '0123456'); assert.equal(managerPayroll.profile.positionLabel, 'SALE');
+  assert.equal(managerPayroll.attendance.length, 3); assert.equal(managerPayroll.adjustments.length, 2);
 
   const confirm=async()=>{const fresh=(await call(`/members/emp/overview?month=${month}`,mgr)).data.payroll;return call(`/hr/members/emp/payslips/${month}`,mgr,'POST',{confirmationHash:fresh.confirmationHash});};
   // Chốt lương: tháng bị khoá; mở lại được khi chưa trả; đã trả thì không mở lại.

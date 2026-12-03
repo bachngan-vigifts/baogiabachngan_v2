@@ -43,9 +43,9 @@ test('danh sách ngân hàng giữ mã cũ không có trong danh sách',()=>{
  assert.match(banks.bankOptions('icb',String),/<option value="icb" selected>VietinBank<\/option>/);
  assert.equal(banks.bankName('tcb'),'Techcombank');
 });
-test('trước ngày 10: thẻ báo ngày mở lương, vẫn hiện tài khoản và nút đổi, không có QR',async()=>{
- const h=await render({isSelf:true,canManage:false,canViewPayroll:true,salaryOpensOn:'2026-10-10'},null,{},true);
- assert.match(h,/Lương tháng này hiện từ ngày 10\/10\/2026/);assert.match(h,/0123456789/);assert.match(h,/data-act="bank"/);assert.doesNotMatch(h,/vietqr|Thực nhận/);
+test('chưa chốt: thẻ báo chờ quản lý, vẫn hiện tài khoản và nút đổi, không có QR',async()=>{
+ const h=await render({isSelf:true,canManage:false,canViewPayroll:true,salaryPendingApproval:true},null,{},true);
+ assert.match(h,/Phiếu lương tháng này chưa được chốt/);assert.match(h,/0123456789/);assert.match(h,/data-act="bank"/);assert.doesNotMatch(h,/vietqr|Thực nhận/);
 });
 test('lối vào rõ: nút "Tài khoản nhận lương" đầu trang cho chính mình; mở từ menu (tab=bank) khi chưa có hồ sơ lương thì báo rõ',async()=>{
  const h=await render({isSelf:true,canManage:false,canViewPayroll:true},transfer);

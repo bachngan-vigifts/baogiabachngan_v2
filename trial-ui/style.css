@@ -3162,3 +3162,9 @@ body:has(.reminder-launcher:not([hidden])) .main::after{content:'';display:block
 /* CHT approval: keep checkboxes beside their explanation on narrow screens. */
 .pr-manager-review label.pr-manager-check{display:flex;align-items:flex-start;gap:8px;margin:12px 0}
 .pr-manager-review label.pr-manager-check input{width:auto;flex:none;margin-top:3px}
+
+/* Published salary rows stay distinct, including sticky cells and disabled inputs. */
+.pr-quick-table tr.pr-payroll-locked>td{background:#e7f3ee!important;color:#244d3c}
+.pr-quick-table tr.pr-payroll-locked>td:first-child{box-shadow:inset 4px 0 #27835d}
+.pr-quick-table tr.pr-payroll-locked input:disabled{background:#deebe5!important;color:#365449;opacity:1;border-color:transparent;cursor:not-allowed}
+.pr-quick-table tr.pr-payroll-locked .pr-quick-name small{color:#216446;font-weight:600}

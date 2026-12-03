@@ -64,7 +64,7 @@ test('settled payroll and dashboard keep saved scores when reports change; legac
 });
 test('an employee can see own report scores before salary opens without receiving salary or peer scores',async t=>{
  const f=await setup(t,'2026-11-06T09:00:00+07:00');await f.salary();
- const self=ok(await f.overview(f.emp));assert.equal(self.payroll,null);assert.equal(self.access.salaryOpensOn,'2026-11-10');assert.equal(self.reportScores.basis.points,1);assert.equal(self.reportScores.source,'live');
+ const self=ok(await f.overview(f.emp));assert.equal(self.payroll,null);assert.equal(self.access.salaryPendingApproval,true);assert.equal(self.reportScores.basis.points,1);assert.equal(self.reportScores.source,'live');
  assert.doesNotMatch(JSON.stringify(self.reportScores),/income|deductions|baseSalary|bank|gross|"net"/);
  const other=await f.overview(f.admin);assert.ok(other.status===403||other.data.reportScores===null);
 });
@@ -76,8 +76,10 @@ test('monthly score is included once across dashboard and payroll, drives the /5
  const score=ok(await f.scores(f.mgr,'&owner=emp')).members[0];
  assert.equal(score.basis.required,5);assert.equal(score.basis.points,4.5);assert.equal(score.basis.monthly.score,1);
  const own=ok(await f.overview(f.emp));assert.deepEqual(own.reportScores.basis,score.basis);
- assert.equal(own.payroll.payslip.income.find((l:any)=>l.key==='responsibility').amount,900000);
- assert.match(own.payroll.payslip.income.find((l:any)=>l.key==='responsibility').note,/4,5\/5/);
+ assert.equal(own.payroll,null);
+ const managerPayroll=ok(await f.overview()).payroll;
+ assert.equal(managerPayroll.payslip.income.find((l:any)=>l.key==='responsibility').amount,900000);
+ assert.match(managerPayroll.payslip.income.find((l:any)=>l.key==='responsibility').note,/4,5\/5/);
  assert.doesNotMatch(JSON.stringify(score),/Private report|reviewNote|evaluation|bonus|salary|bank/);
  await f.db.update(staffWeeklyReports).set({review:'rejected'}).where(eq(staffWeeklyReports.id,'monthly-score'));
  const changed=ok(await f.scores(f.mgr,'&owner=emp')).members[0];assert.equal(changed.basis.points,3.5);assert.equal(changed.basis.monthly.score,0);

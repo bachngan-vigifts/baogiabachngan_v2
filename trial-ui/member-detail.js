@@ -98,7 +98,7 @@ export function initMemberDetail(deps) {
 
   // ----- Lương & thưởng: phiếu lương (tạm tính / đã chốt), các khoản thưởng – trừ, mức lương áp dụng + lịch sử.
   function payrollHtml(d) {
-    if(!d.payroll)return `<div class="card">${d.reportScores?createReportScoreCard(d.reportScores).outerHTML:''}<p class="muted">Lương tháng này hiện từ ngày ${esc(fmtDay(d.access.salaryOpensOn))}.</p></div>`;
+    if(!d.payroll)return `<div class="card">${d.reportScores?createReportScoreCard(d.reportScores).outerHTML:''}<p class="muted">Phiếu lương tháng này chưa được chốt. Anh/chị sẽ xem được sau khi quản lý chốt lương.</p></div>`;
     const p = d.payroll, s = p.payslip, pr = p.profile, inp = p.input, edit = can() && !locked(), hasProfile = !!pr.effectiveMonth;
     const row = (l, cls = '') => `<tr class="${cls}"><td>${esc(l.label)}${l.note ? `<small>${esc(l.note)}</small>` : ''}</td><td class="right num">${cls === 'minus' ? '−' : ''}${money(l.amount)}</td></tr>`;
     const shown = list => list.filter(l => l.amount || l.key === 'salaryByDays' || s.group==='sale'&&pr.kpiEligible===false&&['contractBonus','contractBonusAdjustment'].includes(l.key));
@@ -263,8 +263,8 @@ export function initMemberDetail(deps) {
             <dt>Khấu trừ</dt><dd class="num">−${money(s.deductionTotal)}</dd></dl>
           ${d.reportScores?`<p class="small"><b>Điểm báo cáo tháng: ${esc(reportScoreText(d.reportScores))}</b></p>`:''}<button type="button" class="btn ghost small" data-tab="payroll">Xem phiếu lương ›</button></div>` : ''}
         ${!d.payroll&&d.reportScores&&tab.key!=='payroll'?`<div class="card">${createReportScoreCard(d.reportScores).outerHTML}</div>`:''}
-        ${d.access.salaryOpensOn ? `<div class="card md-salary-card"><h2 class="card-title">Lương ${esc(monthLabel(d.month).toLowerCase())}</h2>
-          <p class="muted">Lương tháng này hiện từ ngày ${esc(fmtDay(d.access.salaryOpensOn))}.</p></div>` : ''}
+        ${d.access.salaryPendingApproval ? `<div class="card md-salary-card"><h2 class="card-title">Lương ${esc(monthLabel(d.month).toLowerCase())}</h2>
+          <p class="muted">Phiếu lương tháng này chưa được chốt. Anh/chị sẽ xem được sau khi quản lý chốt lương.</p></div>` : ''}
         ${d.payroll || d.salaryAccount ? bankCardHtml(d) : ''}
       </div>
       <div class="card cd-tabs-card">
