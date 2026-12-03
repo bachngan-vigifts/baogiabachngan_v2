@@ -30,5 +30,13 @@ test('SyncTime: inbox → mapped review → approved attendance → payroll, wit
  await db.insert(hrPayslips).values({memberId:'emp',month:'2026-12',status:'confirmed',payrollGroup:'sale',workDays:1,gross:0,net:0,deductionTotal:0,data:'{}',confirmedBy:'mgr',confirmedAt:'2026-12-01T00:00:00Z'});day=await review();assert.equal((await call('/hr/synctime-attendance/approve',mgr,'POST',body())).status,409);assert.equal((await db.select().from(hrAttendance)).length,0);
  const secret=(await call('/hr/synctime/key',mgr,'POST',{})).data.header;
  const response=await router.handle(new Request(origin+'/api/staff/integrations/synctime/webhook',{method:'POST',headers:{'content-type':'application/json',authorization:secret.slice('Authorization: '.length)},body:packet('2026-12-01',{id:2,check_time:'2026-12-01 17:00:00',check_time_iso:'2026-12-01T17:00:00+07:00'})}),{db});assert.equal(response.status,200);assert.equal((await db.select().from(admsLogs)).length,2);assert.equal((await db.select().from(hrAttendance)).length,0);
+ // Gửi lại cùng mã log 2 nhưng đã sửa giờ: vẫn ACK 200, gói gốc được lưu, log cũ giữ nguyên, đếm 1 xung đột.
+ const edited=packet('2026-12-01',{id:2,check_time:'2026-12-01 17:30:00',check_time_iso:'2026-12-01T17:30:00+07:00'});
+ const again=await router.handle(new Request(origin+'/api/staff/integrations/synctime/webhook',{method:'POST',headers:{'content-type':'application/json',authorization:secret.slice('Authorization: '.length)},body:edited}),{db});
+ assert.equal(again.status,200);const ack=await again.json() as any;assert.equal(ack.received,true);assert.equal(ack.normalized.conflicts,1);
+ assert.ok((await db.select().from(synctimeReceipts)).some(r=>r.payload===edited),'gói gốc nằm trong hộp nhận');
+ assert.deepEqual((await db.select().from(admsLogs).where(eq(admsLogs.logId,'2'))).map(l=>l.checkTime),['2026-12-01 17:00:00']);
+ // Nhập lại từ hộp nhận không bị kẹt bởi gói xung đột.
+ const reimport=await call('/hr/synctime-attendance/import',mgr,'POST',{});assert.equal(reimport.status,200,JSON.stringify(reimport.data));assert.equal(reimport.data.conflicts,1);assert.equal(reimport.data.inserted,0);
  }finally{}
 });

@@ -15,7 +15,8 @@ import {admsDate} from '../domain/adms.ts';
 export async function ingestSynctime(db:AnyDb,payload:string){
  const result=parseSynctime(payload);let inserted=0,conflicts=0;
  for(const log of result.logs){const [old]=await db.select().from(admsLogs).where(and(eq(admsLogs.companyId,log.companyId),eq(admsLogs.logId,log.logId)));
-  if(old){if(Object.keys(log).some(k=>old[k as keyof typeof log]!==log[k as keyof typeof log]))throw new AppError(409,'Mã log SyncTime trùng nhưng nội dung khác. Cần đối chiếu nguồn.');continue;}
+  if(old){if(Object.keys(log).some(k=>old[k as keyof typeof log]!==log[k as keyof typeof log]))conflicts++; // trùng mã khác nội dung: giữ log cũ, đếm để đối chiếu, không chặn cả gói
+  continue;}
   const rows=await db.insert(admsLogs).values({...log,importedAt:new Date().toISOString()}).onConflictDoNothing().returning({id:admsLogs.logId});inserted+=rows.length;
  }
  return {inserted,conflicts,rejected:result.rejected,beforeStart:result.beforeStart};

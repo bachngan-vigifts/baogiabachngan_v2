@@ -45,7 +45,7 @@ Không bấm Lưu cấu hình phía SyncTime trước khi API mới đã triển
 
 Bảng lương → chọn tháng từ 12/2026 → Chấm công từ máy → Duyệt công SyncTime.
 
-1. **Đọc gói đã nhận**: xử lý lại hộp nhận còn trong thời hạn 30 ngày. Bỏ qua lượt trước 01/12/2026; chạy lại không nhân đôi. Các webhook mới được chuẩn hóa ngay khi nhận, cùng giao dịch lưu gói. Không cần migration mới.
+1. **Đọc gói đã nhận**: xử lý lại hộp nhận còn trong thời hạn 30 ngày. Bỏ qua lượt trước 01/12/2026; chạy lại không nhân đôi. Webhook lưu gói gốc trước rồi mới chuẩn hóa (giao dịch riêng): chuẩn hóa lỗi vẫn ACK, gói vẫn ở hộp nhận để đọc lại. Lượt trùng mã nhưng khác nội dung (ví dụ máy sửa giờ) được giữ bản cũ và đếm là xung đột để đối chiếu, không chặn cả gói. Không cần migration mới.
 2. **Ghép nhân viên**: Manager chọn mã công ty/máy với nhân viên CRM đang hoạt động; không tự đoán theo tên, không tự đổi mã đã ghép sang người khác.
 3. Xem ngày và các lượt quẹt. Chỉ cộng phút khi có chuỗi vào(0)/ra(1) đầy đủ, cùng máy. Trạng thái 255, tăng ca, thiếu lượt không được suy thành thời gian làm hoặc đủ công. Chưa có quy tắc đủ/nửa công được xác nhận nên Manager phải đối chiếu ca.
 4. Chọn 1 / 0,5 / 0 công, nhập căn cứ và **Duyệt ngày công**. Chỉ ngày đã kết thúc. API đọc lại bằng phiên bản dữ liệu; chặn khi đổi lượt/mapping/công/phiếu lương. Dùng khóa chung với chốt lương. Không ghi đè công đã có, không thay tổng công nhập tay, không sửa phiếu đã chốt. Bấm lại không ghi trùng.

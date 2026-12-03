@@ -27,13 +27,15 @@ export async function readWebhook(req: Request): Promise<string> {
 export function registerSynctimeRoutes(router: Router<StaffEnv>, normalize?:(db:import('../../../core/db/client.ts').AnyDb,payload:string)=>Promise<unknown>) {
   router.post(SYNCTIME_PATH, async c => {
     const payload = await readWebhook(c.req), id = sha256Hex(payload), receivedAt = new Date().toISOString();
-    let normalized:unknown;
     const duplicate = await c.env.db.transaction(async tx => {
-      if(normalize) normalized=await normalize(tx,payload);
       await tx.delete(synctimeReceipts).where(lt(synctimeReceipts.receivedAt, new Date(Date.now() - 30 * 864e5).toISOString()));
       const inserted = await tx.insert(synctimeReceipts).values({ id, payload, receivedAt }).onConflictDoNothing().returning({ id: synctimeReceipts.id });
       return !inserted.length;
     });
+    // Gói gốc đã lưu bền vững ở giao dịch trên. Chuẩn hoá chạy giao dịch riêng: lỗi ở đây không được làm mất gói
+    // hay đổi ACK (SyncTime gửi lại vô hạn); gói vẫn nằm trong hộp nhận để Manager nhập lại sau.
+    let normalized:unknown;
+    if(normalize){try{normalized=await c.env.db.transaction(tx=>normalize(tx,payload));}catch(e){normalized={error:e instanceof AppError?e.message:'Chưa chuẩn hoá được; gói đã lưu trong hộp nhận.'};}}
     // ACK chỉ sau khi lưu bền vững. Chưa suy đoán trường dữ liệu và chưa cập nhật chấm công.
     return json({ status: 'success', received: true, duplicate, id, processing: normalize?'attendance_review_required':'pending_schema_review', ...(normalized?{normalized}:{}) });
   }, 'synctime-sync');
