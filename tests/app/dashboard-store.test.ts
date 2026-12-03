@@ -96,3 +96,20 @@ test('dashboard and payroll share the weighted store fund, including single-memb
  assert.equal(after.totalWeight,2.5);assert.equal(after.members.find((m:any)=>m.id==='seller-a').bonusAmount,0);
  assert.equal(after.members.find((m:any)=>m.id==='seller-b').bonusAmount,0);
 });
+
+test('CHT report responsibility replaces the configured amount once and settled salary stays frozen',async()=>{
+ const f=await seed();
+ const board=async()=>{const r=await f.call('/hr/payroll/'+month,f.mgr);assert.equal(r.status,200,JSON.stringify(r.data));return r.data.rows.find((r:any)=>r.member.id==='emp');};
+ const before=await board();
+ await f.db.insert(storeManagers).values({registerId:'ml-register',memberId:'emp',assignedBy:'mgr',assignedAt:now});
+ const report=await f.call('/store/reports?registerId=ml-register&month='+month,f.mgr);assert.equal(report.status,200);
+ const row=await board(),line=(r:any)=>r.payslip.income.find((l:any)=>l.key==='responsibility');
+ assert.equal(line(row).amount,report.data.responsibility.total);
+ assert.equal(row.payslip.gross-before.payslip.gross,line(row).amount-line(before).amount);
+ assert.equal((await board()).payslip.gross,row.payslip.gross,'repeated reads never add again');
+ const own=(await f.call('/members/emp/overview?month='+month,f.mgr)).data.payroll;
+ assert.equal(line({payslip:own.payslip}).amount,line(row).amount);
+ const confirmed=await f.call('/hr/members/emp/payslips/'+month,f.mgr,'POST',{confirmationHash:own.confirmationHash});assert.equal(confirmed.status,201,JSON.stringify(confirmed.data));
+ await f.db.delete(storeManagers).where(eq(storeManagers.memberId,'emp'));
+ assert.equal((await board()).payslip.gross,row.payslip.gross,'snapshot survives assignment/source changes');
+});

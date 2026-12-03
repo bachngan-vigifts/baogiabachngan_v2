@@ -163,6 +163,7 @@ export interface PayslipCalc {
   income: PayLine[]; deductions: PayLine[]; gross: number; deductionTotal: number; net: number;
   warehouseBonusBasis?:import('../../../core/contracts/warehouse-bonus.ts').WarehouseBonus;
   employment?: {company:'BN'|'VG'|null;department:string|null;leader:boolean};
+  storeManagerBasis?:import('../../../core/contracts/store-manager-payroll.ts').StoreManagerPayroll;
   weeklyReportBasis?:import('../../../core/contracts/weekly-report.ts').WeeklyReportPoints;
   /** Read-only report score snapshot, including employees whose wage policy does not use report points. */
   reportScoreBasis?:import('../../../core/contracts/weekly-report.ts').WeeklyReportPoints;

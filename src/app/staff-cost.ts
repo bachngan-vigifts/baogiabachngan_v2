@@ -1,3 +1,4 @@
+import {storeManagerPayrollOf} from './store-manager-payroll.ts';
 import {warehouseBonusOf} from './warehouse-payroll.ts';
 import type { StaffCostOf } from '../core/contracts/staff-cost.ts';
 import { buildPayroll, payslipView } from '../modules/hr/api/payroll-data.ts';
@@ -11,7 +12,7 @@ const BONUS_KEYS = new Set(['warehouseBonus','kpiBonus', 'outputBonus', 'quarter
 
 /** Chi phí nhân sự tháng từ đúng một chỗ tính bảng lương (buildPayroll / payslipView) – khớp số trên phiếu lương. */
 export const staffCostOf: StaffCostOf = async (db, month) => {
-  const board = await buildPayroll(db, month, memberRevenues, undefined, crmFactsOf, false, teamPayrollRevenues, weeklyPointsFor,warehouseBonusOf);
+  const board = await buildPayroll(db, month, memberRevenues, undefined, crmFactsOf, false, teamPayrollRevenues, weeklyPointsFor,warehouseBonusOf,storeManagerPayrollOf);
   return board.rows.map(row => {
     const v = payslipView(row), income = v.income ?? [];
     const gross = Math.round(income.reduce((n, l) => n + (Number(l.amount) || 0), 0));
