@@ -44,3 +44,15 @@ test('an existing business lease defers without exhausting retries and does not 
  await db.update(jobs).set({availableAt:'1970-01-01T00:00:00.000Z'}).where(eq(jobs.key,'ghn'));
  let kind='';await tickSyncJob(db,async k=>{kind=k;return{state:{},result:{},done:true};},new Date(now.getTime()+181000));assert.equal(kind,'ghn');
 });
+
+test('a worker killed mid-step (timeout) blocks re-entry until its lease expires, then exactly one tick resumes it',async()=>{
+ const {db}=await createTestDb();await enqueueSyncJob(db,'ghn',{after:'005'});const t0=Date.now()+1000,until=new Date(t0+120_000).toISOString();
+ await tickSyncJob(db,async()=>({state:{after:'005'},result:{},done:false}),new Date(t0-500));
+ // State a killed isolate leaves behind: dispatcher and job both leased by the dead token.
+ await db.update(jobs).set({token:'dead',leaseUntil:until}).where(eq(jobs.key,'__dispatcher'));
+ await db.update(jobs).set({status:'running',token:'dead',leaseUntil:until,attempts:1}).where(eq(jobs.key,'ghn'));
+ assert.deepEqual(await tickSyncJob(db,async()=>{throw Error('must not overlap');},new Date(t0+60_000)),{worked:false},'no second worker while the lease is live');
+ let runs=0;const resume=()=>tickSyncJob(db,async(_k,s)=>{runs++;assert.equal(s.after,'005');return{state:{after:'006'},result:{},done:true};},new Date(t0+121_000));
+ const [a,b]=await Promise.all([resume(),resume()]);assert.equal(runs,1,'two concurrent ticks after expiry still run the step once');assert.equal([a,b].filter(r=>r.worked).length,1);
+ const [row]=await db.select().from(jobs).where(eq(jobs.key,'ghn'));assert.equal(row!.status,'completed');assert.equal(row!.token,null);
+});
