@@ -21,7 +21,7 @@ import { hrAdjustments, hrAttendance, hrPayrollInputs, hrPayrollMonths, hrPayrol
 import { PARAM_FIELDS, validateParams } from '../domain/params.ts';
 import {
   ADJUSTMENT_KINDS, ATTENDANCE_STATUSES, DATE_RE, GROUP_DEDUCTION, GROUP_INCOME, GROUP_LABEL, HR_LIMITS, LINE_LABEL, PAYROLL_GROUPS,
-  RESPONSIBILITY_MODES,salaryKpiEligible, isMonth, monthRange, payrollPeriod,daysInMonth, vietQrUrl, normalizeBank,
+  RESPONSIBILITY_MODES,isProbation,salaryKpiEligible, isMonth, monthRange, payrollPeriod,daysInMonth, vietQrUrl, normalizeBank,
 } from '../domain/payroll.ts';
 import { buildPayroll, paramsFor, payslipView, slipBank, type PayrollRow, type RevenueOf } from './payroll-data.ts';
 
@@ -232,6 +232,24 @@ export function registerHrRoutes(router: Router<StaffEnv>, deps: { revenueOf: Re
     if (changed && deps.onSelfBankChange) await deps.onSelfBankChange(c.env, { id: me.id, name: me.name }).catch(() => undefined);
     return json({ ok: true, changed });
   }, 'business');
+
+  // A dedicated edit preserves attendance/KPI inputs and shares the payroll confirmation lock.
+  router.put('/hr/members/:id/sales-bonus/:month', write(async c => {
+    const db=c.env.db,id=await staffMember(db,c.params.id!),m=month(c.params.month),b=await readJson(c.req,4000);
+    await assertOpen(db,id,m);
+    const [profile]=await db.select().from(hrSalaryProfiles).where(and(eq(hrSalaryProfiles.memberId,id),lte(hrSalaryProfiles.effectiveMonth,m))).orderBy(desc(hrSalaryProfiles.effectiveMonth)).limit(1);
+    if(!profile||isProbation(profile.positionLabel)||!['bn','lock'].includes(profile.payrollGroup)||!profile.teamBonus)throw new AppError(400,'Nhân viên chưa áp dụng thưởng DS cửa hàng trong tháng này.');
+    const amount=b.amount;
+    if(amount!==null&&(typeof amount!=='number'||!Number.isSafeInteger(amount)||amount<0||amount>HR_LIMITS.maxSalary))throw new AppError(400,'Nhập thưởng bằng số đồng nguyên, không âm, trong giới hạn lương.');
+    const reason=text(b.reason,HR_LIMITS.reason);
+    if(reason.length<3)throw new AppError(400,'Nhập lý do đối soát (ít nhất 3 ký tự).');
+    const [prior]=await db.select().from(hrPayrollInputs).where(and(eq(hrPayrollInputs.memberId,id),eq(hrPayrollInputs.month,m))).limit(1);
+    if(b.expectedAmount!==(prior?.salesBonusOverride??null)||b.expectedReason!==(prior?.salesBonusReason??''))throw new AppError(409,'Thưởng vừa được sửa; tải lại phiếu lương trước khi lưu.');
+    const set={salesBonusOverride:amount,salesBonusReason:reason,updatedBy:actor(c).id,updatedAt:nowIso()};
+    await db.insert(hrPayrollInputs).values({memberId:id,month:m,...set}).onConflictDoUpdate({target:[hrPayrollInputs.memberId,hrPayrollInputs.month],set});
+    await db.insert(auditLogs).values({id:crypto.randomUUID(),actorId:actor(c).id,module:'hr',action:'hr-sales-bonus-update',entityType:'hr-payroll-input',entityId:id,data:JSON.stringify({month:m,from:prior?.salesBonusOverride??null,to:amount,reason}),createdAt:set.updatedAt});
+    return json({ok:true});
+  }), 'admin');
 
   router.put('/hr/members/:id/inputs/:month', write(async c => {
     const db = c.env.db, id = await staffMember(db, c.params.id!), m = month(c.params.month), b = await readJson(c.req, 6_000);

@@ -1,3 +1,5 @@
+import {eq} from 'drizzle-orm';
+import {auditLogs} from '../../src/core/db/schema.ts';
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { createTestDb } from '../helpers/postgres.ts';
@@ -14,7 +16,7 @@ async function setup() {
   };
   const login = async (email: string) => (await router.handle(new Request(origin + '/api/staff/login', { method: 'POST', headers: { origin, 'content-type': 'application/json' }, body: JSON.stringify({ email, password: PASSWORD }) }), { db, passwordIterations: 1000, sapoOrderPush: 'off' as const }))
     .headers.get('set-cookie')!.split(';')[0]!;
-  return { call, emp: await login('emp@x.vn'), mgr: await login('mgr@x.vn') };
+  return { db, call, emp: await login('emp@x.vn'), mgr: await login('mgr@x.vn') };
 }
 
 test('bảng lương công ty: tham số theo tháng, DS nhóm, thưởng quý tự tính, chốt cả bảng, phiếu đã chốt không đổi khi sửa tham số', async () => {
@@ -85,4 +87,35 @@ test('bảng lương: NVBH ML / NVBH Lock chưa có hồ sơ lương vẫn hiệ
   assert.deepEqual([profile.payrollGroup, profile.responsibilityMode, profile.teamBonus, profile.attendanceBonus], ['bn', 'per_day', true, 200_000]);
   assert.equal((await call('/hr/members/emp/salary', mgr, 'PUT', { effectiveMonth: '2026-09', payrollGroup: 'bn', positionLabel: 'NVBH', baseSalary: 4_758_000, responsibilityMode: 'per_day', teamBonus: true })).status, 200);
   assert.equal((await call('/hr/payroll/2026-09', mgr)).data.totals.find((t: any) => t.group === 'bn').people, 1);
+});
+
+
+test('manual sales bonus replaces only the selected month, preserves other inputs, audits and respects payroll locks',async()=>{
+ const {db,call,mgr,emp}=await setup(),M='2026-09',id='new',base='/hr/members/'+id;
+ const ok=(r:any,status=200)=>assert.equal(r.status,status,JSON.stringify(r.data));
+ for(const who of ['new','old'])ok(await call('/hr/members/'+who+'/salary',mgr,'PUT',{effectiveMonth:M,payrollGroup:'lock',positionLabel:'NVBH',teamBonus:true}));
+ ok(await call('/hr/months/'+M,mgr,'PUT',{lockRevenue:320000000}));
+ ok(await call(base+'/inputs/'+M,mgr,'PUT',{workDays:22,overtimeHours:3,healthInsurance:10000,note:'Giữ nguyên'}));
+ const get=async(who=id)=>(await call('/members/'+who+'/overview?month='+M,mgr)).data.payroll;
+ const before=await get(),peer=await get('old'),bonus=(p:any)=>p.payslip.income.find((l:any)=>l.key==='salesBonus').amount;
+ let expectedAmount:any=null,expectedReason='';
+ const put=(amount:any,reason='Đã đối soát thưởng',cookie=mgr)=>call(base+'/sales-bonus/'+M,cookie,'PUT',{amount,reason,expectedAmount,expectedReason});
+ ok(await put(1500000,'Đã đối soát',emp),403);
+ for(const value of [-1,1.5,1e11,'1500'])ok(await put(value),400);
+ ok(await put(1500000,'x'),400);
+ ok(await call('/hr/members/emp/sales-bonus/'+M,mgr,'PUT',{amount:123,reason:'Sai nhóm lương',expectedAmount:null,expectedReason:''}),400);
+ ok(await put(1500000));
+ const changed=await get();assert.equal(bonus(changed),1500000);assert.equal(changed.payslip.net,before.payslip.net-bonus(before)+1500000);assert.equal(changed.input.workDays,22);assert.equal(changed.input.overtimeHours,3);assert.equal(changed.input.note,'Giữ nguyên');assert.equal(bonus(await get('old')),bonus(peer));
+ assert.match(changed.payslip.income.find((l:any)=>l.key==='salesBonus').note,/nhập tay/);
+ const logs=await db.select().from(auditLogs).where(eq(auditLogs.action,'hr-sales-bonus-update'));assert.equal(logs.length,1);assert.equal(JSON.parse(logs[0]!.data).to,1500000);
+ ok(await put(1),409);
+ expectedAmount=1500000;expectedReason='Đã đối soát thưởng';ok(await put(0));expectedAmount=0;
+ assert.equal(bonus(await get()),0);
+ ok(await put(null));expectedAmount=null;assert.equal(bonus(await get()),bonus(before));
+ ok(await put(1234567));expectedAmount=1234567;
+ ok(await call(base+'/inputs/'+M,mgr,'PUT',{workDays:22,overtimeHours:3}));assert.equal(bonus(await get()),1234567,'other input form preserves override');
+ ok(await call(base+'/payslips/'+M,mgr,'POST',{confirmationHash:before.confirmationHash}),409);
+ const current=await get();ok(await call(base+'/payslips/'+M,mgr,'POST',{confirmationHash:current.confirmationHash}),201);
+ ok(await put(9),409);assert.equal(bonus(await get()),1234567);
+ ok(await call(base+'/payslips/'+M,mgr,'DELETE'));ok(await put(null));assert.equal(bonus(await get()),bonus(before));
 });

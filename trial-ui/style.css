@@ -3179,3 +3179,9 @@ body:has(.reminder-launcher:not([hidden])) .main::after{content:'';display:block
 .pos-saved-order .pos-layout{height:auto;min-height:0;align-items:start}
 .pos-saved-order .pos-card{height:auto;min-height:0}
 @media(max-width:700px){.pos-saved-order td:nth-child(2)::before{content:'SL: '}.pos-saved-order td:nth-child(3)::before{content:'Chưa VAT: '}}
+
+#view-member .md-slip-table tr[data-sales-bonus-editor] td { white-space:normal; text-align:left; padding-left:0!important; }
+#view-member [data-sales-bonus-editor] label { display:block; margin-bottom:10px; }
+#view-member [data-sales-bonus-editor] input { width:100%; min-width:0; box-sizing:border-box; }
+#view-member [data-sales-bonus-editor] .row-actions { flex-wrap:wrap; }
+#view-member [data-act="sales-bonus"] { white-space:normal; text-align:left; }
