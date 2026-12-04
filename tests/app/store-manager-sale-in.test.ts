@@ -40,7 +40,17 @@ test('warehouse IDs win over stale receipt names; shared warehouses cannot dupli
  await f.db.insert(posRegisters).values({...reg!,id:'other-reg',warehouseId:'other-wh',name:'Quầy khác'});
  assert.equal((await storeManagerSaleIn(f.db,month,'other-reg')).amount,320000,'receipt belongs to its ledger warehouse, not receiver or text name');
  await f.db.insert(posRegisters).values({...reg!,id:'shared',name:'Cùng kho'});
- const shared=await storeManagerSaleIn(f.db,month,f.registerId);assert.equal(shared.amount,0);assert.equal(shared.complete,false);assert.match(shared.warnings[0]!,/chung kho/);
+ assert.equal((await storeManagerSaleIn(f.db,month,f.registerId)).rows.length,1,'a register without CHT (test register) does not make the warehouse shared');
+ // Two CHTs on one warehouse: each document belongs to the CHT who created it; nobody else's documents are counted twice.
+ await f.db.insert(storeManagers).values([{registerId:f.registerId,memberId:'emp',assignedBy:'mgr',assignedAt:at},{registerId:'shared',memberId:'mgr',assignedBy:'mgr',assignedAt:at}]);
+ const emp=await storeManagerSaleIn(f.db,month,f.registerId);assert.equal(emp.amount,0);assert.equal(emp.rows.length,0);assert.equal(emp.complete,false);
+ assert.match(emp.warnings.join(' '),/chỉ tính chứng từ do CHT này lập; 1 chứng từ do người khác lập chưa tính cho CHT nào \(T_TEST\)/);
+ const own=await storeManagerSaleIn(f.db,month,'shared');assert.equal(own.rows.length,1);assert.equal(own.rows[0]!.number,'T_TEST');
+ await f.db.update(stockTransfers).set({requestedBy:'emp'}).where(eq(stockTransfers.id,'t'));
+ assert.equal((await storeManagerSaleIn(f.db,month,f.registerId)).rows[0]!.number,'T_TEST','creator decides attribution');
+ assert.equal((await storeManagerSaleIn(f.db,month,'shared')).rows.length,0);
+ await f.db.delete(storeManagers).where(eq(storeManagers.registerId,f.registerId));
+ assert.match((await storeManagerSaleIn(f.db,month,f.registerId)).warnings[0]!,/chưa có CHT/);
 });
 test('approval detects changed source, records automatic vs adjusted values and requires correction evidence',async()=>{
  const f=await seed();await f.receipt('r','2026-11-05',4);
