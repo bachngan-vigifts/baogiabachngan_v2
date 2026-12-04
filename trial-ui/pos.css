@@ -1504,7 +1504,8 @@ dialog.pos-modal.pos-deposit-qr-modal {
   box-sizing: border-box;
   width: min(352px, calc(100vw - 24px));
   max-width: calc(100vw - 24px);
-  height: auto;
+  height: fit-content;
+  min-height: 0;
   max-height: calc(100dvh - 24px);
   margin: auto;
   overflow: auto;
