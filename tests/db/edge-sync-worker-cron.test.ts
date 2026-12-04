@@ -22,9 +22,13 @@ test('real cron SQL suppresses idle/busy HTTP, uses the existing credential, and
  const invoke=async()=> (await client.query<{id:number|null}>('select public.edge_sync_jobs_tick() id')).rows[0]!.id;
  assert.equal(await invoke(),null);
  await enqueueSyncJob(db,'ghn');assert.equal(await invoke(),1);
- await db.insert(syncJobs).values({key:'__dispatcher',kind:'__dispatcher',status:'idle',availableAt:'1970-01-01T00:00:00.000Z',updatedAt:'1970-01-01T00:00:00.000Z',leaseUntil:new Date(Date.now()+60000).toISOString()});
+ assert.equal(await invoke(),null,'one launch in flight: later cron ticks send no second HTTP');
+ // Worker took the lease and cleared the launch marker (sync-job-worker.ts): still busy, so no HTTP.
+ await db.update(syncJobs).set({state:'{}',leaseUntil:new Date(Date.now()+60000).toISOString()}).where(eq(syncJobs.key,'__dispatcher'));
  assert.equal(await invoke(),null);
  await db.update(syncJobs).set({leaseUntil:'1970-01-01T00:00:00.000Z'}).where(eq(syncJobs.key,'__dispatcher'));assert.equal(await invoke(),2);
+ // A lost launch (timeout/546, marker never cleared) expires after 60 s instead of blocking forever.
+ await db.update(syncJobs).set({state:JSON.stringify({launchedAt:new Date(Date.now()-61000).toISOString()})}).where(eq(syncJobs.key,'__dispatcher'));assert.equal(await invoke(),3);
  const calls=await client.query<{timeout_ms:number;auth_matches:boolean}>('select * from net.test_calls');assert(calls.rows.every(r=>r.timeout_ms===60000&&r.auth_matches));
  await db.update(syncJobs).set({status:'failed'}).where(eq(syncJobs.key,'ghn'));assert.equal(await invoke(),null);
  const gate=readFileSync(new URL('../../scripts/sql/assert-edge-sync-worker.sql',import.meta.url),'utf8');
