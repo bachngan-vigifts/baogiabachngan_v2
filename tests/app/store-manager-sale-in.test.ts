@@ -5,7 +5,7 @@ import {setup} from '../helpers/pos-fixture.ts';
 import {storeManagerSaleIn} from '../../src/app/store-manager-sale-in.ts';
 import {incomingShipments,incomingShipmentLines,supplierReceipts,supplierReceiptLines,suppliers} from '../../src/modules/suppliers/schema.ts';
 import {stockTransfers,stockTransferLines,stockMoves} from '../../src/modules/inventory/schema.ts';
-import {warehouses} from '../../src/modules/catalog/schema.ts';
+import {warehouses,productPrices} from '../../src/modules/catalog/schema.ts';
 import {posRegisters} from '../../src/modules/sales/pos-schema.ts';
 import {storeManagers} from '../../src/modules/store/schema.ts';
 import {hrSalaryProfiles} from '../../src/modules/hr/schema.ts';
@@ -19,7 +19,11 @@ test('auto Sale-in counts good receipt quantities by receiving month, net return
  const f=await seed();await f.receipt('r1','2026-11-05',4);await f.receipt('r2','2026-11-06',6);await f.receipt('old','2026-10-31',3);await f.receipt('cancel','2026-11-06',7,{cancelledAt:at});
  await f.db.update(supplierReceiptLines).set({returnedGoodQty:1}).where(eq(supplierReceiptLines.receiptId,'r1'));
  let a=await storeManagerSaleIn(f.db,month,f.registerId);assert.equal(a.amount,9*80000);assert.equal(a.rows.length,2);assert.equal(a.complete,true);
- const version=a.version;await f.db.update(incomingShipmentLines).set({price:null}).where(eq(incomingShipmentLines.id,'l'));a=await storeManagerSaleIn(f.db,month,f.registerId);assert.equal(a.amount,0);assert.equal(a.complete,false);assert.equal(a.rows[0]!.amount,null);assert.notEqual(a.version,version);
+ const version=a.version;await f.db.update(incomingShipmentLines).set({price:null}).where(eq(incomingShipmentLines.id,'l'));
+ // Thiếu giá trên đơn NCC: giá bán lẻ trước VAT − CK mua của thương hiệu.
+ a=await storeManagerSaleIn(f.db,month,f.registerId);assert(a.amount>0);assert.match(a.rows[0]!.basis,/giá bán lẻ trước VAT − CK mua/);assert.equal(a.complete,true);assert.notEqual(a.version,version);
+ await f.db.delete(productPrices).where(eq(productPrices.sku,'00123'));
+ a=await storeManagerSaleIn(f.db,month,f.registerId);assert.equal(a.amount,0);assert.equal(a.complete,false);assert.equal(a.rows[0]!.amount,null);
 });
 test('warehouse IDs win over stale receipt names; shared warehouses cannot duplicate CHT attribution; only actual transfer-in in VN month is listed',async()=>{
  const f=await seed();await f.receipt('r','2026-11-05',4);
@@ -29,13 +33,13 @@ test('warehouse IDs win over stale receipt names; shared warehouses cannot dupli
  await f.db.insert(stockTransfers).values({id:'t',transferNo:'T_TEST',fromWarehouseId:'other-wh',toWarehouseId:'pos-wh',status:'done',requestedBy:'mgr',doneAt:'2026-10-31T17:00:00Z',createdAt:at,updatedAt:at});
  await f.db.insert(stockTransferLines).values({id:'tl',transferId:'t',sku:'00123',unit:'cái',qty:10,receivedQty:2});
  await f.db.insert(stockMoves).values({id:'mt',sku:'00123',warehouseId:'pos-wh',qty:2,kind:'transfer_in',refType:'stock_transfer',refId:'t',createdBy:'mgr',createdAt:'2026-10-31T17:00:00Z'});
- const a=await storeManagerSaleIn(f.db,month,f.registerId);assert.equal(a.rows.length,1);assert.equal(a.rows[0]!.quantity,2);assert.equal(a.rows[0]!.amount,null,'missing historical purchase cost is not silently priced at zero');
+ const a=await storeManagerSaleIn(f.db,month,f.registerId);assert.equal(a.rows.length,1);assert.equal(a.rows[0]!.quantity,2);assert.match(a.rows[0]!.basis,/Chưa có đơn NCC: giá bán lẻ/,'no historical purchase cost falls back to retail − brand purchase discount, never zero');
  assert.equal(a.rows[0]!.date,'2026-11-01');
  await f.db.insert(suppliers).values({id:'s',name:'NCC thử',nameKey:'ncc thu',createdBy:'mgr',createdAt:at,updatedAt:at});
  await f.db.update(incomingShipments).set({source:'supplier-order',supplierId:'s',approvedAt:'2026-10-01T00:00:00Z'}).where(eq(incomingShipments.id,'p'));
  assert.equal((await storeManagerSaleIn(f.db,month,f.registerId)).amount,160000,'actual quantity × historical price, not ordered quantity');
  await f.db.update(incomingShipments).set({approvedAt:'2026-12-01T00:00:00Z'}).where(eq(incomingShipments.id,'p'));
- assert.equal((await storeManagerSaleIn(f.db,month,f.registerId)).rows[0]!.amount,null,'future prices cannot value an earlier transfer');
+ assert.match((await storeManagerSaleIn(f.db,month,f.registerId)).rows[0]!.basis,/Chưa có đơn NCC/,'future purchase prices cannot value an earlier transfer');
  const [reg]=await f.db.select().from(posRegisters).where(eq(posRegisters.id,f.registerId));
  await f.db.insert(posRegisters).values({...reg!,id:'other-reg',warehouseId:'other-wh',name:'Quầy khác'});
  assert.equal((await storeManagerSaleIn(f.db,month,'other-reg')).amount,320000,'receipt belongs to its ledger warehouse, not receiver or text name');
