@@ -301,8 +301,8 @@ test('K80: bill tạm không có số chính thức, nhãn rõ ràng và dữ li
   assert.equal(p.children.filter((x: Element) => x.className.includes('strong') && /TỔNG THÀNH TIỀN|VAT|TỔNG THANH TOÁN/.test(x.textContent)).length, 1);
   const paid = buildPosPrint(doc, sample);
   assert.match(paid.textContent, /POS_1/);
-  assert.match(paid.textContent, /108\.000×2 cái194\.400Chiết khấu: 10%/, 'giá, số lượng và thành tiền có cột riêng; chiết khấu không mất');
-  assert.match(paid.textContent, /Tổng tiền hàng \(2 SP\)216\.000 đChiết khấu−21\.600 đ/);
+  assert.match(paid.textContent, /108\.000 × 2 cái · CK 10%194\.400/, 'giá, số lượng và thành tiền có cột riêng; chiết khấu không mất');
+  assert.match(paid.textContent, /Tiền hàng \(1 mã · SL 2\)216\.000 đChiết khấu−21\.600 đ/);
   assert.equal(paid.querySelectorAll('img').length, 0, 'bill đã thu tiền không in QR thanh toán');
   const qr = { url: 'https://img.vietqr.io/image/mb-0000000000-compact2.png?amount=194400', content: 'Thanh toán đơn POS_LOCK_001_18102026', amount: sample.total };
   const unpaid = buildPosPrint(doc, { ...sample, temporary: true, payable: sample.total, qr });
@@ -1408,6 +1408,7 @@ test('K80 store identity and bank details stay scoped to the supplied register',
  for(const name of ['CỬA HÀNG LOCKNLOCK CẦN THƠ','Showroom Gốm Sứ Minh Long Cần Thơ']){
   const register={name,address:'Địa chỉ '+name,phone:'SĐT '+name,bankCode:'ACB',bankAccount:'TK '+name,bankAccountName:'Chủ TK '+name};
   const bill=buildPosPrint(doc,{...sample,register,customerPhone:'0900000000',temporary:true,qr});
+  assert.equal(bill.querySelectorAll('img')[0].alt,name.includes('LOCK')?'LocknLock':'Minh Long');
   for(const value of Object.values(register))assert.ok(bill.textContent.includes(value));
   assert.match(bill.textContent,/SĐT khách:0900000000/);assert.match(bill.textContent,/QUÉT MÃ QR THANH TOÁN/);
   assert.ok(!bill.textContent.includes('tự động xuất'));assert.ok(!bill.textContent.includes('1801234567'));

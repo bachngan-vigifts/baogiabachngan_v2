@@ -20,12 +20,23 @@ export function buildPosPrint(doc, data, kind = 'bill') {
     p.append(node(doc, 'span', label), node(doc, 'span', value));
     sheet.append(p);
   };
-  if(kind==='bill')sheet.append(node(doc,'div','BN','receipt-emblem'));
-  sheet.append(
-    node(doc, 'h2', data.register?.name || 'Bách Ngân'),
-    node(doc, 'p', data.register?.address || '', 'center'),
-  );
-  if (data.register?.phone) sheet.append(node(doc, 'p', 'ĐT ' + data.register.phone, 'center'));
+  if (kind === 'bill') {
+    const name = String(data.register?.name || '').toLowerCase();
+    const lock = name.includes('lock'), ml = /minh\s+long/.test(name);
+    const code = /^POS_(LOCK|ML)_/i.exec(data.orderNo || '')?.[1].toUpperCase()
+      || (lock !== ml ? (lock ? 'LOCK' : 'ML') : '');
+    if (code) {
+      const logo = node(doc, 'img', null, 'receipt-logo');
+      logo.alt = code === 'LOCK' ? 'LocknLock' : 'Minh Long';
+      logo.src = new URL(code === 'LOCK' ? './receipt-lock.svg' : './receipt-ml.png', import.meta.url).href;
+      sheet.append(logo);
+    }
+    sheet.append(node(doc,'h2',data.register?.name || 'Bách Ngân'),
+      node(doc,'p',[data.register?.address,data.register?.phone && 'ĐT '+data.register.phone].filter(Boolean).join(' · '),'center'));
+  } else {
+    sheet.append(node(doc,'h2',data.register?.name || 'Bách Ngân'),node(doc,'p',data.register?.address || '','center'));
+    if (data.register?.phone) sheet.append(node(doc,'p','ĐT '+data.register.phone,'center'));
+  }
   if(kind==='bill'&&data.register?.taxCode)sheet.append(node(doc,'p','MST: '+data.register.taxCode,'center small'));
   if (kind === 'return') {
     const r=data.return;
@@ -85,27 +96,29 @@ export function buildPosPrint(doc, data, kind = 'bill') {
     const phone=data.customerPhone||data.customer?.phone;
     if(phone)meta('SĐT khách:',phone);
     const headings=node(doc,'div',null,'receipt-columns');
-    headings.append(node(doc,'b','TÊN HÀNG / ĐG'),node(doc,'b','SL'),node(doc,'b','THÀNH TIỀN'));sheet.append(headings);
+    headings.append(node(doc,'b','MẶT HÀNG / ĐƠN GIÁ × SL'),node(doc,'b','THÀNH TIỀN'));sheet.append(headings);
     sheet.append(node(doc, 'div', '', 'rule'));
     let listTotal = 0, quantity = 0;
-    let itemIndex=0;
+
     for (const item of data.lines) {
       listTotal += Number(item.listAmount) || 0; quantity += Number(item.qty) || 0;
-      sheet.append(node(doc, 'p', (++itemIndex)+'. '+(item.sku ? '['+item.sku+'] ' : '')+item.name, 'item-name'));
+      const title=node(doc,'p',null,'item-name'), sku=String(item.sku || '').trim();
+      let name=String(item.name || '');
+      if(sku && name.toUpperCase().startsWith(sku.toUpperCase()) && /^[\s–—:-]/.test(name.slice(sku.length))) name=name.slice(sku.length).replace(/^[\s–—:-]+/,'');
+      if(sku)title.append(node(doc,'b',sku+' · '));
+      title.append(node(doc,'span',name));sheet.append(title);
       // discountAmount gồm cả phần voucher chia vào dòng (voucherAmount); mã giảm giá in riêng ở phần tổng.
       const lineDiscount = (item.discountAmount || 0) - (item.voucherAmount || 0);
       const row = node(doc, 'div', null, 'item-row');
       row.append(
-        node(doc, 'span', num(item.listUnitPrice)),
-        node(doc, 'span', '×'+num(item.qty)+(item.unit?' '+item.unit:'')),
+        node(doc,'span',num(item.listUnitPrice)+' × '+num(item.qty)+(item.unit?' '+item.unit:'')+
+          (lineDiscount?' · CK '+(item.discountType==='percent'?item.discountValue+'%':money(lineDiscount)):'')),
         node(doc, 'span', num(item.total), 'amount'),
       );
       sheet.append(row);
-      if(lineDiscount)sheet.append(node(doc,'p','Chiết khấu: '+(item.discountType==='percent'?item.discountValue+'%':money(lineDiscount)),'small item-discount'));
     }
     sheet.append(node(doc, 'div', '', 'rule'));
-    line('Tổng số lượng',num(quantity));
-    line(`Tổng tiền hàng (${num(quantity)} SP)`, money(listTotal));
+    line(`Tiền hàng (${data.lines.length} mã · SL ${num(quantity)})`, money(listTotal));
     const discountTotal = data.lines.reduce((s, item) => s + ((item.discountAmount || 0) - (item.voucherAmount || 0)), 0);
     if (discountTotal) line('Chiết khấu', '−' + money(discountTotal));
     for (const fee of data.fees?.services ?? (data.fees?.service ? [data.fees.service] : [])) {
@@ -155,13 +168,28 @@ export function buildPosPrint(doc, data, kind = 'bill') {
       sheet.append(node(doc, 'p', 'ĐÃ THU TIỀN', 'center paid-stamp'));
     }
     const footer=node(doc,'footer',null,'receipt-footer');
-    footer.append(node(doc,'p','Cảm ơn Quý khách đã tin tưởng và ủng hộ!','center'),node(doc,'p','*** HẸN GẶP LẠI QUÝ KHÁCH ***','center receipt-number'),node(doc,'p','Quý khách vui lòng giữ phiếu này để đối chiếu khi cần hỗ trợ.','center small'),node(doc,'p','Lưu ý: Phiếu này không thay thế hóa đơn GTGT. Vui lòng cung cấp thông tin xuất hóa đơn tại quầy.','center small receipt-disclaimer'));sheet.append(footer);
+    footer.append(node(doc,'p','Cảm ơn Quý khách! Vui lòng giữ bill để đối chiếu.','center'),node(doc,'p','Phiếu này không thay thế hóa đơn GTGT. Vui lòng cung cấp thông tin xuất hóa đơn tại quầy.','center small'));sheet.append(footer);
   }
   return sheet;
 }
 /** Mẫu K80 gọn kiểu siêu thị: số tiền in đậm, mỗi dòng hàng 2 dòng in. */
 export const POS_PRINT_CSS = '@page{size:80mm auto;margin:0}body{margin:0;font:11.5px/1.3 Arial,sans-serif;color:#000;background:#fff}.pos-paper{width:72mm;padding:3mm 3.5mm 4mm;overflow-wrap:anywhere}h2,h3,.center{text-align:center}h2{font-size:15px;margin:0 0 2px}h3{font-size:12.5px;border-top:1px dashed;padding-top:5px;margin:5px 0 3px}p{margin:3px 0}.small{font-size:10px}.meta{display:flex;justify-content:space-between;gap:6px;margin:2px 0}.meta span:first-child{font-weight:bold}.rule{border-top:1px dashed;margin:5px 0}.item-name{font-weight:bold;margin:4px 0 0;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}.item-row{display:grid;grid-template-columns:1fr 13mm 19mm;gap:2mm;font-variant-numeric:tabular-nums}.item-row span:nth-child(2),.item-row span:nth-child(3){text-align:right}.amount{font-weight:bold}.pair{display:flex;justify-content:space-between;gap:8px;margin:2px 0}.pair span:last-child{text-align:right;white-space:nowrap;font-weight:bold}.bill-total-separator{border-top:1px dashed;margin-top:5px;padding-top:2px}.strong,.strong span{font-weight:800;font-size:14px}.order-note{white-space:pre-wrap;overflow-wrap:anywhere}.qr-pay{display:grid;grid-template-columns:25mm 1fr;gap:3mm;align-items:center;border-top:1px dashed;border-bottom:1px dashed;padding:2mm 0;margin:4px 0}.qr-pay img{width:25mm;height:25mm;display:block}.qr-pay .amount{font-size:14px}.paid-stamp{font-weight:bold;font-size:13px;border:1.5px solid #000;padding:2px 0;margin:5px 8mm}';
-export const POS_RECEIPT_CSS = `.pos-sale-receipt{box-sizing:border-box;width:80mm;padding:4mm;font:12px/1.4 Arial,sans-serif}.receipt-emblem{margin:0 auto 3mm;border:2px solid;border-radius:50%;width:9mm;height:9mm;display:flex;align-items:center;justify-content:center;font-size:22px}.pos-sale-receipt h2{font-size:14px}.pos-sale-receipt h3{font-size:16px;margin-top:3mm;padding-top:3mm}.receipt-number{font-weight:bold}.pos-sale-receipt .meta span:first-child{font-weight:normal;flex-shrink:0}.pos-sale-receipt .meta span:last-child{text-align:right}.receipt-columns,.pos-sale-receipt .item-row{display:grid;grid-template-columns:minmax(0,1fr) 15mm 23mm;gap:1mm}.receipt-columns{font-size:10px;border-top:1px solid;border-bottom:1px solid;padding:2mm 0;margin-top:3mm}.receipt-columns>*:not(:first-child){text-align:right}.pos-sale-receipt .item-name{font-weight:normal;white-space:normal;overflow:visible;margin-top:2mm}.pos-sale-receipt .item-row{padding:1mm 0;border-bottom:1px dashed #aaa}.item-discount{text-align:right}.pos-sale-receipt .pair span:last-child{white-space:normal;overflow-wrap:anywhere}.pos-sale-receipt .qr-pay{display:flex;flex-direction:column;gap:2mm;text-align:center}.pos-sale-receipt .qr-pay img{width:36mm;height:36mm;object-fit:contain}.pos-sale-receipt .qr-pay h3{order:-1;font-size:13px;border:0;margin:0;padding:0}.receipt-bank{box-sizing:border-box;width:100%;padding:2mm;border:1px dashed #888;border-radius:1mm;text-align:left;font-size:10px}.receipt-bank .pair span:last-child{max-width:70%}.receipt-footer{border-top:1px dashed;margin-top:4mm;padding-top:2mm}.receipt-footer p{margin:2mm 0}.receipt-disclaimer{border:1px dashed;border-radius:1mm;padding:2mm;font-style:italic}.pos-sale-receipt .strong{border-top:1px solid;margin-top:2mm;padding-top:1mm}.pos-sale-receipt .strong span{font-size:13px}.pos-sale-receipt .item-name,.pos-sale-receipt .item-row,.receipt-bank,.receipt-footer{break-inside:avoid}`;
+export const POS_RECEIPT_CSS = `
+.pos-sale-receipt{box-sizing:border-box;width:80mm;padding:2.5mm 4mm;font:10.6px/1.19 Arial,sans-serif}
+.receipt-logo{display:block;width:32mm;height:8mm;object-fit:contain;margin:0 auto 1mm}
+.pos-sale-receipt h2,.pos-sale-receipt h3{font-size:12px;margin:3px 0;padding:0;border:0}
+.receipt-number,.pos-sale-receipt .amount{font-weight:bold}
+.pos-sale-receipt p,.pos-sale-receipt .meta,.pos-sale-receipt .pair{margin:1px 0}
+.receipt-columns,.pos-sale-receipt .item-row{display:grid;grid-template-columns:minmax(0,1fr) auto;gap:4px}
+.receipt-columns{border-top:1px solid;margin-top:4px;padding-top:3px}
+.pos-sale-receipt .item-name{font-weight:normal;white-space:normal;overflow:visible;margin:4px 0 1px;break-after:avoid}
+.pos-sale-receipt .strong{border-top:1px solid;padding-top:3px;margin-top:3px}
+.pos-sale-receipt .strong span{font-size:13px}
+.receipt-footer{border-top:1px dashed;margin-top:5px;padding-top:3px;font-size:9.8px}
+.pos-sale-receipt .qr-pay{display:flex;flex-direction:column;gap:2mm;text-align:center}
+.pos-sale-receipt .qr-pay img{width:36mm;height:36mm;object-fit:contain}
+.receipt-bank{box-sizing:border-box;width:100%;text-align:left}.receipt-bank .pair span:last-child{white-space:normal;max-width:70%}
+.receipt-bank,.receipt-footer,.pos-sale-receipt .item-row{break-inside:avoid}`;
 export function printPos(data, kind = 'bill') {
   const frame = document.createElement('iframe');
   frame.title = 'In bill K80';
@@ -180,7 +208,9 @@ export function printPos(data, kind = 'bill') {
   const qrImage = sheet.querySelector('.qr-pay img');
   // Chờ ảnh QR tối đa 8 giây; không tải được thì bỏ khung QR và vẫn in bill (khách quét mã trên màn hình).
   const ready = qrImage ? Promise.race([qrImage.decode(), new Promise((_, reject) => setTimeout(() => reject(Error('timeout')), 8000))]).then(() => { if (!qrImage.naturalWidth) throw Error('empty'); }).catch(() => { const box = qrImage.closest('.qr-pay'); box.replaceWith(node(doc, 'p', 'Không tải được mã QR – quét mã trên màn hình quầy.', 'center small')); }) : Promise.resolve();
-  ready.then(() => setTimeout(() => {
+  const logo=sheet.querySelector('.receipt-logo');
+  const logoReady=logo ? logo.decode().catch(()=>logo.remove()) : Promise.resolve();
+  Promise.all([ready,logoReady]).then(() => setTimeout(() => {
     try {
       win.focus();
       win.print();

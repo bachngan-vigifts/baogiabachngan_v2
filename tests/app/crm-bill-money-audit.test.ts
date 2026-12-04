@@ -29,8 +29,7 @@ function printed(data: unknown) {
   assert.ok(row, 'render the real K80 product row');
   const total = sheet.children.find(n => n.children[0]?.textContent === 'TỔNG THANH TOÁN');
   assert.ok(total, 'render the real K80 grand total');
-  // K80 (#921) prints unit price and "×qty unit" in separate columns; join them to compare the whole line.
-  return { unit: row.children[0]!.textContent + row.children[1]!.textContent, amount: row.children[2]!.textContent, total: total.children[1]!.textContent };
+  return { unit: row.children[0]!.textContent, amount: row.children[1]!.textContent, total: total.children[1]!.textContent };
 }
 async function prepare(f: Fixture) {
   await f.db.update(products).set({ name: NAME, brand: 'LocknLock', unit: 'cái' }).where(eq(products.sku, SKU));
@@ -50,7 +49,7 @@ function expectBill(data: any, qty: number, discount: number) {
   assert.equal(data.subtotal + data.tax, total, 'split VAT by the remainder, preserving the gross price');
   assert.equal(data.total, total);
   const paper = printed(data);
-  assert.equal(paper.unit, `101.000×${qty} cái`);
+  assert.equal(paper.unit, `101.000 × ${qty} cái${discount ? ` · CK ${discount}%` : ''}`);
   assert.equal(paper.amount, total.toLocaleString('vi-VN'));
   assert.equal(paper.total, total.toLocaleString('vi-VN') + ' đ');
 }
