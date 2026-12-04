@@ -170,6 +170,8 @@ export const hrPayrollInputs = pgTable('hr_payroll_inputs', {
   incomeTax: doublePrecision('income_tax').notNull().default(0),
   /** Thưởng quý nhập tay; null = tự tính. */
   quarterBonus: doublePrecision('quarter_bonus'),
+  salesBonusOverride: doublePrecision('sales_bonus_override'),
+  salesBonusReason: text('sales_bonus_reason').notNull().default(''),
   note: text('note').notNull().default(''),
   updatedBy: text('updated_by').references(() => employees.id),
   updatedAt: text('updated_at').notNull(),
@@ -178,5 +180,6 @@ export const hrPayrollInputs = pgTable('hr_payroll_inputs', {
   index('idx_hr_inputs_month').on(t.month),
   check('chk_hr_inputs_month', sql`${t.month} ~ '^[0-9]{4}-(0[1-9]|1[0-2])$'`),
   check('chk_hr_inputs_attendance_counters', sql`${t.lateCount} BETWEEN 0 AND 1000 AND ${t.leaveHours} >= 0 AND ${t.leaveHours} <= 744`),
+  check('chk_hr_sales_bonus_override', sql`${t.salesBonusOverride} IS NULL OR (${t.salesBonusOverride} >= 0 AND ${t.salesBonusOverride} <= 10000000000 AND ${t.salesBonusOverride} = floor(${t.salesBonusOverride}))`),
   check('chk_hr_inputs_values', sql`coalesce(${t.workDays}, 0) >= 0 AND ${t.overtimeHours} >= 0 AND coalesce(${t.revenue}, 0) >= 0 AND ${t.outputQty} >= 0 AND ${t.healthInsurance} >= 0 AND ${t.incomeTax} >= 0 AND coalesce(${t.quarterBonus}, 0) >= 0`),
 ]).enableRLS();

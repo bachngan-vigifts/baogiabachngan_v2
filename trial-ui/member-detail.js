@@ -1,3 +1,4 @@
+import {editSalesBonusInline} from './payroll-sales-bonus.js';
 import {createReportScoreCard,reportScoreText} from './report-scores.js';
 import {openContractBonusDetails} from './contract-bonus-detail.js';
 import {openRevenueTargets} from './revenue-targets.js';
@@ -100,8 +101,9 @@ export function initMemberDetail(deps) {
   function payrollHtml(d) {
     if(!d.payroll)return `<div class="card">${d.reportScores?createReportScoreCard(d.reportScores).outerHTML:''}<p class="muted">Phiếu lương tháng này chưa được chốt. Anh/chị sẽ xem được sau khi quản lý chốt lương.</p></div>`;
     const p = d.payroll, s = p.payslip, pr = p.profile, inp = p.input, edit = can() && !locked(), hasProfile = !!pr.effectiveMonth;
-    const row = (l, cls = '') => `<tr class="${cls}"><td>${esc(l.label)}${l.note ? `<small>${esc(l.note)}</small>` : ''}</td><td class="right num">${cls === 'minus' ? '−' : ''}${money(l.amount)}</td></tr>`;
-    const shown = list => list.filter(l => l.amount || l.key === 'salaryByDays' || s.group==='sale'&&pr.kpiEligible===false&&['contractBonus','contractBonusAdjustment'].includes(l.key));
+    const salesBonusEditable=edit&&hasProfile&&pr.teamBonus&&['bn','lock'].includes(s.group)&&!['TV','THỬ VIỆC'].includes(String(pr.positionLabel).trim().toLocaleUpperCase('vi'));
+    const row = (l, cls = '') => `<tr class="${cls}"><td>${l.key==='salesBonus'&&salesBonusEditable?`<button type="button" class="btn ghost small" data-act="sales-bonus">${esc(l.label)} · Nhập sau đối soát</button>`:esc(l.label)}${l.note ? `<small>${esc(l.note)}</small>` : ''}</td><td class="right num">${cls === 'minus' ? '−' : ''}${money(l.amount)}</td></tr>`;
+    const shown = list => list.filter(l => l.amount || l.key==='salesBonus'&&(salesBonusEditable||inp.salesBonusOverride!=null) || l.key === 'salaryByDays' || s.group==='sale'&&pr.kpiEligible===false&&['contractBonus','contractBonusAdjustment'].includes(l.key));
     const pctTxt = v => v === null || v === undefined ? '—' : `${Math.round(v * 1000) / 10}%`;
     // Chỉ tiêu đã dùng: lưu trong kết quả KPI (phiếu mới); phiếu cũ → theo hồ sơ / tham số trong bản chụp lúc chốt.
     const ctxProfile = s.calculationContext?.profile || pr, ctxParams = s.calculationContext?.params || p.params;
@@ -451,6 +453,11 @@ export function initMemberDetail(deps) {
     try {
       if (act === 'edit') deps.onEdit(m);
       else if (act === 'photo') { if (await deps.onPhoto(m)) reload(); }
+      else if (act === 'sales-bonus') {
+        const p=st.d.payroll;
+        if(!can()||locked())return;
+        editSalesBonusInline({button:root.querySelector('[data-act="sales-bonus"]'),input:p.input,amount:p.payslip.income.find(l=>l.key==='salesBonus')?.amount||0,save:body=>api(`${base()}/sales-bonus/${st.month}`,'PUT',body),done:()=>{toast('Đã cập nhật thưởng DS.');reload();}});
+      }
       else if (act === 'contract-bonus')openContractBonusDetails(st.d.payroll.payslip,{kpiEligible:st.d.payroll.profile.kpiEligible});
       else if (act === 'salary') editSalary();
       else if(act==='self-revenue-targets')await openSelfRevenueTargets({api,esc,toast,confirmBox},st.month.slice(0,4),reload);
