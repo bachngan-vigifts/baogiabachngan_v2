@@ -2559,7 +2559,7 @@ export function initPos({ api, root, toast, user, confirmBox, go, onCloseShift, 
       addressSection,ghnSection,
       ...(!embedded?[manualSection]:[]),
       section('Thu trước', grid(deposit.box, methodBox), confirmation, summary),
-      el('p', 'pos-note', 'Chọn tiền cọc cần thu. SePay tự xác nhận chuyển khoản; chỉ đánh dấu nhận tiền thủ công khi cửa hàng đã thực nhận. Phần còn lại thu khi giao.'),
+      el('p', 'pos-note', 'Chọn tiền cọc cần thu. SePay tự xác nhận chuyển khoản; chỉ đánh dấu nhận tiền thủ công khi cửa hàng đã thực nhận. Khoản chuyển khoản thủ công có thể gắn SePay khác ngày sau khi lập đơn, không ghi thu lần hai. Phần còn lại thu khi giao.'),
       validation,
     );
     const review = el('div', 'pos-step-body pos-step-review'); review.hidden = true;

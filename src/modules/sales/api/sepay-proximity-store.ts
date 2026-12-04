@@ -1,3 +1,4 @@
+import {sepayPosReceiptSources} from '../domain/sepay-pos-receipt.ts';
 import {assertSepayReconcileTarget,type SepayReconcileMember} from './sepay-reconcile-access.ts';
 import {webOrderPayment} from '../domain/web-order-payment.ts';
 import {webSepayPaidAt} from './web-sepay-evidence.ts';
@@ -61,6 +62,7 @@ export type NearTarget = {
   customerName: string;
   ghnOrderCode?: string;
   receiptId?: string;
+  receiptDate?: string;
   accountApproved: boolean;
   blocked: string;
 };
@@ -160,6 +162,7 @@ export async function nearbySepayTargets(
             isNull(receipts.voidedAt),
             eq(receipts.amount, p.amount),
             or(
+              manual ? inArray(receipts.paymentSource,sepayPosReceiptSources) : undefined,
               eq(receipts.paidAt, sepayPaidDate(p.transactionAt)),
               and(
                 gte(receipts.createdAt, window.from),
@@ -167,6 +170,7 @@ export async function nearbySepayTargets(
               ),
             ),
             ne(receipts.paymentSource, "pos_exchange_credit"),
+            sql`not exists(select 1 from ${sepayPaymentAllocations} a where a.payment_id=${receipts.id} and a.voided_at is null)`,
           ),
         )
         .limit(2 * SEPAY_MATCH_LIMIT + 1)
@@ -238,6 +242,7 @@ export async function nearbySepayTargets(
         amount: receipt.amount,
         at: receipt.createdAt,
         receiptId: receipt.id,
+        receiptDate: receipt.paidAt,
         blocked:
           blocked ||
           (bindings.some((binding) => binding.paymentId === receipt.id)
@@ -351,6 +356,8 @@ export async function applyNearbySepay(
       );
     target = options[0]!;
     if (target.blocked) throw new AppError(409, target.blocked);
+    if(target.kind==='pos' && target.receiptDate!==sepayPaidDate(p.transactionAt) && (!manual.existingPaymentId || !manual.receiptDateConfirmed || manual.expectedReceiptDate!==target.receiptDate))
+      throw new AppError(400, "Ngày phiếu thu khác ngày ngân hàng nhận tiền. Chọn rõ phiếu và xác nhận đã đối chiếu khác ngày.");
     status = "matched";
     reason = manual.reason;
   } else {
@@ -470,6 +477,7 @@ export async function applyNearbySepay(
         windowMinutes: 5,
         reason: manual?.reason || reason,
         receiptLinked: !!fields.paymentId,
+        ...(manual?.receiptDateConfirmed?{receiptDateConfirmed:true,receiptDate:target?.receiptDate,bankDate:sepayPaidDate(p.transactionAt)}:{}),
         previousOrderId: old?.orderId || null,
         previousWebOrderId: old?.webOrderId || null,
       },
@@ -552,7 +560,8 @@ export async function previewNearbySepay(
     canCreate: first.kind === "web" && valid.length === 1,
     accountApproved: first.accountApproved,
     manualConflict: false,
-    existingReceipts: existing,
+    bankDate: sepayPaidDate(p.transactionAt),
+    existingReceipts: existing.map(r=>({...r,dateMismatch:r.paidAt!==sepayPaidDate(p.transactionAt)})),
     moreReceipts: overflow,
     blockReason: valid.length ? "" : first.blocked,
   };

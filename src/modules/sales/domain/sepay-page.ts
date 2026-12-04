@@ -87,6 +87,8 @@ export interface SepayManualChoice {
   orderId: string;
   reason: string;
   existingPaymentId?: string;
+  receiptDateConfirmed?: boolean;
+  expectedReceiptDate?: string;
 }
 export function sepayManualChoice(
   body: Record<string, unknown>,
@@ -115,6 +117,7 @@ export function sepayManualChoice(
   return {
     orderId,
     reason,
+    ...(body.receiptDateConfirmed === true ? {receiptDateConfirmed:true,expectedReceiptDate:typeof body.expectedReceiptDate==='string'?body.expectedReceiptDate:''} : {}),
     ...(typeof existingPaymentId === "string"
       ? { existingPaymentId: existingPaymentId.trim() }
       : {}),

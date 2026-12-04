@@ -302,6 +302,7 @@ export function initSepay({ api, root, go, canOpenOrders = () => true }) {
     for (const [k,v] of new FormData(form)) if (String(v).trim()) filters.set(k === "orderQuery" ? "q" : k, String(v).trim());
     if(!filters.has("q")&&event.content&&form.dataset.suggestions!=="off")filters.set("reference",event.content);
     filters.set("offset", String(offset));
+    filters.set("includeUnlinked", "1");
     if (!form.querySelector('[name="includeSettled"]')?.checked) filters.set("unsettled", "1");
     form.querySelector('button[type="submit"]').disabled = true;
     $("[data-order-results]").textContent = "Đang tìm…";
@@ -312,7 +313,7 @@ export function initSepay({ api, root, go, canOpenOrders = () => true }) {
       if (!valid(own, d) || s !== searchEpoch) return;
       const labels = {draft:"Bản nháp",confirmed:"Đã duyệt",delivering:"Đang giao",delivered:"Đã giao",cancelled:"Đã hủy",signed:"Đã ký",completed:"Hoàn tất"};
       $("[data-order-results]").innerHTML = (filters.has("reference")?'<p class="muted">Gợi ý theo mã đơn / HĐKT / hóa đơn trong nội dung chuyển khoản. Chọn chứng từ để xem số tiền còn phải thu.</p>':'')+(r.webOrderScopeMessage?`<p class="sp-warning">${esc(r.webOrderScopeMessage)}</p>`:'')+(r.orders.length
-        ? `<ul class="sp-order-results">${r.orders.map((o) => `<li><button type="button" ${o.selectable ? `data-choose="${esc(o.id)}"` : 'disabled'}><b>${esc(o.contractNo || o.orderNo)}</b><span>${o.invoiceNo ? `Hóa đơn ${esc(o.invoiceNo)} · ` : ""}${esc(o.customerName)} · ${esc(money(o.total))}</span><span>${o.outstanding === null || o.outstanding === undefined ? "Cần kiểm tra thanh toán" : o.outstanding <= 0 ? "Đã thanh toán đủ / dư · chỉ đối chiếu phiếu đã có" : `Còn phải thu: ${esc(money(o.outstanding))}`}</span><span>${esc({pos:"POS",web:"Website",crm:"Đơn CRM",contract:"HĐKT"}[o.kind] || "Đơn CRM")} · ${esc(o.orderNo)} · ${esc(o.orderDate.slice(0,10))} · ${esc(labels[o.contractStatus || o.status] || o.status)}</span>${o.selectable ? '<span class="sp-choose-action">Chọn đơn này để gán khoản thu →</span>' : `<span class="sp-choose-action">${o.status === "cancelled" ? "Không thể gán: đơn đã hủy." : "Chưa thể gán: cần duyệt đơn hoặc ký HĐKT."}</span>`}</button></li>`).join("")}</ul>`
+        ? `<ul class="sp-order-results">${r.orders.map((o) => `<li><button type="button" ${o.selectable ? `data-choose="${esc(o.id)}"` : 'disabled'}><b>${esc(o.contractNo || o.orderNo)}</b><span>${o.invoiceNo ? `Hóa đơn ${esc(o.invoiceNo)} · ` : ""}${esc(o.customerName)} · ${esc(money(o.total))}</span><span>${o.outstanding === null || o.outstanding === undefined ? "Cần kiểm tra thanh toán" : o.outstanding <= 0 ? "Đã thanh toán đủ / dư · chỉ đối chiếu phiếu đã có" : `Còn phải thu: ${esc(money(o.outstanding))}`}</span><span>${o.unlinkedTransfer?"Chuyển khoản chưa gắn SePay · ":""}${esc({pos:"POS",web:"Website",crm:"Đơn CRM",contract:"HĐKT"}[o.kind] || "Đơn CRM")} · ${esc(o.orderNo)} · ${esc(o.orderDate.slice(0,10))} · ${esc(labels[o.contractStatus || o.status] || o.status)}</span>${o.selectable ? '<span class="sp-choose-action">Chọn đơn này để gán khoản thu →</span>' : `<span class="sp-choose-action">${o.status === "cancelled" ? "Không thể gán: đơn đã hủy." : "Chưa thể gán: cần duyệt đơn hoặc ký HĐKT."}</span>`}</button></li>`).join("")}</ul>`
         : '<p class="sp-empty">Không có đơn/HĐKT phù hợp. Thử bỏ bộ lọc hoặc tìm theo mã hợp đồng, tên khách không dấu.</p>') +
         `<div class="sp-order-pages"><button type="button" class="btn secondary" data-order-offset="${Math.max(0,r.offset-r.limit)}" ${r.offset===0 ? "disabled" : ""}>← Trước</button><span>Trang ${Math.floor(r.offset/r.limit)+1}</span><button type="button" class="btn secondary" data-order-offset="${r.offset+r.limit}" ${!r.hasMore ? "disabled" : ""}>Sau →</button></div>`;
     } catch (e) {
@@ -357,6 +358,7 @@ export function initSepay({ api, root, go, canOpenOrders = () => true }) {
         !p.accountApproved
           ? `<p class="sp-warning" id="sepay-account-block-reason" data-account-block>${esc(p.blockReason || "Đã chọn đơn/HĐKT để kiểm tra công nợ. Tài khoản nhận chưa được duyệt nên chưa thể gán khoản thu và ghi nhận thanh toán.")}</p><button class="btn navy" type="button" disabled aria-describedby="sepay-account-block-reason">Gán khoản thu vào đơn này</button><button class="btn secondary" type="button" data-reload-detail>Kiểm tra lại tài khoản</button>`
           : `${p.warning ? `<p class="sp-warning">${esc(p.warning)}</p>` : ""}<form data-approval-form><label>Cách ghi nhận<select name="existingPaymentId"><option value="" ${!p.canCreate ? "disabled" : ""} ${!p.existingReceipts.length ? "selected" : ""}>${p.recordMode === "web-link" ? "Đối soát vào đơn web, không tạo phiếu thu mới" : "Tạo phiếu thu mới"}</option>${p.existingReceipts.map((x, i) => `<option value="${esc(x.id)}" ${i === 0 ? "selected" : ""}>Gắn phiếu ${esc(x.reference || x.id)} · ${esc(money(x.amount))} · ${esc(x.paidAt)}</option>`).join("")}</select></label>
+      ${p.existingReceipts.some(x=>x.dateMismatch) ? `<p class="sp-warning">Ngày ngân hàng nhận tiền: ${esc(p.bankDate)}. Có phiếu thu khác ngày; chỉ gắn nguồn tiền, giữ nguyên ngày phiếu, ca và COD.</p><label class="sp-check"><input type="checkbox" name="receiptDateConfirmed"><span>Tôi đã đối chiếu đúng khách, tài khoản, số tiền và xác nhận gắn phiếu khác ngày; lý do ghi bên dưới.</span></label>` : ""}
       ${p.moreReceipts ? '<p class="muted small">Hiện tối đa 50 phiếu khớp. Kiểm tra kỹ mã phiếu trước khi chọn.</p>' : ""}
       <label>Lý do đối soát<textarea name="reason" required minlength="10" maxlength="1000" rows="3" placeholder="Ghi căn cứ xác định đúng đơn hoặc phiếu thu (ít nhất 10 ký tự)"></textarea></label><label class="sp-check"><input type="checkbox" name="verified" required><span>Tôi đã đối chiếu giao dịch ngân hàng, đơn và phiếu thu.</span></label><button class="btn navy" type="submit" ${!p.canCreate && !p.existingReceipts.length ? "disabled" : ""}>Xem lại để gán khoản thu</button></form><div data-review tabindex="-1" role="region" aria-label="Xác nhận gán khoản thu"></div>`
       }</section>`;
@@ -381,8 +383,10 @@ export function initSepay({ api, root, go, canOpenOrders = () => true }) {
     };
     const receipt = String(f.get("existingPaymentId") || "");
     if (receipt) draft.existingPaymentId = receipt;
+    const selected=preview.existingReceipts.find(x=>x.id===receipt);
+    if(selected?.dateMismatch){if(!f.get('receiptDateConfirmed')){form.querySelector('[name="receiptDateConfirmed"]').required=true;form.querySelector('[name="receiptDateConfirmed"]').reportValidity();form.querySelector('[name="receiptDateConfirmed"]').focus();return;}draft.receiptDateConfirmed=true;draft.expectedReceiptDate=selected.paidAt;}
     $("[data-review]").innerHTML =
-      `<section class="sp-review"><h3>Kiểm tra lần cuối</h3><p><b>${esc(money(event.amount))}</b> · TK ${esc(event.accountNumber)} · ${esc(stamp(event.transactionAt))}</p><p>Đơn/HĐKT: <b>${esc(preview.order.contractNo || preview.order.orderNo)}</b> · ${esc(preview.order.customerName)}</p><p>${preview.recordMode === "web-link" ? "Gắn chứng từ ngân hàng với đơn web; không tạo thêm phiếu thu CRM." : receipt ? "Gắn với phiếu thu đã có; không cộng thêm tiền." : "Tạo phiếu thu cho toàn bộ số tiền giao dịch."}</p><p class="sp-original">Lý do: ${esc(draft.reason)}</p><button class="btn navy" type="button" data-confirm>Xác nhận gán khoản thu</button><button class="btn ghost" type="button" data-cancel-review>Quay lại kiểm tra</button></section>`;
+      `<section class="sp-review"><h3>Kiểm tra lần cuối</h3><p><b>${esc(money(event.amount))}</b> · TK ${esc(event.accountNumber)} · ${esc(stamp(event.transactionAt))}</p><p>Đơn/HĐKT: <b>${esc(preview.order.contractNo || preview.order.orderNo)}</b> · ${esc(preview.order.customerName)}</p><p>${preview.recordMode === "web-link" ? "Gắn chứng từ ngân hàng với đơn web; không tạo thêm phiếu thu CRM." : receipt ? "Gắn với phiếu thu đã có; không cộng thêm tiền." : "Tạo phiếu thu cho toàn bộ số tiền giao dịch."}</p>${selected?.dateMismatch?`<p>Ngày phiếu thu ${esc(selected.paidAt)} · Ngày ngân hàng ${esc(preview.bankDate)}. Giữ nguyên phiếu thu và COD.</p>`:""}<p class="sp-original">Lý do: ${esc(draft.reason)}</p><button class="btn navy" type="button" data-confirm>Xác nhận gán khoản thu</button><button class="btn ghost" type="button" data-cancel-review>Quay lại kiểm tra</button></section>`;
     $("[data-review]").focus({preventScroll:true});
     $("[data-review]").scrollIntoView({block:"start",behavior:"instant"});
   }
@@ -459,6 +463,10 @@ export function initSepay({ api, root, go, canOpenOrders = () => true }) {
     }
   });
   root.addEventListener("change", (e) => {
+    if(e.target.name==='existingPaymentId'){
+      const check=e.target.closest('form')?.querySelector('[name="receiptDateConfirmed"]');
+      if(check){check.checked=false;check.required=false;}
+    }
     const form = e.target.closest("[data-order-search]");
     if (form && (e.target.tagName === "SELECT" || e.target.name === "includeSettled")) searchOrders(form);
     if (e.target.closest("[data-approval-form]")) {
