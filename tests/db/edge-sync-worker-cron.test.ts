@@ -29,6 +29,14 @@ test('real cron SQL suppresses idle/busy HTTP, uses the existing credential, and
  await db.update(syncJobs).set({leaseUntil:'1970-01-01T00:00:00.000Z'}).where(eq(syncJobs.key,'__dispatcher'));assert.equal(await invoke(),2);
  // A lost launch (timeout/546, marker never cleared) expires after 60 s instead of blocking forever.
  await db.update(syncJobs).set({state:JSON.stringify({launchedAt:new Date(Date.now()-61000).toISOString()})}).where(eq(syncJobs.key,'__dispatcher'));assert.equal(await invoke(),3);
+ // Boundary: a marker 59 s old still blocks (no duplicate launch); at 61 s exactly one launch is sent.
+ await db.update(syncJobs).set({state:JSON.stringify({launchedAt:new Date(Date.now()-59000).toISOString()})}).where(eq(syncJobs.key,'__dispatcher'));assert.equal(await invoke(),null);
+ await db.update(syncJobs).set({state:JSON.stringify({launchedAt:new Date(Date.now()-61000).toISOString()})}).where(eq(syncJobs.key,'__dispatcher'));assert.equal(await invoke(),4);assert.equal(await invoke(),null);
+ // Worker killed mid-step: its dispatcher lease (not the marker) holds launches until it expires; the running job is then picked up again.
+ await db.update(syncJobs).set({state:JSON.stringify({launchedAt:new Date(Date.now()-61000).toISOString()}),leaseUntil:new Date(Date.now()+60000).toISOString()}).where(eq(syncJobs.key,'__dispatcher'));
+ await db.update(syncJobs).set({status:'running',leaseUntil:new Date(Date.now()+60000).toISOString()}).where(eq(syncJobs.key,'ghn'));assert.equal(await invoke(),null);
+ await db.update(syncJobs).set({leaseUntil:'1970-01-01T00:00:00.000Z'}).where(eq(syncJobs.key,'__dispatcher'));await db.update(syncJobs).set({leaseUntil:'1970-01-01T00:00:00.000Z'}).where(eq(syncJobs.key,'ghn'));
+ assert.equal(await invoke(),5,'stuck running job is relaunched once its lease expires');
  const calls=await client.query<{timeout_ms:number;auth_matches:boolean}>('select * from net.test_calls');assert(calls.rows.every(r=>r.timeout_ms===60000&&r.auth_matches));
  await db.update(syncJobs).set({status:'failed'}).where(eq(syncJobs.key,'ghn'));assert.equal(await invoke(),null);
  const gate=readFileSync(new URL('../../scripts/sql/assert-edge-sync-worker.sql',import.meta.url),'utf8');

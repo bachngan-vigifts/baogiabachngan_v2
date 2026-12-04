@@ -106,3 +106,43 @@ test('tick clears the cron launch marker so the next launch is not held back',as
  assert.equal((await tick({router:createAppRouter(),env:f.env})).worked,false);
  assert.equal((await f.db.select().from(syncJobs).where(eq(syncJobs.key,'__dispatcher')))[0]!.state,'{}');
 });
+
+test('60-day boundary: a PO just past 60 days that still owns an open task is closed; a 59-day open PO keeps its task',async()=>{
+ const f=await sourceAssignmentFixture();Object.assign(f.env,{durableSyncJobs:true,sapoSyncToken:secret});
+ const machine={router:createAppRouter(),env:f.env},now=new Date(),day=(n:number)=>new Date(now.getTime()-n*86_400_000).toISOString().slice(0,10),stamp=now.toISOString();
+ await f.db.insert(sapoInventoryDocs).values([
+  {id:'purchase_order:d61',kind:'purchase_order',sapoId:'d61',code:'PON-D61',status:'active',createdOn:day(61),syncedAt:stamp},
+  {id:'purchase_order:d59',kind:'purchase_order',sapoId:'d59',code:'PON-D59',status:'active',createdOn:day(59),syncedAt:stamp},
+ ]);
+ await f.db.insert(tasks).values([
+  {id:'t61',title:'Nhận hàng nhập PON-D61',source:'purchase',sourceId:'purchase_order:d61',autoKey:'purchase:purchase_order:d61',assigneePosition:'warehouse',createdAt:stamp,updatedAt:stamp},
+  {id:'t59',title:'Nhận hàng nhập PON-D59',source:'purchase',sourceId:'purchase_order:d59',autoKey:'purchase:purchase_order:d59',assigneePosition:'warehouse',createdAt:stamp,updatedAt:stamp},
+ ]);
+ await f.db.insert(syncJobs).values({key:'warehouse',kind:'warehouse',state:JSON.stringify({phase:4,after:'',checked:0}),availableAt:'1970-01-01T00:00:00.000Z',updatedAt:stamp});
+ for(let i=0;i<10;i++){if((await f.db.select().from(syncJobs).where(eq(syncJobs.key,'warehouse')))[0]!.status==='completed')break;await tick(machine);}
+ const status=async(id:string)=>(await f.db.select().from(tasks).where(eq(tasks.id,id)))[0]!.status;
+ assert.equal(await status('t61'),'done','open task on a PO older than 60 days is still visited and closed');
+ assert.notEqual(await status('t59'),'done','PO inside the 60-day window keeps its open task');
+});
+
+test('a failed step releases the launch marker and lease, retries after back-off without overlap, and never sticks in running',async()=>{
+ const f=await sourceAssignmentFixture();Object.assign(f.env,{durableSyncJobs:true,sapoSyncToken:secret});
+ const machine={router:createAppRouter(),env:f.env},stamp=new Date().toISOString();
+ await f.db.insert(sapoInventoryDocs).values({id:'purchase_order:x',kind:'purchase_order',sapoId:'x',code:'PON-X',status:'active',createdOn:stamp.slice(0,10),syncedAt:stamp});
+ await f.db.insert(syncJobs).values([{key:'warehouse',kind:'warehouse',state:JSON.stringify({phase:4,after:'',checked:0}),availableAt:'1970-01-01T00:00:00.000Z',updatedAt:stamp},
+  {key:'__dispatcher',kind:'__dispatcher',status:'idle',state:JSON.stringify({launchedAt:stamp}),availableAt:'1970-01-01T00:00:00.000Z',updatedAt:'1970-01-01T00:00:00.000Z'}]);
+ const original=RULES.purchaseReceive!;let calls=0;
+ RULES.purchaseReceive=async()=>{calls++;throw Error('timeout');};
+ try{
+  const r=await tick(machine);assert.equal(r.failed,true);
+  const read=async(key:string)=>(await f.db.select().from(syncJobs).where(eq(syncJobs.key,key)))[0]!;
+  const d=await read('__dispatcher');assert.equal(d.state,'{}','launch marker cleared even when the step throws');assert.equal(d.leaseUntil,'1970-01-01T00:00:00.000Z');assert.equal(d.token,null);
+  const w=await read('warehouse');assert.equal(w.status,'queued','never left in running');assert.equal(w.token,null);assert.equal(JSON.parse(w.state).after,'','cursor kept for the retry');
+  assert(Date.parse(w.availableAt)-Date.now()>=25_000,'retry waits for back-off');
+  assert.equal((await tick(machine)).worked,false,'no immediate duplicate retry');assert.equal(calls,1);
+  await f.db.update(syncJobs).set({availableAt:'1970-01-01T00:00:00.000Z'}).where(eq(syncJobs.key,'warehouse'));
+ }finally{RULES.purchaseReceive=original;}
+ for(let i=0;i<10;i++){if((await f.db.select().from(syncJobs).where(eq(syncJobs.key,'warehouse')))[0]!.status==='completed')break;await tick(machine);}
+ const [w]=await f.db.select().from(syncJobs).where(eq(syncJobs.key,'warehouse'));assert.equal(w!.status,'completed','queue drains after the retry');assert.equal(w!.attempts,0);
+ assert.equal((await f.db.select().from(tasks).where(eq(tasks.autoKey,'purchase:purchase_order:x'))).length,1);
+});
