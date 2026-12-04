@@ -71,7 +71,7 @@ export function buildPosPrint(doc, data, kind = 'bill') {
       node(
         doc,
         'h3',
-        temporary ? 'BILL TẠM TÍNH - CHƯA THANH TOÁN' : flow==='deposit'?'PHIẾU ĐẶT CỌC - NHẬN HÀNG SAU':flow==='prepaid'?'ĐƠN SHIP TRẢ TRƯỚC 100%': cod ? (data.depositAmount ? (data.codAmount === 0 ? 'ĐƠN GIAO HÀNG - ĐÃ THU ĐỦ' : 'ĐƠN SHIP COD - ĐÃ THU MỘT PHẦN') : 'ĐƠN SHIP COD - CHƯA THU') : 'HÓA ĐƠN BÁN HÀNG',
+        temporary ? 'BILL TẠM TÍNH - CHƯA THANH TOÁN' : data.currentSettlement ? (data.currentSettlement.balance>0?'ĐƠN BÁN HÀNG - CÒN PHẢI THU':'ĐƠN BÁN HÀNG - ĐÃ THU ĐỦ') : flow==='deposit'?'PHIẾU ĐẶT CỌC - NHẬN HÀNG SAU':flow==='prepaid'?'ĐƠN SHIP TRẢ TRƯỚC 100%': cod ? (data.depositAmount ? (data.codAmount === 0 ? 'ĐƠN GIAO HÀNG - ĐÃ THU ĐỦ' : 'ĐƠN SHIP COD - ĐÃ THU MỘT PHẦN') : 'ĐƠN SHIP COD - CHƯA THU') : 'HÓA ĐƠN BÁN HÀNG',
       ),
     );
     // Mẫu gọn kiểu siêu thị: mỗi dòng hàng 2 dòng in (mã · tên / giá × SL, giảm, thành tiền).
@@ -133,6 +133,7 @@ export function buildPosPrint(doc, data, kind = 'bill') {
       box.append(bank);sheet.append(box);
     }
     if (temporary) sheet.append(node(doc, 'p', 'Chưa ghi thu, chưa trừ kho. Không phải hóa đơn VAT.', 'center'));
+    else if(data.currentSettlement){line('Đã thực nhận',money(data.currentSettlement.paid));line('Còn phải thu',money(data.currentSettlement.balance),true);}
     else if(flow){
       line('Đã thực nhận',money(data.receivedAmount));line('Chuyển khoản đang chờ',money(data.pendingAmount??(data.pendingTransfer?data.initialAmount:0)));line('Còn phải thu',money(data.remaining??(data.total-(data.receivedAmount||0))),true);
       if(data.holdUntil&&!data.holdUntil.startsWith('9999'))line('Giữ hàng đến',new Date(data.holdUntil).toLocaleString('vi-VN',{timeZone:'Asia/Ho_Chi_Minh'}));

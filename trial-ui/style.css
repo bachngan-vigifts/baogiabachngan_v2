@@ -3168,3 +3168,14 @@ body:has(.reminder-launcher:not([hidden])) .main::after{content:'';display:block
 .pr-quick-table tr.pr-payroll-locked>td:first-child{box-shadow:inset 4px 0 #27835d}
 .pr-quick-table tr.pr-payroll-locked input:disabled{background:#deebe5!important;color:#365449;opacity:1;border-color:transparent;cursor:not-allowed}
 .pr-quick-table tr.pr-payroll-locked .pr-quick-name small{color:#216446;font-weight:600}
+
+.pos-saved-order .pos-head{display:flex;align-items:center;gap:12px;flex-wrap:wrap;padding:12px}
+.pos-saved-order .pos-card{padding:18px;min-width:0;overflow:auto}
+.pos-saved-order .pos-card>.btn{margin:12px 8px 0 0}
+.pos-saved-order .pos-layout{display:grid;grid-template-columns:minmax(0,2fr) minmax(280px,1fr);gap:16px}
+@media(max-width:700px){.pos-saved-order .pos-layout{grid-template-columns:1fr}.pos-saved-order .pos-head h2{font-size:18px}}
+.pos-saved-order .pos-card p,.pos-saved-order .pos-card strong{font-size:16px;line-height:1.6}
+.pos-saved-order .pos-card strong{display:block}
+.pos-saved-order .pos-layout{height:auto;min-height:0;align-items:start}
+.pos-saved-order .pos-card{height:auto;min-height:0}
+@media(max-width:700px){.pos-saved-order td:nth-child(2)::before{content:'SL: '}.pos-saved-order td:nth-child(3)::before{content:'Chưa VAT: '}}
