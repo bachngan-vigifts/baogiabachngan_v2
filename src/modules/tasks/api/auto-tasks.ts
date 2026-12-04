@@ -44,6 +44,8 @@ async function contractNoMap(db: StaffEnv['db'], orderIds: string[]) {
  *  - việc đang mở: cập nhật người nhận / hạn / tiêu đề theo chứng từ (vd. đổi ngày giao).
  * Thêm nguồn việc mới = thêm một quy tắc vào RULES (và một khoá ở TASK_SOURCES nếu là nguồn mới).
  */
+/** Phiếu nhập Sapo cũ hơn số ngày này không sinh việc "Nhận hàng nhập" (worker kho cũng chỉ duyệt trong cửa sổ này). */
+export const PURCHASE_RECEIVE_DAYS = 60;
 export interface AutoTask {
   autoKey: string; source: TaskSource; sourceId: string; title: string; description?: string; link: string;
   assigneeId: string | null; priority: TaskPriority; dueDate: string | null; dueTime?: string | null;
@@ -211,7 +213,7 @@ export const RULES: Record<string, Rule> = {
   },
   /** Đơn nhập hàng Sapo (60 ngày gần đây) chưa hoàn tất → theo dõi nhận hàng (chưa giao người). */
   async purchaseReceive(db, today, _now, sourceId) {
-    const rows = await db.select().from(sapoInventoryDocs).where(and(sourceId ? eq(sapoInventoryDocs.id,sourceId) : undefined, eq(sapoInventoryDocs.kind, 'purchase_order'), gte(sapoInventoryDocs.createdOn, addDaysIso(today, -60)))).limit(500);
+    const rows = await db.select().from(sapoInventoryDocs).where(and(sourceId ? eq(sapoInventoryDocs.id,sourceId) : undefined, eq(sapoInventoryDocs.kind, 'purchase_order'), gte(sapoInventoryDocs.createdOn, addDaysIso(today, -PURCHASE_RECEIVE_DAYS)))).limit(500);
     return rows.filter(d => !/(complet|finish|cancel|received|closed|hoàn|huỷ|hủy)/i.test(d.status)).map(d => ({ autoKey: `purchase:${d.id}`, source: 'purchase' as const, sourceId: d.id,
       title: `Nhận hàng nhập ${d.code}${d.partnerName ? ' – ' + d.partnerName : ''}`, description: `${new Intl.NumberFormat('vi-VN').format(d.totalQty)} sản phẩm${d.locationName ? ' · ' + d.locationName : ''}${d.status ? ' · Sapo: ' + d.status : ''}`,
       link: '', assigneeId: null, assigneePosition: 'warehouse', priority: 'normal' as const, dueDate: d.createdOn ? addDaysIso(day(d.createdOn)!, 7) : null }));

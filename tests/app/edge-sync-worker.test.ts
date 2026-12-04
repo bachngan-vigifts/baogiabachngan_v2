@@ -7,7 +7,7 @@ import {syncJobs} from '../../src/core/db/schema.ts';
 import {products,productPrices,productStock,warehouses} from '../../src/modules/catalog/schema.ts';
 import {webStoreOrders} from '../../src/modules/sales/pos-schema.ts';
 import {stockMoves} from '../../src/modules/inventory/schema.ts';
-import {sapoHealthMonitorState} from '../../src/modules/integrations/schema.ts';
+import {sapoHealthMonitorState,sapoInventoryDocs} from '../../src/modules/integrations/schema.ts';
 import {createAppRouter} from '../../src/app/router.ts';
 import {tasks} from '../../src/modules/tasks/schema.ts';
 import {packingSlips} from '../../src/modules/sales/schema.ts';
@@ -80,4 +80,29 @@ test('warehouse cursor scopes closure to one document; a failed rule never close
  await f.db.update(syncJobs).set({availableAt:'1970-01-01T00:00:00.000Z'}).where(eq(syncJobs.key,'warehouse'));
  await tick(machine);assert.equal((await f.db.select().from(tasks).where(eq(tasks.id,f.id)))[0]!.status,'done');
  await tick(machine);assert.equal((await f.db.select().from(tasks).where(eq(tasks.autoKey,'slip:source-slip-z'))).length,1);
+});
+
+test('warehouse purchase phase visits only recent Sapo POs plus old POs that still own an open task',async()=>{
+ const f=await sourceAssignmentFixture();Object.assign(f.env,{durableSyncJobs:true,sapoSyncToken:secret});
+ const machine={router:createAppRouter(),env:f.env},now=new Date(),day=(n:number)=>new Date(now.getTime()-n*86_400_000).toISOString().slice(0,10),stamp=now.toISOString();
+ await f.db.insert(sapoInventoryDocs).values([
+  {id:'purchase_order:old-a',kind:'purchase_order',sapoId:'old-a',code:'PON-OLD-A',status:'active',createdOn:day(200),syncedAt:stamp},
+  {id:'purchase_order:old-b',kind:'purchase_order',sapoId:'old-b',code:'PON-OLD-B',status:'active',createdOn:day(150),syncedAt:stamp},
+  {id:'purchase_order:new-c',kind:'purchase_order',sapoId:'new-c',code:'PON-NEW-C',status:'active',createdOn:day(3),syncedAt:stamp},
+ ]);
+ await f.db.insert(tasks).values({id:'old-open',title:'Nhận hàng nhập PON-OLD-B',source:'purchase',sourceId:'purchase_order:old-b',autoKey:'purchase:purchase_order:old-b',assigneePosition:'warehouse',createdAt:stamp,updatedAt:stamp});
+ await f.db.insert(syncJobs).values({key:'warehouse',kind:'warehouse',state:JSON.stringify({phase:4,after:'',checked:0}),availableAt:'1970-01-01T00:00:00.000Z',updatedAt:stamp});
+ const seen:string[]=[];
+ for(let i=0;i<10;i++){const [job]=await f.db.select().from(syncJobs).where(eq(syncJobs.key,'warehouse'));if(job!.status==='completed')break;const after=JSON.parse(job!.state).after;if(after&&!seen.includes(after))seen.push(after);await tick(machine);}
+ const [job]=await f.db.select().from(syncJobs).where(eq(syncJobs.key,'warehouse'));assert.equal(job!.status,'completed');
+ assert.deepEqual(seen.sort(),['purchase_order:new-c','purchase_order:old-b'],'old PO without an open task is never visited');
+ assert.equal((await f.db.select().from(tasks).where(eq(tasks.id,'old-open')))[0]!.status,'done','old open task still closes');
+ assert.equal((await f.db.select().from(tasks).where(eq(tasks.autoKey,'purchase:purchase_order:new-c'))).length,1);
+});
+
+test('tick clears the cron launch marker so the next launch is not held back',async()=>{
+ const f=await setup();Object.assign(f.env,{durableSyncJobs:true,sapoSyncToken:secret});
+ await f.db.insert(syncJobs).values({key:'__dispatcher',kind:'__dispatcher',status:'idle',state:JSON.stringify({launchedAt:new Date().toISOString()}),availableAt:'1970-01-01T00:00:00.000Z',updatedAt:'1970-01-01T00:00:00.000Z'});
+ assert.equal((await tick({router:createAppRouter(),env:f.env})).worked,false);
+ assert.equal((await f.db.select().from(syncJobs).where(eq(syncJobs.key,'__dispatcher')))[0]!.state,'{}');
 });
