@@ -1575,3 +1575,13 @@ dialog.pos-return-modal { width:min(700px,calc(100vw - 24px)); }
 }
 .pos-return-modal .pos-field > input[type=checkbox] { grid-area:1 / 1; margin:0; }
 .pos-return-modal .pos-field:has(> input[type=checkbox]) > span { grid-area:1 / 2; }
+
+/* Manual existing bank credit: full-width controls below deposit presets. */
+.pos-deposit-controls.pos-sepay-deposit-picker { grid-template-columns: minmax(0,1fr); }
+.pos-sepay-deposit-picker[hidden] { display: none; }
+.pos-sepay-deposit-list { display: grid; gap: 8px; margin: 12px 0; max-height: 40vh; overflow: auto; }
+.pos-sepay-deposit-option { display: grid; grid-template-columns: auto minmax(0,1fr); align-items: start; gap: 4px 8px; border: 1px solid #cbd5e1; border-radius: 8px; padding: 10px; overflow-wrap: anywhere; }
+.pos-sepay-deposit-option input { grid-row: span 2; margin: 2px 0 0; }
+.pos-sepay-deposit-option span { grid-column: 2; }
+.pos-modal:has(.pos-sepay-deposit-list) .pos-note:has(>input[type=checkbox]) { display: flex; align-items: flex-start; gap: 8px; margin: 12px 0; }
+.pos-modal:has(.pos-sepay-deposit-list) .pos-note > input[type=checkbox] { flex: 0 0 auto; width: 16px; height: 16px; margin: 2px 0 0; }
