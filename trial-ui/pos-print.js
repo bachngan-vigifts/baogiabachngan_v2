@@ -175,17 +175,18 @@ export function buildPosPrint(doc, data, kind = 'bill') {
 /** Mẫu K80 gọn kiểu siêu thị: số tiền in đậm, mỗi dòng hàng 2 dòng in. */
 export const POS_PRINT_CSS = '@page{size:80mm auto;margin:0}body{margin:0;font:11.5px/1.3 Arial,sans-serif;color:#000;background:#fff}.pos-paper{width:72mm;padding:3mm 3.5mm 4mm;overflow-wrap:anywhere}h2,h3,.center{text-align:center}h2{font-size:15px;margin:0 0 2px}h3{font-size:12.5px;border-top:1px dashed;padding-top:5px;margin:5px 0 3px}p{margin:3px 0}.small{font-size:10px}.meta{display:flex;justify-content:space-between;gap:6px;margin:2px 0}.meta span:first-child{font-weight:bold}.rule{border-top:1px dashed;margin:5px 0}.item-name{font-weight:bold;margin:4px 0 0;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}.item-row{display:grid;grid-template-columns:1fr 13mm 19mm;gap:2mm;font-variant-numeric:tabular-nums}.item-row span:nth-child(2),.item-row span:nth-child(3){text-align:right}.amount{font-weight:bold}.pair{display:flex;justify-content:space-between;gap:8px;margin:2px 0}.pair span:last-child{text-align:right;white-space:nowrap;font-weight:bold}.bill-total-separator{border-top:1px dashed;margin-top:5px;padding-top:2px}.strong,.strong span{font-weight:800;font-size:14px}.order-note{white-space:pre-wrap;overflow-wrap:anywhere}.qr-pay{display:grid;grid-template-columns:25mm 1fr;gap:3mm;align-items:center;border-top:1px dashed;border-bottom:1px dashed;padding:2mm 0;margin:4px 0}.qr-pay img{width:25mm;height:25mm;display:block}.qr-pay .amount{font-size:14px}.paid-stamp{font-weight:bold;font-size:13px;border:1.5px solid #000;padding:2px 0;margin:5px 8mm}';
 export const POS_RECEIPT_CSS = `
-.pos-sale-receipt{box-sizing:border-box;width:80mm;padding:2.5mm 4mm;font:10.6px/1.19 Arial,sans-serif}
-.receipt-logo{display:block;width:32mm;height:8mm;object-fit:contain;margin:0 auto 1mm}
-.pos-sale-receipt h2,.pos-sale-receipt h3{font-size:12px;margin:3px 0;padding:0;border:0}
+.pos-sale-receipt{box-sizing:border-box;width:80mm;padding:2.5mm 4mm;font:7px/1.22 Arial,sans-serif}
+.receipt-logo{display:block;width:22mm;height:5.5mm;object-fit:contain;margin:0 auto 1mm}
+.pos-sale-receipt h2,.pos-sale-receipt h3{font-size:8px;margin:2px 0;padding:0;border:0}
 .receipt-number,.pos-sale-receipt .amount{font-weight:bold}
 .pos-sale-receipt p,.pos-sale-receipt .meta,.pos-sale-receipt .pair{margin:1px 0}
 .receipt-columns,.pos-sale-receipt .item-row{display:grid;grid-template-columns:minmax(0,1fr) auto;gap:4px}
-.receipt-columns{border-top:1px solid;margin-top:4px;padding-top:3px}
-.pos-sale-receipt .item-name{font-weight:normal;white-space:normal;overflow:visible;margin:4px 0 1px;break-after:avoid}
-.pos-sale-receipt .strong{border-top:1px solid;padding-top:3px;margin-top:3px}
-.pos-sale-receipt .strong span{font-size:13px}
-.receipt-footer{border-top:1px dashed;margin-top:5px;padding-top:3px;font-size:9.8px}
+.receipt-columns{border-top:1px solid;margin-top:3px;padding-top:2px}
+.pos-sale-receipt .item-name{font-weight:normal;white-space:normal;overflow:visible;margin:3px 0 1px;break-after:avoid}
+.pos-sale-receipt .strong{border-top:1px solid;padding-top:2px;margin-top:2px}
+.pos-sale-receipt .strong span{font-size:8.5px}
+.receipt-footer{border-top:1px dashed;margin-top:3px;padding-top:2px;font-size:6.5px}
+.pos-sale-receipt .small{font-size:6.5px}.pos-sale-receipt .paid-stamp{font-size:8.5px;margin:3px 10mm}.pos-sale-receipt .qr-pay .amount{font-size:8.5px}
 .pos-sale-receipt .qr-pay{display:flex;flex-direction:column;gap:2mm;text-align:center}
 .pos-sale-receipt .qr-pay img{width:36mm;height:36mm;object-fit:contain}
 .receipt-bank{box-sizing:border-box;width:100%;text-align:left}.receipt-bank .pair span:last-child{white-space:normal;max-width:70%}
