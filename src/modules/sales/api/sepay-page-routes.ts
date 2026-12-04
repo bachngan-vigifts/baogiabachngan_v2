@@ -1,3 +1,4 @@
+import {sepayPosReceiptSources} from '../domain/sepay-pos-receipt.ts';
 import {sepayReferenceCandidates,sepayInvoiceCandidates} from '../../integrations/domain/sepay-payment.ts';
 import {assertSepayReconcileAccess,assertSepayReconcileTarget,sepayWebOrderScope,sepayWebOrderScopeInfo} from './sepay-reconcile-access.ts';
 import {orderScopeFor} from './routes.ts';
@@ -371,12 +372,14 @@ export function registerSepayPageRoutes(router: Router<StaffEnv>): void {
       const webIds=page.filter(r=>r.kind==='web').map(r=>r.id.slice(4));
       const webRows=webIds.length?await c.env.db.select({o:web,evidence:webSepayPaidAt()}).from(web).where(inArray(web.id,webIds)):[];
       const webDebts=new Map(webRows.map(({o,evidence})=>[o.id,webOrderPayment(o,evidence)]));
+      const posIds=page.filter(r=>r.kind==='pos'&&r.selectable).map(r=>r.id);
+      const unlinked=p.get('includeUnlinked')==='1'&&posIds.length?await c.env.db.select({orderId:payments.orderId}).from(payments).where(and(inArray(payments.orderId,posIds),eq(payments.method,'transfer'),isNull(payments.voidedAt),inArray(payments.paymentSource,sepayPosReceiptSources),sql`not exists(select 1 from ${bank} b where b.payment_id=${payments.id})`,sql`not exists(select 1 from ${allocationLines} a where a.payment_id=${payments.id} and a.voided_at is null)`)):[];
       const found=page.map(({searchRank: _rank,...row})=>{
         const debt=row.kind==='web'?webDebts.get(row.id.slice(4)):debts.get(row.id);
         const outstanding=debt ? ('balance' in debt?debt.balance:debt.outstanding) : null;
-        return {...row,paid:debt?.paid??null,outstanding};
+        return {...row,paid:debt?.paid??null,outstanding,...(unlinked.some(p=>p.orderId===row.id)?{unlinkedTransfer:true}:{})};
       });
-      return json({orders:p.get('unsettled')==='1'?found.filter(r=>r.outstanding===null||r.outstanding>0):found,hasMore:rows.length>limit,offset,limit,...sepayWebOrderScopeInfo(member(c))});
+      return json({orders:p.get('unsettled')==='1'?found.filter(r=>r.outstanding===null||r.outstanding>0||r.unlinkedTransfer):found,hasMore:rows.length>limit,offset,limit,...sepayWebOrderScopeInfo(member(c))});
     },
     "business",
   );
