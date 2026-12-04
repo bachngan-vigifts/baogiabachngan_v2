@@ -1,3 +1,5 @@
+import { canReconcileSepay } from '../domain/sepay-page.ts';
+import { posSepayDepositCandidates } from './pos-sepay-deposit.ts';
 import {registerPosQrDisplayRoutes,qrView} from './pos-qr-display.ts';
 import {qrBank} from '../domain/pos-qr-display.ts';
 import { directlyAssignedCustomer } from '../../customers/api/visibility.ts';
@@ -711,7 +713,7 @@ export function registerPosRoutes(router: Router<StaffEnv>) {
         canChooseOpenRegister: m.role === 'manager',
         canCloseCurrent: !!current && current.memberId === m.id,
         orderFlowVersion:1,
-        canConfigure,
+        canConfigure, canSelectSepayDeposit:canReconcileSepay(m),
         policies,
         warehouses: stores,
       });
@@ -1214,6 +1216,17 @@ export function registerPosRoutes(router: Router<StaffEnv>) {
     },
     'business',
   );
+  router.get('/pos/sepay-deposit-candidates', async c => {
+    const m=member(c);
+    if(!canReconcileSepay(m))throw new AppError(403,'Bạn chưa được cấp quyền đối soát khoản thu SePay.');
+    const q=new URL(c.req.url).searchParams;
+    const s=await saleShiftOf(c.env.db,m,posText(q.get('shiftId'),100));
+    assertOpen(s,m);
+    if(s.registerId!==posText(q.get('registerId'),100))throw new AppError(400,'Quầy không khớp ca.');
+    const register=await registerOf(c.env.db,s.registerId);
+    const amount=posMoney(q.get('amount'),'Tiền thu trước');
+    return json({candidates:await posSepayDepositCandidates(c.env.db,register.bankAccount,amount,posNow())});
+  },'business');
   router.post(
     '/pos/checkout',
     async (c) => {

@@ -1,0 +1,66 @@
+import { test } from 'node:test';
+import assert from 'node:assert/strict';
+import { eq } from 'drizzle-orm';
+import { setup } from '../helpers/pos-fixture.ts';
+import { sepayTransactions } from '../../src/modules/integrations/schema.ts';
+import { salesOrders, customerPayments, deliveries } from '../../src/modules/sales/schema.ts';
+import { sepayReconciliationStates } from '../../src/modules/sales/sepay-allocation-schema.ts';
+
+test('COD selects a scoped existing bank credit and records exactly one deposit', async () => {
+  const f=await setup(), shift=await f.open(), amount=50000;
+  const transactionAt=new Date(Date.now()-86400000).toISOString();
+  const add=async (extra:Partial<typeof sepayTransactions.$inferInsert>={})=>{
+    const id=crypto.randomUUID();
+    await f.db.insert(sepayTransactions).values({id,providerId:id,transferType:'in',amount,accountNumber:'123456',transactionAt,content:'Khach gui tien coc',payload:'{}',receivedAt:transactionAt,status:'unmatched',...extra});
+    return id;
+  };
+  const bank=await add();
+  const blocked=await Promise.all([
+    add({accountNumber:'654321'}), add({amount:amount-1}), add({content:'CTCP DICH VU GIAO HANG NHANH-3376043'}),
+    add({content:'Thanh toán đơn POS_LOCK_001_22102026'}), add({status:'matched'}),add({transferType:'out'}),
+    add({transactionAt:new Date(Date.now()-15*86400000).toISOString()}),add(),
+  ]);
+  await f.db.insert(sepayReconciliationStates).values({transactionId:blocked.at(-1)!,revision:0});
+  const path='/pos/sepay-deposit-candidates?'+new URLSearchParams({shiftId:shift.id,registerId:f.registerId,amount:String(amount)});
+  assert.equal((await f.call(path,f.emp)).status,403);
+  assert.equal((await f.call(path.replace(f.registerId,'bad'),f.mgr)).status,400);
+  const result=await f.call(path,f.mgr);
+  assert.equal(result.status,200,JSON.stringify(result.data));
+  assert.deepEqual(result.data.candidates,[{id:bank,amount,transactionAt,content:'Khach gui tien coc',accountLast4:'3456'}]);
+  assert.equal((await f.db.select().from(salesOrders)).length,0);
+  assert.equal((await f.db.select().from(customerPayments)).length,0);
+  const selection={id:bank,reason:'Đã kiểm tra tiền cọc của đúng khách',confirmed:true};
+  const checkout=f.cart(shift.id,{fulfillmentMode:'cod',method:'transfer',depositAmount:amount,delivery:{deliveryMethod:'anh_chinh',address:'Địa chỉ kiểm thử'},sepayDeposit:selection});
+  assert.equal((await f.call('/pos/checkout',f.emp,'POST',checkout)).status,403);
+  assert.equal((await f.call('/pos/checkout',f.mgr,'POST',{...checkout,confirmed:true})).status,400);
+  assert.equal((await f.call('/pos/checkout',f.mgr,'POST',{...checkout,paymentRequestId:'another-qr'})).status,400);
+  for(const id of blocked)assert.equal((await f.call('/pos/checkout',f.mgr,'POST',{...checkout,sepayDeposit:{...selection,id}})).status,409);
+  assert.equal((await f.db.select().from(customerPayments)).length,0);
+  const raced=await Promise.all([f.call('/pos/checkout',f.mgr,'POST',checkout),f.call('/pos/checkout',f.mgr,'POST',{...checkout,key:crypto.randomUUID()})]);
+  assert.deepEqual(raced.map(r=>r.status).sort(),[201,409],JSON.stringify(raced.map(r=>r.data)));
+  const done=raced[0]!.status===201?raced[0]!:raced[1]!;
+  const goodPayload=raced[0]!.status===201?checkout:{...checkout,key:(await f.db.select().from(salesOrders))[0]!.checkoutKey};
+  assert.equal((await f.call('/pos/checkout',f.mgr,'POST',goodPayload)).data.id,done.data.id);
+  const [[pay],[event],[ship]]=await Promise.all([f.db.select().from(customerPayments),f.db.select().from(sepayTransactions).where(eq(sepayTransactions.id,bank)),f.db.select().from(deliveries)]);
+  assert.equal(pay!.amount,amount);
+  assert.equal(pay!.paymentSource,'pos_cod_deposit');
+  assert.equal(event!.paymentId,pay!.id);
+  assert.equal(event!.status,'matched');
+  assert.equal(ship!.codAmount,done.data.total-amount);
+  assert.equal((await f.db.select().from(customerPayments)).length,1);
+  assert.deepEqual((await f.call(path,f.mgr)).data.candidates,[]);
+});
+
+test('COD refuses to create a second receipt when a manual candidate or open QR already exists', async () => {
+  const f=await setup(), shift=await f.open(), amount=60000, id=crypto.randomUUID(), now=new Date(Date.now()-5000).toISOString();
+  await f.db.insert(sepayTransactions).values({id,providerId:id,transferType:'in',amount,accountNumber:'123456',transactionAt:now,content:'Khach gui tien',payload:'{}',receivedAt:now,status:'unmatched'});
+  const cart=f.cart(shift.id,{fulfillmentMode:'cod',method:'transfer',depositAmount:amount,delivery:{deliveryMethod:'anh_chinh',address:'Địa chỉ thử'}});
+  const qr=await f.call('/pos/qr',f.emp,'POST',cart);assert.equal(qr.status,200,JSON.stringify(qr.data));
+  const selection={id,reason:'Đã kiểm tra khoản chuyển gốc',confirmed:true};
+  assert.equal((await f.call('/pos/checkout',f.mgr,'POST',{...cart,sepayDeposit:selection})).status,409);
+  assert.equal((await f.call('/pos/checkout',f.emp,'POST',{...cart,confirmed:true,paymentRequestId:qr.data.id})).status,201);
+  const rejected=await f.call('/pos/checkout',f.mgr,'POST',{...cart,key:crypto.randomUUID(),sepayDeposit:selection});
+  assert.equal(rejected.status,409,JSON.stringify(rejected.data));
+  assert.equal((await f.db.select().from(customerPayments)).length,1);
+  assert.equal((await f.db.select().from(sepayTransactions))[0]!.paymentId,null);
+});

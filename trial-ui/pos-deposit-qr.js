@@ -1,5 +1,5 @@
 /** Deposit QR identity survives expiry and uncertain responses; renewal never changes its reference. */
-export function depositQrControls({el,button,modal,api,money,input,method,confirmed,total,payload,owner,changed,restore=null}) {
+export function depositQrControls({el,button,modal,api,money,input,method,confirmed,total,payload,owner,changed,restore=null,externalSelected=()=>false}) {
   const box=el('div','pos-deposit-controls'),presets=el('div','pos-deposit-presets'),status=el('p','pos-note');
   let request=restore?.id?{...restore,paid:false}:null,attempt=restore?.creationAttempt??null,state='unknown',creating=false,polling=false,disposed=false,qrModal=null,lastError='';
   const identity=()=>JSON.stringify({owner:owner(),cart:payload(),total:total(),amount:Number(input.value)});
@@ -64,7 +64,7 @@ export function depositQrControls({el,button,modal,api,money,input,method,confir
     m.body.append(note,label,renew,button('Đóng','btn secondary',()=>m.close()));m.show();
   }
   const create=button('Tạo / gửi mã thanh toán','btn secondary',async()=>{
-    if(method.value!=='transfer'||creating||!valid()||!sameOwner()||(matches()&&request.paid)||state==='blocked')return;
+    if(externalSelected()||method.value!=='transfer'||creating||!valid()||!sameOwner()||(matches()&&request.paid)||state==='blocked')return;
     creating=true;lastError='';refresh();
     try{
       if(!request){
@@ -88,13 +88,14 @@ export function depositQrControls({el,button,modal,api,money,input,method,confir
   });
   function refresh(){
     status.className='pos-note'+(lastError&&!request?' pos-deposit-error':'');
-    create.hidden=method.value!=='transfer';
+    create.hidden=method.value!=='transfer'||externalSelected();
     box.className='pos-deposit-controls'+(create.hidden?' is-cash':'');
     if(create.hidden&&qrModal?.dlg.open)qrModal.close();
     const current=identity();if(current!==lastIdentity){confirmed.checked=!!(matches()&&request.paid&&method.value==='transfer');lastIdentity=current;}
-    create.disabled=creating||!valid()||!sameOwner()||!!(matches()&&request.paid)||state==='blocked';
+    create.disabled=externalSelected()||creating||!valid()||!sameOwner()||!!(matches()&&request.paid)||state==='blocked';
     create.textContent=creating?'Đang kiểm tra / tạo QR…':matches()&&request.paid?'Đã nhận tiền cọc':request&&(state!=='waiting'||Date.parse(request.expiresAt)<=Date.now())?'Kiểm tra trạng thái QR':attempt&&!request?'Kiểm tra kết quả tạo QR':'Tạo / gửi mã thanh toán';
-    if(creating)status.textContent='Đang kiểm tra mã thanh toán với máy chủ…';
+    if(externalSelected())status.textContent='Đã chọn khoản SePay có sẵn. Không cần tạo mã QR.';
+    else if(creating)status.textContent='Đang kiểm tra mã thanh toán với máy chủ…';
     else if(lastError&&!request)status.textContent=lastError+(attempt?' · Chưa rõ kết quả; kiểm tra lại cùng mã, không yêu cầu khách chuyển thêm.':'');
     else if(request&&!matches())status.textContent=request.paid?'QR cũ đã nhận tiền. Khôi phục giỏ cũ hoặc đối soát; không thu lại.':'Giỏ hoặc tiền cọc đã đổi. Khôi phục giỏ cũ hoặc đối soát QR trước; không tạo khoản thu thứ hai.';
     else if(state==='blocked')status.textContent='QR đã được dùng hoặc cần đối soát. Không yêu cầu khách chuyển lại.';
