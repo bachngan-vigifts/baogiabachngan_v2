@@ -134,7 +134,7 @@ export function registerHrRoutes(router: Router<StaffEnv>, deps: { revenueOf: Re
     if (before !== b.expected) throw new AppError(409, 'Doanh số đã đổi. Tải lại phiếu trước khi lưu.');
     const set = {[field]:amount,[flag]:true,updatedBy:actor(c).id,updatedAt:nowIso()};
     await db.insert(hrPayrollMonths).values({month:m,...set}).onConflictDoUpdate({target:hrPayrollMonths.month,set});
-    await db.insert(auditLogs).values({id:crypto.randomUUID(),actorId:actor(c).id,module:'hr',action:'hr-store-revenue-reconcile',entityType:'hr-payroll-month',entityId:m,data:JSON.stringify({group,before,amount,reason}),createdAt:set.updatedAt});
+    await db.insert(auditLogs).values({id:crypto.randomUUID(),actorId:actor(c).id,module:'hr',action:'hr-store-revenue-reconcile',entityType:'hr-payroll-month',entityId:m,data:JSON.stringify({group,registerId:automatic?.[group].registerId ?? null,before,amount,reason}),createdAt:set.updatedAt});
     return json({ok:true});
   }), 'admin');
 
