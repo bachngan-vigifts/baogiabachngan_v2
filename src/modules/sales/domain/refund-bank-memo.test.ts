@@ -11,3 +11,16 @@ test('web refund requires a single complete order reference following the refund
     assert.equal(customerRefundMemo(memo,'33821'),false,memo);
   }
 });
+
+test('structured web bank memo requires the exact numeric order and complete bank suffix',()=>{
+  const memo='Chuyển hoàn tiền web 89123-123456-23:59:59 ABCD1234EFGH5678';
+  assert.equal(customerRefundMemo(memo,'89123'),true);
+  assert.equal(customerRefundMemo(memo),false);
+  assert.equal(customerRefundMemo(memo,'8912'),false);
+  for(const invalid of [
+    memo.replace('89123','89123-1'),memo.replace('89123','89123 89124'),memo.replace(' web',''),
+    memo.replace('123456','12345'),memo.replace('23:59:59','24:00:00'),memo.replace('23:59:59','12:60:00'),
+    memo.replace('23:59:59','12:34:60'),memo.slice(0,-1),memo+'9',memo.replace('ABCD','ÁBCD'),
+    memo+' NCC',memo+' lương',memo.replace(' web',' NCC web'),memo+' 89124',
+  ]) assert.equal(customerRefundMemo(invalid,'89123'),false,invalid);
+});

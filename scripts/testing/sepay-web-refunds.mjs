@@ -45,11 +45,12 @@ try {
 
   for (const width of [390, 1280]) {
     const e = {id:"fixture-in-"+width}, debit = "fixture-out-"+width, order = "fixture-web-"+width;
-    await f.db.insert(webStoreOrders).values({id:order,source:"minhlong",externalId:order,orderNo:order,registerId:f.registerId,status:"refunded",currency:"VND",total:75000,orderedAt:f.stamp,updatedAt:f.stamp});
+    const orderNo = String(890000 + width);
+    await f.db.insert(webStoreOrders).values({id:order,source:"minhlong",externalId:order,orderNo,registerId:f.registerId,status:"refunded",currency:"VND",total:75000,orderedAt:f.stamp,updatedAt:f.stamp});
     const evidence = {amount:75000,accountNumber:"579268",transactionAt:f.stamp,receivedAt:f.stamp,payload:"{}"};
     await f.db.insert(sepayTransactions).values([
       {...evidence,id:e.id,providerId:e.id,transferType:"in",content:"Thanh toán mẫu",status:"matched",webOrderId:order},
-      {...evidence,id:debit,providerId:debit,transferType:"out",content:"Hoàn tiền đơn "+order,status:"review"},
+      {...evidence,id:debit,providerId:debit,transferType:"out",content:`chuyen hoan tien web ${orderNo}-123456-18:07:59 ABCD1234EFGH5678`,status:"review"},
     ]);
     for (const token of [f.accountant,f.mgr]) {
       const context = await browser.newContext({ viewport: { width, height: 1e3 }, locale: "vi-VN" });
