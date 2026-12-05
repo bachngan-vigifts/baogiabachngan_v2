@@ -1,6 +1,6 @@
 import {and,desc,eq,gte,inArray,lt,lte,sql} from 'drizzle-orm';
-import type {TeamRevenueOf} from '../core/contracts/sales-payroll.ts';
-import {salesPayrollTeamSources} from '../modules/sales/team-payroll-schema.ts';
+import type {StoreRevenueFacts,TeamRevenueOf} from '../core/contracts/sales-payroll.ts';
+import {salesPayrollTeamSources,salesStoreRevenueOverrides} from '../modules/sales/team-payroll-schema.ts';
 import {salesOrders} from '../modules/sales/schema.ts';
 import {posRegisters,posShifts} from '../modules/sales/pos-schema.ts';
 import {employees} from '../modules/staff/schema.ts';
@@ -18,18 +18,20 @@ export async function teamPayrollBreakdown(db:Parameters<TeamRevenueOf>[0],month
  const [config]=await db.select().from(salesPayrollTeamSources).where(lte(salesPayrollTeamSources.effectiveMonth,month)).orderBy(desc(salesPayrollTeamSources.effectiveMonth)).limit(1);
  if(!config)return null;
  const from=monthRange(month).from,next=month.slice(0,4)==='9999'?'9999-13-01':new Date(Date.UTC(+month.slice(0,4),+month.slice(5),1)).toISOString().slice(0,10);
- const [members,profiles,crm,pos,registers]=await Promise.all([
+ const [members,profiles,crm,pos,registers,overrides]=await Promise.all([
   db.select({id:employees.id,positionId:employees.positionId,active:employees.active,deletedAt:employees.deletedAt}).from(employees).where(sql`${employees.role} not in ('customer','supplier')`),
   db.select({memberId:hrSalaryProfiles.memberId,payrollGroup:hrSalaryProfiles.payrollGroup,teamBonus:hrSalaryProfiles.teamBonus,positionLabel:hrSalaryProfiles.positionLabel}).from(hrSalaryProfiles).where(lte(hrSalaryProfiles.effectiveMonth,month)).orderBy(desc(hrSalaryProfiles.effectiveMonth)),
   kpiNetRevenue(db,from,next,true,['crm']),
   db.select({registerId:posShifts.registerId,revenue:sql<number>`coalesce(sum(${salesOrders.subtotal}),0)`}).from(salesOrders).innerJoin(posShifts,eq(posShifts.id,salesOrders.shiftId)).where(and(eq(salesOrders.channel,'pos'),inArray(salesOrders.status,['confirmed','delivering','delivered']),gte(salesOrders.orderDate,from),lt(salesOrders.orderDate,next),inArray(posShifts.registerId,[config.bnRegisterId,config.lockRegisterId]))).groupBy(posShifts.registerId),
   db.select({id:posRegisters.id}).from(posRegisters).where(inArray(posRegisters.id,[config.bnRegisterId,config.lockRegisterId])),
+  db.select().from(salesStoreRevenueOverrides).where(eq(salesStoreRevenueOverrides.month,month)),
  ]);
  const latest=new Map<string,string>();for(const p of profiles)if(!latest.has(p.memberId))latest.set(p.memberId,p.payrollGroup);
- const result={policyMonth:config.effectiveMonth,bonusMode:config.bonusMode,target:300_000_000,bn:{crm:0,pos:0,revenue:0,issues:0,registerId:config.bnRegisterId},lock:{crm:0,pos:0,revenue:0,issues:0,registerId:config.lockRegisterId}};
+ const store=(registerId:string):StoreRevenueFacts=>({crm:0,pos:0,revenue:0,issues:0,registerId,auto:0,override:null});
+ const result={policyMonth:config.effectiveMonth,bonusMode:config.bonusMode,target:300_000_000,bn:store(config.bnRegisterId),lock:store(config.lockRegisterId)};
  const team:TeamPayrollMember[]=[];
  for(const m of members){const group=latest.get(m.id)??defaultProfileFor(m.positionId).payrollGroup;if(group!=='bn'&&group!=='lock')continue;const f=crm.get(m.id);result[group].crm+=f?.netRevenue||0;result[group].issues+=f?.netRevenueIssues||0;if(m.deletedAt===null||f?.netRevenue)team.push({id:m.id,group,crm:f?.netRevenue||0,issues:f?.netRevenueIssues||0});}
- for(const group of ['bn','lock'] as const){const t=result[group];t.pos=Number(pos.find(p=>p.registerId===t.registerId)?.revenue||0);t.revenue=Math.max(0,t.crm+t.pos);if(!registers.some(r=>r.id===t.registerId)||(!Number.isFinite(t.revenue)||Math.abs(t.revenue)>Number.MAX_SAFE_INTEGER))t.issues++;}
+ for(const group of ['bn','lock'] as const){const t=result[group];t.pos=Number(pos.find(p=>p.registerId===t.registerId)?.revenue||0);t.auto=Math.max(0,t.crm+t.pos);const o=overrides.find(x=>x.storeGroup===group);t.override=o?{amount:o.amount,autoAmount:o.autoAmount,reason:o.reason,updatedBy:o.updatedBy,updatedAt:o.updatedAt}:null;t.revenue=o?o.amount:t.auto;if(!registers.some(r=>r.id===t.registerId)||(!Number.isFinite(t.revenue)||Math.abs(t.revenue)>Number.MAX_SAFE_INTEGER))t.issues++;}
  const [{params},managers]=await Promise.all([paramsFor(db,month),db.select().from(storeManagers).where(inArray(storeManagers.registerId,[config.bnRegisterId,config.lockRegisterId]))]);
  const eligible=(group:'bn'|'lock')=>members.flatMap(m=>{
   const saved=profiles.find(p=>p.memberId===m.id),p=saved??defaultProfileFor(m.positionId);

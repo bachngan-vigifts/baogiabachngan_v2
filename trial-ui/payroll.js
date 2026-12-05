@@ -3,6 +3,7 @@ import {reportScoreText,scoreNumber} from './report-scores.js';
 import {downloadPayrollSheet} from './payroll-sheet-export.js';
 import {openTeamPayrollSources} from './payroll-team-sources.js';
 import {openDeliveredRevenue} from './payroll-delivered-revenue.js';
+import {openStoreRevenueOverride} from './store-revenue-override.js';
 import { createPayrollQuickEntry } from './payroll-quick-entry.js';
 import {openContractBonusDetails} from './contract-bonus-detail.js';
 import {openRevenueTargets} from './revenue-targets.js';
@@ -88,11 +89,12 @@ export function initPayroll(deps) {
         <form class="card pr-month" id="pr-month-form"><h3>Số liệu chung ${esc(monthLabel(d.month).toLowerCase())}</h3>
           <button type="button" class="btn small" data-act="team-sources">Cấu hình nguồn CRM + POS</button>
           <button type="button" class="btn small secondary" data-act="delivered-revenue">Đối chiếu DS theo ngày giao</button>
+          ${gm.teamRevenue?'<button type="button" class="btn small secondary" data-act="store-revenue-override">Đối soát DS cửa hàng</button>':''}
           ${gm.teamRevenue?`<p class="muted">Tự tính theo tháng. Chỉ tiêu chung <b>300.000.000 đ/cửa hàng</b>, dùng cho toàn bộ nhân viên thuộc cửa hàng. Không chia chỉ tiêu theo người.</p>`:'<p class="muted">Chưa bật nguồn tự động cho kỳ này. Cấu hình nguồn CRM + POS để áp dụng chỉ tiêu tháng 300 triệu/cửa hàng.</p>'}
           <label>DS cửa hàng ML (Bách Ngân)<input name="bnRevenue" ${gm.teamRevenue?'readonly':''} data-money inputmode="numeric" value="${gm.bnRevenue ? Number(gm.bnRevenue).toLocaleString('vi-VN') : ''}" placeholder="0"></label>
 
           <label>DS team Lock<input name="lockRevenue" ${gm.teamRevenue?'readonly':''} data-money inputmode="numeric" value="${gm.lockRevenue ? Number(gm.lockRevenue).toLocaleString('vi-VN') : ''}" placeholder="0"></label>
-          ${gm.teamRevenue?(['bn','lock'].map(g=>`<small class="muted">${g==='bn'?'ML':'Lock'}: CRM ${money(gm.teamRevenue[g].crm)} + POS ${money(gm.teamRevenue[g].pos)}${gm.teamRevenue[g].issues?` · ${gm.teamRevenue[g].issues} đơn chưa xác minh hoa hồng; chưa thể chốt lương`:''}</small>`).join('')):''}
+          ${gm.teamRevenue?(['bn','lock'].map(g=>`<small class="muted">${g==='bn'?'ML':'Lock'}: CRM ${money(gm.teamRevenue[g].crm)} + POS ${money(gm.teamRevenue[g].pos)}${gm.teamRevenue[g].override?` · <b>đang dùng số đối soát</b> (tự tính ${money(gm.teamRevenue[g].auto)})`:''}${gm.teamRevenue[g].issues?` · ${gm.teamRevenue[g].issues} đơn chưa xác minh hoa hồng; chưa thể chốt lương`:''}</small>`).join('')):''}
           ${quarterEnd ? `<label class="check"><input type="checkbox" name="payQuarterBonus" ${gm.payQuarterBonus ? 'checked' : ''}> Chi trả thưởng quý ${Math.ceil(Number(d.month.slice(5)) / 3)} team Sale trong kỳ lương này</label>` : '<small class="muted">Thưởng quý team Sale chỉ xét ở tháng cuối quý (3, 6, 9, 12).</small>'}
           <button class="btn primary small">Lưu số liệu chung</button></form>
         <div class="card"><h3>Thưởng quý team Sale</h3>${q ? `<dl class="kv"><dt>Quý</dt><dd>${q.quarter} (${q.months.map(m => 'T' + Number(m.slice(5))).join(', ')})</dd>
@@ -208,6 +210,7 @@ export function initPayroll(deps) {
     try {
       if(act==='store-manager-payroll')await openStoreManagerPayroll({api,esc,money,toast},st.month,()=>open(st.month));
       else if (act === 'adms') await openAdms({ api, toast }, st.month);
+      else if(act==='store-revenue-override')openStoreRevenueOverride({api,esc,toast},st.month,st.d.groupMonth.teamRevenue,()=>open(st.month));
       else if(act==='team-sources')await openTeamPayrollSources({api,esc,toast},st.month,()=>open(st.month));
       else if(act==='delivered-revenue')await openDeliveredRevenue({api,esc},st.month);
       else if(act==='target-requests')await openRevenueTargetReview({api,esc,toast},()=>open(st.month));

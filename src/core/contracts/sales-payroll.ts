@@ -10,7 +10,10 @@ export type NewCustomerFactsOf=(db:AnyDb,from:string,next:string)=>Promise<Map<s
 export interface TeamRevenueFacts {
  bonuses?:Record<'bn'|'lock',{fund:number;rate:number;totalWeight:number;shares:{id:string;weight:number;amount:number}[]}>;
  policyMonth:string;bonusMode:'threshold'|'tiers';target:number;
- bn:{crm:number;pos:number;revenue:number;issues:number;registerId:string};
- lock:{crm:number;pos:number;revenue:number;issues:number;registerId:string};
+ bn:StoreRevenueFacts;
+ lock:StoreRevenueFacts;
 }
+/** revenue = số dùng xét thưởng: số tự tính (CRM + POS) hoặc số Manager đối soát thủ công (override). */
+export interface StoreRevenueFacts{crm:number;pos:number;revenue:number;issues:number;registerId:string;auto?:number;override?:StoreRevenueOverride|null}
+export interface StoreRevenueOverride{amount:number;autoAmount:number;reason:string;updatedBy:string;updatedAt:string}
 export type TeamRevenueOf=(db:AnyDb,month:string)=>Promise<TeamRevenueFacts|null>;
