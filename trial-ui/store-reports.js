@@ -7,6 +7,9 @@
  */
 const STATE = { on_time: ['Đúng hạn', 'ok'], late: ['Nộp trễ', 'warn'], missing: ['Chưa nộp – quá hạn', 'danger'], not_due: ['Chưa tới hạn', 'muted'], exempt: ['Miễn – trước ngày triển khai', 'ok'] };
 const REVIEW_TONE = { pending: 'muted', ok: 'ok', cash_error: 'danger', order_error: 'danger', stocktake_incomplete: 'danger', gap_unreported: 'danger', excused: 'info' };
+export function reviewInputs(rep, showEvidence, esc) {
+  return `<label>Lý do / ghi chú (bắt buộc khi không đạt hoặc miễn)<input name="reviewNote" maxlength="1000" value="${esc(rep.reviewReason ?? rep.reviewNote ?? '')}"></label>${showEvidence ? `<label>Chứng từ đối chiếu (bắt buộc khi duyệt kiểm thiếu mã)<input name="reviewEvidence" maxlength="500" value="${esc(rep.reviewEvidence || '')}"></label>` : ''}`;
+}
 export const REMIND_EVERY = 30 * 60_000;
 /** Report timestamps always use the same timezone as server deadlines. */
 export const reportTimestampText = value => {
@@ -359,8 +362,8 @@ export function initStoreReports({ api, root, toast, esc, go, money, confirmBox,
         <section class="store-files" data-files><h3>Tệp đính kèm</h3><p class="muted small">Đang tải…</p></section>`}
         ${d.versions?.length > 1 ? `<details class="store-versions"><summary>Lịch sử nộp (${d.versions.length} lần)</summary><ol>${d.versions.map(v => `<li>Lần ${v.version} · ${esc(when(v.submittedAt))} · ${esc(v.member || '')}${v.provisional ? ' · tạm tính' : ''}</li>`).join('')}</ol></details>` : ''}
         ${rep && (data?.isManager) ? `<label class="span-2">Giải trình của CHT<textarea name="explanation" rows="2">${esc(rep.explanation || '')}</textarea></label><button type="button" class="btn secondary small" data-explain>Gửi giải trình</button>` : rep?.explanation ? `<p class="small"><b>Giải trình:</b> ${esc(rep.explanation)}</p>` : ''}
-        ${canReview ? `<div class="store-review"><h3>Duyệt</h3><div class="chips">${status.reviewFor[kind].filter(k => k !== 'stocktake_incomplete' || (status.canAssign && period >= '2026-11' && rep.review !== 'excused')).map(k => `<label class="chip"><input type="radio" name="review" value="${k}" ${rep.review === k ? 'checked' : ''}> ${esc(status.labels.reviews[k])}</label>`).join('')}</div>
-          <label>Lý do / ghi chú (bắt buộc khi không đạt hoặc miễn)<input name="reviewNote" maxlength="1000" value="${esc(rep.reviewNote || '')}"></label>${kind === 'stocktake' && status.canAssign && period >= '2026-11' ? '<label>Chứng từ đối chiếu (bắt buộc khi duyệt kiểm thiếu mã)<input name="reviewEvidence" maxlength="500"></label>' : ''}<button type="button" class="btn primary small" data-review>Lưu kết quả duyệt</button></div>` : ''}
+        ${canReview ? `<div class="store-review"><h3>Duyệt</h3><div class="chips">${status.reviewFor[kind].filter(k => k !== 'stocktake_incomplete' || (status.stocktakeReviewFields && status.canAssign && period >= '2026-11' && rep.review !== 'excused')).map(k => `<label class="chip"><input type="radio" name="review" value="${k}" ${rep.review === k ? 'checked' : ''}> ${esc(status.labels.reviews[k])}</label>`).join('')}</div>
+          ${reviewInputs(rep, status.stocktakeReviewFields && kind === 'stocktake' && status.canAssign && period >= '2026-11', esc)}<button type="button" class="btn primary small" data-review>Lưu kết quả duyệt</button></div>` : ''}
         <p class="error" data-err role="alert"></p></div>
       <div class="modal-foot">${kind === 'daily' && editable ? '<p class="store-hint small" data-hint></p>' : ''}<button type="button" class="btn secondary" data-x>Đóng</button>${editable ? `<button type="button" class="btn secondary" data-draft>Lưu nháp</button>` : ''}${d.canSubmit ? `<button class="btn primary">${rep ? 'Nộp lại chính thức' : 'Nộp chính thức'}</button>` : ''}</div></form>`;
     document.body.append(dlg); dlg.showModal(); labelCells(dlg);

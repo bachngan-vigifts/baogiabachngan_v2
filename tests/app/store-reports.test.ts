@@ -1,6 +1,6 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { eq } from 'drizzle-orm';
+import { eq, sql } from 'drizzle-orm';
 import { setup } from '../helpers/pos-fixture.ts';
 import { DAILY_DONE } from '../helpers/store-daily.ts';
 import { hrPayslips } from '../../src/modules/hr/schema.ts';
@@ -112,7 +112,13 @@ test('Manager xác nhận thiếu mã theo kỳ, giữ phiếu chốt và lưu c
   const body = { review: 'stocktake_incomplete', note: 'Thiếu mã A', evidence: 'Biên bản thử số 12' };
   assert.equal((await f.call(url,f.emp,'POST',body)).status,403);
   assert.equal((await f.call(url,f.mgr,'POST',{...body,evidence:''})).status,400);
-  for (let i=0;i<2;i++) assert.equal((await f.call(url,f.mgr,'POST',body)).status,200);
+  assert.equal((await f.call(url,f.mgr,'POST',body)).status,200);
+  const opened = await f.call('/store/reports/draft?kind=stocktake&period='+month+'&registerId='+f.registerId,f.mgr);
+  const rep = opened.data.report;
+  assert.equal(rep.reviewReason,body.note);
+  assert.equal(rep.reviewEvidence,body.evidence);
+  assert.equal((await f.call(url,f.mgr,'POST',{review:rep.review,note:rep.reviewReason+' ',evidence:rep.reviewEvidence})).status,200);
+  assert.equal((await f.call(url,f.mgr,'POST',{...body,note:rep.reviewNote})).status,200);
   const audits = await f.db.select().from(auditLogs).where(eq(auditLogs.action,'review-stocktake'));
   assert.equal(audits.length,1);
   assert.equal(JSON.parse(audits[0]!.data).evidence,body.evidence);
@@ -121,4 +127,8 @@ test('Manager xác nhận thiếu mã theo kỳ, giữ phiếu chốt và lưu c
   await f.db.insert(hrPayslips).values({memberId:'emp',month,confirmedAt:at,net:123,gross:123});
   assert.equal((await f.call(url,f.mgr,'POST',{...body,review:'ok'})).status,409);
   assert.equal((await f.db.select().from(hrPayslips))[0]!.net,123);
+  await f.db.execute(sql`alter table store_reports drop constraint chk_store_reports_review`);
+  const unavailable = await f.call(url,f.mgr,'POST',body);
+  assert.equal(unavailable.status,503);
+  assert.match(unavailable.data.error,/Chưa cập nhật cấu trúc/);
 });
