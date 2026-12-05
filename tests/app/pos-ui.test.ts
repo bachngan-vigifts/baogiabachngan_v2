@@ -941,7 +941,7 @@ test('POS order board sends source/staff/date/payment filters, renders server to
     };
     const ui=initPos({root,api,toast(){},user:()=>({id:'emp',name:'NV'}),confirmBox:async()=>true,go(){}});
     await ui.load();
-    assert.match(root.textContent,/Doanh thu đơn theo bộ lọc/);
+    assert.match(root.textContent,/Tổng khách phải trả theo bộ lọc/);
     assert.match(root.textContent,/123.456/);
     const filters:[string,string][]=[['Nguồn đơn','cod'],['Nhân viên bán','emp'],['Từ ngày','2026-10-01'],['Đến ngày','2026-10-21'],['Thanh toán','debt']];
     for(const [label,value] of filters){

@@ -787,7 +787,7 @@ export function initPos({ api, root, toast, user, confirmBox, go, onCloseShift, 
     }));
     box.append(filters);
     const summary = el('div', 'pos-order-summary');
-    summary.append(el('span', '', 'Doanh thu đơn theo bộ lọc (gồm VAT)'));
+    summary.append(el('span', '', 'Tổng khách phải trả theo bộ lọc (gồm VAT và phí)'));
     if (!d.totals?.length) summary.append(el('strong', '', money(0)));
     for (const t of d.totals || []) {
       const amount = n => t.currency === 'VND' ? money(n) : new Intl.NumberFormat('vi-VN', { style: 'currency', currency: /^[A-Z]{3}$/.test(t.currency) ? t.currency : 'VND' }).format(n);

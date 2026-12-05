@@ -48,8 +48,8 @@ test('filtered export batches current CRM/POS/web line prices and charged shippi
  const codes=(no:string)=>sheets[0].rows.find((r:any[])=>r[0]===no)[ghn];
  assert.deepEqual(codes(pos.orderNo).split('\n').sort(),['001GHN','002GHN']);assert.equal(codes(crm.orderNo),'CRM-GHN');assert.equal(codes(web.orderNo),'000WEB');assert.equal(codes(legacy.orderNo),'');
  assert.ok(sheets[0].rows.every((row:any[])=>row.length===sheets[0].header.length));
- const totals=sheets[0].header.indexOf('Tổng giá trị đơn hàng');assert.equal(sheets[0].rows.reduce((n:number,row:any[])=>n+row[totals],0),664000);
- assert.ok(!sheets[1].header.includes('Tổng giá trị đơn hàng'),'do not repeat order totals for each SKU');
+ const totals=sheets[0].header.indexOf('Tổng khách phải trả (gồm VAT và phí)');assert.equal(sheets[0].rows.reduce((n:number,row:any[])=>n+row[totals],0),664000);
+ assert.ok(!sheets[1].header.includes('Tổng khách phải trả (gồm VAT và phí)'),'do not repeat order totals for each SKU');
  assert.ok(sheets[1].rows.every((row:any[])=>row.length===sheets[1].header.length));
  const normal=await f.call('/orders?flow=order&q=EXP_',f.mgr);assert.ok(normal.data.orders.every((o:any)=>!Object.hasOwn(o,'exportDetails')));
  const filtered=await f.call('/orders?flow=order&export=1&source=web&q=EXP_',f.mgr);assert.equal(filtered.data.orders.length,2);assert.ok(filtered.data.orders.every((o:any)=>o.external));

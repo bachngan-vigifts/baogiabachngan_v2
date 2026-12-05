@@ -23,7 +23,7 @@ export function orderListExportSheets(orders, labels = {}) {
   return [{name:'Đơn hàng',autoFilter:true,
     header:['Số đơn','Ngày tạo','Khách hàng','Điện thoại','Nguồn','Chi nhánh','Nhân viên','Trạng thái','Giao hàng','Mã vận đơn GHN',
       'Chi tiết sản phẩm','Số lượng','Đơn giá sau giảm (chưa VAT)','Đơn giá sau giảm (gồm VAT)',
-      'Phí vận chuyển thu khách','Tổng giá trị đơn hàng','Tiền tệ','Ghi chú dữ liệu'],
+      'Phí vận chuyển thu khách','Tổng khách phải trả (gồm VAT và phí)','Tiền tệ','Ghi chú dữ liệu'],
     widths:[24,14,28,18,22,26,22,18,18,26,60,18,28,28,26,24,12,55],rows:summary},
     {name:'Chi tiết sản phẩm',autoFilter:true,
     header:['Số đơn','Ngày tạo','Khách hàng','SKU','Sản phẩm','ĐVT','Số lượng','Đơn giá sau giảm (chưa VAT)','Đơn giá sau giảm (gồm VAT)',

@@ -18,6 +18,6 @@ try{for(const width of [1447,390]){
  const page=await context.newPage();await page.goto(origin+'/#/orders');await page.locator('#orders-search').fill('GHN-EXPORT');await page.locator('#orders-list').getByText('GHN-EXPORT',{exact:true}).waitFor();
  const downloaded=page.waitForEvent('download');await page.locator('#orders-export').click();const download=await downloaded;assert.match(download.suggestedFilename(),/^danh-sach-don-hang.*xlsx$/);
  const bytes=await readFile(await download.path());const rows=await page.evaluate(bytes=>{const X=globalThis.XLSX,wb=X.read(new Uint8Array(bytes),{type:'array'});return X.utils.sheet_to_json(wb.Sheets['Đơn hàng'],{header:1,defval:''});},[...bytes]);
- const col=rows[0].indexOf('Mã vận đơn GHN');assert.ok(col>0);assert.equal(rows.length,2);assert.deepEqual(rows[1][col].split('\n').sort(),['001234','GHN-SECOND']);assert.equal(rows[1][rows[0].indexOf('Tổng giá trị đơn hàng')],108000);
+ const col=rows[0].indexOf('Mã vận đơn GHN');assert.ok(col>0);assert.equal(rows.length,2);assert.deepEqual(rows[1][col].split('\n').sort(),['001234','GHN-SECOND']);assert.equal(rows[1][rows[0].indexOf('Tổng khách phải trả (gồm VAT và phí)')],108000);
  console.log(JSON.stringify({width,downloaded:true,codes:rows[1][col],totalUnchanged:true}));await context.close();
 }}finally{await browser.close();server.close();}
