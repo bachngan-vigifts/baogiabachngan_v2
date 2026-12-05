@@ -24,22 +24,22 @@ export interface StoreManagerStocktake{
 type CountLine={sku:string;expectedQty?:number;countedQty?:number|null;source?:string};
 /**
  * Mục "Kiểm kê hàng hóa" chỉ đạt khi các phiếu kiểm kho ĐÃ CÂN BẰNG trong tháng (giờ VN) của kho cửa hàng đã kiểm đủ:
- *  - mọi mã còn tồn dương trong sổ kho lúc đầu tháng, và
+ *  - mọi mã còn tồn dương trong sổ kho cuối tháng (tháng đang chạy: tồn hiện tại), và
  *  - mọi mã được nhập về kho trong tháng (nhận NCC, nhận điều chuyển; trừ phiếu nhận đã huỷ).
  * Đạt → 0,25; thiếu bất kỳ mã nào → 0. Không có ngoại lệ thủ công: muốn đạt thì kiểm bổ sung trong tháng.
  */
 export async function storeManagerStocktake(db:AnyDb,month:string,warehouseId:string):Promise<StoreManagerStocktake>{
  const range=monthRange(month),start=new Date(range.from+'T00:00:00+07:00').toISOString(),end=new Date(Date.parse(range.to+'T00:00:00+07:00')+864e5).toISOString();
  const at=sql`${stockMoves.createdAt}::timestamptz`;
- const [opening,received,balanced]=await Promise.all([
-  db.select({sku:stockMoves.sku}).from(stockMoves).where(and(eq(stockMoves.warehouseId,warehouseId),sql`${at}<${start}::timestamptz`)).groupBy(stockMoves.sku).having(sql`sum(${stockMoves.qty})>0.0001`),
+ const [onHand,received,balanced]=await Promise.all([
+  db.select({sku:stockMoves.sku}).from(stockMoves).where(and(eq(stockMoves.warehouseId,warehouseId),sql`${at}<${end}::timestamptz`)).groupBy(stockMoves.sku).having(sql`sum(${stockMoves.qty})>0.0001`),
   db.select({sku:stockMoves.sku}).from(stockMoves).where(and(eq(stockMoves.warehouseId,warehouseId),sql`${at}>=${start}::timestamptz and ${at}<${end}::timestamptz`,
    sql`(${stockMoves.kind} in ('receipt','transfer_in') or (${stockMoves.kind}='reverse' and ${stockMoves.refType}='supplier_receipt'))`)).groupBy(stockMoves.sku).having(sql`sum(${stockMoves.qty})>0.0001`),
   db.select({id:docs.id,refNo:docs.refNo,lines:docs.lines,reviewedAt:docs.reviewedAt,costs:stocktakeStates.costs}).from(docs).leftJoin(stocktakeStates,eq(stocktakeStates.adjustmentId,docs.id))
    .where(and(eq(docs.warehouseId,warehouseId),eq(docs.status,'approved'),sql`(${docs.lines}::jsonb @> '[{"source":"stocktake"}]'::jsonb or ${stocktakeStates.adjustmentId} is not null)`,
     sql`${docs.reviewedAt}::timestamptz>=${start}::timestamptz and ${docs.reviewedAt}::timestamptz<${end}::timestamptz`)).orderBy(docs.reviewedAt),
  ]);
- const candidates=[...new Set([...opening.map(r=>r.sku),...received.map(r=>r.sku)])];
+ const candidates=[...new Set([...onHand.map(r=>r.sku),...received.map(r=>r.sku)])];
  const info=candidates.length?await db.select({sku:products.sku,name:products.name,brand:products.brand}).from(products).where(inArray(products.sku,candidates)):[];
  const exempt=new Set(info.filter(isStocktakeExempt).map(p=>p.sku));
  const required=new Set(candidates.filter(s=>!exempt.has(s))),counted=new Set<string>();
@@ -53,7 +53,7 @@ export async function storeManagerStocktake(db:AnyDb,month:string,warehouseId:st
  }
  const missingAll=[...required].filter(s=>!counted.has(s)).sort(),passed=missingAll.length===0;
  const result={passed,score:passed?STOCKTAKE_SCORE:0,required:required.size,counted:[...required].filter(s=>counted.has(s)).length,missingCount:missingAll.length,missing:missingAll.slice(0,30),
-  openingCount:opening.filter(r=>!exempt.has(r.sku)).length,receivedCount:received.filter(r=>!exempt.has(r.sku)).length,exemptCount:exempt.size,docs:balanced.map(d=>({id:d.id,refNo:d.refNo,balancedAt:d.reviewedAt??''})),shortageValue:Math.round(shortageValue),netDeltaValue:Math.round(netDeltaValue),missingCost};
+  openingCount:onHand.filter(r=>!exempt.has(r.sku)).length,receivedCount:received.filter(r=>!exempt.has(r.sku)).length,exemptCount:exempt.size,docs:balanced.map(d=>({id:d.id,refNo:d.refNo,balancedAt:d.reviewedAt??''})),shortageValue:Math.round(shortageValue),netDeltaValue:Math.round(netDeltaValue),missingCost};
  return {...result,version:sha256Hex(JSON.stringify({warehouseId,month,missingAll,docs:result.docs,required:[...required].sort()}))};
 }
 /** Nhiều kho (vd. quầy dùng chung kho) – mỗi kho tính một lần. */

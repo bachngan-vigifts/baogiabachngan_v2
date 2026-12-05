@@ -11,6 +11,8 @@ import {products} from '../../src/modules/catalog/schema.ts';
 const month='2026-11';
 async function seed(){
  const f=await setup();let n=0;
+ // Bỏ dòng tồn đầu kỳ của fixture (ghi theo ngày chạy test) để kết quả không đổi theo ngày chạy.
+ await f.db.delete(stockMoves).where(eq(stockMoves.refId,'opening-pos'));
  const move=(sku:string,qty:number,createdAt:string,kind='receipt',refType='supplier_receipt')=>f.db.insert(stockMoves).values({id:'m'+(++n),sku,warehouseId:'pos-wh',qty,kind:kind as never,refType:refType as never,refId:'ref'+n,createdBy:'mgr',createdAt});
  await move('A',5,'2026-10-15T03:00:00Z','opening','opening');
  await move('B',3,'2026-10-10T03:00:00Z');await move('B',-3,'2026-10-20T03:00:00Z','sale','pos_order');
@@ -25,11 +27,11 @@ async function seed(){
  };
  return {...f,sheet};
 }
-test('stocktake passes only when balanced sheets in the VN month cover opening stock plus SKUs received that month',async()=>{
+test('stocktake passes only when balanced sheets in the VN month cover month-end stock plus SKUs received that month',async()=>{
  const f=await seed();
  let r=await storeManagerStocktake(f.db,month,'pos-wh');
  assert.equal(r.passed,false);assert.equal(r.score,0);assert.deepEqual(r.missing,['A','C','E'],'zero-balance, reversed and next-month SKUs are not required');
- assert.equal(r.openingCount,1);assert.equal(r.receivedCount,2);
+ assert.equal(r.openingCount,3,'on hand at month end: A, C, E');assert.equal(r.receivedCount,2);
  await f.sheet('s1',['A','C'],'approved','2026-11-20T03:00:00Z');
  await f.sheet('draft',['E'],'pending',null);
  await f.sheet('cancelled',['E'],'rejected','2026-11-21T03:00:00Z');
@@ -55,7 +57,7 @@ test('from 12/2026 CHT approval uses the automatic stocktake score; earlier mont
  // Tháng 11: chưa áp dụng, Manager chấm tay dù chưa kiểm đủ.
  let nov=await read(month);assert.equal(nov.auto.stocktake.applied,false);assert.equal(nov.auto.stocktake.passed,false);
  assert.equal((await put(month,nov,.2)).status,200);nov=await read(month);assert.equal(nov.bonus.factor,.95);
- // Tháng 12: mã tồn đầu tháng A, C, E + mã nhận 01/12 F.
+ // Tháng 12: mã còn tồn A, C, E và F (nhận 01/12).
  const dec='2026-12';let row=await read(dec);assert.equal(row.auto.stocktake.applied,true);assert.equal(row.auto.stocktake.missingCount,4);
  const bad=await put(dec,row,.25);assert.equal(bad.status,400);assert.equal(bad.data.code,'STOCKTAKE_SCORE_AUTO');
  assert.equal((await put(dec,row,0)).status,200);row=await read(dec);assert.equal(row.bonus.factor,.75);assert.equal(row.assessment.auto.stocktake.passed,false);
