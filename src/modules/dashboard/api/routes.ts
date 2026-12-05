@@ -15,7 +15,7 @@ import { sapoHealthMonitorState } from '../../integrations/schema.ts';
 import { vietnamDate } from '../../sales/domain/sales.ts';
 import { dashboardFilters } from '../domain/filters.ts';
 import type { DashboardKpiOf, DashboardKpiDetailOf, DashboardKpiPart } from '../../../core/contracts/dashboard-kpi.ts';
-import type { DashboardStoreOf } from '../../../core/contracts/dashboard-store.ts';
+import type { DashboardStoreOf, StoreScopeOf, StoreReconciliationsOf } from '../../../core/contracts/dashboard-store.ts';
 
 const amount = (column: typeof orders.total | typeof care.expectedRevenue) => sql<number>`coalesce(sum(${column}), 0)`.mapWith(Number);
 const ratio = (part: number, whole: number) => whole ? Math.round(part / whole * 1000) / 10 : null;
@@ -31,7 +31,7 @@ const cacheOf = (c: { url: URL }, scope: string, me: { id: string; role: string 
 const blank = () => ({ actual: 0, orders: 0, expected: 0, pipeline: 0, consulting: 0, quote_sent: 0, negotiating: 0, lost: 0, quotes: 0, converted: 0 });
 
 /** Only GET. All totals are DB aggregates; no limit on source orders/activities. */
-export function registerDashboardRoutes(router: Router<StaffEnv>, deps: { kpiOf?: DashboardKpiOf; kpiDetailOf?:DashboardKpiDetailOf; storeOf?: DashboardStoreOf; reportScoresOf?:DashboardReportScoresOf } = {}) {
+export function registerDashboardRoutes(router: Router<StaffEnv>, deps: { kpiOf?: DashboardKpiOf; kpiDetailOf?:DashboardKpiDetailOf; storeOf?: DashboardStoreOf; storeScopeOf?: StoreScopeOf; storeReconciliationsOf?: StoreReconciliationsOf; reportScoresOf?:DashboardReportScoresOf } = {}) {
   registerDashboardExport(router);
   /**
    * Điểm KPI Sale một tháng (mặc định tháng cuối kỳ) – tách khỏi /dashboard/revenue để trang doanh số không chờ phần tính lương.
@@ -100,11 +100,18 @@ export function registerDashboardRoutes(router: Router<StaffEnv>, deps: { kpiOf?
     const today = vietnamDate().iso, raw = c.url.searchParams.get('month') || today.slice(0, 7);
     const f = dashboardFilters(new URLSearchParams({ from: raw, to: raw }), me, today);
     const month = f.months[0]!;
-    // Read the configured registers, viewer scope and payroll reconciliation together after each save.
+    const scope = await deps.storeScopeOf?.(c.env.db, month, f.manager ? null : me.id) ?? [];
+    const cache = cacheOf(c, 'dashboard-store-orders-v3', me, f);
+    const board = await cachedReport(c.env.db, { ...cache, viewer: cache.viewer + JSON.stringify(scope) }, async () => {
+      const data = await deps.storeOf?.(c.env.db, month);
+      return { policyMonth: data?.policyMonth ?? null, stores: (data?.stores ?? []).filter(s => f.manager || s.members.some(m => m.id === me.id)) };
+    });
     return json(await c.env.db.transaction(async db => {
-      const board = deps.storeOf ? await deps.storeOf(db, month) : null;
-      const stores = (board?.stores ?? []).filter(s => f.manager || s.members.some(m => m.id === me.id));
-      return { month, available: stores.length > 0, scope: f.manager ? 'company' : 'self', me: me.id, today, policyMonth: board?.policyMonth ?? null, stores };
+      const allowed = await deps.storeScopeOf?.(db, month, f.manager ? null : me.id) ?? [];
+      const stores = board.stores.filter(s => allowed.some(a => a.key === s.key && a.registerId === s.registerId));
+      const entries = stores.length ? await deps.storeReconciliationsOf?.(db, month, stores) : {};
+      return { month, available: stores.length > 0, scope: f.manager ? 'company' : 'self', me: me.id, today,
+        cache: board.cache, policyMonth: board.policyMonth, stores: stores.map(s => ({ ...s, reconciled: entries?.[s.key] })) };
     }, { isolationLevel: 'repeatable read', accessMode: 'read only' }));
   }, 'business');
 

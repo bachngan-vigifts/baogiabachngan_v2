@@ -37,7 +37,7 @@ import {registerDeliveredRevenueRoutes} from './delivered-revenue-routes.ts';
 import {crmFactsOf} from './sales-payroll-facts.ts';
 import {dashboardKpiDetailOf} from './dashboard-kpi-detail.ts';
 import {dashboardKpiOf} from './dashboard-kpi.ts';
-import {dashboardStoreOf} from './dashboard-store.ts';
+import {dashboardStoreOf,storeScopeOf,storeReconciliationsOf} from './dashboard-store.ts';
 import {assertActivityKpiOpen} from '../modules/hr/api/activity-lock.ts';
 import { rememberQuoteCustomer } from './quote-customer-memory.ts';
 import {registerProductDetailRoutes} from '../modules/product-hub/api/routes.ts';
@@ -236,7 +236,7 @@ export function createAppRouter() {
   setLineCostFallback(lineCostFallbackOf); // giá vốn lúc bán: cùng nguyên tắc (sales không đọc dữ liệu NCC trực tiếp)
   registerStaffReportRoutes(router, { workspaceTasks: {sync:syncWorkspaceActions,actions:weeklyReportActions,reminders:weeklyEventReminders}, targetOf: saleTargetOf, payrollPreviewOf: salePayrollPreviewOf }); // báo cáo tuần Sale / Sale Admin (căn cứ Tiền trách nhiệm)
   registerStoreRoutes(router, { targetOf: storeTargetOf, attendanceOf: storeAttendanceOf }); // báo cáo Cửa hàng trưởng (CHT): nộp, duyệt, Tiền Trách nhiệm, nhắc nhở
-  registerDashboardRoutes(router, { kpiOf: dashboardKpiOf,kpiDetailOf:dashboardKpiDetailOf, storeOf: dashboardStoreOf,reportScoresOf:dashboardReportScoresOf }); // KPI Sale lấy đúng cách tính của bảng lương (HR), dashboard không import HR
+  registerDashboardRoutes(router, { kpiOf: dashboardKpiOf,kpiDetailOf:dashboardKpiDetailOf, storeOf: dashboardStoreOf,storeScopeOf,storeReconciliationsOf,reportScoresOf:dashboardReportScoresOf }); // KPI Sale lấy đúng cách tính của bảng lương (HR), dashboard không import HR
   registerAuditRoutes(router);
   registerReportRoutes(router);
   registerPermissionRoutes(router);
