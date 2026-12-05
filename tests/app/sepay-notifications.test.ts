@@ -58,3 +58,44 @@ test('parallel API pulls notify each incoming/outgoing provider once, webhook ov
  assert.equal((await f.db.select().from(webNotifications).where(eq(webNotifications.eventType,'sepay_bank_movement'))).length,4,'no notification from rolled-back batch');
  assert.equal((await f.db.select().from(customerPayments)).length,0);
 });
+
+test('saved bank alerts use the linked transaction and current rights for listing and marking read', async () => {
+  const f = await setupSepay();
+  const salary = 'fixture-salary', supplier = 'fixture-supplier';
+  const memos = { [salary]: 'Trả lương tháng 11', [supplier]: 'Thanh toán nhà cung cấp',
+    empty: '', spaces: '  \t  ' };
+  await f.db.insert(sepayTransactions).values(Object.entries(memos).map(([id, content]) => ({
+    id, providerId: id, transferType: 'out', amount: 100, accountNumber: '123456',
+    transactionAt: f.stamp, receivedAt: f.stamp, status: 'review' as const,
+    content, payload: '{}',
+  })));
+  const links = [...Object.keys(memos), 'absent', null];
+  const notes = ['mgr', 'cashier2'].flatMap(member => links.map(link => ({
+    id: member + '-' + (link ?? 'unlinked'), targetMemberId: member, targetRole: null,
+    eventType: 'sepay_bank_movement', title: 'Thông báo mẫu', body: 'Nội dung mẫu',
+    url: '/#/sepay', createdAt: f.stamp,
+    dataJson: JSON.stringify({ transactionId: link, direction: 'in' }),
+  })));
+  await f.db.insert(webNotifications).values(notes);
+  const visible = async (token: typeof f.mgr) => {
+    const r = await f.call('/notifications', token);
+    assert.equal(r.status, 200);
+    return r.data.notifications.filter((n: {eventType: string}) => n.eventType === 'sepay_bank_movement')
+      .map((n: {id: string}) => n.id).sort();
+  };
+  assert.deepEqual(await visible(f.mgr), notes.filter(n => n.targetMemberId === 'mgr').map(n => n.id).sort());
+  assert.deepEqual(await visible(f.accountant), ['cashier2-' + supplier]);
+  for (const [member, token, expected] of [['mgr', f.mgr, 2], ['cashier2', f.accountant, 0]] as const) {
+    const ids = ['empty', 'spaces'].map(id => member + '-' + id);
+    const result = await f.call('/notifications/read', token, 'POST', { ids });
+    assert.equal(result.status, 200);
+    assert.equal(result.data.read, expected);
+  }
+  const read = await f.call('/notifications/read', f.accountant, 'POST', { all: true });
+  assert.equal(read.status, 200);
+  assert.equal(read.data.read, 1);
+  await f.db.delete(positionPermissions).where(and(eq(positionPermissions.positionId, 'accounting'),
+    eq(positionPermissions.permission, 'page.sepay')));
+  assert.deepEqual(await visible(f.accountant), []);
+  assert.equal((await f.db.select().from(webNotifications).where(eq(webNotifications.eventType, 'sepay_bank_movement'))).length, notes.length);
+});
