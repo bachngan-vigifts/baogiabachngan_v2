@@ -137,7 +137,9 @@ export function initProfit({ api, root, toast, esc, money }) {
   /** Cảnh báo nguồn số liệu ở đầu trang (ngắn, mỗi dòng một việc cần làm). */
   function warnings(d) {
     const s = d.summary, estimate = s.revenueBy.estimate + s.revenueBy.backfill;
+    const u = d.undelivered, contract = c => ({ signed: 'HĐ đã ký', completed: 'HĐ hoàn tất', draft: 'HĐ nháp' }[c] || 'chưa có HĐ');
     return [
+      u?.count && u.share >= 0.05 ? `<div class="pf-warn" role="status"><span>ℹ ${u.count} đơn <b>chưa giao xong</b> (${esc(money(u.revenue))}, ${Math.round(u.share * 100)}% doanh thu kỳ) vẫn tính vào kỳ theo ngày lập đơn. Lớn nhất: ${u.top.map(o => `${esc(o.orderNo)} (${esc(money(o.revenue))}, ${esc(contract(o.contractStatus))})`).join(' · ')}.</span></div>` : '',
       s.unconfirmedOrders ? `<div class="pf-warn" role="status"><span>ℹ ${s.unconfirmedOrders} đơn (${esc(money(s.unconfirmedRevenue))} doanh thu) dùng <b>giá vốn ước tính / tham chiếu</b> chưa được xác nhận – chưa tính vào lợi nhuận.</span>
         <button type="button" class="btn secondary small" id="pf-confirm">Xác nhận giá vốn</button></div>` : '',
       st.costs === 'all' && estimate > 0 ? `<div class="pf-warn" role="status"><span>ℹ Đang gồm ${esc(money(estimate))} doanh thu dùng giá ước tính / tham chiếu (giá mua gần nhất, đơn NCC, công thức thương hiệu) – chưa phải giá vốn đã đối soát.</span></div>` : '',

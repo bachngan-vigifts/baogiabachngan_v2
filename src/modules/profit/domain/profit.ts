@@ -59,6 +59,8 @@ export interface OrderProfit {
   /** Có vận đơn GHN nhưng chưa biết phí. */ carrierUnknown: boolean;
   /** PR-C: lương + phụ cấp / thưởng của người phụ trách (bảng lương tháng), phân bổ theo doanh thu đủ giá vốn. */
   staffSalary: number; staffBonus: number;
+  /** Đơn đã giao xong chưa; trạng thái HĐKT (null = không có). Doanh thu vẫn ghi theo ngày đơn – dùng để cảnh báo đơn chưa giao. */
+  delivered?: boolean; contractStatus?: string | null;
 }
 /** Trừ chi phí nhân sự đã phân bổ vào đơn. */
 export function addStaffCost(o: OrderProfit, salary: number, bonus: number) {

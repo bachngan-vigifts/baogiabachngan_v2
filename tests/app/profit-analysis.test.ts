@@ -59,6 +59,9 @@ test('chỉ Manager; LN gộp theo báo giá / giá nhập; đơn huỷ, nháp k
   const d = ok(await f.call('/profit?from=2026-11-01&to=2026-12-31&grain=month', f.mgr));
   // quote: 1.000.000 − 600.000 − hoa hồng 50.000 = 350.000 · pos: 300.000 − 2 × 100.000 = 100.000 · miss: chỉ dòng B 150.000 − 120.000 (giá nhập 01/12) = 30.000
   assert.equal(d.summary.orders, 3, 'bỏ đơn huỷ và đơn nháp chưa ký HĐKT');
+  // Doanh thu vẫn theo ngày đơn; đơn chưa giao xong chỉ được cảnh báo.
+  assert.deepEqual([d.undelivered.count, d.undelivered.revenue, d.undelivered.share], [3, 1_950_000, 1]);
+  assert.deepEqual(d.undelivered.top.map((o: any) => [o.orderNo, o.revenue, o.contractStatus]), [['DH-quote', 1_000_000, null], ['DH-miss', 650_000, null], ['DH-pos', 300_000, null]]);
   assert.equal(d.summary.revenue, 1_000_000 + 300_000 + 650_000);
   assert.equal(d.summary.coveredRevenue, 1_000_000 + 300_000 + 150_000);
   assert.equal(d.summary.cost, 600_000 + 200_000 + 120_000);

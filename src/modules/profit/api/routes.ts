@@ -85,7 +85,8 @@ async function profitOrders(db: AnyDb, from: string, to: string, orderIds?: stri
   const registerOf = new Map(shifts.map(s => [s.id, s.registerId]));
   const out: OrderProfit[] = [];
   for (const o of orders) {
-    if (!debtCounts(o.status, contracts.find(k => k.orderId === o.id)?.status)) continue;
+    const contractStatus = contracts.find(k => k.orderId === o.id)?.status ?? null;
+    if (!debtCounts(o.status, contractStatus)) continue;
     const doc = parseDoc(o.quoteData), rows = (doc?.rows ?? []).filter(r => String(r.name || '').trim() && Number(r.qty) > 0);
     const mine = lines.filter(l => l.orderId === o.id);
     const printRows = rows.filter(r => doc && printingInfo({ type: doc.type, rows: [r] }).enabled);
@@ -110,7 +111,7 @@ async function profitOrders(db: AnyDb, from: string, to: string, orderIds?: stri
     const actualShipping=ships.filter(s=>s.orderId===o.id).reduce((n,s)=>n+Math.max(0,s.fee||0),0);
     const shippingCost=doc?.shipping?.payer==='sender'?(actualShipping>0?actualShipping:Math.max(0,Number(doc.shipping.cost)||0)):0;
     const branchId = o.channel === 'pos' && o.shiftId ? registerOf.get(o.shiftId) ?? 'pos' : CRM_BRANCH;
-    const profit = orderProfit({ id: o.id, orderNo: o.orderNo, orderDate: o.orderDate, ownerId: o.ownerId, customerId: o.customerId, customerName: o.customerName, branchId, shippingCost },
+    const profit = orderProfit({ id: o.id, orderNo: o.orderNo, orderDate: o.orderDate, ownerId: o.ownerId, customerId: o.customerId, customerName: o.customerName, branchId, shippingCost, delivered: o.status === 'delivered', contractStatus },
       inputs, (sku, line) => { const c = pickLineCost(null, null, history.get(sku), o.orderDate, sku, fallback.get(sku), line.unit); return c ? { cost: c.unitCost, source: c.source } : null; }, onlyConfirmed);
     if (o.channel === 'pos') {
       const refunded = feeRefunds.filter(r => r.orderId === o.id).reduce((n, r) => n + (r.service || 0) + (r.shipping || 0), 0);
@@ -229,7 +230,7 @@ export function registerProfitRoutes(router: Router<StaffEnv>, deps: { staffCost
     const requestedProductsOffset = groupOffset('productsOffset'), requestedCustomersOffset = groupOffset('customersOffset'), groupLimit = 300;
     const costs = q.get('costs') === 'confirmed' ? 'confirmed' : 'all';
     // Tính một lần cho mọi Manager (số liệu không phụ thuộc người xem), giữ 30 phút; "Cập nhật" (refresh=1) tính lại ngay.
-    const cacheParams = new URLSearchParams(q); cacheParams.delete('view'); cacheParams.delete('productsOffset'); cacheParams.delete('customersOffset'); cacheParams.set('_profitVersion', '4');
+    const cacheParams = new URLSearchParams(q); cacheParams.delete('view'); cacheParams.delete('productsOffset'); cacheParams.delete('customersOffset'); cacheParams.set('_profitVersion', '5');
     const report = await cachedReport(c.env.db, { scope: PROFIT_CACHE, viewer: 'manager', params: cacheParams, refresh: q.get('refresh') === '1' }, async () => {
     const all = await profitOrders(c.env.db, from, to, undefined, costs === 'confirmed', deps.lineCostFallbackOf), n = await names(c.env.db, all);
     const branch = q.get('branch') || '', owner = q.get('owner') || '', customer = q.get('customer') || '';
@@ -298,6 +299,12 @@ export function registerProfitRoutes(router: Router<StaffEnv>, deps: { staffCost
           revenue: o.revenue, coveredRevenue: o.coveredRevenue, cost: o.cost, direct: o.printing + o.commission + o.shipping, gross: o.gross, margin: o.coveredRevenue > 0 ? o.gross / o.coveredRevenue : null, missingLines: o.missingLines, unconfirmedLines: o.unconfirmedLines,
           feeRevenue: o.feeRevenue, carrierFee: o.carrierFee, staffCost: o.staffSalary + o.staffBonus, net: o.net, carrierUnknown: o.carrierUnknown })),
       ordersTotal: orders.length,
+      // Doanh thu ghi theo NGÀY ĐƠN (Manager chọn 05/12/2026): đơn chưa giao xong vẫn tính vào kỳ – chỉ cảnh báo, không loại.
+      undelivered: (() => {
+        const rows = orders.filter(o => o.delivered === false), revenue = rows.reduce((n, o) => n + o.revenue, 0), total = orders.reduce((n, o) => n + o.revenue, 0);
+        return { count: rows.length, revenue, share: total > 0 ? revenue / total : 0,
+          top: [...rows].sort((a, b) => b.revenue - a.revenue).slice(0, 5).map(o => ({ id: o.id, orderNo: o.orderNo, orderDate: o.orderDate, customerName: o.customerName, revenue: o.revenue, contractStatus: o.contractStatus ?? null })) };
+      })(),
       filterOptions: { branches: groupBy(all, o => o.branchId, n.branch).map(r => ({ id: r.key, name: r.label })), owners: groupBy(all, o => o.ownerId, n.owner).map(r => ({ id: r.key, name: r.label })) },
     };
     });
