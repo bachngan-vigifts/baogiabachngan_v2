@@ -188,7 +188,7 @@ export function registerPosReturnRoutes(router: Router<StaffEnv>) {
     if (snap.method!=='transfer') throw new AppError(409,'Bill không hoàn qua ngân hàng.');
     const shift=await current(c,c.env.db,c.url.searchParams.get('shiftId'),s.registerId);
     if (shift.cashDrawerId!==s.cashDrawerId) throw new AppError(403,'Sai két gốc.');
-    return json(await refundEvidenceOptions(c.env.db,who(c),shift.cashDrawerId,s.registerId,o.total,o.total,c.env.nowSec));
+    return json(await refundEvidenceOptions(c.env.db,who(c),shift.cashDrawerId,s.registerId,o.total,o.total,o.id,c.env.nowSec));
   },'business');
   router.get('/pos/returns/:id/refund-evidence',async c=>{
     access(c);
@@ -200,7 +200,7 @@ export function registerPosReturnRoutes(router: Router<StaffEnv>) {
       +account.allocations.filter(x=>x.returnId===r.id && x.status==='applied').reduce((n,x)=>n+x.amount,0);
     const channel=who(c).role==='manager'?Infinity:(await refundMethodInfo(db,account)).remaining.transfer;
     return json(await refundEvidenceOptions(db,who(c),shift.cashDrawerId,r.registerId,Number(c.url.searchParams.get('amount')),
-      Math.min(channel,r.total-used,account.available-reserved),c.env.nowSec));
+      Math.min(channel,r.total-used,account.available-reserved),r.orderId,c.env.nowSec));
   },'business');
   router.get('/pos/orders/:id/quick-cancel',async c=>{
     const {o,s,snap,lines}=await quickCancelData(c,c.env.db,c.params.id!);
@@ -245,7 +245,7 @@ export function registerPosReturnRoutes(router: Router<StaffEnv>) {
           await tx.insert(cashEntries).values({id:cashEntryId,entryNo:refundNo,drawerId:shift.cashDrawerId,shiftId:shift.id,kind:'customer_refund',direction:'out',amount:o.total,
             reason:`Huỷ nhanh ${o.orderNo}: ${reason}`,status:'posted',approvalThresholdSnapshot:drawer!.approvalThreshold,createdBy:who(c).id,createdAt:at,approvedBy:who(c).id,approvedAt:at,requestKey:key,updatedAt:at});}
         await tx.insert(posRefunds).values({id:refundId,refundNo,returnId,shiftId:shift.id,drawerId:shift.cashDrawerId,method:snap.method,amount:o.total,cashEntryId,
-          ...await refundDebitEvidence(tx,who(c),snap.method,o.total,shift.cashDrawerId,b,c.env.nowSec,shift.registerId),reference,confirmationNote:reason,confirmedBy:who(c).id,confirmedAt:at,requestKey:key,createdAt:at});}
+          ...await refundDebitEvidence(tx,who(c),snap.method,o.total,shift.cashDrawerId,b,o.id,c.env.nowSec,shift.registerId),reference,confirmationNote:reason,confirmedBy:who(c).id,confirmedAt:at,requestKey:key,createdAt:at});}
       const quickCancellation={key,by:who(c).id,at,returnId,refundId,reason,reference,evidenceKind:b.evidenceKind,sepayDebitId:b.sepayDebitId,shiftId,revision:o.revision,externalSync:'manual'};
       await tx.update(salesOrders).set({status:'cancelled',holdsStock:false,revision:sql`${salesOrders.revision}+1`,updatedAt:at,posSnapshot:JSON.stringify({...snap,quickCancellation})}).where(eq(salesOrders.id,o.id));
       await cashAudit(tx,who(c).id,'quick-cancel-pos','sales-orders',o.id,{...quickCancellation,amount:o.total,warehouseId:snap.register.warehouseId,lines,method:snap.method,sapoOrderId:o.sapoOrderId});
@@ -936,7 +936,7 @@ export function registerPosReturnRoutes(router: Router<StaffEnv>) {
               confirmedAt: at,
               requestKey: key,
               createdAt: at,
-              ...source, ...await refundDebitEvidence(tx,who(c),method,amount,s.cashDrawerId,b,c.env.nowSec,s.registerId),
+              ...source, ...await refundDebitEvidence(tx,who(c),method,amount,s.cashDrawerId,b,r.orderId,c.env.nowSec,s.registerId),
             })
             .returning();
           await cashAudit(tx, who(c).id, 'refund', 'pos-returns', r.id, {

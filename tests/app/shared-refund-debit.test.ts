@@ -15,9 +15,9 @@ test('web and CRM compete for one debit, void releases only its owner, failed co
   const {data:r}=await f.create('claim',[{orderLineId:'claim-b',qty:2,disposition:'restock'}]);
   await f.receive('claim',r.id);
   await f.open(f.mgr);
-  await f.db.insert(webStoreOrders).values({id:'web',source:'minhlong',externalId:'web',orderNo:'WEB',registerId:f.registerId,
+  await f.db.insert(webStoreOrders).values({id:'web',source:'minhlong',externalId:'web',orderNo:'DH-claim',registerId:f.registerId,
     status:'cancelled',total:amount,currency:'VND',orderedAt:at,updatedAt:at});
-  const base={amount,accountNumber:account,transactionAt:at,receivedAt:at,payload:'{}',content:'Hoàn cho khách WEB'};
+  const base={amount,accountNumber:account,transactionAt:at,receivedAt:at,payload:'{}',content:'Hoàn cho khách DH-claim'};
   await f.db.insert(bank).values([{...base,id:'in',providerId:'in',transferType:'in',status:'matched',webOrderId:'web'},
     {...base,id:'out',providerId:'provider-out',transferType:'out',status:'review'}]);
   const path='/sepay/transactions/in/web-refunds';

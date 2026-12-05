@@ -15,7 +15,7 @@ test('web refund requires a single complete order reference following the refund
 test('structured web bank memo requires the exact numeric order and complete bank suffix',()=>{
   const memo='Chuyển hoàn tiền web 89123-123456-23:59:59 ABCD1234EFGH5678';
   assert.equal(customerRefundMemo(memo,'89123'),true);
-  assert.equal(customerRefundMemo(memo),false);
+  assert.equal(customerRefundMemo(memo,null,'pos-crm'),false);
   assert.equal(customerRefundMemo(memo,'8912'),false);
   for(const invalid of [
     memo.replace('89123','89123-1'),memo.replace('89123','89123 89124'),memo.replace(' web',''),
@@ -23,4 +23,10 @@ test('structured web bank memo requires the exact numeric order and complete ban
     memo.replace('23:59:59','12:34:60'),memo.slice(0,-1),memo+'9',memo.replace('ABCD','ÁBCD'),
     memo+' NCC',memo+' lương',memo.replace(' web',' NCC web'),memo+' 89124',
   ]) assert.equal(customerRefundMemo(invalid,'89123'),false,invalid);
+});
+
+test('POS/CRM accepts an unnumbered refund but a stated order requires its original number',()=>{
+  for(const original of [null,'','POS-123']) assert.equal(customerRefundMemo('Hoàn tiền khách',original,'pos-crm'),true);
+  for(const original of [null,'','POS-12','POS-1234','TH-123']) assert.equal(customerRefundMemo('Hoàn đơn POS-123',original,'pos-crm'),false);
+  assert.equal(customerRefundMemo('Hoàn đơn POS-123','POS-123','pos-crm'),true);
 });

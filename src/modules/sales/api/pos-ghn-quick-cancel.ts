@@ -81,7 +81,7 @@ export function registerPosGhnQuickCancel(router:Router<StaffEnv>){
   const shift=await saleShiftOf(c.env.db,actor(c),c.url.searchParams.get('shiftId')||'');
   assertOpen(shift,actor(c));
   if (shift.registerId!==d.s.registerId || shift.cashDrawerId!==d.s.cashDrawerId) throw new AppError(403,'Sai quầy/két gốc.');
-  return json(await refundEvidenceOptions(c.env.db,actor(c),shift.cashDrawerId,shift.registerId,d.account.paid,d.account.paid,c.env.nowSec));
+  return json(await refundEvidenceOptions(c.env.db,actor(c),shift.cashDrawerId,shift.registerId,d.account.paid,d.account.paid,d.o.id,c.env.nowSec));
  },'business');
  router.get('/pos/orders/:id/ghn-quick-cancel',async c=>{
   const d=await eligible(c,c.env.db,c.params.id!),ghn=await evidence(c,d);
@@ -120,7 +120,7 @@ export function registerPosGhnQuickCancel(router:Router<StaffEnv>){
    let refundId:string|null=null;
    if(account.paid>0){refundId=crypto.randomUUID();const refundNo='HT-'+refundId.slice(0,8).toUpperCase();let cashEntryId:string|null=null;
     if(method==='cash'){cashEntryId=crypto.randomUUID();const [drawer]=await tx.select().from(cashDrawers).where(eq(cashDrawers.id,shift.cashDrawerId));await tx.insert(cashEntries).values({id:cashEntryId,entryNo:refundNo,drawerId:shift.cashDrawerId,shiftId:shift.id,kind:'customer_refund',direction:'out',amount:account.paid,reason:`Huỷ nhanh GHN ${o.orderNo}: ${reason}`,status:'posted',approvalThresholdSnapshot:drawer!.approvalThreshold,createdBy:actor(c).id,createdAt:at,approvedBy:actor(c).id,approvedAt:at,requestKey:key,updatedAt:at});}
-    await tx.insert(posRefunds).values({id:refundId,refundNo,returnId,shiftId:shift.id,drawerId:shift.cashDrawerId,...await refundDebitEvidence(tx,actor(c),method,account.paid,shift.cashDrawerId,b,c.env.nowSec,shift.registerId),method,amount:account.paid,cashEntryId,reference,confirmationNote:reason,confirmedBy:actor(c).id,confirmedAt:at,requestKey:key,createdAt:at});}
+    await tx.insert(posRefunds).values({id:refundId,refundNo,returnId,shiftId:shift.id,drawerId:shift.cashDrawerId,...await refundDebitEvidence(tx,actor(c),method,account.paid,shift.cashDrawerId,b,o.id,c.env.nowSec,shift.registerId),method,amount:account.paid,cashEntryId,reference,confirmationNote:reason,confirmedBy:actor(c).id,confirmedAt:at,requestKey:key,createdAt:at});}
    for(const state of ghn)await tx.update(deliveries).set({status:'cancelled',trackingStatus:state.status,trackingUpdatedAt:state.checkedAt,updatedAt:at}).where(eq(deliveries.id,state.id));
    await tx.update(packingSlips).set({status:'cancelled'}).where(eq(packingSlips.orderId,o.id));
    await tx.update(posOrderReservations).set({status:'released'}).where(and(eq(posOrderReservations.orderId,o.id),eq(posOrderReservations.status,'active')));

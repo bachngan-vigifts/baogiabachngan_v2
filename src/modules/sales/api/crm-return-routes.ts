@@ -131,7 +131,7 @@ export function registerCrmReturnRoutes(router: Router<StaffEnv>, loadOrder: Loa
     const account=await returnAccount(db,o.id),reserved=await activeReservations(db,account.allocations);
     const channel=who(c).role==='manager'?Infinity:(await refundMethodInfo(db,account)).remaining.transfer;
     return json(await refundEvidenceOptions(db,who(c),drawer,null,Number(c.url.searchParams.get('amount')),
-      Math.min(channel,refundCap(o,r,account,reserved,finalize)),c.env.nowSec,r.warehouseId));
+      Math.min(channel,refundCap(o,r,account,reserved,finalize)),o.id,c.env.nowSec,r.warehouseId));
   },'business');
   router.get(base, async c => {
     const db = c.env.db, o = await source(c, db), account = await returnAccount(db, o.id), lines = await linesOf(db, o.id);
@@ -259,7 +259,7 @@ export function registerCrmReturnRoutes(router: Router<StaffEnv>, loadOrder: Loa
       shiftId = s.id; cashEntryId = crypto.randomUUID();
         await tx.insert(cashEntries).values({ id: cashEntryId, entryNo: refundNo, drawerId, shiftId, kind: 'customer_refund', direction: 'out', amount, reason: `Hoàn ${r.returnNo}: ${r.reason}`, status: 'posted', approvalThresholdSnapshot: drawer.approvalThreshold, createdBy: who(c).id, createdAt: at, approvedBy: r.approvedBy, approvedAt: r.approvedAt, requestKey: key, updatedAt: at });
     }
-    const [refund] = await tx.insert(posRefunds).values({ id, refundNo, returnId: r.id, shiftId, drawerId, method, amount, cashEntryId, reference, confirmationNote: x.note, confirmedBy: who(c).id, confirmedAt: at, requestKey: key, createdAt: at , ...sourceMethod, ...await refundDebitEvidence(tx,who(c),method,amount,drawerId,x,c.env.nowSec,null,r.warehouseId) }).returning();
+    const [refund] = await tx.insert(posRefunds).values({ id, refundNo, returnId: r.id, shiftId, drawerId, method, amount, cashEntryId, reference, confirmationNote: x.note, confirmedBy: who(c).id, confirmedAt: at, requestKey: key, createdAt: at , ...sourceMethod, ...await refundDebitEvidence(tx,who(c),method,amount,drawerId,x,o.id,c.env.nowSec,null,r.warehouseId) }).returning();
     await cashAudit(tx, who(c).id, 'crm-refund', 'pos-returns', r.id, { orderId: o.id, refundId: id, amount, method, reference, drawerId, shiftId, ...sourceMethod }); return refund!;
   }
   /** Hoàn tất khi không còn tiền dư phải hoàn; trả về false nếu còn tiền phải xử lý. */

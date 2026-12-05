@@ -81,7 +81,7 @@ test('GHN quick cancellation reserves a verified debit in the same transaction a
   await f.client.exec('UPDATE refund_evidence_rollout SET active=true WHERE version=1');
  const {sepayTransactions}=await import('../../src/modules/integrations/schema.ts');
  await f.db.insert(sepayTransactions).values({id:'ghn-debit',providerId:'provider-ghn',transferType:'out',amount:50000,
-   accountNumber:'123456',transactionAt:at,receivedAt:at,payload:'{}',content:'Hoàn khách DH123',status:'review'});
+   accountNumber:'123456',transactionAt:at,receivedAt:at,payload:'{}',content:'Hoàn khách',status:'review'});
  const choices=f.path+'/refund-evidence?shiftId='+f.shift.id;
  assert.equal((await f.call(choices,f.emp)).status,403);
  assert.deepEqual(ok(await f.call(choices,f.mgr)).candidates.map((x:{id:string})=>x.id),['ghn-debit']);
