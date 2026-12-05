@@ -4,26 +4,15 @@ import {salesPayrollTeamSources} from '../../src/modules/sales/team-payroll-sche
 import {storeManagers} from '../../src/modules/store/schema.ts';
 import {hrStoreManagerMonths} from '../../src/modules/hr/store-manager-schema.ts';
 import {hrSalaryProfiles} from '../../src/modules/hr/schema.ts';
-import {eq} from 'drizzle-orm';
+import {readFileSync} from 'node:fs';
+import {payrollLock} from '../../src/core/db/payroll-lock.ts';
+import type {AnyDb} from '../../src/core/db/client.ts';
+import {eq,sql} from 'drizzle-orm';
 import {auditLogs} from '../../src/core/db/schema.ts';
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { createTestDb } from '../helpers/postgres.ts';
-import { seedStaff, PASSWORD } from '../helpers/staff-fixture.ts';
-import { createAppRouter } from '../../src/app/router.ts';
+import {setupPayroll as setup} from '../helpers/payroll-fixture.ts';
 
-const origin = 'https://trial.test';
-async function setup() {
-  const { db, d1 } = await createTestDb(); await seedStaff(d1);
-  const router = createAppRouter();
-  const call = async (path: string, cookie = '', method = 'GET', body?: object) => {
-    const res = await router.handle(new Request(origin + '/api/staff' + path, { method, headers: { origin, 'content-type': 'application/json', cookie }, body: body ? JSON.stringify(body) : undefined }), { db, passwordIterations: 1000, sapoOrderPush: 'off' as const });
-    return { status: res.status, data: await res.json() as any };
-  };
-  const login = async (email: string) => (await router.handle(new Request(origin + '/api/staff/login', { method: 'POST', headers: { origin, 'content-type': 'application/json' }, body: JSON.stringify({ email, password: PASSWORD }) }), { db, passwordIterations: 1000, sapoOrderPush: 'off' as const }))
-    .headers.get('set-cookie')!.split(';')[0]!;
-  return { db, call, emp: await login('emp@x.vn'), mgr: await login('mgr@x.vn') };
-}
 
 test('bảng lương công ty: tham số theo tháng, DS nhóm, thưởng quý tự tính, chốt cả bảng, phiếu đã chốt không đổi khi sửa tham số', async () => {
   const { call, emp, mgr } = await setup();
@@ -126,8 +115,10 @@ test('manual sales bonus replaces only the selected month, preserves other input
  ok(await call(base+'/payslips/'+M,mgr,'DELETE'));ok(await put(null));assert.equal(bonus(await get()),bonus(before));
 });
 
-test('December store reconciliation updates shared Sale-out only, preserves overrides and freezes a booked store',async()=>{
- const f=await setup(), period='2026-12', endpoint='/hr/months/'+period+'/store-revenue/lock';
+for(const period of ['2026-11','2026-12','2027-01']) test('Store reconciliation '+period+' updates Sale-out and freezes a booked store',async()=>{
+ const f=await setup(), endpoint='/hr/months/'+period+'/store-revenue/lock';
+ const preflight=readFileSync(new URL('../../scripts/sql/check-store-revenue-rollback.sql',import.meta.url),'utf8');
+ await f.client.exec(preflight);
  await f.db.insert(warehouses).values({id:'test-wh',name:'Fixture'});
  await f.db.insert(pricePolicies).values([{id:'test-a',name:'A'},{id:'test-b',name:'B'}]);
  for(const id of ['reg-ml','reg-lock'])await f.db.insert(posRegisters).values({id,name:id,warehouseId:'test-wh',pricePolicyId:'test-a',secondPricePolicyId:'test-b',updatedAt:'',createdAt:'',updatedBy:'mgr'});
@@ -137,8 +128,8 @@ test('December store reconciliation updates shared Sale-out only, preserves over
  }
  await f.db.insert(hrSalaryProfiles).values({memberId:'new',effectiveMonth:period,payrollGroup:'bn',positionLabel:'NVBH',teamBonus:true,updatedBy:'mgr',updatedAt:''});
  assert.equal((await f.call('/hr/months/'+period+'/store-revenue/bn',f.mgr,'PUT',{amount:350000000,expected:0,reason:'Fixture ML'})).status,200);
- await f.db.insert(storeManagers).values({registerId:'reg-lock',memberId:'emp',assignedBy:'mgr',assignedAt:'2026-12-01'});
- await f.db.insert(hrStoreManagerMonths).values({memberId:'emp',month:period,registerId:'reg-lock',approvedBy:'mgr',approvedAt:'2026-12-01',assessment:JSON.stringify({saleInAmount:180000000,scores:[.25,.25,.25,.25],variance:0,fraudConfirmed:false,reconciliationConfirmed:true,evidence:'Fixture Sale-in'})});
+ await f.db.insert(storeManagers).values({registerId:'reg-lock',memberId:'emp',assignedBy:'mgr',assignedAt:period+'-01'});
+ await f.db.insert(hrStoreManagerMonths).values({memberId:'emp',month:period,registerId:'reg-lock',approvedBy:'mgr',approvedAt:period+'-01',assessment:JSON.stringify({saleInAmount:180000000,scores:[.25,.25,.25,.25],variance:0,fraudConfirmed:false,reconciliationConfirmed:true,evidence:'Fixture Sale-in'})});
  const manual=await f.call('/hr/members/old/sales-bonus/'+period,f.mgr,'PUT',{amount:42,reason:'Fixture cũ',expectedAmount:null,expectedReason:''});
  assert.equal(manual.status,200);
  const board=async()=>(await f.call('/hr/payroll/'+period,f.mgr)).data;
@@ -157,7 +148,27 @@ test('December store reconciliation updates shared Sale-out only, preserves over
  assert.equal(income(after,'old','salesBonus'),42);
  assert.equal(after.groupMonth.teamRevenue.lock.pos,0);
  const overview=(await f.call('/members/emp/overview?month='+period,f.mgr)).data;
- assert.equal((await f.call('/hr/members/emp/payslips/'+period,f.mgr,'POST',{confirmationHash:overview.payroll.confirmationHash})).status,201);
+ await assert.rejects(f.client.exec(preflight),/Dừng rollback API/);
+ const book=()=>f.call('/hr/members/emp/payslips/'+period,f.mgr,'POST',{confirmationHash:overview.payroll.confirmationHash});
+ const reconcile=()=>f.call(endpoint,f.mgr,'PUT',{...body,expected:body.amount,amount:1});
+ if(process.env.TEST_PG_URL){
+  // Queue booking first, then reconciliation on another connection behind the same transaction lock.
+  let booking!:ReturnType<typeof book>, editing!:ReturnType<typeof reconcile>;
+  await f.db.transaction(async tx=>{
+   await payrollLock(tx as AnyDb);
+   const waiters=async(n:number)=>{
+    for(let i=0;i<200;i++){
+     const result=await tx.execute(sql`select count(*)::int as n from pg_locks where locktype='advisory' and classid=170332 and objid=3101 and database=(select oid from pg_database where datname=current_database()) and not granted`);
+     if(Number((result as unknown as {n:number}[])[0]?.n)>=n)return;
+     await new Promise(r=>setTimeout(r,20));
+    }
+    assert.fail('Payroll writers did not queue on separate connections');
+   };
+   booking=book();await waiters(1);editing=reconcile();await waiters(2);
+  });
+  assert.equal((await booking).status,201);
+  assert.equal((await editing).status,409);
+ }else assert.equal((await book()).status,201);
  assert.equal((await f.call(endpoint,f.mgr,'PUT',{...body,expected:body.amount,amount:1})).status,409);
  assert.equal(income(await board(),'emp','salesBonus'),1285714);
  assert.equal(income(after,'emp','saleInBonus'),900000);

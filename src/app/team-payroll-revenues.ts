@@ -37,7 +37,7 @@ export async function teamPayrollBreakdown(db:Parameters<TeamRevenueOf>[0],month
   if(m.deletedAt||(!m.active&&!saved)||p.payrollGroup!==group||!p.teamBonus||isProbation(p.positionLabel))return [];
   return [{id:m.id,manager:managers.some(x=>x.registerId===result[group].registerId&&x.memberId===m.id)}];
  });
- if(forPayroll && month==='2026-12'){
+ if(forPayroll){
   const [saved]=await db.select().from(hrPayrollMonths).where(eq(hrPayrollMonths.month,month));
   if(saved?.bnReconciled)result.bn.revenue=saved.bnRevenue;
   if(saved?.lockReconciled)result.lock.revenue=saved.lockRevenue;

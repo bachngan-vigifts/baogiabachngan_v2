@@ -89,9 +89,9 @@ export function initPayroll(deps) {
           <button type="button" class="btn small" data-act="team-sources">Cấu hình nguồn CRM + POS</button>
           <button type="button" class="btn small secondary" data-act="delivered-revenue">Đối chiếu DS theo ngày giao</button>
           ${gm.teamRevenue?`<p class="muted">Tự tính theo tháng. Chỉ tiêu chung <b>300.000.000 đ/cửa hàng</b>, dùng cho toàn bộ nhân viên thuộc cửa hàng. Không chia chỉ tiêu theo người.</p>`:'<p class="muted">Chưa bật nguồn tự động cho kỳ này. Cấu hình nguồn CRM + POS để áp dụng chỉ tiêu tháng 300 triệu/cửa hàng.</p>'}
-          <label>DS cửa hàng ML (Bách Ngân)<input name="bnRevenue" ${gm.teamRevenue||d.month==='2026-12'?'readonly':''} data-money inputmode="numeric" value="${gm.bnRevenue ? Number(gm.bnRevenue).toLocaleString('vi-VN') : ''}" placeholder="0"></label>
+          <label>DS cửa hàng ML (Bách Ngân)<input name="bnRevenue" ${gm.teamRevenue||gm.bnReconciled?'readonly':''} data-money inputmode="numeric" value="${gm.bnRevenue ? Number(gm.bnRevenue).toLocaleString('vi-VN') : ''}" placeholder="0"></label>
 
-          <label>DS team Lock<input name="lockRevenue" ${gm.teamRevenue||d.month==='2026-12'?'readonly':''} data-money inputmode="numeric" value="${gm.lockRevenue ? Number(gm.lockRevenue).toLocaleString('vi-VN') : ''}" placeholder="0"></label>
+          <label>DS team Lock<input name="lockRevenue" ${gm.teamRevenue||gm.lockReconciled?'readonly':''} data-money inputmode="numeric" value="${gm.lockRevenue ? Number(gm.lockRevenue).toLocaleString('vi-VN') : ''}" placeholder="0"></label>
           ${gm.teamRevenue?(['bn','lock'].map(g=>`<small class="muted">${g==='bn'?'ML':'Lock'}: CRM ${money(gm.teamRevenue[g].crm)} + POS ${money(gm.teamRevenue[g].pos)}${gm.teamRevenue[g].issues?` · ${gm.teamRevenue[g].issues} đơn chưa xác minh hoa hồng; chưa thể chốt lương`:''}</small>`).join('')):''}
           ${quarterEnd ? `<label class="check"><input type="checkbox" name="payQuarterBonus" ${gm.payQuarterBonus ? 'checked' : ''}> Chi trả thưởng quý ${Math.ceil(Number(d.month.slice(5)) / 3)} team Sale trong kỳ lương này</label>` : '<small class="muted">Thưởng quý team Sale chỉ xét ở tháng cuối quý (3, 6, 9, 12).</small>'}
           <button class="btn primary small">Lưu số liệu chung</button></form>
@@ -229,7 +229,7 @@ export function initPayroll(deps) {
     e.preventDefault();
     const f = e.target.elements;
     try {
-      await api('/hr/months/' + st.month, 'PUT', { ...(st.d.groupMonth.teamRevenue||st.month==='2026-12'?{}:{bnRevenue:digits(f.bnRevenue.value),lockRevenue:digits(f.lockRevenue.value)}), payQuarterBonus: !!f.payQuarterBonus?.checked });
+      await api('/hr/months/' + st.month, 'PUT', { ...(f.bnRevenue.readOnly?{}:{bnRevenue:digits(f.bnRevenue.value)}), ...(f.lockRevenue.readOnly?{}:{lockRevenue:digits(f.lockRevenue.value)}), payQuarterBonus: !!f.payQuarterBonus?.checked });
       toast('Đã lưu số liệu chung.'); open(st.month);
     } catch (ex) { toast(ex.message, 'err'); }
   });
