@@ -32,7 +32,7 @@ export const dashboardStoreOf: DashboardStoreOf = async (db, month) => {
     deliveredRevenue(db, month),
   ]);
   const [schema] = await db.select({ ready: sql<boolean>`to_regclass('dashboard_store_reconciliations') is not null` }).from(sql`(values (1)) as probe(n)`);
-  const reconciliations = schema.ready ? await db.select({
+  const reconciliations = schema?.ready ? await db.select({
     registerId: sql<string>`register_id`, revenue: sql<number>`revenue`.mapWith(Number), source: sql<string>`source`,
   }).from(sql`dashboard_store_reconciliations`).where(sql`month = ${month} and register_id in (${registerIds[0]}, ${registerIds[1]})`) : [];
   const ids = [...new Set([...team.members.map(m => m.id), ...pos.map(p => p.memberId), ...managers.map(m => m.memberId)])];
