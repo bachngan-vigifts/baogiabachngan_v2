@@ -1,3 +1,4 @@
+import { refundDebitEvidence, refundEvidenceOptions } from './refund-debit-evidence.ts';
 import { and, eq, isNull } from 'drizzle-orm';
 import type { Router, RouteContext } from '../../../core/http/router.ts';
 import { json, readJson } from '../../../core/http/router.ts';
@@ -39,7 +40,7 @@ export async function correctRefund(c: Ctx, tx: CashDb, refundId: string, b: Rec
   if (reason.length < 10) fail(400, 'Nhập lý do sửa phiếu hoàn (ít nhất 10 ký tự).');
   if (action === 'change_method' && !['cash', 'transfer'].includes(method)) fail(400, 'Chọn phương thức đúng.');
   if (action === 'change_method' && method === 'transfer' && !reference) fail(400, 'Nhập mã giao dịch chuyển khoản đã hoàn cho khách.');
-  const hash = await sha256Hex(JSON.stringify({ refundId, action, reason, method: action === 'change_method' ? method : '', reference, overrideEvidence }));
+  const hash = await sha256Hex(JSON.stringify({ refundId, action, reason, method: action === 'change_method' ? method : '', reference, overrideEvidence,evidenceKind:b.evidenceKind,sepayDebitId:b.sepayDebitId }));
   await cashLock(tx);
   const [prior] = await tx.select().from(posRefundCorrections).where(eq(posRefundCorrections.requestKey, key));
   if (prior) {
@@ -78,7 +79,7 @@ export async function correctRefund(c: Ctx, tx: CashDb, refundId: string, b: Rec
         createdBy: m.id, createdAt: at, approvedBy: m.id, approvedAt: at, requestKey: 'refund-correction:' + key, updatedAt: at });
     }
     const [inserted] = await tx.insert(posRefunds).values({ id, refundNo, returnId: r!.returnId, shiftId, drawerId: r!.drawerId, method, amount: r!.amount, cashEntryId,
-      reference: method === 'transfer' ? reference : '', confirmationNote: `Sửa từ ${r!.refundNo}: ${reason}`, confirmedBy: m.id, confirmedAt: at,
+      ...await refundDebitEvidence(tx,m,method,r!.amount,r!.drawerId,b,ret!.orderId,c.env.nowSec,ret!.registerId,ret!.warehouseId),reference: method === 'transfer' ? reference : '', confirmationNote: `Sửa từ ${r!.refundNo}: ${reason}`, confirmedBy: m.id, confirmedAt: at,
       requestKey: 'refund-correction:' + key, createdAt: at, ...source }).returning();
     replacement = inserted!;
     await tx.update(posRefunds).set({ replacedByRefundId: id }).where(eq(posRefunds.id, r!.id));
@@ -94,6 +95,16 @@ export async function correctRefund(c: Ctx, tx: CashDb, refundId: string, b: Rec
 }
 
 export function registerRefundCorrectionRoutes(router: Router<StaffEnv>) {
+  router.get('/refunds/:id/correct/refund-evidence',async c=>{
+    if (who(c).role!=='manager') throw new AppError(403,'Chỉ Manager được sửa phiếu hoàn.');
+    const [r]=await c.env.db.select().from(posRefunds).where(eq(posRefunds.id,c.params.id!));
+    if (!r || r.voidedAt || r.method!=='cash') throw new AppError(409,'Không có phiếu tiền mặt còn hiệu lực.');
+    const [ret]=await c.env.db.select().from(posReturns).where(eq(posReturns.id,r.returnId));
+    const [entry]=r.cashEntryId?await c.env.db.select().from(cashEntries).where(eq(cashEntries.id,r.cashEntryId)):[];
+    if (!ret || !entry || entry.kind!=='customer_refund' || entry.amount!==r.amount || entry.drawerId!==r.drawerId)
+      throw new AppError(409,'Cần đối chiếu phiếu chi gốc.');
+    return json(await refundEvidenceOptions(c.env.db,who(c),r.drawerId,ret.registerId,r.amount,r.amount,ret.orderId,c.env.nowSec,ret.warehouseId));
+  },'business');
   router.post('/refunds/:id/correct', async (c) => {
     const b = await readJson(c.req, 4000);
     const result = await c.env.db.transaction((tx) => correctRefund(c, tx, c.params.id!, b));

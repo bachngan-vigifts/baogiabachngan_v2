@@ -1,3 +1,4 @@
+import { bindRefundEvidence } from './refund-evidence-picker.js';
 import { printPos } from './pos-print.js';
 import { verifyBox } from './verify.js';
 import { refundMethodControls, refundCorrectionForm } from './crm-returns.js';
@@ -383,7 +384,10 @@ export async function openPosReturns({
           method.setAttribute('aria-label', 'Phương thức hoàn tiền');
           const syncReference = () => { reference.box.hidden = method.value !== 'transfer'; };
           method.addEventListener('change', syncReference); syncReference();
+          const returnPath='/pos/returns/'+encodeURIComponent(r.id);
+          const proof=bindRefundEvidence(api,returnPath,()=>method.value==='transfer'?{shiftId:shift?.id,amount:amount.input.value}:null,[method,amount.input]);
           controls.append(
+            proof.box,
             amount.box,
             method,
             methodUi.box,
@@ -394,7 +398,8 @@ export async function openPosReturns({
               'Xác nhận đã hoàn tiền',
               async () => {
                 methodUi.check();
-                await api('/pos/returns/' + r.id + '/refund', 'POST', {
+                await proof.submit(fields=>api(returnPath+'/refund', 'POST', {
+                  ...fields,
                   key: refundKey,
                   shiftId: shift?.id,
                   amount: amount.input.value,
@@ -403,7 +408,7 @@ export async function openPosReturns({
                   note: note.input.value,
                   confirmed: confirmed.input.checked,
                   ...methodUi.values(),
-                });
+                }));
                 await show(id);
                 await onChanged();
               },

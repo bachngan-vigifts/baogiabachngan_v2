@@ -1,3 +1,4 @@
+import { refundDebitEvidence, refundEvidenceOptions } from './refund-debit-evidence.ts';
 import type {CrmReturnRestockSnapshot,CrmReturnRefundPreview} from '../../../core/contracts/crm-return.ts';
 import {restockPortion} from '../domain/crm-return-restock.ts';
 import {returnPurpose, requestedReturnPurpose} from '../domain/crm-return-purpose.ts';
@@ -113,6 +114,25 @@ export function registerCrmReturnRoutes(router: Router<StaffEnv>, loadOrder: Loa
     return Math.max(0,Math.min(available,r.total-used));
   }
   const base = '/orders/:id/returns';
+  router.get(base+'/:returnId/refund-evidence',async c=>{
+    refundAccess(c);
+    const db=c.env.db, o=await source(c,db), drawer=c.url.searchParams.get('drawerId')||'';
+    const [r]=await db.select().from(posReturns).where(and(eq(posReturns.id,c.params.returnId!),eq(posReturns.orderId,o.id),eq(posReturns.source,'crm')));
+    if (!r) throw new AppError(404,'Không tìm thấy phiếu trả.');
+    const finalize=c.url.searchParams.get('action')==='finalize';
+    if ((!finalize && (!r.receivedAt || !r.approvedBy || !r.creditEffectiveAt || r.status!=='processing')) ||
+        (finalize && (!['pending','approved','processing'].includes(r.status) || (r.status==='pending' && r.createdBy===who(c).id && who(c).role!=='manager'))))
+      throw new AppError(409,'Phiếu chưa đủ điều kiện hoàn.');
+    await checkUnchanged(db,o,r);
+    await checkWarehouse(c,db,r.warehouseId);
+    const scope=await posStoreScopeFor(db,who(c));
+    if (scope && !scope.scope.drawers.includes(drawer)) throw new AppError(403,'Két ngoài phạm vi.');
+    if (!(await db.select({id:cashDrawers.id}).from(cashDrawers).where(eq(cashDrawers.id,drawer))).length) throw new AppError(404,'Không tìm thấy két.');
+    const account=await returnAccount(db,o.id),reserved=await activeReservations(db,account.allocations);
+    const channel=who(c).role==='manager'?Infinity:(await refundMethodInfo(db,account)).remaining.transfer;
+    return json(await refundEvidenceOptions(db,who(c),drawer,null,Number(c.url.searchParams.get('amount')),
+      Math.min(channel,refundCap(o,r,account,reserved,finalize)),o.id,c.env.nowSec,r.warehouseId));
+  },'business');
   router.get(base, async c => {
     const db = c.env.db, o = await source(c, db), account = await returnAccount(db, o.id), lines = await linesOf(db, o.id);
     const scope = await posStoreScopeFor(db, who(c));
@@ -214,16 +234,16 @@ export function registerCrmReturnRoutes(router: Router<StaffEnv>, loadOrder: Loa
     await tx.update(salesOrders).set({ revision: sql`${salesOrders.revision}+1`, updatedAt: at }).where(eq(salesOrders.id, o.id));
     await cashAudit(tx, who(c).id, 'crm-receive-return', 'pos-returns', r.id, { orderId: o.id, warehouseId: r.warehouseId, lines, note });
   }
-  type RefundInput = { key: string; amount: number; method: string; reference: string; drawerId: string; note: string; overrideReason: string; overrideEvidence: string };
+  type RefundInput = { evidenceKind?:unknown; sepayDebitId?:unknown; key: string; amount: number; method: string; reference: string; drawerId: string; note: string; overrideReason: string; overrideEvidence: string };
   function refundInput(b: any): RefundInput {
-    const x = { key: posKey(b.key), amount: posMoney(b.amount), method: posText(b.method), reference: posText(b.reference, 200), drawerId: posText(b.drawerId), overrideReason: posText(b.overrideReason, 1000), overrideEvidence: posText(b.overrideEvidence, 1000), note: posText(b.note, 2000) };
+    const x = { evidenceKind:b.evidenceKind,sepayDebitId:b.sepayDebitId,key: posKey(b.key), amount: posMoney(b.amount), method: posText(b.method), reference: posText(b.reference, 200), drawerId: posText(b.drawerId), overrideReason: posText(b.overrideReason, 1000), overrideEvidence: posText(b.overrideEvidence, 1000), note: posText(b.note, 2000) };
     if (b.confirmed !== true || x.amount <= 0 || !['cash', 'transfer'].includes(x.method) || x.method === 'transfer' && !x.reference || !x.drawerId) throw new AppError(400, 'Xác nhận số tiền thực hoàn, két và tham chiếu chuyển khoản.');
     return x;
   }
   async function refundIn(c: Ctx, tx: CashDb, o: Order, r: Ret, x: RefundInput) {
     const { key, amount, method, reference, drawerId } = x;
     const [prior] = await tx.select().from(posRefunds).where(eq(posRefunds.requestKey, key));
-    if (prior) { if (prior.returnId !== r.id || prior.confirmedBy !== who(c).id || prior.amount !== amount || prior.method !== method || prior.reference !== reference || prior.drawerId !== drawerId) throw new AppError(409, 'Mã hoàn tiền đã dùng cho giao dịch khác.'); return { ...prior, replayed: true }; }
+    if (prior) { if (prior.returnId !== r.id || prior.confirmedBy !== who(c).id || prior.amount !== amount || prior.method !== method || prior.reference !== reference || prior.drawerId !== drawerId || prior.evidenceKind !== (x.evidenceKind ?? null) || prior.sepayDebitId !== (x.sepayDebitId ?? null)) throw new AppError(409, 'Mã hoàn tiền đã dùng cho giao dịch khác.'); return { ...prior, replayed: true }; }
     const scope = await posStoreScopeFor(tx, who(c));
     if (scope && !scope.scope.drawers.includes(drawerId)) throw new AppError(403, 'Két không thuộc cửa hàng của bạn.');
     const [drawer] = await tx.select().from(cashDrawers).where(eq(cashDrawers.id, drawerId)); if (!drawer) throw new AppError(400, 'Chọn két hợp lệ.');
@@ -239,7 +259,7 @@ export function registerCrmReturnRoutes(router: Router<StaffEnv>, loadOrder: Loa
       shiftId = s.id; cashEntryId = crypto.randomUUID();
         await tx.insert(cashEntries).values({ id: cashEntryId, entryNo: refundNo, drawerId, shiftId, kind: 'customer_refund', direction: 'out', amount, reason: `Hoàn ${r.returnNo}: ${r.reason}`, status: 'posted', approvalThresholdSnapshot: drawer.approvalThreshold, createdBy: who(c).id, createdAt: at, approvedBy: r.approvedBy, approvedAt: r.approvedAt, requestKey: key, updatedAt: at });
     }
-    const [refund] = await tx.insert(posRefunds).values({ id, refundNo, returnId: r.id, shiftId, drawerId, method, amount, cashEntryId, reference, confirmationNote: x.note, confirmedBy: who(c).id, confirmedAt: at, requestKey: key, createdAt: at , ...sourceMethod }).returning();
+    const [refund] = await tx.insert(posRefunds).values({ id, refundNo, returnId: r.id, shiftId, drawerId, method, amount, cashEntryId, reference, confirmationNote: x.note, confirmedBy: who(c).id, confirmedAt: at, requestKey: key, createdAt: at , ...sourceMethod, ...await refundDebitEvidence(tx,who(c),method,amount,drawerId,x,o.id,c.env.nowSec,null,r.warehouseId) }).returning();
     await cashAudit(tx, who(c).id, 'crm-refund', 'pos-returns', r.id, { orderId: o.id, refundId: id, amount, method, reference, drawerId, shiftId, ...sourceMethod }); return refund!;
   }
   /** Hoàn tất khi không còn tiền dư phải hoàn; trả về false nếu còn tiền phải xử lý. */

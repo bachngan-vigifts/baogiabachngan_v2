@@ -1,3 +1,4 @@
+import { bindRefundEvidence } from './refund-evidence-picker.js';
 const el=(tag,cls,text)=>{const n=document.createElement(tag);if(cls)n.className=cls;if(text!=null)n.textContent=String(text);return n;};
 const money=n=>Number(n||0).toLocaleString('vi-VN')+' đ';
 const qty=n=>Number(n||0).toLocaleString('vi-VN',{maximumFractionDigits:3});
@@ -28,13 +29,15 @@ export function refundCorrectionForm(refund,{api,onDone,onBack}){
   method=select('Phương thức đúng',[['transfer','Chuyển khoản'],['cash','Tiền mặt (trừ két ca đang mở)']]),reference=field('Mã giao dịch chuyển khoản'),evidence=field('Bằng chứng (nếu khác phương thức khách đã trả)'),reason=field('Lý do sửa (ít nhất 10 ký tự)','textarea'),key=crypto.randomUUID();
  method.input.value=refund.method==='cash'?'transfer':'cash';
  const sync=()=>{const change=action.input.value==='change_method';method.box.hidden=evidence.box.hidden=!change;reference.box.hidden=!change||method.input.value!=='transfer';};action.input.onchange=method.input.onchange=sync;sync();
+ const correctionPath='/refunds/'+encodeURIComponent(refund.id)+'/correct';
+ const proof=bindRefundEvidence(api,correctionPath,()=>action.input.value==='change_method'&&method.input.value==='transfer'?{}:null,[action.input,method.input]);
  const back=el('button','btn secondary','Quay lại');back.type='button';back.onclick=onBack;
  const save=el('button','btn primary','Xác nhận sửa phiếu');save.type='button';
  const err=el('p','error');err.setAttribute('role','alert');
  save.onclick=async()=>{err.textContent='';if(reason.input.value.trim().length<10){err.textContent='Nhập lý do (ít nhất 10 ký tự).';return;}save.disabled=true;
-  try{await api('/refunds/'+encodeURIComponent(refund.id)+'/correct','POST',{key,action:action.input.value,method:method.input.value,reference:reference.input.value,evidence:evidence.input.value,reason:reason.input.value});await onDone();}catch(e){err.textContent=e.message||'Chưa sửa được phiếu.';}finally{save.disabled=false;}};
+  try{await proof.submit(fields=>api(correctionPath,'POST',{...fields,key,action:action.input.value,method:method.input.value,reference:reference.input.value,evidence:evidence.input.value,reason:reason.input.value}));await onDone();}catch(e){err.textContent=e.message||'Chưa sửa được phiếu.';}finally{save.disabled=false;}};
  form.append(el('h3','','Sửa '+refund.refundNo+' · '+money(refund.amount)+' · '+(refund.method==='cash'?'Tiền mặt':'Chuyển khoản')),
-  el('p','pos-note','Phiếu sai được huỷ cùng phiếu chi két (nếu có); két và báo cáo ca cập nhật ngay, ca đã kết sẽ mở tra soát. Không lập phiếu thu/chi bù.'),action.box,method.box,reference.box,evidence.box,reason.box,err,back,save);
+  el('p','pos-note','Phiếu sai được huỷ cùng phiếu chi két (nếu có); két và báo cáo ca cập nhật ngay, ca đã kết sẽ mở tra soát. Không lập phiếu thu/chi bù.'),action.box,method.box,reference.box,proof.box,evidence.box,reason.box,err,back,save);
  return form;
 }
 /** The order's existing scope and server-computed quantities/money authorize every transition. */
@@ -74,13 +77,14 @@ export async function openCrmReturns({api,toast,orderId,onChanged=()=>{}}){
     const sync=()=>{const on=basisChoice.input.value==='basis';kind.box.hidden=bnote.box.hidden=!on;refNo.box.hidden=!on||kind.input.value!=='adjustment';};basisChoice.input.onchange=kind.input.onchange=sync;sync();
     form.append(basisChoice.box,kind.box,refNo.box,bnote.box);
    }
-   let amount,method,drawer,reference;
+   let amount,method,drawer,reference,proof;
    if(refundable>0&&d.canRefund){
     amount=field('Số tiền hoàn cho khách (tối đa '+money(refundable)+'; 0 = không hoàn)','number');amount.input.min='0';amount.input.max=String(refundable);amount.input.step='1';const ask=r.refundRequest;amount.input.value=String(ask&&!refunded?Math.min(ask.amount,refundable):refundable);
     method=select('Hình thức hoàn',[['transfer','Chuyển khoản'],['cash','Tiền mặt (cần ca két của bạn đang mở)']]);
     drawer=select('Két ghi nhận',d.drawers.map(x=>[x.id,x.name]));reference=field('Mã giao dịch chuyển khoản');
     method.input.onchange=()=>{reference.box.hidden=method.input.value!=='transfer';};var methodUi=refundMethodControls(d.refundMethods,d.manager,amount.input,method.input);method.input.onchange();if(ask&&!refunded){method.input.value=ask.method;reference.input.value=ask.reference||'';method.input.onchange();methodUi.update();form.append(el('p','pos-note',`Nhân viên đề nghị hoàn ${money(ask.amount)} · ${ask.method==='cash'?'Tiền mặt':'Chuyển khoản'}${ask.reference?' · '+ask.reference:''}${ask.note?' · '+ask.note:''}${ask.amount>refundable?' (vượt tiền dư '+money(refundable)+', đã điền mức tối đa)':''}`));}
-    form.append(el('p','',`Tiền dư có thể hoàn: ${money(refundable)}`),amount.box,method.box,methodUi.box,drawer.box,reference.box);
+    proof=bindRefundEvidence(api,base+'/'+encodeURIComponent(r.id),()=>method.input.value==='transfer'&&Number(amount.input.value)>0?{drawerId:drawer.input.value,amount:amount.input.value,action:'finalize'}:null,[method.input,drawer.input,amount.input]);
+    form.append(proof.box,el('p','',`Tiền dư có thể hoàn: ${money(refundable)}`),amount.box,method.box,methodUi.box,drawer.box,reference.box);
    }else if(refundable>0)form.append(el('p','pos-note',`Còn ${money(refundable)} tiền dư: cần người có quyền thu chi hoàn tiền, phiếu sẽ dừng ở bước đối soát.`));
    const check=el('label','pos-transfer-confirm'),box=el('input');box.type='checkbox';check.append(box,el('span','',r.receivedAt?'Tôi xác nhận thông tin hoàn tiền là đúng.':'Tôi xác nhận kho đã nhận đủ đúng số hàng trên phiếu.'));form.append(check);
    const key=crypto.randomUUID();
@@ -90,7 +94,8 @@ export async function openCrmReturns({api,toast,orderId,onChanged=()=>{}}){
     if(needBasis){if(basisChoice.input.value==='damaged')body.unprovenAsDamaged=true;else body.stockBasis={kind:kind.input.value,note:bnote.input.value,...(kind.input.value==='adjustment'?{adjustmentRefNo:refNo.input.value}:{})};}
     if(amount){const value=Number(amount.input.value);if(!Number.isSafeInteger(value)||value<0||value>refundable)throw Error('Số tiền hoàn từ 0 đến '+money(refundable)+'.');
      if(value>0){if(!drawer.input.value)throw Error('Chọn két ghi nhận.');if(method.input.value==='transfer'&&!reference.input.value.trim())throw Error('Nhập mã giao dịch chuyển khoản đã hoàn cho khách.');methodUi.check();body.refund={key,amount:value,method:method.input.value,drawerId:drawer.input.value,reference:reference.input.value,...methodUi.values()};}}
-    const res=await api(base+'/'+r.id+'/finalize','POST',body);
+    const post=()=>api(base+'/'+r.id+'/finalize','POST',body);
+    const res=body.refund?await proof.submit(fields=>{Object.assign(body.refund,fields);return post();}):await post();
     toast(res.status==='completed'?'Đã xử lý xong '+r.returnNo+'.':'Đã duyệt và nhận hàng '+r.returnNo+'; còn '+money(res.available)+' tiền dư chờ hoàn.','ok');
     await show();await onChanged();
    },true));
@@ -119,9 +124,11 @@ export async function openCrmReturns({api,toast,orderId,onChanged=()=>{}}){
     const refunded=r.refunds.reduce((n,x)=>n+x.amount,0),available=Math.min(d.account.available,Math.max(0,r.total-refunded));
     if(d.canRefund&&available>0)actions.append(button('Hoàn tiền',async()=>{
      const form=el('section','pos-return-card'),amount=field('Số tiền thực hoàn (tối đa '+money(available)+')','number'),method=select('Hình thức',[['transfer','Chuyển khoản'],['cash','Tiền mặt']]),drawer=select('Két ghi nhận',[['','Chọn két'],...d.drawers.map(x=>[x.id,x.name])]),reference=field('Mã giao dịch chuyển khoản'),note=field('Ghi chú xác nhận','textarea');amount.input.min='1';amount.input.max=String(available);amount.input.step='1';amount.input.value=String(available);const key=crypto.randomUUID(),methodUi=refundMethodControls(d.refundMethods,d.manager,amount.input,method.input);reference.box.hidden=method.input.value!=='transfer';method.input.addEventListener('change',()=>{reference.box.hidden=method.input.value!=='transfer';});
-     form.append(el('h3','','Hoàn tiền '+r.returnNo),amount.box,method.box,methodUi.box,drawer.box,reference.box,note.box,button('Quay lại',show),button('Kiểm tra hoàn tiền',async()=>{
+     const proof=bindRefundEvidence(api,base+'/'+encodeURIComponent(r.id),()=>method.input.value==='transfer'?{drawerId:drawer.input.value,amount:amount.input.value}:null,[method.input,drawer.input,amount.input]);
+     form.append(proof.box,el('h3','','Hoàn tiền '+r.returnNo),amount.box,method.box,methodUi.box,drawer.box,reference.box,note.box,button('Quay lại',show),button('Kiểm tra hoàn tiền',async()=>{
       methodUi.check();const value=Number(amount.input.value),payload={key,amount:value,method:method.input.value,drawerId:drawer.input.value,reference:reference.input.value,note:note.input.value,confirmed:true,...methodUi.values()};if(!Number.isSafeInteger(value)||value<=0||value>available||!payload.drawerId||payload.method==='transfer'&&!payload.reference.trim())throw Error('Kiểm tra số tiền, két và mã giao dịch chuyển khoản.');
-      await confirm('Xác nhận đã hoàn tiền thực tế',`${money(value)} · ${method.input.selectedOptions[0].textContent} · ${drawer.input.selectedOptions[0].textContent}${payload.reference?' · '+payload.reference:''}. Chỉ xác nhận khi khách đã nhận tiền.`, 'Đã hoàn tiền',()=>api(base+'/'+r.id+'/refund','POST',payload));
+      const fields=proof.values();
+      await confirm('Xác nhận đã hoàn tiền thực tế',`${money(value)} · ${method.input.selectedOptions[0].textContent} · ${drawer.input.selectedOptions[0].textContent}${payload.reference?' · '+payload.reference:''}. Chỉ xác nhận khi khách đã nhận tiền.`, 'Đã hoàn tiền',()=>proof.submit(current=>{if(JSON.stringify(current)!==JSON.stringify(fields))throw Error('Nguồn chứng từ đã đổi. Quay lại để kiểm tra.');return api(base+'/'+r.id+'/refund','POST',{...payload,...current});}));
      },true));content.replaceChildren(form);
     }));
     if(d.account.available<=0||refunded>=r.total)actions.append(button('Hoàn tất phiếu trả',()=>confirm('Hoàn tất '+r.returnNo,'Hàng trả đã được nhận và phần công nợ/hoàn tiền đã xử lý. Không phát sinh chi tiền ở bước này.','Hoàn tất',()=>api(base+'/'+r.id+'/complete','POST',{})),true));
