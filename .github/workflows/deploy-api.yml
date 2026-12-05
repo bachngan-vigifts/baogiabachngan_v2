@@ -10,6 +10,7 @@ on:
       [
         'src/**',
         'supabase/**',
+        'scripts/build-edge-bundle.mjs',
         'migrations/postgres/**',
         'package-lock.json',
         '.github/workflows/deploy-api.yml',
@@ -452,9 +453,13 @@ jobs:
           payload=$(jq -n --arg query "$query" '{query:$query}')
           curl --fail-with-body --silent --show-error -X POST "https://api.supabase.com/v1/projects/$PROJECT_REF/database/query" \
             -H "Authorization: Bearer $SUPABASE_ACCESS_TOKEN" -H 'Content-Type: application/json' --data "$payload"
+      # Supabase giới hạn mã nguồn tải lên 5 MB: đóng gói thành một file JS (scripts/build-edge-bundle.mjs) thay vì tải hơn 500 file .ts.
+      - name: Đóng gói Edge Function
+        if: env.SUPABASE_ACCESS_TOKEN != ''
+        run: node scripts/build-edge-bundle.mjs "$RUNNER_TEMP/edge"
       - name: Triển khai Edge Function
         if: env.SUPABASE_ACCESS_TOKEN != ''
-        run: supabase functions deploy baogia-v2-api --project-ref "$PROJECT_REF" --no-verify-jwt --use-api
+        run: supabase functions deploy baogia-v2-api --project-ref "$PROJECT_REF" --no-verify-jwt --use-api --workdir "$RUNNER_TEMP/edge"
       - name: Cài lịch và kiểm tra đồng bộ SePay
         if: env.SUPABASE_ACCESS_TOKEN != '' && env.SEPAY_API_TOKEN != '' && env.SAPO_SYNC_TOKEN != ''
         shell: bash
