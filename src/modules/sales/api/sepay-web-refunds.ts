@@ -1,3 +1,4 @@
+import { assertDebitAvailable } from './refund-debit-evidence.ts';
 import { and, eq, desc, sql, isNull } from 'drizzle-orm';
 import { AppError } from '../../../core/errors.ts';
 import { json, readJson, type Router, type RouteContext } from '../../../core/http/router.ts';
@@ -14,7 +15,7 @@ import { hasDetailedSepay } from './sepay-allocation-store.ts';
 type Context = RouteContext<StaffEnv>;
 const unavailable = () => new AppError(409, 'Chưa đủ chứng từ để đối soát khoản hoàn này.');
 export async function webRefundSchemaReady(db: CashDb) {
-  const [schema] = await db.select({present:sql<boolean>`to_regclass('public.uq_sepay_web_refund_active') is not null`}).from(sql`(select 1) as probe`);
+  const [schema] = await db.select({present:sql<boolean>`to_regclass('public.uq_sepay_web_refund_active') is not null and to_regclass('public.refund_debit_claims') is not null`}).from(sql`(select 1) as probe`);
   return schema?.present === true;
 }
 async function source(db: CashDb, c: Context, lock: boolean) {
@@ -49,6 +50,33 @@ async function candidate(db: CashDb, provider: string, receipt: typeof bank.$inf
 }
 export function registerSepayWebRefunds(router: Router<StaffEnv>) {
   const path = '/sepay/transactions/:id/web-refunds';
+  router.post('/sepay/transactions/:id/refund-evidence-review', async c => {
+    const member = (c.state.session as SessionState).member;
+    if (member.role !== 'manager') throw new AppError(403,'Cần Manager đối chiếu chứng từ gốc.');
+    const b = await readJson(c.req,4000);
+    const evidence = typeof b.evidence === 'string' ? b.evidence.trim() : '';
+    const decision = b.decision;
+    if (b.confirmed !== true || !evidence || evidence.length > 500 || !['available','already_used'].includes(String(decision)))
+      throw new AppError(400,'Cần kết luận và căn cứ đối chiếu sổ hoàn cũ cho riêng giao dịch này.');
+    return json(await c.env.db.transaction(async tx => {
+      if (!await webRefundSchemaReady(tx)) throw new AppError(503,'Chưa có sổ chứng từ hoàn tiền.');
+      const [debit] = await tx.select().from(bank).where(and(eq(bank.id,c.params.id!),eq(bank.transferType,'out'))).for('update');
+      if (!debit || !debit.content.trim() || isPayrollTransfer(debit.content)) throw unavailable();
+      const [previous] = await tx.select({decision:sql<string>`decision`,evidence:sql<string>`evidence`,by:sql<string>`reviewed_by`})
+        .from(sql`refund_debit_reviews`).where(sql`debit_id=${debit.id}`);
+      if (previous) {
+        if (previous.by===member.id && previous.evidence===evidence && previous.decision===decision) return {replayed:true};
+        throw unavailable();
+      }
+      const [state] = await tx.select({claimed:sql<boolean>`exists(select from refund_debit_claims where debit_id=${debit.id})`,
+        legacy:sql<boolean>`exists(select from pos_refunds where method='transfer' and evidence_kind is null and voided_at is null)`}).from(sql`(select 1) probe`);
+      if (state?.claimed || !state?.legacy) throw unavailable();
+      await tx.execute(sql`insert into refund_debit_reviews(debit_id,decision,evidence,reviewed_by)
+        values(${debit.id},${decision},${evidence},${member.id})`);
+      await cashAudit(tx,member.id,'sepay.review-refund-evidence','sepay_transaction',debit.id,{decision,evidence});
+      return {replayed:false};
+    }));
+  },'business');
   router.get(path,async c => {
     const {receipt,member} = await source(c.env.db,c,false);
     const links = await history(c.env.db,receipt.id);
@@ -56,6 +84,7 @@ export function registerSepayWebRefunds(router: Router<StaffEnv>) {
     const provider = c.url.searchParams.get('provider');
     if (provider === null) return json({links,remaining,canVoid:member.role==='manager'});
     const row = await candidate(c.env.db,provider,receipt,false);
+    await assertDebitAvailable(c.env.db,row.id);
     const [used] = await c.env.db.select({id:refunds.debitId}).from(refunds).where(and(eq(refunds.debitId,row.id),isNull(refunds.voidedAt)));
     if (used || row.amount > remaining) throw unavailable();
     return json({providerId:row.providerId,amount:row.amount,content:row.content,transactionAt:row.transactionAt});
@@ -97,6 +126,7 @@ export function registerSepayWebRefunds(router: Router<StaffEnv>) {
       }
       const [prior] = await tx.select().from(refunds).where(and(eq(refunds.debitId,debit.id),isNull(refunds.voidedAt)));
       if (prior) throw unavailable();
+      await assertDebitAvailable(tx,debit.id);
       const linked = await history(tx,receipt.id);
       if (linked.reduce((sum,r) => sum+r.amount,0) + debit.amount > receipt.amount) throw unavailable();
       await tx.insert(refunds).values({id:linkId,receiptId:receipt.id,debitId:debit.id,webOrderId,amount:debit.amount,

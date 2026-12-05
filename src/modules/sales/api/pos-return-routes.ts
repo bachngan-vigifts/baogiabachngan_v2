@@ -1,3 +1,4 @@
+import { refundDebitEvidence } from './refund-debit-evidence.ts';
 import type { RefundMethod } from '../domain/pos-return-money.ts';
 import { flowIssued } from './pos-order-flow-guards.ts';
 import {assertPromotionReturn} from './pos-promotions.ts';
@@ -200,7 +201,7 @@ export function registerPosReturnRoutes(router: Router<StaffEnv>) {
       const [locked]=await tx.select().from(salesOrders).where(eq(salesOrders.id,c.params.id!)).for('update');
       if(!locked)throw new AppError(404,'Không tìm thấy bill POS.');
       const prior=JSON.parse(locked.posSnapshot||'{}').quickCancellation;
-      if(prior){if(prior.key!==key||prior.by!==who(c).id||prior.reason!==reason||prior.reference!==reference||prior.shiftId!==shiftId||prior.revision!==b.revision)
+      if(prior){if(prior.key!==key||prior.by!==who(c).id||prior.reason!==reason||prior.reference!==reference||prior.evidenceKind!==b.evidenceKind||prior.sepayDebitId!==b.sepayDebitId||prior.shiftId!==shiftId||prior.revision!==b.revision)
         throw new AppError(409,'Bill đã được huỷ; không hoàn tiền hoặc nhập kho thêm lần nữa.');
         return {orderId:locked.id,returnId:prior.returnId,refundId:prior.refundId,replayed:true};}
       const {o,s,snap,lines,fees}=await quickCancelData(c,tx,c.params.id!);
@@ -225,8 +226,8 @@ export function registerPosReturnRoutes(router: Router<StaffEnv>) {
           await tx.insert(cashEntries).values({id:cashEntryId,entryNo:refundNo,drawerId:shift.cashDrawerId,shiftId:shift.id,kind:'customer_refund',direction:'out',amount:o.total,
             reason:`Huỷ nhanh ${o.orderNo}: ${reason}`,status:'posted',approvalThresholdSnapshot:drawer!.approvalThreshold,createdBy:who(c).id,createdAt:at,approvedBy:who(c).id,approvedAt:at,requestKey:key,updatedAt:at});}
         await tx.insert(posRefunds).values({id:refundId,refundNo,returnId,shiftId:shift.id,drawerId:shift.cashDrawerId,method:snap.method,amount:o.total,cashEntryId,
-          reference,confirmationNote:reason,confirmedBy:who(c).id,confirmedAt:at,requestKey:key,createdAt:at});}
-      const quickCancellation={key,by:who(c).id,at,returnId,refundId,reason,reference,shiftId,revision:o.revision,externalSync:'manual'};
+          ...await refundDebitEvidence(tx,who(c),snap.method,o.total,shift.cashDrawerId,b),reference,confirmationNote:reason,confirmedBy:who(c).id,confirmedAt:at,requestKey:key,createdAt:at});}
+      const quickCancellation={key,by:who(c).id,at,returnId,refundId,reason,reference,evidenceKind:b.evidenceKind,sepayDebitId:b.sepayDebitId,shiftId,revision:o.revision,externalSync:'manual'};
       await tx.update(salesOrders).set({status:'cancelled',holdsStock:false,revision:sql`${salesOrders.revision}+1`,updatedAt:at,posSnapshot:JSON.stringify({...snap,quickCancellation})}).where(eq(salesOrders.id,o.id));
       await cashAudit(tx,who(c).id,'quick-cancel-pos','sales-orders',o.id,{...quickCancellation,amount:o.total,warehouseId:snap.register.warehouseId,lines,method:snap.method,sapoOrderId:o.sapoOrderId});
       return {orderId:o.id,returnId,refundId,replayed:false};
@@ -843,7 +844,7 @@ export function registerPosReturnRoutes(router: Router<StaffEnv>) {
               prior.amount !== amount ||
               prior.method !== method ||
               prior.confirmedBy !== who(c).id ||
-              prior.reference !== reference ||
+              prior.reference !== reference || prior.evidenceKind !== (b.evidenceKind ?? null) || prior.sepayDebitId !== (b.sepayDebitId ?? null) ||
               prior.shiftId !== b.shiftId
             )
               throw new AppError(409, 'Mã hoàn tiền đã dùng.');
@@ -916,7 +917,7 @@ export function registerPosReturnRoutes(router: Router<StaffEnv>) {
               confirmedAt: at,
               requestKey: key,
               createdAt: at,
-              ...source,
+              ...source, ...await refundDebitEvidence(tx,who(c),method,amount,s.cashDrawerId,b),
             })
             .returning();
           await cashAudit(tx, who(c).id, 'refund', 'pos-returns', r.id, {

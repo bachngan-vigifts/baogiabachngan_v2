@@ -1,3 +1,4 @@
+import { sepayTransactions } from '../integrations/schema.ts';
 import { sql } from 'drizzle-orm';
 import {
   pgTable,
@@ -141,6 +142,8 @@ export const posRefunds = pgTable(
     method: text('method').notNull(),
     amount: doublePrecision('amount').notNull(),
     cashEntryId: text('cash_entry_id').references(() => cashEntries.id),
+    evidenceKind: text('evidence_kind'),
+    sepayDebitId: text('sepay_debit_id').references(() => sepayTransactions.id),
     reference: text('reference').notNull().default(''),
     confirmationNote: text('confirmation_note').notNull().default(''),
     confirmedBy: text('confirmed_by')

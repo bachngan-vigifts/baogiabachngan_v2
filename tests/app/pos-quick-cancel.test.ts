@@ -50,7 +50,9 @@ test('Manager-only, confirmed real custody/refund, revision and transfer referen
  for(const [cookie,body,status]of [[f.emp,f.body,403],[f.mgr,{...f.body,confirmed:false},400],[f.mgr,{...f.body,revision:-1},409],[f.mgr,f.body,400]] as const){
   assert.equal((await f.call(f.path,cookie,'POST',body)).status,status);assert.equal((await f.db.select().from(posReturns)).length,0);
  }
- ok(await f.call(f.path,f.mgr,'POST',{...f.body,reference:'BANK-REFUND-001'}));
+ assert.equal((await f.call(f.path,f.mgr,'POST',{...f.body,reference:'BANK-REFUND-001'})).status,400);
+ ok(await f.call(f.path,f.mgr,'POST',{...f.body,evidenceKind:'external',reference:'BANK-REFUND-001'}));
+ assert.equal((await f.db.select().from(posRefunds))[0]!.sepayDebitId,null);
  assert.equal((await f.db.select().from(cashEntries)).filter(x=>x.kind==='customer_refund').length,0,'bank refunds do not debit cash');
  assert.equal((await f.db.select().from(posRefunds))[0]!.reference,'BANK-REFUND-001');
 });

@@ -779,3 +779,24 @@ test('Người được chỉ định không có quyền bán vẫn duyệt qua 
     .where(eq(employees.id, 'cashier2'));
   assert.equal((await f.call('/pos/returns', f.other)).status, 403);
 });
+
+test('POS transfer claims the selected bank debit and web cannot reuse it',async()=>{
+  const f=await setup(), shift=await f.open(), {o,lines}=await sale(f,shift);
+  const {r}=await request(f,shift,o,lines);
+  ok(await f.call('/pos/returns/'+r.id+'/approve',f.mgr,'POST',{}));
+  ok(await f.call('/pos/returns/'+r.id+'/receive',f.emp,'POST',{shiftId:shift.id,confirmed:true}));
+  const at='2026-11-08T03:00:00Z';
+  const {webStoreOrders}=await import('../../src/modules/sales/pos-schema.ts');
+  const {sepayTransactions}=await import('../../src/modules/integrations/schema.ts');
+  await f.db.insert(webStoreOrders).values({id:'web-pos',source:'minhlong',externalId:'wp',orderNo:'WP',registerId:f.registerId,
+    status:'cancelled',total:o.total,orderedAt:at,updatedAt:at});
+  const base={amount:o.total,accountNumber:'123456',transactionAt:at,receivedAt:at,payload:'{}',content:'Hoàn thử'};
+  await f.db.insert(sepayTransactions).values([{...base,id:'receipt-pos',providerId:'receipt-pos',transferType:'in',status:'matched',webOrderId:'web-pos'},
+    {...base,id:'debit-pos',providerId:'debit-pos',transferType:'out',status:'review'}]);
+  const body={key:crypto.randomUUID(),shiftId:shift.id,confirmed:true,amount:o.total,method:'transfer',reference:'Văn bản độc lập',
+    overrideReason:'Khách đã xác nhận nhận chuyển khoản',overrideEvidence:'Biên bản mẫu',evidenceKind:'sepay',sepayDebitId:'debit-pos'};
+  const posted=ok(await f.call('/pos/returns/'+r.id+'/refund',f.mgr,'POST',body),201);
+  assert.equal(posted.sepayDebitId,'debit-pos');
+  assert.equal((await f.call('/sepay/transactions/receipt-pos/web-refunds',f.mgr,'POST',{
+    linkId:crypto.randomUUID(),confirmed:true,reason:'Kiểm tra trùng chứng từ',webOrderId:'web-pos',providerId:'debit-pos',amount:o.total})).status,409);
+});

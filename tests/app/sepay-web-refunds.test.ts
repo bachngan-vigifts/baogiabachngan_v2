@@ -58,7 +58,7 @@ test('manual web refunds reconcile immutable bank legs once, including after web
   assert.deepEqual(await f.db.select().from(bank),bankBefore);
   assert.deepEqual(await f.db.select().from(webStoreOrders),webBefore);
   assert.deepEqual(await f.db.select().from(customerPayments),receiptsBefore);
-  await f.client.exec('DROP TABLE sepay_web_refunds');
+  await f.client.exec('DROP TABLE sepay_web_refunds CASCADE');
   assert.equal((await f.call(path,f.mgr)).status,503);
   assert.equal((await post('partial',40000)).status,503);
   const detail = await f.call('/sepay/transactions/receipt',f.mgr);

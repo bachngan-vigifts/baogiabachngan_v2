@@ -76,3 +76,16 @@ test('changes while GHN is being read and pending product amendments cannot be b
  await f.db.update(salesOrders).set({posSnapshot:JSON.stringify(snap)}).where(eq(salesOrders.id,f.made.id));
  const count=f.calls.length;assert.equal((await f.call(f.path,f.mgr,'POST',{...f.body,revision:order!.revision})).status,409);assert.equal(f.calls.length,count);
 });
+test('GHN quick cancellation reserves a verified debit in the same transaction as the return',async()=>{
+ const f=await fixture(true,50000),at=new Date().toISOString();
+ const {sepayTransactions}=await import('../../src/modules/integrations/schema.ts');
+ await f.db.insert(sepayTransactions).values({id:'ghn-debit',providerId:'provider-ghn',transferType:'out',amount:50000,
+   accountNumber:'123456',transactionAt:at,receivedAt:at,payload:'{}',content:'Hoàn khách mẫu',status:'review'});
+ const body={...f.body,method:'transfer',reference:'Phiếu mẫu',evidenceKind:'sepay',sepayDebitId:'ghn-debit'};
+ ok(await f.call(f.path,f.mgr,'POST',body));
+ assert.equal(ok(await f.call(f.path,f.mgr,'POST',body)).replayed,true);
+ const [refund]=await f.db.select().from(posRefunds);
+ assert.equal(refund?.sepayDebitId,'ghn-debit');
+ const claims=await f.db.select({id:sql<string>`pos_refund_id`}).from(sql`refund_debit_claims`);
+ assert.deepEqual(claims,[{id:refund!.id}]);
+});

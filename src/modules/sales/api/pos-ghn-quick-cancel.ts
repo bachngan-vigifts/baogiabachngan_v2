@@ -1,3 +1,4 @@
+import { refundDebitEvidence } from './refund-debit-evidence.ts';
 import { and, asc, desc, eq, isNull, sql } from 'drizzle-orm';
 import { AppError } from '../../../core/errors.ts';
 import { json, readJson, type Router, type RouteContext } from '../../../core/http/router.ts';
@@ -85,7 +86,7 @@ export function registerPosGhnQuickCancel(router:Router<StaffEnv>){
  router.post('/pos/orders/:id/ghn-quick-cancel',async c=>{
   manager(c);const b=await readJson(c.req,6000),key=posKey(b.key),reason=posText(b.reason,2000),reference=posText(b.reference,200),shiftId=posText(b.shiftId),method=posText(b.method,20);
   if(!reason||b.confirmed!==true)throw new AppError(400,'Nhập lý do và xác nhận huỷ, nhận hàng/hoàn tiền trong cùng thao tác.');
-  const hash=sha256Hex(JSON.stringify({reason,reference,shiftId,method,revision:b.revision}));
+  const hash=sha256Hex(JSON.stringify({reason,reference,shiftId,method,revision:b.revision,evidenceKind:b.evidenceKind,sepayDebitId:b.sepayDebitId}));
   const replay=async(db:CashDb)=>{const d=await local(c,db,c.params.id!),prior=d.snap.quickCancellation;if(!prior)return null;if(prior.mode!=='ghn'||prior.key!==key||prior.by!==actor(c).id||prior.hash!==hash)throw new AppError(409,'Đơn đã huỷ; không ghi kho/hoàn tiền thêm.');return {orderId:d.o.id,returnId:prior.returnId,refundId:prior.refundId,replayed:true};};
   const prior=await replay(c.env.db);if(prior)return json(prior);
   const before=await eligible(c,c.env.db,c.params.id!);if(before.o.revision!==b.revision)throw new AppError(409,'Đơn vừa thay đổi. Mở lại trước khi huỷ.');
@@ -111,7 +112,7 @@ export function registerPosGhnQuickCancel(router:Router<StaffEnv>){
    let refundId:string|null=null;
    if(account.paid>0){refundId=crypto.randomUUID();const refundNo='HT-'+refundId.slice(0,8).toUpperCase();let cashEntryId:string|null=null;
     if(method==='cash'){cashEntryId=crypto.randomUUID();const [drawer]=await tx.select().from(cashDrawers).where(eq(cashDrawers.id,shift.cashDrawerId));await tx.insert(cashEntries).values({id:cashEntryId,entryNo:refundNo,drawerId:shift.cashDrawerId,shiftId:shift.id,kind:'customer_refund',direction:'out',amount:account.paid,reason:`Huỷ nhanh GHN ${o.orderNo}: ${reason}`,status:'posted',approvalThresholdSnapshot:drawer!.approvalThreshold,createdBy:actor(c).id,createdAt:at,approvedBy:actor(c).id,approvedAt:at,requestKey:key,updatedAt:at});}
-    await tx.insert(posRefunds).values({id:refundId,refundNo,returnId,shiftId:shift.id,drawerId:shift.cashDrawerId,method,amount:account.paid,cashEntryId,reference,confirmationNote:reason,confirmedBy:actor(c).id,confirmedAt:at,requestKey:key,createdAt:at});}
+    await tx.insert(posRefunds).values({id:refundId,refundNo,returnId,shiftId:shift.id,drawerId:shift.cashDrawerId,...await refundDebitEvidence(tx,actor(c),method,account.paid,shift.cashDrawerId,b),method,amount:account.paid,cashEntryId,reference,confirmationNote:reason,confirmedBy:actor(c).id,confirmedAt:at,requestKey:key,createdAt:at});}
    for(const state of ghn)await tx.update(deliveries).set({status:'cancelled',trackingStatus:state.status,trackingUpdatedAt:state.checkedAt,updatedAt:at}).where(eq(deliveries.id,state.id));
    await tx.update(packingSlips).set({status:'cancelled'}).where(eq(packingSlips.orderId,o.id));
    await tx.update(posOrderReservations).set({status:'released'}).where(and(eq(posOrderReservations.orderId,o.id),eq(posOrderReservations.status,'active')));
