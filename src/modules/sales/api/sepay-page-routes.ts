@@ -1,3 +1,4 @@
+import { registerSepayWebRefunds } from './sepay-web-refunds.ts';
 import {sepayPosReceiptSources} from '../domain/sepay-pos-receipt.ts';
 import {sepayReferenceCandidates,sepayInvoiceCandidates} from '../../integrations/domain/sepay-payment.ts';
 import {assertSepayReconcileAccess,assertSepayReconcileTarget,sepayWebOrderScope,sepayWebOrderScopeInfo} from './sepay-reconcile-access.ts';
@@ -121,6 +122,7 @@ const columns = {
 const payrollTransferScope=(m:{role:string})=>canViewPayrollTransfers(m)?undefined:sql`not (${bank.transferType}='out' and ${foldSql(bank.content)} ~ ${PAYROLL_TRANSFER_PATTERN})`;
 
 export function registerSepayPageRoutes(router: Router<StaffEnv>): void {
+  registerSepayWebRefunds(router);
   router.get(
     "/sepay/transactions",
     async (c) => {
