@@ -13,6 +13,7 @@ export interface DashboardStoreMember {
 export interface DashboardStore {
   key: 'bn' | 'lock'; registerId: string; name: string;
   target: number; revenue: number; crm: number; pos: number;
+  reconciled?: { revenue: number; source: string; recordedAt: string | null };
   /** Số đơn chưa đối chiếu được (DS có thể còn thay đổi). */
   issues: number;
   bonusMode: 'threshold' | 'tiers'; tiers: DashboardStoreTier[];
@@ -26,3 +27,8 @@ export interface DashboardStore {
 export interface DashboardStoreBoard { month: string; policyMonth: string; stores: DashboardStore[] }
 /** App lắp từ HR + bán hàng: cùng công thức thưởng DS cửa hàng của bảng lương; dashboard không import HR. */
 export type DashboardStoreOf = (db: AnyDb, month: string) => Promise<DashboardStoreBoard | null>;
+
+type StoreIdentity = Pick<DashboardStore, 'key' | 'registerId'>;
+export type StoreScopeOf = (db: AnyDb, month: string, memberId: string | null) => Promise<StoreIdentity[]>;
+export type StoreReconciliationsOf = (db: AnyDb, month: string, stores: StoreIdentity[]) =>
+  Promise<Partial<Record<DashboardStore['key'], NonNullable<DashboardStore['reconciled']>>>>;

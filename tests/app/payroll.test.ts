@@ -247,6 +247,8 @@ test('Manager links a legacy write to historical register evidence in a partiall
  const monthRow=async()=>(await f.client.query("select * from hr_payroll_months where month='2026-11'")).rows;
  const snapshot=await slip(), saved=await monthRow();
  await f.client.exec("update audit_logs set data=(data::jsonb - 'registerId')::text where action='hr-store-revenue-reconcile'");
+ const dashboard=async()=>(await f.call('/dashboard/store?month='+m,f.mgr)).data;
+ assert.equal((await dashboard()).stores.find((s:any)=>s.key==='lock').reconciled,undefined);
  assert.equal((await book('off')).data.code,'STORE_RECONCILIATION_PENDING');
  const body={amount:123456,registerId:'reg-lock',writeId:original.id,mappingId:mapping.id};
  const verify=(patch:object={},user=f.mgr)=>f.call(write+'/verify-register',user,'PUT',{...body,...patch});
@@ -261,6 +263,9 @@ test('Manager links a legacy write to historical register evidence in a partiall
  const verification=await events('hr-store-register-verified');
  assert.equal(verification.length,1);assert.equal(verification[0]!.actorId,'mgr');
  assert.deepEqual(JSON.parse(verification[0]!.data),{...body,group:'lock'});
+ const fresh=await dashboard();
+ assert.equal(fresh.cache.hit,true);
+ assert.equal(fresh.stores.find((s:any)=>s.key==='lock').reconciled.recordedAt,original.createdAt);
  assert.equal((await book('off')).status,201);
  assert.deepEqual(await slip(),snapshot);assert.deepEqual(await monthRow(),saved);
  await f.client.exec('alter table hr_payroll_months drop column bn_reconciled, drop column lock_reconciled');

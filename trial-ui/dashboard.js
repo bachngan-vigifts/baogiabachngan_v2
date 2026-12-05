@@ -36,6 +36,13 @@ const thisMonth = () => new Date().toLocaleDateString('sv-SE', { timeZone: 'Asia
 const monthIndex = ym => Number(ym.slice(0, 4)) * 12 + Number(ym.slice(5)) - 1;
 const addMonths = (ym, n) => { const i = monthIndex(ym) + n; return `${Math.floor(i / 12)}-${String(i % 12 + 1).padStart(2, '0')}`; };
 /** 1.234.000.000 → "1,2 tỷ"; 350.400.000 → "350 tr". */
+export function reconciliationCaption({ source, recordedAt }) {
+  const time = recordedAt && new Date(recordedAt);
+  if (!time || !Number.isFinite(time.getTime())) return `${source} · Chưa xác minh thời điểm ghi`;
+  const formatted = time.toLocaleString('vi-VN', { timeZone: 'Asia/Ho_Chi_Minh', day: '2-digit', month: '2-digit', year: 'numeric', hour: '2-digit', minute: '2-digit' });
+  return `${source} · Ghi đối soát lúc ${formatted} (giờ Việt Nam)`;
+}
+
 export function compact(v) {
   const a = Math.abs(v), f = (x, unit) => `${(Math.abs(x) >= 100 ? Math.round(x) : Math.round(x * 10) / 10).toLocaleString('vi-VN')} ${unit}`;
   return a >= 1e9 ? f(v / 1e9, 'tỷ') : a >= 1e6 ? f(v / 1e6, 'tr') : a >= 1e3 ? f(v / 1e3, 'k') : String(Math.round(v));
@@ -373,10 +380,11 @@ export function initDashboard({ api, root, isManager, canOpenQuotes = () => fals
     box.append(node('h3', st.name, 'dash-store-name'));
     const tiles = node('div', null, 'dash-kpis dash-store-tiles');
     tiles.append(
-      tile('DS chung cửa hàng', compact(st.revenue), `${money(st.revenue)} · CRM ${compact(st.crm)} + POS ${compact(st.pos)}`, 'is-hero'),
+      ...(st.reconciled ? [tile('Doanh số đã đối soát', money(st.reconciled.revenue), reconciliationCaption(st.reconciled), 'is-hero')] : []),
+      tile(st.reconciled ? 'Doanh số từ đơn hàng' : 'DS chung cửa hàng', compact(st.revenue), `${money(st.revenue)} · CRM ${compact(st.crm)} + POS ${compact(st.pos)}`, st.reconciled ? '' : 'is-hero'),
       tile('Chỉ tiêu tháng', compact(st.target), money(st.target)),
-      tile('Tỷ lệ đạt', kpiPercent(ratio), ratio >= 1 ? 'Đã vượt chỉ tiêu' : `Còn thiếu ${money(Math.max(0, st.target - st.revenue))}`),
-      tile('Quỹ thưởng cửa hàng', money(st.bonusFund ?? Math.round(st.revenue * st.rate)), `${rateText(st.rate)} × doanh số thực tế · Quỹ chung`),
+      tile(st.reconciled ? 'Tỷ lệ đạt theo đơn hàng' : 'Tỷ lệ đạt', kpiPercent(ratio), ratio >= 1 ? 'Đã vượt chỉ tiêu' : `Còn thiếu ${money(Math.max(0, st.target - st.revenue))}`),
+      tile(st.reconciled ? 'Quỹ thưởng theo đơn hàng' : 'Quỹ thưởng cửa hàng', money(st.bonusFund ?? Math.round(st.revenue * st.rate)), `${rateText(st.rate)} × doanh số thực tế · Quỹ chung`),
       tile('Mốc tiếp theo', nextTier ? `+${compact(nextTier.at - st.revenue)}` : 'Đã đạt hết', nextTier ? `${nextTier.strict ? 'Vượt' : 'Đạt'} ${money(nextTier.at)} → thưởng ${rateText(nextTier.rate)}` : 'Đã đạt mốc cao nhất'),
       ...(forecast != null ? [tile('Dự báo cuối tháng', compact(forecast), `Theo nhịp ${day}/${days} ngày · ${kpiPercent(st.target ? forecast / st.target : 0)} chỉ tiêu`)] : []),
       ...(st.delivered ? [tile('Theo ngày giao (đối chiếu)', compact(st.delivered.revenue), `${money(st.delivered.revenue)} · CRM ${compact(st.delivered.crm)} + POS ${compact(st.delivered.pos)} · chưa áp vào thưởng`)] : []));

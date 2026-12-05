@@ -1,8 +1,12 @@
-import { and, eq, gte, inArray, lt, sql } from 'drizzle-orm';
-import type { DashboardStore, DashboardStoreOf } from '../core/contracts/dashboard-store.ts';
+import { and, desc, lte, eq, gte, inArray, lt, sql } from 'drizzle-orm';
+import type { DashboardStore, DashboardStoreOf, StoreScopeOf, StoreReconciliationsOf } from '../core/contracts/dashboard-store.ts';
 import { teamPayrollBreakdown } from './team-payroll-revenues.ts';
 import { deliveredRevenue } from './delivered-revenue.ts';
-import { paramsFor } from '../modules/hr/api/payroll-data.ts';
+import { verifiedStoreEntry } from '../modules/hr/api/store-reconciliation.ts';
+import { salesPayrollTeamSources } from '../modules/sales/team-payroll-schema.ts';
+import { hrSalaryProfiles } from '../modules/hr/schema.ts';
+import { defaultProfileFor } from '../modules/hr/domain/payroll.ts';
+import { groupMonthOf, paramsFor } from '../modules/hr/api/payroll-data.ts';
 import { monthRange, storeBonusRate, storeBonusTiers } from '../modules/hr/domain/payroll.ts';
 import { salesOrders } from '../modules/sales/schema.ts';
 import { posRegisters, posShifts } from '../modules/sales/pos-schema.ts';
@@ -57,4 +61,38 @@ export const dashboardStoreOf: DashboardStoreOf = async (db, month) => {
       delivered: delivered.active && delivered.stores ? { revenue: delivered.stores[key].delivered, crm: delivered.stores[key].crm, pos: delivered.stores[key].pos, from: delivered.fromMonth! } : null });
   }
   return { month, policyMonth: facts.policyMonth, stores };
+};
+
+// Restrict even a warm order snapshot to the current registers and viewer assignments.
+export const storeScopeOf: StoreScopeOf = async (db, month, memberId) => {
+  const [config] = await db.select().from(salesPayrollTeamSources).where(lte(salesPayrollTeamSources.effectiveMonth, month))
+    .orderBy(desc(salesPayrollTeamSources.effectiveMonth)).limit(1);
+  if (!config || config.bnRegisterId === config.lockRegisterId) return [];
+  const stores = [{ key: 'bn' as const, registerId: config.bnRegisterId }, { key: 'lock' as const, registerId: config.lockRegisterId }];
+  if (!memberId) return stores;
+  const from = monthRange(month).from, next = new Date(Date.UTC(+month.slice(0,4), +month.slice(5), 1)).toISOString().slice(0,10);
+  const [[member], [profile], managed, sold] = await Promise.all([
+    db.select({ positionId: employees.positionId }).from(employees).where(eq(employees.id, memberId)),
+    db.select({ group: hrSalaryProfiles.payrollGroup }).from(hrSalaryProfiles)
+      .where(and(eq(hrSalaryProfiles.memberId, memberId), lte(hrSalaryProfiles.effectiveMonth, month))).orderBy(desc(hrSalaryProfiles.effectiveMonth)).limit(1),
+    db.select({ id: storeManagers.registerId }).from(storeManagers).where(eq(storeManagers.memberId, memberId)),
+    db.selectDistinct({ id: posShifts.registerId }).from(posShifts).innerJoin(salesOrders, eq(salesOrders.shiftId, posShifts.id))
+      .where(and(eq(posShifts.memberId, memberId), eq(salesOrders.channel, 'pos'), inArray(salesOrders.status, ['confirmed','delivering','delivered']),
+        gte(salesOrders.orderDate, from), lt(salesOrders.orderDate, next))),
+  ]);
+  if (!member) return [];
+  const group = profile?.group ?? defaultProfileFor(member.positionId).payrollGroup;
+  return stores.filter(s => s.key === group || [...managed,...sold].some(r => r.id === s.registerId));
+};
+
+export const storeReconciliationsOf: StoreReconciliationsOf = async (db, month, stores) => {
+  const saved = await groupMonthOf(db, month);
+  const result: Awaited<ReturnType<StoreReconciliationsOf>> = {};
+  for (const {key, registerId} of stores) {
+    if (!(key === 'lock' ? saved.lockReconciled : saved.bnReconciled)) continue;
+    const revenue = key === 'lock' ? saved.lockRevenue : saved.bnRevenue;
+    const recordedAt=await verifiedStoreEntry(db,month,key,registerId,revenue);
+    if (recordedAt) result[key] = { revenue, source: 'Đối soát doanh số tại tab Lương', recordedAt };
+  }
+  return result;
 };
