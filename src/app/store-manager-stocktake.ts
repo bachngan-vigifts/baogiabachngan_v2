@@ -7,6 +7,8 @@ import {monthRange} from '../modules/hr/domain/payroll.ts';
 import {sha256Hex} from '../modules/staff/domain/session.ts';
 /** Điểm tối đa của mục "Kiểm kê hàng hóa" trong H_QL. */
 export const STOCKTAKE_SCORE=0.25;
+/** Tháng đầu tiên áp dụng điểm kiểm kê tự tính; các tháng trước Manager vẫn chấm tay (số tự tính chỉ để tham khảo). */
+export const STOCKTAKE_AUTO_FROM='2026-12';
 export interface StoreManagerStocktake{
  passed:boolean;score:number;required:number;counted:number;missingCount:number;missing:string[];
  openingCount:number;receivedCount:number;docs:{id:string;refNo:string;balancedAt:string}[];

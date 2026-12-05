@@ -45,19 +45,21 @@ test('a sheet with uncounted lines does not cover those SKUs',async()=>{
  const f=await seed();await f.sheet('s',['A','C','E'],'approved','2026-11-20T03:00:00Z',false);
  assert.deepEqual((await storeManagerStocktake(f.db,month,'pos-wh')).missing,['A','C','E']);
 });
-test('CHT approval uses the automatic stocktake score and rejects a manual one',async()=>{
+test('from 12/2026 CHT approval uses the automatic stocktake score; earlier months stay manual',async()=>{
  const f=await seed();
  await f.db.insert(storeManagers).values({registerId:f.registerId,memberId:'emp',assignedBy:'mgr',assignedAt:'2026-10-01T00:00:00Z'});
  await f.db.insert(hrSalaryProfiles).values({memberId:'emp',effectiveMonth:'2026-10',payrollGroup:'lock',positionLabel:'CHT',baseSalary:5200000,updatedBy:'mgr',updatedAt:'2026-10-01T00:00:00Z'});
- const path='/hr/store-manager-payroll/'+month,read=async()=>{const r=await f.call(path,f.mgr);assert.equal(r.status,200,JSON.stringify(r.data));return r.data.rows[0];};
- let row=await read();assert.equal(row.auto.stocktake.passed,false);assert.equal(row.auto.stocktake.missingCount,3);
- const assessment=(s3:number)=>({saleInAmount:row.auto.amount,scores:[.25,.25,.25,s3],variance:0,fraudConfirmed:false,reconciliationConfirmed:true,evidence:'Biên bản kiểm kho',});
- const put=(s3:number)=>f.call(path,f.mgr,'PUT',{memberId:'emp',version:row.version,assessment:assessment(s3),adjustmentReason:'Đối chiếu nguồn'});
- const bad=await put(.25);assert.equal(bad.status,400);assert.equal(bad.data.code,'STOCKTAKE_SCORE_AUTO');
- assert.equal((await put(0)).status,200);
- row=await read();assert.equal(row.bonus.factor,.75);assert.equal(row.assessment.auto.stocktake.passed,false);
- await f.sheet('all',['A','C','E'],'approved','2026-11-28T03:00:00Z');
- row=await read();assert.equal(row.auto.stocktake.score,.25);
- assert.equal((await put(0)).status,400,'stale manual zero is rejected once the stocktake passes');
- assert.equal((await put(.25)).status,200);row=await read();assert.equal(row.bonus.factor,1);
+ const read=async(m:string)=>{const r=await f.call('/hr/store-manager-payroll/'+m,f.mgr);assert.equal(r.status,200,JSON.stringify(r.data));return r.data.rows[0];};
+ const put=(m:string,row:any,s3:number)=>f.call('/hr/store-manager-payroll/'+m,f.mgr,'PUT',{memberId:'emp',version:row.version,assessment:{saleInAmount:row.auto.amount,scores:[.25,.25,.25,s3],variance:0,fraudConfirmed:false,reconciliationConfirmed:true,evidence:'Biên bản kiểm kho'},adjustmentReason:'Đối chiếu nguồn'});
+ // Tháng 11: chưa áp dụng, Manager chấm tay dù chưa kiểm đủ.
+ let nov=await read(month);assert.equal(nov.auto.stocktake.applied,false);assert.equal(nov.auto.stocktake.passed,false);
+ assert.equal((await put(month,nov,.2)).status,200);nov=await read(month);assert.equal(nov.bonus.factor,.95);
+ // Tháng 12: mã tồn đầu tháng A, C, E + mã nhận 01/12 F.
+ const dec='2026-12';let row=await read(dec);assert.equal(row.auto.stocktake.applied,true);assert.equal(row.auto.stocktake.missingCount,4);
+ const bad=await put(dec,row,.25);assert.equal(bad.status,400);assert.equal(bad.data.code,'STOCKTAKE_SCORE_AUTO');
+ assert.equal((await put(dec,row,0)).status,200);row=await read(dec);assert.equal(row.bonus.factor,.75);assert.equal(row.assessment.auto.stocktake.passed,false);
+ await f.sheet('all',['A','C','E','F'],'approved','2026-12-03T03:00:00Z');
+ row=await read(dec);assert.equal(row.auto.stocktake.score,.25);
+ assert.equal((await put(dec,row,0)).status,400,'stale manual zero is rejected once the stocktake passes');
+ assert.equal((await put(dec,row,.25)).status,200);row=await read(dec);assert.equal(row.bonus.factor,1);
 });

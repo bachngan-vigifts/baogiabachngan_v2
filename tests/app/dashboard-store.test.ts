@@ -111,7 +111,7 @@ test('CHT report responsibility replaces the configured amount once and settled 
  assert.equal(line({payslip:own.payslip}).amount,line(row).amount);
  const pending=await f.call('/hr/members/emp/payslips/'+month,f.mgr,'POST',{confirmationHash:own.confirmationHash});assert.equal(pending.status,409);assert.equal(pending.data.code,'STORE_MANAGER_PENDING');
  const review=(await f.call('/hr/store-manager-payroll/'+month,f.mgr)).data.rows.find((r:any)=>r.id==='emp');
- assert.equal((await f.call('/hr/store-manager-payroll/'+month,f.mgr,'PUT',{memberId:'emp',version:review.version,adjustmentReason:'Đối chiếu phân bổ kho dùng chung',assessment:{saleInAmount:0,scores:[0,0,0,review.auto.stocktake.score],variance:0,fraudConfirmed:false,reconciliationConfirmed:true,evidence:'Không nhận hàng / biên bản giả'}})).status,200);
+ assert.equal((await f.call('/hr/store-manager-payroll/'+month,f.mgr,'PUT',{memberId:'emp',version:review.version,adjustmentReason:'Đối chiếu phân bổ kho dùng chung',assessment:{saleInAmount:0,scores:[0,0,0,0],variance:0,fraudConfirmed:false,reconciliationConfirmed:true,evidence:'Không nhận hàng / biên bản giả'}})).status,200);
  const ready=(await f.call('/members/emp/overview?month='+month,f.mgr)).data.payroll;
  const confirmed=await f.call('/hr/members/emp/payslips/'+month,f.mgr,'POST',{confirmationHash:ready.confirmationHash});assert.equal(confirmed.status,201,JSON.stringify(confirmed.data));
  await f.db.delete(storeManagers).where(eq(storeManagers.memberId,'emp'));
