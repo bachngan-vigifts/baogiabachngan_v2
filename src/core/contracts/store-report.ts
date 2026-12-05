@@ -24,3 +24,5 @@ export type StoreTargetFacts =
 export type StoreTargetOf = (db: AnyDb, registerId: string, month: string) => Promise<StoreTargetFacts>;
 /** Công chấm HR của nhân viên trong tháng (đối chiếu với ngày có ca POS). `recorded` = số ngày đã chấm. */
 export type StoreAttendanceOf = (db: AnyDb, memberIds: readonly string[], month: string) => Promise<Map<string, { worked: number; recorded: number }>>;
+
+export type HasClosedPayslip = (db: AnyDb, month: string, memberIds: readonly string[]) => Promise<boolean>;

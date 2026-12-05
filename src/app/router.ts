@@ -133,7 +133,7 @@ import { lineCostFallbackOf } from './line-cost-fallback.ts';
 import { setLineCostFallback } from '../modules/sales/api/line-costs.ts';
 import { saleTargetOf } from './sale-target.ts';
 import { salePayrollPreviewOf } from './sale-payroll-preview.ts';
-import { storeAttendanceOf, storeTargetOf } from './store-report-sources.ts';
+import { hasClosedPayslip, storeAttendanceOf, storeTargetOf } from './store-report-sources.ts';
 export function createAppRouter() {
   warehouseSourceHooks.resolve=resolveWarehouseSource;
   warehouseAssignmentHooks.afterReconcile=assignFreshWarehouseTasks;
@@ -237,7 +237,7 @@ export function createAppRouter() {
   registerProfitRoutes(router, { staffCostOf, lineCostFallbackOf }); // phân tích lợi nhuận (chỉ Manager); chi phí nhân sự từ bảng lương; giá vốn bổ sung từ đơn NCC / công thức thương hiệu
   setLineCostFallback(lineCostFallbackOf); // giá vốn lúc bán: cùng nguyên tắc (sales không đọc dữ liệu NCC trực tiếp)
   registerStaffReportRoutes(router, { workspaceTasks: {sync:syncWorkspaceActions,actions:weeklyReportActions,reminders:weeklyEventReminders}, targetOf: saleTargetOf, payrollPreviewOf: salePayrollPreviewOf }); // báo cáo tuần Sale / Sale Admin (căn cứ Tiền trách nhiệm)
-  registerStoreRoutes(router, { targetOf: storeTargetOf, attendanceOf: storeAttendanceOf }); // báo cáo Cửa hàng trưởng (CHT): nộp, duyệt, Tiền Trách nhiệm, nhắc nhở
+  registerStoreRoutes(router, { hasClosedPayslip, targetOf: storeTargetOf, attendanceOf: storeAttendanceOf }); // báo cáo Cửa hàng trưởng (CHT): nộp, duyệt, Tiền Trách nhiệm, nhắc nhở
   registerDashboardRoutes(router, { kpiOf: dashboardKpiOf,kpiDetailOf:dashboardKpiDetailOf, storeOf: dashboardStoreOf,reportScoresOf:dashboardReportScoresOf }); // KPI Sale lấy đúng cách tính của bảng lương (HR), dashboard không import HR
   registerAuditRoutes(router);
   registerReportRoutes(router);

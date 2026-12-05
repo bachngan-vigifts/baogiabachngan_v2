@@ -19,7 +19,6 @@
 import { and, asc, desc, eq, gte, inArray, isNull, lt, lte, ne, or, sql } from 'drizzle-orm';
 import { payrollLock } from '../../../core/db/payroll-lock.ts';
 import { auditLogs } from '../../../core/db/schema.ts';
-import { hrPayslips } from '../../hr/schema.ts';
 import { AppError } from '../../../core/errors.ts';
 import { json, readJson, type Router } from '../../../core/http/router.ts';
 import type { AnyDb } from '../../../core/db/client.ts';
@@ -33,7 +32,7 @@ import { posExchangeAllocations, posRefunds, posReturns } from '../../sales/retu
 import { inventoryAdjustments, stockBalances, stockTransferLines, stockTransfers } from '../../inventory/schema.ts';
 import { posReturnLines } from '../../sales/return-schema.ts';
 import { reservedBySku } from '../../sales/api/pos-store.ts';
-import type { StoreAttendanceOf, StoreTargetOf } from '../../../core/contracts/store-report.ts';
+import type { HasClosedPayslip, StoreAttendanceOf, StoreTargetOf } from '../../../core/contracts/store-report.ts';
 import { productMovements, products } from '../../catalog/schema.ts';
 import { readyFiles, registerStoreFileRoutes } from './file-routes.ts';
 import { storeRestockRules } from '../schema.ts';
@@ -369,7 +368,7 @@ const SOURCES: Record<StoreReportKind, string[]> = {
 };
 const provisionalOf = (kind: StoreReportKind, facts: any) => kind === 'daily' && Number(facts?.openShifts || 0) > 0;
 
-export function registerStoreRoutes(router: Router<StaffEnv>, deps: Deps = {}) {
+export function registerStoreRoutes(router: Router<StaffEnv>, deps: Deps & { hasClosedPayslip: HasClosedPayslip }) {
   registerStoreFileRoutes(router, { storeFor, myStore });
   router.get('/store/status', async c => {
     const m = me(c), db = c.env.db, mine = await myStore(db, m.id), canReview = reviews(m);
@@ -572,7 +571,7 @@ export function registerStoreRoutes(router: Router<StaffEnv>, deps: Deps = {}) {
             (note === saved.reviewReason || b.note === r.reviewNote)) return json({ ok: true });
         reviewNote = note + '\nChứng từ: ' + evidence;
         const managers = await tx.select({ id: storeManagers.memberId }).from(storeManagers).where(eq(storeManagers.registerId,r.registerId));
-        const [locked] = await tx.select({ id: hrPayslips.memberId }).from(hrPayslips).where(and(eq(hrPayslips.month,r.period),inArray(hrPayslips.memberId,[r.memberId,...managers.map(x=>x.id)]))).limit(1);
+        const locked = await deps.hasClosedPayslip(tx as unknown as AnyDb, r.period, [r.memberId, ...managers.map(x => x.id)]);
         if (locked) throw new AppError(409, 'Phiếu lương đã chốt.');
         await tx.insert(auditLogs).values({ id: crypto.randomUUID(), actorId: m.id, module: 'store', action: 'review-stocktake', entityType: 'store_report', entityId: r.id, createdAt: now,
           data: JSON.stringify({ registerId: r.registerId, period: r.period, before: r.review, beforeNote: r.reviewNote, after: review, note, evidence }) });
