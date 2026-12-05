@@ -34,6 +34,7 @@ export const dashboardStoreOf: DashboardStoreOf = async (db, month) => {
   const [schema] = await db.select({ ready: sql<boolean>`to_regclass('dashboard_store_reconciliations') is not null` }).from(sql`(values (1)) as probe(n)`);
   const reconciliations = schema?.ready ? await db.select({
     registerId: sql<string>`register_id`, revenue: sql<number>`revenue`.mapWith(Number), source: sql<string>`source`,
+    recordedAt: sql<string>`recorded_at`.mapWith(value => new Date(value).toISOString()),
   }).from(sql`dashboard_store_reconciliations`).where(sql`month = ${month} and register_id in (${registerIds[0]}, ${registerIds[1]})`) : [];
   const ids = [...new Set([...team.members.map(m => m.id), ...pos.map(p => p.memberId), ...managers.map(m => m.memberId)])];
   const people = ids.length ? await db.select({ id: employees.id, name: employees.name, active: employees.active, deletedAt: employees.deletedAt }).from(employees).where(inArray(employees.id, ids)) : [];
@@ -57,7 +58,7 @@ export const dashboardStoreOf: DashboardStoreOf = async (db, month) => {
     const { tiers } = storeBonusTiers(params, key, facts.bonusMode, facts.target);
     const rate = storeBonusRate(params, t.revenue, facts.target);
     const rec = reconciliations.find(row => row.registerId === t.registerId);
-    stores.push({ ...(rec ? {reconciled:{revenue:rec.revenue,source:rec.source}} : {}), key, registerId: t.registerId, name: reg.name, target: facts.target, revenue: t.revenue, crm: t.crm, pos: t.pos, issues: t.issues,
+    stores.push({ ...(rec ? {reconciled:{revenue:rec.revenue,source:rec.source,recordedAt:rec.recordedAt}} : {}), key, registerId: t.registerId, name: reg.name, target: facts.target, revenue: t.revenue, crm: t.crm, pos: t.pos, issues: t.issues,
       bonusMode: facts.bonusMode, tiers, rate, bonusFund:bonus.fund,totalWeight:bonus.totalWeight, members:members.map(m=>{const s=bonus.shares.find(s=>s.id===m.id);return {...m,bonusWeight:s?.weight??0,bonusAmount:s?.amount??0};}),
       delivered: delivered.active && delivered.stores ? { revenue: delivered.stores[key].delivered, crm: delivered.stores[key].crm, pos: delivered.stores[key].pos, from: delivered.fromMonth! } : null });
   }

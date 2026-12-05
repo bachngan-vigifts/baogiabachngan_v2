@@ -162,13 +162,35 @@ test('manager approved Sale-in flows once into payroll; revisions, authorization
 test('manual accounting total is displayed only for the selected register and month',async()=>{
  const f=await seed();
  await f.order('fixture-order',80000000,f.lockShift);
- await f.db.execute(sql`insert into dashboard_store_reconciliations(register_id,month,revenue,source)
-    values (${f.registerId},${month},95000000,'Sổ đối soát thử')`);
+ await f.db.execute(sql`insert into dashboard_store_reconciliations(register_id,month,revenue,source,recorded_at)
+    values (${f.registerId},${month},95000000,'Sổ đối soát thử','2026-12-05T18:25:00Z')`);
  const read=async(m:string)=>(await f.call('/dashboard/store?month='+m,f.mgr));
  const b=await read(month);
  assert.equal(b.status,200);
- assert.deepEqual(store(b,'lock').reconciled,{revenue:95000000,source:'Sổ đối soát thử'});
+ assert.deepEqual(store(b,'lock').reconciled,{revenue:95000000,source:'Sổ đối soát thử',recordedAt:'2026-12-05T18:25:00.000Z'});
  assert.equal(store(b,'lock').revenue,80000000);
  assert.equal(store(b,'bn').reconciled,undefined);
  assert.equal(store(await read('2026-12'),'lock').reconciled,undefined);
+ assert.deepEqual((await f.call('/dashboard/store?month='+month,f.office)).data.stores,[]);
+ assert.deepEqual(store(await f.call('/dashboard/store?month='+month,f.other),'lock').reconciled,store(b,'lock').reconciled);
+ await f.db.execute(sql`alter table dashboard_store_reconciliations rename to fixture_hidden_reconciliations`);
+ try {
+   const before=await f.call('/dashboard/store?month='+month+'&refresh=1',f.mgr);
+   assert.equal(before.status,200);
+   assert.equal(store(before,'lock').reconciled,undefined);
+   assert.equal(store(before,'lock').revenue,80000000);
+ } finally {
+   await f.db.execute(sql`alter table fixture_hidden_reconciliations rename to dashboard_store_reconciliations`);
+ }
+});
+
+test('caption shows the recording instant on the Vietnam calendar, including across midnight',async()=>{
+ const {reconciliationCaption}=await import(new URL('../../trial-ui/dashboard.js',import.meta.url).href);
+ const entry={source:'Sổ thử',recordedAt:'2026-12-05T18:25:00.000Z'};
+ const caption=reconciliationCaption(entry);
+ assert.match(caption,/Sổ thử · Ghi đối soát lúc/);
+ assert.match(caption,/01:25/);
+ assert.match(caption,/0?6\/12\/2026/);
+ assert.match(caption,/giờ Việt Nam/);
+ assert.equal(reconciliationCaption({source:entry.source}),entry.source);
 });

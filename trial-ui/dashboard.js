@@ -36,6 +36,13 @@ const thisMonth = () => new Date().toLocaleDateString('sv-SE', { timeZone: 'Asia
 const monthIndex = ym => Number(ym.slice(0, 4)) * 12 + Number(ym.slice(5)) - 1;
 const addMonths = (ym, n) => { const i = monthIndex(ym) + n; return `${Math.floor(i / 12)}-${String(i % 12 + 1).padStart(2, '0')}`; };
 /** 1.234.000.000 → "1,2 tỷ"; 350.400.000 → "350 tr". */
+export function reconciliationCaption({ source, recordedAt }) {
+  const time = recordedAt && new Date(recordedAt);
+  if (!time || !Number.isFinite(time.getTime())) return source;
+  const formatted = time.toLocaleString('vi-VN', { timeZone: 'Asia/Ho_Chi_Minh', day: '2-digit', month: '2-digit', year: 'numeric', hour: '2-digit', minute: '2-digit' });
+  return `${source} · Ghi đối soát lúc ${formatted} (giờ Việt Nam)`;
+}
+
 export function compact(v) {
   const a = Math.abs(v), f = (x, unit) => `${(Math.abs(x) >= 100 ? Math.round(x) : Math.round(x * 10) / 10).toLocaleString('vi-VN')} ${unit}`;
   return a >= 1e9 ? f(v / 1e9, 'tỷ') : a >= 1e6 ? f(v / 1e6, 'tr') : a >= 1e3 ? f(v / 1e3, 'k') : String(Math.round(v));
@@ -373,7 +380,7 @@ export function initDashboard({ api, root, isManager, canOpenQuotes = () => fals
     box.append(node('h3', st.name, 'dash-store-name'));
     const tiles = node('div', null, 'dash-kpis dash-store-tiles');
     tiles.append(
-      ...(st.reconciled ? [tile('Doanh số đã đối soát', money(st.reconciled.revenue), st.reconciled.source, 'is-hero')] : []),
+      ...(st.reconciled ? [tile('Doanh số đã đối soát', money(st.reconciled.revenue), reconciliationCaption(st.reconciled), 'is-hero')] : []),
       tile(st.reconciled ? 'Doanh số từ đơn hàng' : 'DS chung cửa hàng', compact(st.revenue), `${money(st.revenue)} · CRM ${compact(st.crm)} + POS ${compact(st.pos)}`, st.reconciled ? '' : 'is-hero'),
       tile('Chỉ tiêu tháng', compact(st.target), money(st.target)),
       tile(st.reconciled ? 'Tỷ lệ đạt theo đơn hàng' : 'Tỷ lệ đạt', kpiPercent(ratio), ratio >= 1 ? 'Đã vượt chỉ tiêu' : `Còn thiếu ${money(Math.max(0, st.target - st.revenue))}`),
@@ -445,7 +452,7 @@ export function initDashboard({ api, root, isManager, canOpenQuotes = () => fals
 
   function render() {
     const x = data, sum = x.summary, manager = x.scope === 'company'; draws = [];
-    const date = v => new Date(v).toLocaleString('vi-VN', { timeZone: 'Asia/Ho_Chi_Minh', dateStyle: 'short', timeStyle: 'short' });
+    const date = v => new Date(v).toLocaleString('vi-VN', { timeZone: 'Asia/Ho_Chi_Minh', day: '2-digit', month: '2-digit', year: 'numeric', hour: '2-digit', minute: '2-digit' });
     meta.textContent = `${manager ? 'Toàn công ty' : 'Doanh số của bạn'} · ${monthLabel(x.from.slice(0, 7), 0)} – ${monthLabel(x.to, 0)} · ${x.lastSyncedAt ? 'Đồng bộ Sapo ' + date(x.lastSyncedAt) : 'Chưa có mốc đồng bộ Sapo'} · Tính lúc ${date(x.calculatedAt)}`;
 
     const kpis = node('div', null, 'dash-kpis');
