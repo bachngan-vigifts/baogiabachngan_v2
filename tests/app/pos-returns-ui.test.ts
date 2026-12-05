@@ -43,6 +43,7 @@ class El {
   }
   remove() {}
   focus() {}
+  querySelector(s:string) { return this.querySelectorAll('*').find(e=>s==='[role=status]' && e.tag==='p'); }
   querySelectorAll(s: string): El[] {
     const xs = this.children.flatMap((c) => [c, ...c.querySelectorAll('*')]);
     return s === '*' ? xs : xs.filter((c) => s.split(',').includes(c.tag));
@@ -132,10 +133,12 @@ test('UI trả hàng: chỉ gửi yêu cầu, phí mặc định 0, không tự 
 test('UI hoàn tiền: cần xác nhận thực trả, giữ cùng key để retry, không tự gửi khi mở phiếu', async () => {
   const old = (globalThis as any).document;
   (globalThis as any).document = doc;
+  const oldOption=(globalThis as any).Option;
+  (globalThis as any).Option=class extends El { constructor(label:string,value:string){super('option');this.textContent=label;this.value=value;} };
   doc.body = new El('body');
   try {
     const posts: any[] = [];
-    let show = 0;
+    let show = 0, readiness = 0;
     const d = {
       order: { id: 'o', orderNo: 'POS_1', total: 100000 },
       registerId: 'r',
@@ -161,10 +164,12 @@ test('UI hoàn tiền: cần xác nhận thực trả, giữ cùng key để ret
         balance: -100000,
         available: 100000,
       },
+      refundMethods:{defaultMethod:'transfer',paid:{transfer:100000},remaining:{cash:0,transfer:100000}},
       viewerId: 'emp',
     };
     await openPosReturns({
       api: async (path: string, method: string, body: any) => {
+        if (path==='/refund-evidence/readiness') { readiness++; return {version:1,mode:'legacy'}; }
         if (method === 'POST') {
           posts.push({ path, body });
           throw Error('Mạng chập chờn');
@@ -179,6 +184,7 @@ test('UI hoàn tiền: cần xác nhận thực trả, giữ cùng key để ret
     });
     const dialog = doc.body.children[0]!;
     assert.equal(posts.length, 0);
+    assert.equal(readiness,1);
     const b = button(dialog, 'Xác nhận đã hoàn tiền');
     await b.onclick();
     assert.equal(posts[0].body.confirmed, false);
@@ -188,8 +194,11 @@ test('UI hoàn tiền: cần xác nhận thực trả, giữ cùng key để ret
     await b.onclick();
     assert.equal(posts[1].body.confirmed, true);
     assert.equal(posts[1].body.key, posts[2].body.key);
+    assert.equal(posts[2].body.method,'transfer');
+    assert.ok(readiness>=4);
     assert.equal(show, 1);
   } finally {
+    (globalThis as any).Option=oldOption;
     (globalThis as any).document = old;
   }
 });

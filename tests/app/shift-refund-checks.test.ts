@@ -37,17 +37,22 @@ test('cash refund whose drawer entry is not posted in this shift blocks closing'
   assert.equal(res.status, 409); assert.equal(res.data.code, 'SHIFT_REFUND_CHECK'); assert.match(res.data.error, new RegExp(paid.refundNo));
 });
 
-test('drawer refund entry left without an active refund, and refunds above receipts, block closing', async () => {
+test('drawer refund entry left without an active refund blocks closing', async () => {
   const { f, paid, report, close } = await shiftWithRefund();
   await f.db.update(posRefunds).set({ voidedAt: new Date(Date.now() - 1000).toISOString(), voidedBy: 'mgr', voidReason: 'mô phỏng huỷ thiếu phiếu chi' }).where(eq(posRefunds.id, paid.id));
-  let codes = (await report()).returns.checks.map((c: any) => c.code);
+  const codes = (await report()).returns.checks.map((c: any) => c.code);
   assert.ok(codes.includes('refund_entry_without_refund'), JSON.stringify(codes));
   assert.equal((await close()).data.code, 'SHIFT_REFUND_CHECK');
-  await f.db.update(posRefunds).set({ voidedAt: null, voidedBy: null, voidReason: '' }).where(eq(posRefunds.id, paid.id));
-  await f.db.update(posRefunds).set({ amount: 3000000 }).where(eq(posRefunds.id, paid.id));
-  await f.db.update(cashEntries).set({ amount: 3000000 }).where(eq(cashEntries.id, paid.cashEntryId));
-  codes = (await report()).returns.checks.map((c: any) => c.code);
-  assert.deepEqual(codes, ['refunded_over_paid']);
+});
+
+test('historical transfer refunds exceeding receipts block shift closure', async () => {
+  const { f, r, shift, report, close } = await shiftWithRefund(false);
+  const at = new Date().toISOString();
+  await f.db.insert(posRefunds).values({id:'legacy-overpaid',refundNo:'LEGACY-OVERPAID',returnId:r.id,
+    shiftId:shift.id,drawerId:'store',method:'transfer',amount:3000000,reference:'Sao kê lịch sử mẫu',
+    confirmedBy:'mgr',confirmedAt:at,requestKey:'legacy-overpaid',createdAt:at});
+  assert.deepEqual((await report()).returns.checks.map((c:any)=>c.code), ['refunded_over_paid']);
+  assert.equal((await close()).data.code,'SHIFT_REFUND_CHECK');
 });
 
 test('manual expense mirroring a cash refund is a warning, not a block; the warning stays in the closed snapshot', async () => {

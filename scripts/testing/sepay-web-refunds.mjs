@@ -3,12 +3,21 @@ import { createServer } from "node:http";
 import { readFile } from "node:fs/promises";
 import { fileURLToPath } from "node:url";
 import { setupSepay } from "../../tests/helpers/sepay-fixture.ts";
+import { positionPermissions } from "../../src/modules/staff/schema.ts";
+import { posRefunds, posReturns } from "../../src/modules/sales/return-schema.ts";
 import { eq } from "drizzle-orm";
 import { posRegisters, webStoreOrders } from "../../src/modules/sales/pos-schema.ts";
 import { sepayTransactions } from "../../src/modules/integrations/schema.ts";
 const { chromium } = await import(process.env.PLAYWRIGHT_MODULE || "playwright");
 const f = await setupSepay(), root = fileURLToPath(new URL("../../trial-ui/", import.meta.url));
-  await f.client.exec('UPDATE refund_evidence_rollout SET active=true WHERE version=1');
+const oldOrder=await f.order('FIXTURE-OLD');
+await f.db.insert(posReturns).values({id:'old-return',returnNo:'OLD-1',source:'crm',orderId:oldOrder.id,
+  warehouseId:'pos-wh',kind:'return',status:'processing',reason:'Trả mẫu',sourceSnapshot:'{}',
+  requestKey:'old-return',createdBy:'mgr',createdAt:f.stamp,updatedAt:f.stamp});
+await f.db.insert(posRefunds).values({id:'old-refund',refundNo:'OLD-REFUND',returnId:'old-return',
+  drawerId:'store',method:'transfer',amount:75000,reference:'Sao kê thử',confirmedBy:'mgr',confirmedAt:f.stamp,requestKey:'old-refund',createdAt:f.stamp});
+await f.db.insert(positionPermissions).values(['sepay.reconcile-incoming','sepay.reconcile-all-stores'].map(permission=>({positionId:'accounting',permission}))).onConflictDoNothing();
+await f.client.exec('UPDATE refund_evidence_rollout SET active=true WHERE version=1');
 
 await f.db.update(posRegisters).set({bankAccount:"579268",bankAccountName:"Bách Ngân"}).where(eq(posRegisters.id,f.registerId));
 const server = createServer(async (req, res) => {
@@ -33,7 +42,7 @@ const server = createServer(async (req, res) => {
 await new Promise((r) => server.once("listening", r));
 const origin = "http://127.0.0.1:" + server.address().port, browser = await chromium.launch({ executablePath: process.env.CHROMIUM_PATH || "/usr/bin/chromium", args: ["--no-sandbox"] });
 try {
-  const user = (await f.call("/me", f.mgr)).data.user;
+
   for (const width of [390, 1280]) {
     const e = {id:"fixture-in-"+width}, debit = "fixture-out-"+width, order = "fixture-web-"+width;
     await f.db.insert(webStoreOrders).values({id:order,source:"minhlong",externalId:order,orderNo:order,registerId:f.registerId,status:"refunded",currency:"VND",total:75000,orderedAt:f.stamp,updatedAt:f.stamp});
@@ -42,29 +51,51 @@ try {
       {...evidence,id:e.id,providerId:e.id,transferType:"in",content:"Thanh toán mẫu",status:"matched",webOrderId:order},
       {...evidence,id:debit,providerId:debit,transferType:"out",content:"Trả lại khách mẫu",status:"review"},
     ]);
-    const context = await browser.newContext({ viewport: { width, height: 1e3 }, locale: "vi-VN" });
-    await context.route("**/*", (r) => r.request().url().startsWith(origin + "/") ? r.continue() : r.abort());
-    await context.addInitScript(({ token, user: user2 }) => {
-      localStorage.setItem("bn-v2-session", token);
-      localStorage.setItem("bn-v2-session-profile", JSON.stringify({ session: token, user: user2 }));
-    }, { token: f.mgr.split("=")[1], user });
-    const page = await context.newPage(), errors = [];
-    page.on("pageerror", (x) => errors.push(x.message));
-    await page.goto(origin + "/#/sepay?from=2026-11-08&to=2026-11-08");
-    await page.locator(`[data-open="${e.id}"]`).click();
-    const panel = page.locator("[data-refund-panel]");
-    await panel.getByRole("button",{name:"Đối soát khoản hoàn",exact:true}).click();
-    await panel.locator("[name=provider]").fill(debit);
-    await panel.getByRole("button",{name:"Kiểm tra khoản hoàn"}).click();
-    await panel.locator("[name=reason]").fill("Hết hàng, đã kiểm tra sao kê mẫu");
-    await panel.getByRole("checkbox").check();
-    await panel.getByRole("button",{name:"Xác nhận đối soát khoản hoàn"}).click();
-    const saved = panel.locator("[data-refund-body] > p").filter({hasText:"SePay "+debit}).filter({hasText:"Hết hàng, đã kiểm tra sao kê mẫu"});
-    await saved.waitFor();
-    assert.equal(await panel.locator("[data-refund-body] > p").first().locator("b").last().textContent(),"0 ₫");
-    assert.equal(await panel.locator("[name=provider]").count(),0);
-    assert.deepEqual(errors,[]);
-    await context.close();
+    for (const token of [f.accountant,f.mgr]) {
+      const context = await browser.newContext({ viewport: { width, height: 1e3 }, locale: "vi-VN" });
+      await context.route("**/*", (r) => r.request().url().startsWith(origin + "/") ? r.continue() : r.abort());
+      const user=(await f.call("/me",token)).data.user;
+      await context.addInitScript(({ token, user: user2 }) => {
+        localStorage.setItem("bn-v2-session", token);
+        localStorage.setItem("bn-v2-session-profile", JSON.stringify({ session: token, user: user2 }));
+      }, { token: token.split("=")[1], user });
+      const page = await context.newPage(), errors = [];
+      page.on("pageerror", (x) => errors.push(x.message));
+      await page.goto(origin + "/#/sepay?from=2026-11-08&to=2026-11-08");
+      await page.locator(`[data-open="${e.id}"]`).click();
+      const panel = page.locator("[data-refund-panel]");
+      await panel.getByRole("button",{name:"Đối soát khoản hoàn",exact:true}).click();
+      await panel.locator("[name=provider]").fill(debit);
+      await panel.getByRole("button",{name:"Kiểm tra khoản hoàn"}).click();
+      const review=panel.locator('[data-review-debit]');
+      if(token===f.accountant) {
+        await panel.locator('[data-confirm-refund]').getByText('Chưa đủ chứng từ để đối soát khoản hoàn này.').waitFor();
+        assert.equal(await review.count(),0);
+        const denied=await f.call('/sepay/transactions/'+debit+'/refund-evidence-review',token,'POST',{
+          receiptId:e.id,providerId:debit,decision:'available',confirmed:true,evidence:'Biên bản thử'});
+        assert.equal(denied.status,403);
+        assert.deepEqual(errors,[]);
+        await context.close();
+        continue;
+      }
+      await review.waitFor();
+      assert.equal(await review.locator('select').inputValue(),'');
+      await review.locator('select').selectOption('available');
+      await review.locator('[name=evidence]').fill('Đối chiếu phiếu OLD-REFUND và sao kê mẫu');
+      await review.getByRole('checkbox').check();
+      await review.getByRole('button').click();
+      await panel.getByText('Đã lưu kết luận.',{exact:false}).waitFor();
+      await panel.getByRole("button",{name:"Kiểm tra khoản hoàn"}).click();
+      await panel.locator("[name=reason]").fill("Hết hàng, đã kiểm tra sao kê mẫu");
+      await panel.getByRole("checkbox").check();
+      await panel.getByRole("button",{name:"Xác nhận đối soát khoản hoàn"}).click();
+      const saved = panel.locator("[data-refund-body] > p").filter({hasText:"SePay "+debit}).filter({hasText:"Hết hàng, đã kiểm tra sao kê mẫu"});
+      await saved.waitFor();
+      assert.equal(await panel.locator("[data-refund-body] > p").first().locator("b").last().textContent(),"0 ₫");
+      assert.equal(await panel.locator("[name=provider]").count(),0);
+      assert.deepEqual(errors,[]);
+      await context.close();
+    }
     console.log("Đối soát hoàn đủ qua API giả lập cục bộ:",width);
   }
 } finally { await browser.close(); server.close(); await f.client.close(); }

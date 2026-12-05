@@ -8,14 +8,17 @@ import { posRegisters } from '../pos-schema.ts';
 import type { CashDb, CashMember } from './cash-store.ts';
 import { sepayEntityMap } from '../domain/sepay-entities.ts';
 
-export async function assertDebitAvailable(db: CashDb, debit: string) {
+export async function debitAvailability(db: CashDb, debit: string) {
   const [state] = await db.select({
-    used:sql<boolean>`exists(select from refund_debit_claims where debit_id=${debit})`,
-    blocked:sql<boolean>`exists(select from refund_debit_reviews where debit_id=${debit} and decision='already_used') or
-      (exists(select from pos_refunds where method='transfer' and evidence_kind is null and voided_at is null)
-      and not exists(select from refund_debit_reviews where debit_id=${debit} and decision='available'))`,
+    claimed:sql<boolean>`exists(select from refund_debit_claims where debit_id=${debit})`,
+    decision:sql<string|null>`(select decision from refund_debit_reviews where debit_id=${debit})`,
+    legacy:sql<boolean>`exists(select from pos_refunds where method='transfer' and evidence_kind is null and voided_at is null)`,
   }).from(sql`(select 1) probe`);
-  if (state?.used || state?.blocked) throw new AppError(409,'Chứng từ đã dùng hoặc cần Manager đối chiếu phiếu cũ.');
+  if (!state || state.claimed || state.decision==='already_used') return 'used';
+  return state.legacy && !state.decision ? 'review' : 'available';
+}
+export async function assertDebitAvailable(db: CashDb, debit: string) {
+  if (await debitAvailability(db,debit)!=='available') throw new AppError(409,'Chứng từ đã dùng hoặc cần Manager đối chiếu phiếu cũ.');
 }
 export async function refundEvidenceMode(db: CashDb) {
   const [schema] = await db.select({present:sql<boolean>`to_regclass('public.refund_evidence_rollout') is not null

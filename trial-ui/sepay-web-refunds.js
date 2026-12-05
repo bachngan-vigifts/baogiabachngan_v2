@@ -34,7 +34,32 @@ export function mountWebRefund(panel, receipt, {api, esc, money, stamp}) {
         result.replaceChildren();
         field.disabled = lookup.querySelector('button').disabled = true;
         try {
-          const row = await api(path+'?provider='+encodeURIComponent(provider));
+          const row = await api(path+'?review=1&provider='+encodeURIComponent(provider));
+          if (row.reviewRequired) {
+            result.innerHTML = `<p>${esc(row.reason)}</p><form data-review-debit>
+              <label>Kết luận cho mã SePay ${esc(provider)}<select name="decision" required>
+                <option value="">Chọn sau khi đối chiếu</option><option value="available">Chưa dùng để ghi hoàn</option>
+                <option value="already_used">Đã dùng để ghi hoàn</option></select></label>
+              <label>Căn cứ đối chiếu phiếu cũ<input name="evidence" maxlength="500" required placeholder="Mã phiếu, sao kê hoặc biên bản đã kiểm tra"></label>
+              <label><input type="checkbox" required> Tôi đã kiểm tra chứng từ gốc cho mã SePay này.</label>
+              <button class="btn secondary">Lưu kết luận đối chiếu</button><p role="status"></p></form>`;
+            const review = result.querySelector('form');
+            review.onsubmit = async event => {
+              event.preventDefault();
+              const decision=review.elements.decision.value;
+              const submit=review.querySelector('button');
+              submit.disabled=field.disabled=lookup.querySelector('button').disabled=true;
+              try {
+                await api('/sepay/transactions/'+encodeURIComponent(row.debitId)+'/refund-evidence-review','POST',{
+                  receiptId:receipt.id,providerId:provider,confirmed:true,decision,evidence:review.elements.evidence.value.trim()
+                });
+                result.textContent=decision==='available' ? 'Đã lưu kết luận. Bấm Kiểm tra khoản hoàn để tiếp tục.' : 'Đã ghi nhận chứng từ đã dùng.';
+              } catch (error) {
+                review.querySelector('[role=status]').textContent=error.message;
+              } finally { submit.disabled=field.disabled=lookup.querySelector('button').disabled=false; }
+            };
+            return;
+          }
           result.innerHTML = `<p>SePay ${esc(row.providerId)} · ${esc(stamp(row.transactionAt))} · ${esc(money(row.amount))}</p><p>${esc(row.content)}</p>
             <form><label>Lý do hoàn<input name="reason" required maxlength="500"></label>
             <label><input type="checkbox" required> Tôi đã kiểm tra đúng người nhận và khoản tiền đã trả cho đơn này.</label>

@@ -1,4 +1,4 @@
-import { assertDebitAvailable, refundEvidenceMode } from './refund-debit-evidence.ts';
+import { assertDebitAvailable, debitAvailability, refundEvidenceMode } from './refund-debit-evidence.ts';
 import { and, eq, desc, sql, isNull } from 'drizzle-orm';
 import { AppError } from '../../../core/errors.ts';
 import { json, readJson, type Router, type RouteContext } from '../../../core/http/router.ts';
@@ -17,12 +17,12 @@ const unavailable = () => new AppError(409, 'Chưa đủ chứng từ để đ�
 export async function webRefundSchemaReady(db: CashDb) {
   return await refundEvidenceMode(db)==='active';
 }
-async function source(db: CashDb, c: Context, lock: boolean) {
+async function source(db: CashDb, c: Context, lock: boolean, receiptId=c.params.id!) {
   const member = (c.state.session as SessionState).member;
   assertSepayReconcileAccess(member);
   if (!canViewSepayDebits(member)) throw new AppError(403, 'Cần quyền xem tiền ra.');
   if (!await webRefundSchemaReady(db)) throw new AppError(503,'Chưa có cấu trúc dữ liệu đối soát hoàn web.','WEB_REFUND_SCHEMA_REQUIRED');
-  const query = db.select().from(bank).where(and(eq(bank.id,c.params.id!), eq(bank.transferType,'in')));
+  const query = db.select().from(bank).where(and(eq(bank.id,receiptId), eq(bank.transferType,'in')));
   const [receipt] = await (lock ? query.for('update') : query);
   if (!receipt?.webOrderId || receipt.status !== 'matched' || receipt.paymentId || receipt.orderId) throw unavailable();
   const [order] = await db.select({ account: posRegisters.bankAccount, currency: webStoreOrders.currency })
@@ -42,9 +42,10 @@ async function candidate(db: CashDb, provider: string, receipt: typeof bank.$inf
   if (!provider || provider.length > 200) throw unavailable();
   const query = db.select().from(bank).where(and(eq(bank.providerId,provider),eq(bank.transferType,'out'),eq(bank.accountNumber,receipt.accountNumber)));
   const [row] = await (lock ? query.for('update') : query);
+  const receivedAt=Date.parse(receipt.transactionAt), refundedAt=Date.parse(row?.transactionAt ?? '');
   if (!row || !row.content.trim() || isPayrollTransfer(row.content) || row.status === 'matched' ||
       row.webOrderId || row.orderId || row.paymentId || !Number.isSafeInteger(row.amount) || row.amount <= 0 ||
-      Date.parse(row.transactionAt) < Date.parse(receipt.transactionAt) || await hasDetailedSepay(db,row.id)) throw unavailable();
+      !Number.isFinite(receivedAt) || !Number.isFinite(refundedAt) || refundedAt < receivedAt || await hasDetailedSepay(db,row.id)) throw unavailable();
   return row;
 }
 export function registerSepayWebRefunds(router: Router<StaffEnv>) {
@@ -59,18 +60,19 @@ export function registerSepayWebRefunds(router: Router<StaffEnv>) {
     if (b.confirmed !== true || !evidence || evidence.length > 500 || !['available','already_used'].includes(String(decision)))
       throw new AppError(400,'Cần kết luận và căn cứ đối chiếu sổ hoàn cũ cho riêng giao dịch này.');
     return json(await c.env.db.transaction(async tx => {
-      if (!await webRefundSchemaReady(tx)) throw new AppError(503,'Chưa có sổ chứng từ hoàn tiền.');
-      const [debit] = await tx.select().from(bank).where(and(eq(bank.id,c.params.id!),eq(bank.transferType,'out'))).for('update');
-      if (!debit || !debit.content.trim() || isPayrollTransfer(debit.content)) throw unavailable();
+      if (typeof b.receiptId!=='string' || typeof b.providerId!=='string') throw unavailable();
+      const {receipt}=await source(tx,c,true,b.receiptId);
+      const debit=await candidate(tx,b.providerId,receipt,true);
+      if (debit.id!==c.params.id) throw unavailable();
       const [previous] = await tx.select({decision:sql<string>`decision`,evidence:sql<string>`evidence`,by:sql<string>`reviewed_by`})
         .from(sql`refund_debit_reviews`).where(sql`debit_id=${debit.id}`);
       if (previous) {
         if (previous.by===member.id && previous.evidence===evidence && previous.decision===decision) return {replayed:true};
         throw unavailable();
       }
-      const [state] = await tx.select({claimed:sql<boolean>`exists(select from refund_debit_claims where debit_id=${debit.id})`,
-        legacy:sql<boolean>`exists(select from pos_refunds where method='transfer' and evidence_kind is null and voided_at is null)`}).from(sql`(select 1) probe`);
-      if (state?.claimed || !state?.legacy) throw unavailable();
+      const links=await history(tx,receipt.id);
+      if (debit.amount>receipt.amount-links.reduce((sum,r)=>sum+r.amount,0) ||
+          await debitAvailability(tx,debit.id)!=='review') throw unavailable();
       await tx.execute(sql`insert into refund_debit_reviews(debit_id,decision,evidence,reviewed_by)
         values(${debit.id},${decision},${evidence},${member.id})`);
       await cashAudit(tx,member.id,'sepay.review-refund-evidence','sepay_transaction',debit.id,{decision,evidence});
@@ -84,9 +86,12 @@ export function registerSepayWebRefunds(router: Router<StaffEnv>) {
     const provider = c.url.searchParams.get('provider');
     if (provider === null) return json({links,remaining,canVoid:member.role==='manager'});
     const row = await candidate(c.env.db,provider,receipt,false);
-    await assertDebitAvailable(c.env.db,row.id);
     const [used] = await c.env.db.select({id:refunds.debitId}).from(refunds).where(and(eq(refunds.debitId,row.id),isNull(refunds.voidedAt)));
     if (used || row.amount > remaining) throw unavailable();
+    const availability=await debitAvailability(c.env.db,row.id);
+    if (availability==='review' && member.role==='manager' && c.url.searchParams.get('review')==='1')
+      return json({reviewRequired:true,debitId:row.id,reason:'Còn phiếu hoàn chuyển khoản cũ chưa phân loại. Đối chiếu chứng từ gốc cho riêng giao dịch này.'});
+    if (availability!=='available') throw unavailable();
     return json({providerId:row.providerId,amount:row.amount,content:row.content,transactionAt:row.transactionAt});
   },'business');
   router.post(path+'/:linkId/void', async c => {
