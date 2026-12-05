@@ -800,7 +800,7 @@ test('POS transfer claims the selected bank debit and web cannot reuse it',async
   const {sepayTransactions}=await import('../../src/modules/integrations/schema.ts');
   await f.db.insert(webStoreOrders).values({id:'web-pos',source:'minhlong',externalId:'wp',orderNo:'WP',registerId:f.registerId,
     status:'cancelled',total:o.total,orderedAt:at,updatedAt:at});
-  const base={amount:o.total,accountNumber:'123456',transactionAt:at,receivedAt:at,payload:'{}',content:'Hoàn thử'};
+  const base={amount:o.total,accountNumber:'123456',transactionAt:at,receivedAt:at,payload:'{}',content:'Hoàn khách đơn WP'};
   await f.db.insert(sepayTransactions).values([{...base,id:'receipt-pos',providerId:'receipt-pos',transferType:'in',status:'matched',webOrderId:'web-pos'},
     {...base,id:'debit-pos',providerId:'debit-pos',transferType:'out',status:'review'}]);
   const options='/pos/returns/'+r.id+'/refund-evidence?amount='+o.total+'&shiftId=';

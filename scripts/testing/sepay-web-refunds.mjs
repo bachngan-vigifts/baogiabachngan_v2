@@ -49,7 +49,7 @@ try {
     const evidence = {amount:75000,accountNumber:"579268",transactionAt:f.stamp,receivedAt:f.stamp,payload:"{}"};
     await f.db.insert(sepayTransactions).values([
       {...evidence,id:e.id,providerId:e.id,transferType:"in",content:"Thanh toán mẫu",status:"matched",webOrderId:order},
-      {...evidence,id:debit,providerId:debit,transferType:"out",content:"Trả lại khách mẫu",status:"review"},
+      {...evidence,id:debit,providerId:debit,transferType:"out",content:"Hoàn tiền đơn "+order,status:"review"},
     ]);
     for (const token of [f.accountant,f.mgr]) {
       const context = await browser.newContext({ viewport: { width, height: 1e3 }, locale: "vi-VN" });

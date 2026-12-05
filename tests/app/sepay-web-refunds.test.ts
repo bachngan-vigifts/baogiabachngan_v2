@@ -15,9 +15,10 @@ test('manual web refunds reconcile immutable bank legs once, including after web
   await f.db.insert(webStoreOrders).values({id:webOrderId,source:'minhlong',externalId:'fixture',orderNo:'FIXTURE',registerId:f.registerId,
     status:'cancelled',total:100000,orderedAt:f.stamp,updatedAt:f.stamp});
   const row = (id:string, amount:number) => ({id,providerId:id,transferType:'out',amount,accountNumber:account,
-    transactionAt:f.stamp,receivedAt:f.stamp,status:'review' as const,content:'Hoàn tiền đơn thử',payload:'{}'});
+    transactionAt:f.stamp,receivedAt:f.stamp,status:'review' as const,content:'Hoàn tiền đơn FIXTURE',payload:'{}'});
   await f.db.insert(bank).values([{...row('receipt',100000),status:'matched',transferType:'in',webOrderId},
-    row('partial',40000),row('balance',60000),row('excess',60001),{...row('salary',10),content:'Trả lương'},
+    {...row('supplier',40000),content:'Thanh toán nhà cung cấp FIXTURE'},
+    {...row('wrong-code',40000),content:'Hoàn tiền đơn FIXTURE-2'},row('partial',40000),row('balance',60000),row('excess',60001),{...row('salary',10),content:'Trả lương'},
     {...row('blank',10),content:' '},{...row('other',10),accountNumber:'159063909'}]);
   const bankBefore = await f.db.select().from(bank);
   const webBefore = await f.db.select().from(webStoreOrders);
@@ -29,6 +30,12 @@ test('manual web refunds reconcile immutable bank legs once, including after web
   for (const id of ['salary','blank','other','receipt']) {
     assert.equal((await f.call(path+'?provider='+id,f.mgr)).status,409);
     assert.equal((await post(id,10)).status,409);
+  }
+  // An old availability decision settles reuse only, never the purpose of the debit.
+  await f.client.exec("insert into refund_debit_reviews(debit_id,decision,evidence,reviewed_by) values ('supplier','available','Biên bản mẫu','mgr')");
+  for (const id of ['supplier','wrong-code']) {
+    assert.equal((await f.call(path+'?provider='+id,f.mgr)).status,409);
+    assert.equal((await post(id,40000)).status,409);
   }
   assert.equal((await post('partial',40000,{confirmed:false})).status,400);
   assert.equal((await post('partial',40000,{reason:' '})).status,400);

@@ -16,10 +16,10 @@ test('CRM options bind return, warehouse, drawer, amount and current permissions
   f.env.nowSec=()=>clock/1000;
   const at=new Date(clock).toISOString();
   const row=(id:string)=>({id,providerId:id,amount,transferType:'out',accountNumber:'123456',transactionAt:at,receivedAt:at,
-    status:'review' as const,content:'Hoàn khách mẫu',payload:'{}'});
+    status:'review' as const,content:'Hoàn khách DH123',payload:'{}'});
   await f.db.insert(bank).values([row('good'),{...row('old'),transactionAt:'2001-01-01T00:00:00Z'},
     {...row('other-entity'),accountNumber:'579268'},{...row('wrong'),amount:amount+1},{...row('blank'),content:' \t'},
-    {...row('payroll'),content:'Chi lương tháng 11'},{...row('in'),transferType:'in'},{...row('used'),status:'matched'}]);
+    {...row('supplier'),content:'Thanh toán NCC DH123'},{...row('payroll'),content:'Chi lương tháng 11'},{...row('in'),transferType:'in'},{...row('used'),status:'matched'}]);
   assert.equal((await f.call('/refund-evidence/readiness',f.mgr)).data.mode,'legacy');
   assert.deepEqual((await get()).data,{version:1,mode:'legacy',allowExternal:false,candidates:[]});
   const old={method:'transfer',key:crypto.randomUUID(),confirmed:true,amount,reference:'Chứng từ mẫu',drawerId:'store'};
@@ -42,7 +42,7 @@ test('CRM options bind return, warehouse, drawer, amount and current permissions
     {...row('no-offset'),transactionAt:'2026-11-08T16:59:00'},
     {...row('future'),transactionAt:'2026-11-09T00:00:00.001+07:00'}]);
   assert.deepEqual((await get()).data.candidates.map((x:{id:string})=>x.id).sort(),['boundary','good']);
-  for(const id of ['expired','future','invalid','no-offset']){
+  for(const id of ['expired','future','invalid','no-offset','supplier']){
     assert.equal((await f.call(path+'/refund',f.mgr,'POST',{...old,evidenceKind:'sepay',sepayDebitId:id})).status,409);
   }
   // "good" is newest in UTC, although the older +07:00 strings sort above it as text.

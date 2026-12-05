@@ -1,7 +1,8 @@
+import { customerRefundMemo } from '../domain/refund-bank-memo.ts';
 import { and, desc, eq, isNull, ne, sql } from 'drizzle-orm';
 import { AppError } from '../../../core/errors.ts';
 import { sepayTransactions as bank } from '../../integrations/schema.ts';
-import { canViewSepayDebits, isPayrollTransfer, canReconcileSepay, PAYROLL_TRANSFER_PATTERN } from '../domain/sepay-page.ts';
+import { canViewSepayDebits, canReconcileSepay, PAYROLL_TRANSFER_PATTERN } from '../domain/sepay-page.ts';
 import { foldSql } from '../../../core/text/fold.ts';
 import { detailedSepay, hasDetailedSepay } from './sepay-allocation-store.ts';
 import { posRegisters } from '../pos-schema.ts';
@@ -74,7 +75,7 @@ export async function refundEvidenceOptions(db:CashDb, member:CashMember, drawer
             or exists(select from refund_debit_reviews where debit_id=sepay_transactions.id and decision='available'))`
       )).orderBy(desc(evidenceInstant),desc(bank.id)).limit(limit);
     for (const r of rows) {
-      if (!r.content.trim() || isPayrollTransfer(r.content)) continue;
+      if (!customerRefundMemo(r.content)) continue;
       base.candidates.push({id:r.id,label:`SePay ${r.provider} · ${new Date(r.at).toLocaleString('vi-VN',{timeZone:'Asia/Ho_Chi_Minh'})} · ${r.amount.toLocaleString('vi-VN')} ₫`});
       if (base.candidates.length === limit) break;
     }
@@ -99,7 +100,7 @@ export async function refundDebitEvidence(db: CashDb, member: CashMember, method
   const [row] = await db.select().from(bank).where(and(eq(bank.id,input.sepayDebitId),evidenceWindow(nowSec))).for('update');
   const account=await scopedAccount(db,drawerId,register,warehouse);
   if (!row || row.transferType !== 'out' || row.amount !== amount || row.status==='matched' || row.orderId || row.webOrderId || row.paymentId ||
-    !row.content.trim() || isPayrollTransfer(row.content) || !account || row.accountNumber!==account ||
+    !customerRefundMemo(row.content) || !account || row.accountNumber!==account ||
     await hasDetailedSepay(db,row.id))
     throw new AppError(409,'Chứng từ tiền ra không hợp lệ trong phạm vi két.');
   await assertDebitAvailable(db,row.id);
