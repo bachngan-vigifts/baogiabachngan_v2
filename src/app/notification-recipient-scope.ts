@@ -223,8 +223,8 @@ export async function createNotificationScope(db: StaffEnv['db']) {
           .from(sepayTransactions).where(inArray(sepayTransactions.id, ids))
         : [];
       const ordinary = new Set(rows.filter(row => row.direction === 'in'
-        || row.direction === 'out' && !isPayrollTransfer(row.content)).map(row => row.id));
-      // Unlinked legacy bank previews have unknown sensitivity; only managers may read them.
+        || row.direction === 'out' && row.content?.trim() && !isPayrollTransfer(row.content)).map(row => row.id));
+      // Unlinked previews and outgoing transfers without a memo have unknown sensitivity; only managers may read them.
       return notes.map((note, i) => note.eventType !== 'sepay_bank_movement'
         || canReadOrdinary && (canReadPayroll || ordinary.has(transactionIds[i] ?? '')));
     },

@@ -62,12 +62,14 @@ test('parallel API pulls notify each incoming/outgoing provider once, webhook ov
 test('saved bank alerts use the linked transaction and current rights for listing and marking read', async () => {
   const f = await setupSepay();
   const salary = 'fixture-salary', supplier = 'fixture-supplier';
-  await f.db.insert(sepayTransactions).values([salary, supplier].map(id => ({
+  const memos = { [salary]: 'Trả lương tháng 11', [supplier]: 'Thanh toán nhà cung cấp',
+    empty: '', spaces: '  \t  ' };
+  await f.db.insert(sepayTransactions).values(Object.entries(memos).map(([id, content]) => ({
     id, providerId: id, transferType: 'out', amount: 100, accountNumber: '123456',
     transactionAt: f.stamp, receivedAt: f.stamp, status: 'review' as const,
-    content: id === salary ? 'Trả lương tháng 11' : 'Thanh toán nhà cung cấp', payload: '{}',
+    content, payload: '{}',
   })));
-  const links = [salary, supplier, 'absent', null];
+  const links = [...Object.keys(memos), 'absent', null];
   const notes = ['mgr', 'cashier2'].flatMap(member => links.map(link => ({
     id: member + '-' + (link ?? 'unlinked'), targetMemberId: member, targetRole: null,
     eventType: 'sepay_bank_movement', title: 'Thông báo mẫu', body: 'Nội dung mẫu',
@@ -83,6 +85,12 @@ test('saved bank alerts use the linked transaction and current rights for listin
   };
   assert.deepEqual(await visible(f.mgr), notes.filter(n => n.targetMemberId === 'mgr').map(n => n.id).sort());
   assert.deepEqual(await visible(f.accountant), ['cashier2-' + supplier]);
+  for (const [member, token, expected] of [['mgr', f.mgr, 2], ['cashier2', f.accountant, 0]] as const) {
+    const ids = ['empty', 'spaces'].map(id => member + '-' + id);
+    const result = await f.call('/notifications/read', token, 'POST', { ids });
+    assert.equal(result.status, 200);
+    assert.equal(result.data.read, expected);
+  }
   const read = await f.call('/notifications/read', f.accountant, 'POST', { all: true });
   assert.equal(read.status, 200);
   assert.equal(read.data.read, 1);
