@@ -2620,11 +2620,13 @@ export function initPos({ api, root, toast, user, confirmBox, go, onCloseShift, 
         picker.body.append(group,reason.box,verifyLabel,use);
       }catch(e){status.textContent=e.message||'Chưa tải được khoản thu SePay.';}
     });
+    sepayStatus.id=m.form.id+'-sepay-status';
+    chooseSepay.setAttribute('aria-describedby',sepayStatus.id);
     sepayBox.append(chooseSepay,clearSepay,sepayStatus);
     const updateDeposit = () => {
-      if(sepayDeposit&&!chosenSepay()){
+      const selectionChanged=sepayDeposit&&!chosenSepay();
+      if(selectionChanged){
         sepayDeposit=null;confirmed.checked=false;
-        sepayStatus.textContent='Giỏ hoặc tiền cọc đã đổi. Chọn lại khoản SePay.';
       }
       const linked=chosenSepay();
       depositQr?.refresh();
@@ -2642,8 +2644,9 @@ export function initPos({ api, root, toast, user, confirmBox, go, onCloseShift, 
       chooseSepay.disabled=!valid||n===0||!!depositQr?.snapshot();
       clearSepay.hidden=!linked;
       if(linked)sepayStatus.textContent='SePay đã chọn · '+bankTime(linked.transactionAt)+' · '+money(n)+' · •••• '+linked.accountLast4;
-      else if(depositQr?.snapshot())sepayStatus.textContent='Kiểm tra mã QR đang có trước khi chọn khoản khác.';
-      else if(sepayStatus.textContent.startsWith('SePay đã chọn')||sepayStatus.textContent.startsWith('Kiểm tra mã QR'))sepayStatus.textContent='';
+      else if(depositQr?.snapshot())sepayStatus.textContent='Nháp đã có yêu cầu QR nên khóa chọn khoản SePay khác, kể cả khi mã hết hạn. Giữ nháp và xem trạng thái QR. Nếu chưa rõ tiền đã về, đối chiếu tài khoản nhận trước khi tiếp tục.';
+      else if(!valid||n===0)sepayStatus.textContent='Nhập tiền cọc lớn hơn 0 và không vượt tổng đơn để chọn khoản SePay.';
+      else sepayStatus.textContent=selectionChanged?'Giỏ hoặc tiền cọc đã đổi. Chọn lại khoản SePay.':'';
       if(linked)depositSummaryRow.firstChild.textContent='Đã chọn khoản thu SePay';
       save.disabled = !valid || (n > 0 && !confirmed.checked && !linked);
     };

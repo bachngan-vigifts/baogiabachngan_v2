@@ -36,3 +36,13 @@ test('reprinted saved bill uses current receipts instead of stale initial COD am
  const printed=buildPosPrint(doc,bill).textContent;
  assert.match(printed,/ĐÃ THU ĐỦ/);assert.match(printed,/Đã thực nhận100 đ/);assert.match(printed,/Còn phải thu0 đ/);assert.doesNotMatch(printed,/Còn lại thu COD|CHƯA THU/);
 });
+
+test('K80 shows the ledger balance due for refund without claiming a payout',()=>{
+ const doc={createElement:(tag:string)=>new E(tag)};
+ const bill={createdAt:'2026-12-03',total:100,lines:[],paid:false,qr:{amount:100,content:'fixture',url:'https://img.vietqr.io/fixture'}};
+ for(const [balance,expected] of [[-20,'Còn phải hoàn20 đ'],[10,'Còn phải thu10 đ'],[null,'Chưa xác minh']] as const){
+  const printed=buildPosPrint(doc,{...bill,currentSettlement:{paid:120,balance}}).textContent;
+  assert.ok(printed.includes(expected));
+  assert.doesNotMatch(printed,/ĐÃ THU ĐỦ|Đã hoàn|QUÉT MÃ QR/);
+ }
+});

@@ -16,6 +16,11 @@ const api=async(path,method='GET',body)=>{calls.push({path,method,body});
  if(path.startsWith('/pos/catalog'))return {products:[{sku:'SP1',name:'Bộ trà thử nghiệm',price:4860000,available:10}],nextOffset:null};
  if(path.startsWith('/pos/customers'))return {canListRetail:true,customers:[{id:'test-customer',name:'Khách thử nghiệm',phone:'0900000000'}]};
  if(path.startsWith('/pos/orders'))return {orders:[],counts:{all:0}};
+ if(path==='/pos/qr')return {id:'draft-qr',amount:2430000,expiresAt:new Date(Date.now()-60000).toISOString()};
+ if(path==='/pos/qr/draft-qr/status'){
+  if(window.qrState==='unknown')throw Error('Fixture offline');
+  return {paid:window.qrState==='paid',consumed:false};
+ }
  if(path==='/pos/preview')return sample;
  if(path.startsWith('/pos/sepay-deposit-candidates'))return {candidates:[{id:'bank-fixture',amount:2430000,transactionAt:'2026-12-03T10:30:00Z',content:'Khach gui coc thu nghiem',accountLast4:'1234'}]};
  if(path==='/pos/checkout')return {id:'fixture-order',orderNo:'POS_FIXTURE',...sample,method:'cod',depositAmount:body.depositAmount,codAmount:2430000,register:{name:'Quầy thử nghiệm'}};
@@ -27,7 +32,7 @@ window.ui=initPos({root:document.querySelector('#pos'),api,user:()=>({id:'emp',r
 const server=createServer(async(req,res)=>{try{const path=new URL(req.url,'http://local').pathname;if(path.includes('..'))throw Error('path');res.setHeader('content-type',path.endsWith('.js')?'text/javascript':path.endsWith('.css')?'text/css':'text/html');res.end(path==='/'?html:await readFile(root+path.slice(1)));}catch{res.writeHead(404).end();}}).listen(0,'127.0.0.1');
 await new Promise(r=>server.once('listening',r));
 const base='http://127.0.0.1:'+server.address().port,browser=await chromium.launch({executablePath:process.env.CHROMIUM_BIN||'/usr/bin/chromium',args:['--no-sandbox']}),results=[];
-try{for(const width of [1366,390]){
+try{for(const width of [1366,390])for(const qrState of ['expired','paid','unknown','none']){
  const page=await browser.newPage({viewport:{width,height:860}}),errors=[];page.on('pageerror',e=>errors.push(e.message));page.setDefaultTimeout(6000);
  await page.route('**/*', route=>route.request().url().startsWith(base+'/')?route.continue():route.abort());
  await page.goto(base);await page.waitForFunction(()=>window.ready);
@@ -50,6 +55,26 @@ try{for(const width of [1366,390]){
  }
  const select=page.getByRole('button',{name:'Chọn khoản thu SePay',exact:true});
  await page.getByRole('button',{name:'50%',exact:true}).click();
+ if(qrState!=='none'){
+  await page.evaluate(state=>window.qrState=state,qrState);
+  await page.getByRole('button',{name:'Tạo / gửi mã thanh toán',exact:true}).click();
+  if(qrState==='expired')await page.getByRole('dialog',{name:'Kiểm tra tiền cọc trước khi dùng lại QR'}).getByTitle('Đóng').click();
+  const stateText={expired:'QR hết hạn.',paid:'SePay đã xác nhận tiền cọc.',unknown:'Không kiểm tra được trạng thái QR.'};
+  await page.getByText(stateText[qrState],{exact:false}).first().waitFor();
+  assert.equal(await select.isDisabled(),true);
+  assert.equal(await page.evaluate(()=>calls.some(c=>c.path.includes('sepay-deposit-candidates')||c.path==='/pos/checkout'||c.path.endsWith('/renew'))),false);
+  assert.match(await select.getAttribute('aria-describedby'),/-sepay-status$/);
+  assert.match(await page.locator('.pos-sepay-deposit-picker:visible [role=status]').innerText(),/Giữ nháp/);
+  if(desktop&&qrState==='expired'){
+   await page.reload();await page.waitForFunction(()=>window.ready);
+   if(!await select.isVisible())await page.getByRole("button",{name:"Bán giao hàng",exact:true}).click();
+   await select.waitFor();
+   assert.equal(await select.isDisabled(),true);
+   await page.getByText('QR hết hạn.',{exact:false}).first().waitFor();
+   assert.equal(await page.evaluate(()=>calls.some(c=>c.path==='/pos/qr'||c.path==='/pos/checkout')),false);
+  }
+  results.push({width,qrState,locked:true});await page.close();continue;
+ }
  await select.click();
  const dialog=page.getByRole('dialog',{name:'Chọn khoản thu SePay'});
  await dialog.getByRole('radio').check();
