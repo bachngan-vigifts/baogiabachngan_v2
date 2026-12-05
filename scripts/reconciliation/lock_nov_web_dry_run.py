@@ -6,6 +6,8 @@ import csv
 import json
 import sys
 from collections import Counter, defaultdict
+from datetime import datetime
+from zoneinfo import ZoneInfo
 from decimal import Decimal
 from pathlib import Path
 
@@ -26,7 +28,7 @@ def sku(value):
     return str(value or '').strip().upper()
 
 
-def eligible_disjoint(excel_items, web_items, counted_skus):
+def candidate_lines_disjoint(excel_items, web_items, counted_skus):
     # An overlap is only reason to review; a matching SKU alone never links orders.
     return bool(excel_items) and excel_items == web_items and all(
         code and qty > 0 and net >= 0 and code not in counted_skus
@@ -85,14 +87,27 @@ def report(folder):
             group='Còn chênh sau so thuế; Web có chiết khấu'
         else:
             group='Còn chênh sau so thuế; Web không ghi chiết khấu'
+        timestamp = datetime.fromisoformat(src['ordered_at'].replace('Z','+00:00'))
+        if timestamp.tzinfo is None:
+            raise ValueError('Order timestamp without timezone')
+        order_day = timestamp.astimezone(ZoneInfo('Asia/Ho_Chi_Minh')).date().isoformat()
+        return_qty = [l[45] for l in original]
+        return_amount = [l[47] for l in original]
+        adjustments = [l[19] for l in original]
+        def known_sum(values):
+            if not values or any(v is None or v == '' for v in values):
+                return ''
+            return sum(Decimal(str(v)) for v in values)
         rows.append(dict(ma_excel=entry['ma_sapo'],ma_web=key,ma_ghn=entry['ma_ghn'],
-                         id_nguon_web=src['id'],id_sapo=src['sapo_order_id'],ngay_web=web['day'],
+                         id_nguon_web=src['id'],id_sapo=src['sapo_order_id'],ma_sapo_nguon=src.get('sapo_order_code',''),ngay_don_vn=order_day,
+                         ngay_giao_xac_minh='',tien_tham_khao_ung_vien='',
                          trang_thai_web=web['status'],trang_thai_ghn=web['ghn_status'],
                          tien_dong_sku_excel=net,tien_hang_web=entry['tien_hang_web_tham_chieu'],
                          chenh_web_tru_excel=diff,thue_hang_excel=tax,
                          phi_va_dong_khong_sku_excel=entry['tien_dong_khong_ma_hang'],
                          ship_web=web['shipping'],chiet_khau_web=web['discount'],
-                         sl_tra_excel=sum(Decimal(str(l[45] or 0)) for l in original),
+                         sl_tra_excel=known_sum(return_qty),tien_hoan_excel=known_sum(return_amount),
+                         chiet_khau_cap_don_excel='Chưa đủ dữ liệu' if any(v in ('',None) for v in adjustments) else 'Đã ghi',
                          khach_tra_excel=entry['khach_phai_tra'],tong_web=web['total'],
                          ma_sales_orders_lien_ket=' | '.join(sorted(set(web['links']+aliases[key]['alias_links']))),
                          nhom=group,ket_luan='Cần xem',ly_do='Chưa xác minh đủ căn cứ tiền hàng và loại trùng',
@@ -103,28 +118,38 @@ def report(folder):
     for r in rows:
         key = r['ma_web']
         web = evidence[key]
+        linked = set(web['links'] + aliases[key]['alias_links'])
+        if linked:
+            if len(linked)==1 and linked.issubset(counted):
+                r.update(ket_luan='Đã tính',ly_do='Liên kết chứng từ dẫn đến đơn thuộc tập doanh số hiện tại.')
+            else:
+                r['ly_do']='Liên kết chưa duy nhất hoặc dẫn đến chứng từ ngoài tập đã tính.'
+            continue
         if key not in details:
             continue
         original = lines[r['ma_excel']]
+        if any(v not in (None,'') and Decimal(str(v)) != 0
+               for line in original for v in (line[45],line[47],line[19])):
+            r['ly_do']='Có hoàn hàng hoặc điều chỉnh cấp đơn; cần đối chiếu chứng từ.'
+            continue
         goods = [line for line in original if sku(line[9])]
         fees = [line for line in original if not sku(line[9])]
         excel_items = Counter((sku(l[9]), Decimal(str(l[12])), Decimal(str(l[17]))) for l in goods)
         web_items = Counter((sku(l['sku']), Decimal(l['qty']), Decimal(l['net'])) for l in details[key]['items'])
         net = sum(Decimal(str(l[17])) for l in goods)
         ok = (r['id_sapo'] and r['ma_ghn'] and web['source']=='lock' and
-              web['store']=='CỬA HÀNG LOCKNLOCK CẦN THƠ' and web['day'].startswith('2026-11-') and
+              web['store']=='CỬA HÀNG LOCKNLOCK CẦN THƠ' and r['ngay_don_vn']==web['day'] and r['ngay_don_vn'].startswith('2026-11-') and
               web['ordered_at_verified'] and web['status']=='completed' and web['ghn_status']=='delivered' and
               not web['links'] and not aliases[key]['alias_links'] and
-              original and all(not l[45] and not l[47] and not l[19] for l in original) and
+              original and
               all(l[18] == 0 for l in goods) and
               all(str(l[10]).strip().upper()=='PHÍ VẬN CHUYỂN' for l in fees) and
               sum(Decimal(str(l[17])) for l in fees)==Decimal(str(web['shipping'])) and
               net==Decimal(r['tien_hang_web']) and Decimal(str(web['items_tax']))==0 and
               net+Decimal(str(web['shipping']))==Decimal(str(web['total']))==Decimal(r['khach_tra_excel']))
-        if ok and eligible_disjoint(excel_items,web_items,counted_skus):
-            r.update(ket_luan='Chắc chắn chưa tính theo dữ liệu đã đối chiếu',
-                     ly_do='Trùng ID nguồn Web/GHN, có ID Sapo; dòng SKU, số lượng và tiền khớp. Toàn bộ SKU vắng trong 373 đơn đã tính.',
-                     cong_du_kien=str(net))
+        if ok and candidate_lines_disjoint(excel_items,web_items,counted_skus):
+            r.update(ket_luan='Ứng viên cần xác minh',tien_tham_khao_ung_vien=str(net),
+                     ly_do='Khớp dòng hàng. Chưa chứng thực ID Sapo của dòng Excel, mã thay thế/combo và đối chiếu toàn bộ nguồn lịch sử. Cần chứng từ hoàn và điều chỉnh rõ.')
         elif ok:
             r['ly_do']='Có SKU xuất hiện trong tập đã tính hoặc dòng hàng chưa khớp; SKU trùng riêng lẻ không xác lập trùng đơn.'
     return rows
