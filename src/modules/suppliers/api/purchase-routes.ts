@@ -18,6 +18,8 @@ import { json, readJson } from '../../../core/http/router.ts';
 import { sha256Hex } from '../../staff/domain/session.ts';
 import { AppError } from '../../../core/errors.ts';
 import { sendMail } from '../../../core/mail/send-mail.ts';
+import { sapoLocationName } from '../../catalog/api/warehouse-alias.ts';
+import type { AnyDb } from '../../../core/db/client.ts';
 import { postMoves, assertWarehousesOpened, lockLedger, reverseRef, stockWarehouseByName } from '../../inventory/api/ledger.ts';
 import { discardPhotos, parsePhotos, photoUrls, recordPhotos, uploadPhotos, WH_PHOTO_MAX, WH_PHOTO_MAX_CHARS } from '../../inventory/api/photos.ts';
 import { outstandingLines, syncIncomingStock } from './incoming-stock.ts';
@@ -696,7 +698,7 @@ export function registerPurchaseRoutes(router: Router<StaffEnv>) {
         crm_order: { id, code:p.raw.order.ticketNumber, note:p.raw.order.note },
         crm_receipt: { id:receiptId, code:no, received_date:v.receivedDate, note:str(body.note,1000) },
         supplier: {id:supplier?.id ?? '',name:supplier?.name ?? '',tax_code:supplier?.taxCode ?? ''},
-        warehouse: {name:whName}, employee: {id:m.id,name:m.name},
+        warehouse: {name:await sapoLocationName(tx as unknown as AnyDb, whName)}, employee: {id:m.id,name:m.name},
         items: v.lines.filter(l=>l.goodQty>0).map(l=>{
           const source=p.raw.lines.find(x=>x.id===l.lineId);
           return {crm_line_id:l.lineId,sku:l.sku,name:source?.name ?? '',unit:source?.unit ?? '',good_quantity:l.goodQty,unit_price:source?.price ?? null,

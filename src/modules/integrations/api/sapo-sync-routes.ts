@@ -169,6 +169,8 @@ export async function syncProducts(db: AnyDb, body: Record<string, unknown>, loc
     const stores = await tx.select().from(warehouses).where(eq(warehouses.active, true));
     // Kho "Hàng chờ về" do hệ thống tự tính từ Đơn mua NCC – đồng bộ Sapo không ghi đè.
     const policyId = new Map(policies.map(p => [p.name, p.id])), storeId = new Map(stores.filter(w => w.kind !== 'incoming').map(w => [w.name, w.id])), incomingNames = new Set(stores.filter(w => w.kind === 'incoming').map(w => w.name));
+    // Kho đổi tên / tách: tồn Sapo ghi vào kho xếp trước mang tên Sapo đó (kho đã chốt sổ dùng sổ kho CRM, không dùng số này).
+    for (const w of [...stores].sort((a, b) => a.sortOrder - b.sortOrder || a.name.localeCompare(b.name))) { const alias = w.sapoLocation.trim(); if (w.kind !== 'incoming' && alias && !storeId.has(alias)) storeId.set(alias, w.id); }
     const existing = new Set((await tx.select({ sku: products.sku }).from(products).where(inArray(products.sku, [...new Set(variants.map(v => v.sku))]))).map(r => r.sku));
     const priceWrites = new Map<string, typeof productPrices.$inferInsert>(), stockWrites = new Map<string, typeof productStock.$inferInsert>();
     for (const v of variants) {

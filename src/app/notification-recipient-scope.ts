@@ -1,3 +1,4 @@
+import { warehouseIdByNameOrSapo } from '../modules/catalog/api/warehouse-alias.ts';
 import {purchaseReadLevel} from '../modules/suppliers/domain/purchase-access.ts';
 import {purchaseScope} from '../modules/suppliers/api/purchase-store.ts';
 import {qrPhoneSeller} from '../modules/sales/domain/pos-qr-display.ts';
@@ -178,8 +179,8 @@ export async function createNotificationScope(db: StaffEnv['db']) {
       const [p] = await db.select().from(incomingShipments).where(eq(incomingShipments.id, id)).limit(1);
       if (!p) return new Set();
       if (event === 'warehouse_task') {
-        const [w] = await db.select({ id: warehouses.id }).from(warehouses).where(or(eq(warehouses.id, p.warehouse), eq(warehouses.name, p.warehouse))).limit(1);
-        return new Set(people.filter(m => page(m, 'purchases.receive') && warehouseMember(m, [w?.id ?? null])).map(m => m.id));
+        const w = await warehouseIdByNameOrSapo(db, p.warehouse, { stockOnly: false, activeOnly: false });
+        return new Set(people.filter(m => page(m, 'purchases.receive') && warehouseMember(m, [w])).map(m => m.id));
       }
       const members=people.filter(m=>purchaseReadLevel(m)!=='none'&&page(m,'page.purchases')&&(event!=='purchase_pending'||canApprove(m))&&related(m,[p.createdBy]));
       if(!members.length)return new Set();

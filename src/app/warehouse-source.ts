@@ -8,8 +8,9 @@ import {incomingShipments,incomingShipmentLines,supplierReceipts,supplierReceipt
 import {purchaseEarlyRequests} from '../modules/suppliers/early-request-schema.ts';
 import {earlyReceiptAvailability} from '../modules/suppliers/api/early-receiving.ts';
 import {sapoInventoryDocs} from '../modules/integrations/schema.ts';
-import {warehouses} from '../modules/catalog/schema.ts';
-const warehouse=async(db:AnyDb,value:string)=>{const [w]=await db.select({id:warehouses.id}).from(warehouses).where(and(eq(warehouses.active,true),eq(warehouses.kind,'stock'),or(eq(warehouses.id,value),eq(warehouses.name,value)))).limit(1);return w?.id??null;};
+import {warehouseIdByNameOrSapo} from '../modules/catalog/api/warehouse-alias.ts';
+// Chứng từ Sapo lưu tên kho Sapo: khớp cả tên CRM lẫn tên Sapo (kho đã đổi tên / tách).
+const warehouse=(db:AnyDb,value:string)=>warehouseIdByNameOrSapo(db,value);
 export async function resolveWarehouseSource(db:AnyDb,t:WarehouseSourceTask):Promise<WarehouseSource|null>{
  const key=t.autoKey||'';if(!t.sourceId||!key)return null;
  let warehouseId:string|null=null,kind:WarehouseSource['kind']='receiving',complete=false,cancelled=false,operationKey=key;
