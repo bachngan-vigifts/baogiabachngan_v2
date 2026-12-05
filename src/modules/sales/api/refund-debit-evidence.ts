@@ -1,4 +1,4 @@
-import { and, desc, eq, gte, isNull, lte, ne, sql } from 'drizzle-orm';
+import { and, desc, eq, isNull, ne, sql } from 'drizzle-orm';
 import { AppError } from '../../../core/errors.ts';
 import { sepayTransactions as bank } from '../../integrations/schema.ts';
 import { canViewSepayDebits, isPayrollTransfer, canReconcileSepay, PAYROLL_TRANSFER_PATTERN } from '../domain/sepay-page.ts';
@@ -38,28 +38,50 @@ async function scopedAccount(db:CashDb, drawer:string, register?:string|null, wa
   if (rows.some(r=>r.accountNumber.replace(/\s+/g,'')===account && !inScope.includes(r))) return null;
   return entity && entity!=='unassigned' ? account : null;
 }
+// SePay ingestion stores the bank's ICT instant as ISO UTC. Compare instants, including
+// legacy ISO values with an explicit offset, independently of the DB session timezone.
+function evidenceWindow(nowSec?: () => number) {
+  const end = nowSec ? nowSec() * 1000 : Date.now();
+  const start = new Date(end - 14 * 86400000).toISOString();
+  const instant = sql`case when ${bank.transactionAt} ~ '(Z|[+-][0-9]{2}:[0-9]{2})$'
+    and pg_input_is_valid(${bank.transactionAt}, 'timestamptz') then ${bank.transactionAt}::timestamptz end`;
+  return sql`${instant} between ${start}::timestamptz and ${new Date(end).toISOString()}::timestamptz`;
+}
 export async function refundEvidenceOptions(db:CashDb, member:CashMember, drawer:string, register:string|null,
-  amount:number, maximum:number, at:Date, warehouse?:string|null) {
+  amount:number, maximum:number, nowSec:(()=>number)|undefined, warehouse?:string|null) {
   if (!Number.isSafeInteger(amount) || amount<=0 || amount>maximum) throw new AppError(409,'Số tiền ngoài phạm vi được hoàn.');
   const mode=await refundEvidenceMode(db);
   const base={version:1,mode,allowExternal:mode==='active',candidates:[] as {id:string;label:string}[]};
   if (mode!=='active' || !canReconcileSepay(member) || !canViewSepayDebits(member)) return base;
   const account=await scopedAccount(db,drawer,register,warehouse);
   if (!account) return base;
-  const rows=await db.select({id:bank.id,provider:bank.providerId,at:bank.transactionAt,amount:bank.amount,content:bank.content})
-    .from(bank).where(and(eq(bank.accountNumber,account),eq(bank.amount,amount),eq(bank.transferType,'out'),ne(bank.status,'matched'),
-      isNull(bank.paymentId),isNull(bank.orderId),isNull(bank.webOrderId),sql`not ${detailedSepay(bank.id)}`,
-      sql`${bank.content} ~ '[^[:space:]]' and not (${foldSql(bank.content)} ~ ${PAYROLL_TRANSFER_PATTERN})`,
-      gte(bank.transactionAt,new Date(at.getTime()-14*86400000).toISOString()),lte(bank.transactionAt,at.toISOString()),
-      sql`not exists(select from refund_debit_claims where debit_id=sepay_transactions.id)
-        and not exists(select from refund_debit_reviews where debit_id=sepay_transactions.id and decision='already_used')
-        and (not exists(select from pos_refunds where method='transfer' and evidence_kind is null and voided_at is null)
-          or exists(select from refund_debit_reviews where debit_id=sepay_transactions.id and decision='available'))`
-    )).orderBy(desc(bank.transactionAt),desc(bank.id)).limit(20);
-  return {...base,candidates:rows.filter(r=>r.content.trim() && !isPayrollTransfer(r.content)).map(r=>({id:r.id,label:`SePay ${r.provider} · ${new Date(r.at).toLocaleString('vi-VN',{timeZone:'Asia/Ho_Chi_Minh'})} · ${r.amount.toLocaleString('vi-VN')} ₫`}))};
+  const limit = 20;
+  const window = evidenceWindow(nowSec);
+  // SQL narrows each page. The final Unicode content check can exclude additional rows.
+  let cursor: {at:string;id:string} | undefined;
+  while (base.candidates.length < limit) {
+    const rows=await db.select({id:bank.id,provider:bank.providerId,at:bank.transactionAt,amount:bank.amount,content:bank.content})
+      .from(bank).where(and(eq(bank.accountNumber,account),eq(bank.amount,amount),eq(bank.transferType,'out'),ne(bank.status,'matched'),
+        isNull(bank.paymentId),isNull(bank.orderId),isNull(bank.webOrderId),sql`not ${detailedSepay(bank.id)}`,
+        sql`${bank.content} ~ '[^[:space:]]' and not (${foldSql(bank.content)} ~ ${PAYROLL_TRANSFER_PATTERN})`,
+        window, cursor && sql`(${bank.transactionAt},${bank.id}) < (${cursor.at},${cursor.id})`,
+        sql`not exists(select from refund_debit_claims where debit_id=sepay_transactions.id)
+          and not exists(select from refund_debit_reviews where debit_id=sepay_transactions.id and decision='already_used')
+          and (not exists(select from pos_refunds where method='transfer' and evidence_kind is null and voided_at is null)
+            or exists(select from refund_debit_reviews where debit_id=sepay_transactions.id and decision='available'))`
+      )).orderBy(desc(bank.transactionAt),desc(bank.id)).limit(limit);
+    for (const r of rows) {
+      if (!r.content.trim() || isPayrollTransfer(r.content)) continue;
+      base.candidates.push({id:r.id,label:`SePay ${r.provider} · ${new Date(r.at).toLocaleString('vi-VN',{timeZone:'Asia/Ho_Chi_Minh'})} · ${r.amount.toLocaleString('vi-VN')} ₫`});
+      if (base.candidates.length === limit) break;
+    }
+    if (rows.length < limit) break;
+    cursor = rows[rows.length - 1];
+  }
+  return base;
 }
 export async function refundDebitEvidence(db: CashDb, member: CashMember, method: unknown, amount: number,
-  drawerId: string, input: {evidenceKind?:unknown; sepayDebitId?:unknown}, register?:string|null, warehouse?:string|null) {
+  drawerId: string, input: {evidenceKind?:unknown; sepayDebitId?:unknown}, nowSec:(()=>number)|undefined, register?:string|null, warehouse?:string|null) {
   if (method !== 'transfer') return {};
   const mode=await refundEvidenceMode(db);
   if (mode!=='active') {
@@ -71,7 +93,7 @@ export async function refundDebitEvidence(db: CashDb, member: CashMember, method
   if (input.evidenceKind !== 'sepay' || typeof input.sepayDebitId !== 'string' || !input.sepayDebitId)
     throw new AppError(400,'Chọn chứng từ ngoài SePay hoặc chọn giao dịch tiền ra SePay.');
   if (!canViewSepayDebits(member) || !canReconcileSepay(member)) throw new AppError(403,'Cần quyền đối soát tiền ra.');
-  const [row] = await db.select().from(bank).where(eq(bank.id,input.sepayDebitId)).for('update');
+  const [row] = await db.select().from(bank).where(and(eq(bank.id,input.sepayDebitId),evidenceWindow(nowSec))).for('update');
   const account=await scopedAccount(db,drawerId,register,warehouse);
   if (!row || row.transferType !== 'out' || row.amount !== amount || row.status==='matched' || row.orderId || row.webOrderId || row.paymentId ||
     !row.content.trim() || isPayrollTransfer(row.content) || !account || row.accountNumber!==account ||

@@ -12,7 +12,9 @@ test('CRM options bind return, warehouse, drawer, amount and current permissions
   await f.receive('picker',r.id);
   const path='/orders/picker/returns/'+r.id, query='/refund-evidence?drawerId=store&amount='+amount;
   const get=(suffix=query,token=f.mgr)=>f.call(path+suffix,token);
-  const at=new Date(Date.now()-60000).toISOString();
+  const clock=Date.parse('2026-11-09T00:00:00+07:00');
+  f.env.nowSec=()=>clock/1000;
+  const at=new Date(clock).toISOString();
   const row=(id:string)=>({id,providerId:id,amount,transferType:'out',accountNumber:'123456',transactionAt:at,receivedAt:at,
     status:'review' as const,content:'Hoàn khách mẫu',payload:'{}'});
   await f.db.insert(bank).values([row('good'),{...row('old'),transactionAt:'2001-01-01T00:00:00Z'},
@@ -33,9 +35,23 @@ test('CRM options bind return, warehouse, drawer, amount and current permissions
   assert.equal(options.status,200,JSON.stringify(options.data));assert.equal(options.data.allowExternal,true);
   assert.deepEqual(options.data.candidates.map((x:{id:string})=>x.id),['good']);
   assert.deepEqual(Object.keys(options.data.candidates[0]).sort(),['id','label']);
+  const oldest='2026-10-26T00:00:00+07:00';
+  await f.db.insert(bank).values([{...row('boundary'),transactionAt:oldest},
+    {...row('expired'),transactionAt:'2026-10-25T23:59:59.999+07:00'},
+    {...row('future'),transactionAt:'2026-11-09T00:00:00.001+07:00'}]);
+  assert.deepEqual((await get()).data.candidates.map((x:{id:string})=>x.id).sort(),['boundary','good']);
+  for(const id of ['expired','future']){
+    assert.equal((await f.call(path+'/refund',f.mgr,'POST',{...old,evidenceKind:'sepay',sepayDebitId:id})).status,409);
+  }
+  await f.db.insert(bank).values({...row('zzz-private'),content:'\uFEFF'});
   await f.db.insert(bank).values(Array.from({length:23},(_,i)=>row('extra-'+i)));
-  assert.equal((await get()).data.candidates.length,20);
-  assert.equal((await f.call(path+'/refund',f.mgr,'POST',{...old,evidenceKind:'sepay',sepayDebitId:'good'})).status,201);
+  const ids=(await get()).data.candidates.map((x:{id:string})=>x.id);
+  assert.equal(new Set(ids).size,20);assert.ok(!ids.includes('zzz-private'));
+  f.env.nowSec=()=>(clock+1000)/1000;
+  const saveBoundary=()=>f.call(path+'/refund',f.mgr,'POST',{...old,evidenceKind:'sepay',sepayDebitId:'boundary'});
+  assert.equal((await saveBoundary()).status,409);
+  f.env.nowSec=()=>clock/1000;
+  assert.equal((await saveBoundary()).status,201);
   await assert.rejects(f.client.exec('UPDATE refund_evidence_rollout SET active=false WHERE version=1'));
 });
 

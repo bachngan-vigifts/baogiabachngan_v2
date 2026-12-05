@@ -8,6 +8,7 @@ import {posRefunds} from '../../src/modules/sales/return-schema.ts';
 
 test('web and CRM compete for one debit, void releases only its owner, failed correction rolls back',async()=>{
   const f=await setupCrmReturns(), amount=585241, at='2026-11-08T03:00:00Z', account='579268';
+  f.env.nowSec=()=>Date.parse(at)/1000;
   await f.client.exec('UPDATE refund_evidence_rollout SET active=true WHERE version=1');
   await f.db.update(posRegisters).set({bankAccount:account,bankAccountName:'Bách Ngân'}).where(eq(posRegisters.id,f.registerId));
   await f.seed('claim');

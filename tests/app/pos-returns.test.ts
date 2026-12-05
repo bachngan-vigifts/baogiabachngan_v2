@@ -619,27 +619,36 @@ test('Giữ chỗ đổi hàng hết hạn được nhả; RLS/revoke bảng m�
   );
   assert.equal(tables.rows.length, 4);
   assert.ok(tables.rows.every((t) => t.relrowsecurity));
-  await f.client.exec('CREATE ROLE anon; CREATE ROLE authenticated;');
   const { readFileSync } = await import('node:fs');
-  await f.client.exec(
-    readFileSync(
-      new URL(
-        '../../migrations/postgres/20261019072202_supabase_access_pos_returns.sql',
-        import.meta.url,
-      ),
-      'utf8',
-    ),
-  );
-  for (const role of ['anon', 'authenticated']) {
-    await f.client.exec('SET ROLE ' + role);
-    try {
-      await assert.rejects(
-        f.client.query('select * from pos_returns'),
-        /permission denied/,
-      );
-    } finally {
-      await f.client.exec('RESET ROLE');
-    }
+  const revoke = readFileSync(new URL('../../migrations/postgres/20261019072202_supabase_access_pos_returns.sql', import.meta.url),'utf8');
+  for (const role of ['anon','authenticated']) {
+    // SET LOCAL and the denied query must run on the same pooled connection.
+    await f.client.exec(`BEGIN;
+      DO $$ BEGIN
+        IF NOT EXISTS (SELECT FROM pg_roles WHERE rolname='anon') THEN CREATE ROLE anon; END IF;
+        IF NOT EXISTS (SELECT FROM pg_roles WHERE rolname='authenticated') THEN CREATE ROLE authenticated; END IF;
+      END $$;
+      ${revoke}
+      SET LOCAL ROLE ${role};
+      DO $$ BEGIN
+        IF current_user <> '${role}' OR EXISTS (
+          SELECT FROM pg_roles WHERE rolname=current_user AND (rolsuper OR rolbypassrls)
+        ) OR pg_has_role(current_user,(SELECT relowner FROM pg_class WHERE oid='pos_returns'::regclass),'USAGE')
+        THEN RAISE EXCEPTION 'Expected non-owner client role'; END IF;
+        BEGIN
+          PERFORM 1 FROM pos_returns;
+          RAISE EXCEPTION 'Client could read POS returns';
+        EXCEPTION WHEN insufficient_privilege THEN NULL;
+        END;
+      END $$;
+      RESET ROLE;
+      GRANT SELECT ON pos_returns TO ${role};
+      SET LOCAL ROLE ${role};
+      DO $$ BEGIN
+        IF NOT row_security_active('pos_returns') OR EXISTS (SELECT FROM pos_returns)
+        THEN RAISE EXCEPTION 'RLS exposed a fixture return'; END IF;
+      END $$;
+      ROLLBACK`);
   }
 });
 

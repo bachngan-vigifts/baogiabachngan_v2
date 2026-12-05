@@ -59,8 +59,9 @@ try {
     await panel.locator("[name=reason]").fill("Hết hàng, đã kiểm tra sao kê mẫu");
     await panel.getByRole("checkbox").check();
     await panel.getByRole("button",{name:"Xác nhận đối soát khoản hoàn"}).click();
-    await panel.getByText("Còn có thể đối soát:",{exact:false}).filter({hasText:"0 ₫"}).waitFor();
-    await panel.getByText("SePay "+debit,{exact:false}).waitFor();
+    const saved = panel.locator("[data-refund-body] > p").filter({hasText:"SePay "+debit}).filter({hasText:"Hết hàng, đã kiểm tra sao kê mẫu"});
+    await saved.waitFor();
+    assert.equal(await panel.locator("[data-refund-body] > p").first().locator("b").last().textContent(),"0 ₫");
     assert.equal(await panel.locator("[name=provider]").count(),0);
     assert.deepEqual(errors,[]);
     await context.close();
