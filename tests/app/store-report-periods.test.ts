@@ -104,7 +104,7 @@ test('kiểm tồn: đúng kho + kỳ, phiếu chờ duyệt vẫn nộp đượ
   const adj = (id: string, warehouseId: string, lines: unknown[], status = 'pending', createdAt = at) =>
     ({ id, refNo: 'KK-' + id, clientKey: 'ck-' + id, payloadHash: 'h', warehouseId, reason: 'Kiểm kê', lines: JSON.stringify(lines), status: status as 'pending', createdBy: 'emp', createdAt, ...(status === 'pending' ? {} : { reviewedBy: 'mgr', reviewedAt: createdAt }) });
   await f.db.insert(inventoryAdjustments).values([
-    adj('a1', 'pos-wh', [{ sku: '00123', source: 'stocktake', expectedQty: 10, countedQty: 7, qty: -3 }, { sku: 'B2', source: 'stocktake', expectedQty: 4, countedQty: 5, qty: 1 }]),
+    adj('a1', 'pos-wh', [{ sku: '00123', source: 'stocktake', expectedQty: 10, countedQty: 7, qty: -3 }, { sku: 'B2', source: 'stocktake', expectedQty: 4, countedQty: 5, qty: 1 }, { sku: 'C3', source: 'stocktake-draft', countedQty: null, qty: 0 }]),
     adj('a2', 'pos-wh', [{ sku: 'B2', source: 'stocktake', expectedQty: 5, countedQty: 5, qty: 0 }], 'approved'),
     adj('other', 'other-wh', [{ sku: 'C3', source: 'stocktake', expectedQty: 1, countedQty: 0, qty: -1 }]),
     adj('old', 'pos-wh', [{ sku: 'C3', source: 'stocktake', expectedQty: 1, countedQty: 0, qty: -1 }], 'pending', new Date(Date.parse(prev + '-01T00:00:00+07:00') - 1000).toISOString()),

@@ -5,7 +5,7 @@ import {posRegisters,posShifts} from '../../src/modules/sales/pos-schema.ts';
 import {salesOrders} from '../../src/modules/sales/schema.ts';
 import {hrSalaryProfiles} from '../../src/modules/hr/schema.ts';
 import {employees,credentials} from '../../src/modules/staff/schema.ts';
-import {storeManagers} from '../../src/modules/store/schema.ts';
+import {storeManagers,storeReports} from '../../src/modules/store/schema.ts';
 import {hashPassword} from '../../src/core/auth/password.ts';
 import {PASSWORD} from '../helpers/staff-fixture.ts';
 import {storeBonusTiers,storeBonusRate,monthlyStoreBonus} from '../../src/modules/hr/domain/payroll.ts';
@@ -102,8 +102,12 @@ test('CHT report responsibility replaces the configured amount once and settled 
  const board=async()=>{const r=await f.call('/hr/payroll/'+month,f.mgr);assert.equal(r.status,200,JSON.stringify(r.data));return r.data.rows.find((r:any)=>r.member.id==='emp');};
  const before=await board();
  await f.db.insert(storeManagers).values({registerId:'ml-register',memberId:'emp',assignedBy:'mgr',assignedAt:now});
+ await f.db.insert(storeReports).values({id:'partial',registerId:'ml-register',kind:'stocktake',period:month,memberId:'emp',
+   data:JSON.stringify({facts:{scope:{stockedSkus:100,countedSkus:3,notCounted:97}}}),submittedAt:now,updatedAt:now,clientKey:'partial'});
  const report=await f.call('/store/reports?registerId=ml-register&month='+month,f.mgr);assert.equal(report.status,200);
  const row=await board(),line=(r:any)=>r.payslip.income.find((l:any)=>l.key==='responsibility');
+ assert.equal(report.data.responsibility.parts.find((p:any)=>p.slot==='stocktake').amount,0);
+ assert.match(line(row).note,/stocktake 0 đ.*Chưa có bằng chứng/);
  assert.equal(line(row).amount,report.data.responsibility.total);
  assert.equal(row.payslip.gross-before.payslip.gross,line(row).amount-line(before).amount);
  assert.equal((await board()).payslip.gross,row.payslip.gross,'repeated reads never add again');

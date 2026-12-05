@@ -37,7 +37,7 @@ import { storeRestockRules } from '../schema.ts';
 import { storeManagers, storeReportDrafts, storeReportVersions, storeReports, storeSettings } from '../schema.ts';
 import {
   DEPOSIT_SCHEDULES, DEPOSIT_SCHEDULE_LABEL, REVIEW_FOR, STORE_LIMITS, STORE_REPORT_KINDS, STORE_REPORT_LABEL, STORE_REVIEW_LABEL, canSubmitOfficial, cashDue, storeReportsLaunchAt,
-  deadlineOf, isPeriod, nextMonth, periodEndsAt, periodStarted, remindersAt, responsibilityOf, slotState, vnClock, weeksDueIn,
+  deadlineOf, isPeriod, nextMonth, periodEndsAt, periodStarted, remindersAt, completeStocktakeSnapshot, responsibilityOf, slotState, vnClock, weeksDueIn,
   compareMonth, prevMonth, restockNeeds, stocktakeGaps, DAILY_CHECKLIST, INCIDENT_TYPES, compareAvg, incidentTypesOf, monthPace,
   type DepositSchedule, type StoreReportKind, type StoreReviewStatus,
 } from '../domain/reports.ts';
@@ -183,12 +183,13 @@ async function stocktakeFacts(db: AnyDb, warehouseId: string, month: string, thr
   const rows = await db.select({ id: inventoryAdjustments.id, refNo: inventoryAdjustments.refNo, status: inventoryAdjustments.status, createdAt: inventoryAdjustments.createdAt, lines: inventoryAdjustments.lines })
     .from(inventoryAdjustments).where(and(eq(inventoryAdjustments.warehouseId, warehouseId), gte(inventoryAdjustments.createdAt, from), lt(inventoryAdjustments.createdAt, to),
       sql`${inventoryAdjustments.lines}::jsonb @> '[{"source":"stocktake"}]'::jsonb`)).orderBy(asc(inventoryAdjustments.createdAt));
-  type L = { sku: string; qty: number; countedQty?: number; expectedQty?: number };
+  type L = { sku: string; qty: number; source?: string; countedQty?: number; expectedQty?: number };
+  const countedLines = (raw: string) => ((parse(raw) ?? []) as L[]).filter(l => l.source === 'stocktake' && Number.isFinite(l.countedQty));
   const live = rows.filter(r => r.status !== 'rejected');
-  const counted = new Set(live.flatMap(r => ((parse(r.lines) ?? []) as L[]).map(l => l.sku)));
+  const counted = new Set(live.flatMap(r => countedLines(r.lines).map(l => l.sku)));
   // Lệch theo mã: lấy phiếu mới nhất của mỗi mã (đếm lại thay cho lần trước), không cộng dồn giữa các phiếu.
   const latest = new Map<string, L & { status: string }>();
-  for (const r of live) for (const l of (parse(r.lines) ?? []) as L[]) latest.set(l.sku, { ...l, status: r.status });
+  for (const r of live) for (const l of countedLines(r.lines)) latest.set(l.sku, { ...l, status: r.status });
   const costs = await lastCosts(db, [...latest.values()].filter(l => l.qty).map(l => l.sku));
   const lines = [...latest.values()].map(l => ({ sku: l.sku, qty: l.qty, status: l.status, value: l.qty ? (costs.has(l.sku) ? Math.round(Math.abs(l.qty) * costs.get(l.sku)!) : null) : 0 }));
   const gaps = stocktakeGaps(lines, threshold);
@@ -203,7 +204,7 @@ async function stocktakeFacts(db: AnyDb, warehouseId: string, month: string, thr
   const notCounted = stocked.map(s => s.sku).filter(sku => !counted.has(sku)).sort();
   const name = new Map(names.map(n => [n.sku, n.name]));
   return { from, to, valuation: 'Giá nhập gần nhất (lịch sử sản phẩm, dòng Nhập hàng) × |SL lệch|. Chỉ để đánh giá, không phải tiền bồi thường. Mã thiếu giá không tính giá trị.',
-    counts: rows.map(r => { const ls = ((parse(r.lines) ?? []) as L[]);
+    counts: rows.map(r => { const ls = countedLines(r.lines);
       return { id: r.id, refNo: r.refNo, status: r.status, createdAt: r.createdAt, countedSkus: ls.length, gapSkus: ls.filter(l => l.qty).length, noGap: ls.length > 0 && ls.every(l => !l.qty) }; }),
     scope: { countedSkus: counted.size, stockedSkus: stocked.length, notCounted: notCounted.length, notCountedSample: notCounted.slice(0, 20) },
     lines: lines.filter(l => l.qty).map(l => ({ ...l, name: name.get(l.sku) ?? '', mustExplain: gaps.mustExplain.includes(l.sku) })).sort((a, b) => (b.value ?? 0) - (a.value ?? 0)),
@@ -394,7 +395,7 @@ export function registerStoreRoutes(router: Router<StaffEnv>, deps: Deps = {}) {
       .orderBy(asc(storeReports.period));
     const drafts = await db.select({ kind: storeReportDrafts.kind, period: storeReportDrafts.period, updatedAt: storeReportDrafts.updatedAt }).from(storeReportDrafts).where(eq(storeReportDrafts.registerId, store.id));
     const reports = rows.map(({ data, ...r }) => ({ ...r, provisional: !!parse(data)?.meta?.provisional, deadline: deadlineOf(r.kind, r.period), state: slotState(r.kind, r.period, r.submittedAt, now) }));
-    const responsibility = responsibilityOf({ month, dailyDays, weeks, now, reports: rows.map(r => ({ kind: r.kind, period: r.period, submittedAt: r.submittedAt, review: r.review })) });
+    const responsibility = responsibilityOf({ month, dailyDays, weeks, now, reports: rows.map(r => ({ stocktakeComplete: r.kind === 'stocktake' && completeStocktakeSnapshot(r.data), kind: r.kind, period: r.period, submittedAt: r.submittedAt, review: r.review })) });
     return json({ store: { registerId: store.id, name: store.name }, isManager: store.isManager, canReview: reviews(me(c)), canConfigure: me(c).role === 'manager', launchAt: storeReportsLaunchAt(), month, dailyDays, weeks, reports, drafts, responsibility });
   }, 'business');
 

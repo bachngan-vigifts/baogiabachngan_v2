@@ -73,8 +73,16 @@ export function slotState(kind: StoreReportKind, period: string, submittedAt: st
   return { state: 'late', lateDays: Math.ceil((Date.parse(submittedAt) - Date.parse(due)) / 86400_000) };
 }
 
-export interface ReportRow { kind: StoreReportKind; period: string; submittedAt: string | null; review: StoreReviewStatus }
-export interface ResponsibilityPart { slot: StoreReportKind; amount: number; fails: number; detail: { period: string; state: SlotState; review: StoreReviewStatus; fails: number }[] }
+/** Use the server snapshot captured at submission; later warehouse movements do not change the report. */
+export function completeStocktakeSnapshot(data: string | null): boolean {
+  try {
+    const scope = JSON.parse(data ?? 'null')?.facts?.scope;
+    return Number.isSafeInteger(scope?.stockedSkus) && scope.stockedSkus > 0 &&
+      Number.isSafeInteger(scope.countedSkus) && scope.countedSkus >= scope.stockedSkus && scope.notCounted === 0;
+  } catch { return false; }
+}
+export interface ReportRow { stocktakeComplete?: boolean; kind: StoreReportKind; period: string; submittedAt: string | null; review: StoreReviewStatus }
+export interface ResponsibilityPart { reason?: string; slot: StoreReportKind; amount: number; fails: number; detail: { period: string; state: SlotState; review: StoreReviewStatus; fails: number }[] }
 
 const tierDaily = (n: number) => n === 0 ? 250_000 : n <= 2 ? 150_000 : n <= 4 ? 50_000 : 0;
 const tierWeekly = (n: number) => n === 0 ? 250_000 : n === 1 ? 150_000 : n === 2 ? 50_000 : 0;
@@ -94,12 +102,14 @@ export function responsibilityOf(a: { month: string; dailyDays: readonly string[
   const once = (kind: 'monthly' | 'stocktake') => {
     const r = find(kind, a.month), st = slotState(kind, a.month, r?.submittedAt ?? null, a.now, launch), review = r?.review ?? 'pending';
     let amount: number;
-    if (review === 'excused' || st.state === 'not_due' || st.state === 'exempt') amount = RESPONSIBILITY_SLOT;
+    const unverified = kind === 'stocktake' && !!r?.submittedAt && !r.stocktakeComplete && review !== 'excused';
+    if (unverified) amount = 0;
+    else if (review === 'excused' || st.state === 'not_due' || st.state === 'exempt') amount = RESPONSIBILITY_SLOT;
     else if (kind === 'stocktake' && review === 'gap_unreported') amount = 0;
     else if (st.state === 'on_time') amount = RESPONSIBILITY_SLOT;
     else if (st.state === 'late' && st.lateDays <= 2) amount = kind === 'monthly' ? 100_000 : 150_000;
     else amount = 0;
-    return { slot: kind, amount, fails: amount === RESPONSIBILITY_SLOT ? 0 : 1, detail: [{ period: a.month, state: st.state, review, fails: amount === RESPONSIBILITY_SLOT ? 0 : 1 }] } satisfies ResponsibilityPart;
+    return { slot: kind, amount, ...(unverified ? { reason: 'Chưa có bằng chứng kiểm đủ mã tồn của cửa hàng' } : {}), fails: amount === RESPONSIBILITY_SLOT ? 0 : 1, detail: [{ period: a.month, state: st.state, review, fails: amount === RESPONSIBILITY_SLOT ? 0 : 1 }] } satisfies ResponsibilityPart;
   };
   const dFails = dayDetail.reduce((s, d) => s + d.fails, 0), wFails = weekDetail.reduce((s, d) => s + d.fails, 0);
   const parts: ResponsibilityPart[] = [

@@ -1,6 +1,6 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { dailyFails, deadlineOf, isPeriod, mondayOf, remindersAt as remindersAtLaunch, responsibilityOf as responsibilityAtLaunch, slotState as slotStateAtLaunch, weeksDueIn, weeklyFails, type ReportRow } from './reports.ts';
+import { completeStocktakeSnapshot, dailyFails, deadlineOf, isPeriod, mondayOf, remindersAt as remindersAtLaunch, responsibilityOf as responsibilityAtLaunch, slotState as slotStateAtLaunch, weeksDueIn, weeklyFails, type ReportRow } from './reports.ts';
 // Các test logic chung dùng ngày mẫu tháng 10–11/2026: tắt mốc ngày triển khai để không lẫn quy tắc "miễn trước triển khai".
 const slotState = (...a: [Parameters<typeof slotStateAtLaunch>[0], string, string | null, string]) => slotStateAtLaunch(...a, '');
 const responsibilityOf = (a: Parameters<typeof responsibilityAtLaunch>[0]) => responsibilityAtLaunch({ launchAt: '', ...a });
@@ -32,7 +32,7 @@ test('trạng thái nộp: đúng hạn / trễ (số ngày) / thiếu / chưa t
 });
 
 const now = '2026-12-10T00:00:00Z';
-const r = (kind: ReportRow['kind'], period: string, submittedAt: string | null, review: ReportRow['review'] = 'pending'): ReportRow => ({ kind, period, submittedAt, review });
+const r = (kind: ReportRow['kind'], period: string, submittedAt: string | null, review: ReportRow['review'] = 'pending'): ReportRow => ({ kind, period, submittedAt, review, stocktakeComplete: kind === 'stocktake' });
 const days = Array.from({ length: 30 }, (_, i) => `2026-11-${String(i + 1).padStart(2, '0')}`);
 const onTime = (d: string) => new Date(Date.parse(d + 'T10:00:00Z')).toISOString();
 
@@ -94,4 +94,15 @@ test('trước ngày triển khai (06/11/2026): kỳ có hạn trước đó mà
   assert.equal(r.parts.find(p => p.slot === 'daily')!.amount, 250_000); assert.equal(r.parts.find(p => p.slot === 'weekly')!.amount, 250_000);
   assert.equal(responsibilityAtLaunch({ month: '2026-10', now, dailyDays: ['2026-10-30'], weeks: [], reports: [] }).total, 1_000_000, 'tháng 10 (hạn 02/11) miễn cả tháng / kiểm tồn');
   assert.deepEqual(remindersAtLaunch(new Date('2026-11-06T13:00:00Z').toISOString(), ['2026-11-01', '2026-11-05', '2026-11-06'], new Set()).map(x => x.period), ['2026-11-06']);
+});
+
+test('kiểm tượng trưng hoặc thiếu bằng chứng không hưởng khoản kiểm kho', () => {
+  for (const [data, amount] of [
+    [JSON.stringify({facts:{scope:{stockedSkus:100,countedSkus:3,notCounted:97}}}),0],
+    ['{}',0],
+    [JSON.stringify({facts:{scope:{stockedSkus:100,countedSkus:100,notCounted:0}}}),250000],
+  ] as const) {
+    const report={...r('stocktake','2026-11','2026-12-01T05:00:00Z'),stocktakeComplete:completeStocktakeSnapshot(data)};
+    assert.equal(responsibilityOf({month:'2026-11',dailyDays:[],weeks:[],reports:[report],now}).parts[3]!.amount,amount);
+  }
 });
