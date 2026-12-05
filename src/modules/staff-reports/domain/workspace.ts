@@ -28,19 +28,36 @@ export interface WorkspaceFacts{
  quotes:readonly{id:string;quoteNo:string;total:number;won?:boolean}[];
  receivables?:readonly{orderId?:string;orderNo:string;overdue:number;balance:number}[];
  commitments?:readonly{id:string;title:string}[];
- deliveries?:readonly{id?:string}[];
+ deliveries?:readonly{id?:string;plannedDate?:string|null}[];
+ /** Chức vụ người lập: Sale theo dõi báo giá, Sale Admin theo dõi giao hàng. Bản chụp cũ không có → Sale. */
+ role?:'sale'|'sale-admin';
+ /** Chủ nhật cuối kỳ báo cáo. */
+ to?:string;
 }
-export function workspaceProgress(v:WorkspaceInputs,f:WorkspaceFacts){
+/** Số báo giá Sale phải cập nhật mỗi tuần: những báo giá đang mở có giá trị lớn nhất. */
+export const FOCUS_QUOTES=5;
+export function focusQuotes<T extends {id:string;total:number;won?:boolean}>(quotes:readonly T[]){return quotes.filter(q=>!q.won).slice().sort((a,b)=>b.total-a.total||a.id.localeCompare(b.id)).slice(0,FOCUS_QUOTES);}
+/** Đơn Sale Admin phải ghi tình trạng: chưa giao xong và có hẹn giao tới hết tuần báo cáo (gồm đơn đã trễ hẹn). */
+export function dueDeliveries<T extends {id?:string;plannedDate?:string|null}>(f:{deliveries?:readonly T[];to?:string}){return (f.deliveries||[]).filter(d=>!!d.id&&!!d.plannedDate&&(!f.to||d.plannedDate.slice(0,10)<=f.to));}
+/**
+ * Mẫu gọn (B + C): 5 mục bắt buộc. Chung: việc đã hứa, kết quả & vướng mắc, hẹn thu công nợ quá hạn, 3 việc tuần tới.
+ * Riêng: Sale – 5 báo giá lớn nhất đang mở; Sale Admin – đơn đến hạn / trễ giao.
+ */
+export function workspaceProgress(v:WorkspaceInputs,f:WorkspaceFacts):Record<string,boolean>{
  const commitments=(f.commitments||[]).every(c=>!!v.commitments[c.id]?.status&&(v.commitments[c.id]!.status==='done'||v.commitments[c.id]!.note.length>=3));
- const sectors=v.overview.length>=3&&new Set(v.sectors.filter(s=>s.actions.length>=3&&s.result).map(s=>s.key)).size>=3;
- const quotes=f.quotes.filter(q=>!q.won).every(q=>(v.quoteFollowups[q.id]?.feedback.length??0)>=3&&v.quoteFollowups[q.id]?.probability!==null&&v.quoteFollowups[q.id]?.probability!==undefined);
+ const summary=v.overview.length>=3;
  const debts=(f.receivables||[]).filter(d=>d.overdue>0).every(d=>!!v.debtPromises[d.orderId||d.orderNo]?.date);
- const plan=v.priority.length>=3&&v.planTasks.filter(t=>t.title.length>=3&&t.date).length>=3;
- return{commitments,sectors,quotes,debts,plan,self:v.selfScore!==null};
+ const plan=v.planTasks.filter(t=>t.title.length>=3&&t.date).length>=3;
+ if(f.role==='sale-admin'){
+  const production=dueDeliveries(f).every(d=>{const n=v.productionNotes[d.id!];return !!n?.status&&(n.status==='on_time'||n.note.length>=3);});
+  return{commitments,summary,production,debts,plan};
+ }
+ const quotes=focusQuotes(f.quotes).every(q=>(v.quoteFollowups[q.id]?.feedback.length??0)>=3&&v.quoteFollowups[q.id]?.probability!==null&&v.quoteFollowups[q.id]?.probability!==undefined);
+ return{commitments,summary,quotes,debts,plan};
 }
 export function workspaceProblems(v:WorkspaceInputs,f:WorkspaceFacts){
- const labels={commitments:'Đánh giá đầy đủ việc đã hứa tuần trước (việc chưa xong cần lý do).',sectors:'Nhập tổng quan và triển khai ít nhất 3 khối khách hàng.',quotes:'Ghi phản hồi và khả năng chốt cho từng báo giá đang mở.',debts:'Khoản quá hạn cần ngày hẹn thu.',plan:'Nhập ưu tiên số 1 và ít nhất 3 việc có hạn cho tuần tới.',self:'Chọn điểm tự đánh giá.'};
- const issues=Object.entries(workspaceProgress(v,f)).filter(([,ok])=>!ok).map(([key])=>labels[key as keyof typeof labels]);
+ const labels:Record<string,string>={commitments:'Đánh giá đầy đủ việc đã hứa tuần trước (việc chưa xong cần lý do).',summary:'Ghi kết quả và vướng mắc tuần này.',quotes:'Ghi phản hồi và khả năng chốt cho '+FOCUS_QUOTES+' báo giá lớn nhất đang mở.',production:'Ghi tình trạng các đơn đến hạn giao (đơn có thể trễ cần lý do).',debts:'Khoản quá hạn cần ngày hẹn thu.',plan:'Nhập ít nhất 3 việc có hạn cho tuần tới.'};
+ const issues=Object.entries(workspaceProgress(v,f)).filter(([,ok])=>!ok).map(([key])=>labels[key]!);
  for(const [key,rows]of [['opportunities',v.opportunities],['events',v.events],['planTasks',v.planTasks]] as const)if(new Set(rows.map(r=>r.id)).size!==rows.length)issues.push('Trùng mã dòng '+key+'.');
  if(new Set(v.sectors.map(s=>s.key)).size!==v.sectors.length||new Set(v.sectorPlans.map(s=>s.key)).size!==v.sectorPlans.length)issues.push('Khối khách hàng bị trùng.');
  for(const o of v.opportunities)if(o.customer.length<2||o.need.length<3||!o.dueDate)issues.push('Cơ hội cần tên khách, nhu cầu và ngày cần báo giá.');
