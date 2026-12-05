@@ -782,10 +782,11 @@ test('Người được chỉ định không có quyền bán vẫn duyệt qua 
 
 test('POS transfer claims the selected bank debit and web cannot reuse it',async()=>{
   const f=await setup(), shift=await f.open(), {o,lines}=await sale(f,shift);
+  await f.client.exec('UPDATE refund_evidence_rollout SET active=true WHERE version=1');
   const {r}=await request(f,shift,o,lines);
   ok(await f.call('/pos/returns/'+r.id+'/approve',f.mgr,'POST',{}));
   ok(await f.call('/pos/returns/'+r.id+'/receive',f.emp,'POST',{shiftId:shift.id,confirmed:true}));
-  const at='2026-11-08T03:00:00Z';
+  const at=new Date(Date.now()-60000).toISOString();
   const {webStoreOrders}=await import('../../src/modules/sales/pos-schema.ts');
   const {sepayTransactions}=await import('../../src/modules/integrations/schema.ts');
   await f.db.insert(webStoreOrders).values({id:'web-pos',source:'minhlong',externalId:'wp',orderNo:'WP',registerId:f.registerId,
@@ -793,6 +794,15 @@ test('POS transfer claims the selected bank debit and web cannot reuse it',async
   const base={amount:o.total,accountNumber:'123456',transactionAt:at,receivedAt:at,payload:'{}',content:'Hoàn thử'};
   await f.db.insert(sepayTransactions).values([{...base,id:'receipt-pos',providerId:'receipt-pos',transferType:'in',status:'matched',webOrderId:'web-pos'},
     {...base,id:'debit-pos',providerId:'debit-pos',transferType:'out',status:'review'}]);
+  const options='/pos/returns/'+r.id+'/refund-evidence?amount='+o.total+'&shiftId=';
+  assert.equal((await f.call(options+'missing',f.mgr)).status,404);
+  const result=ok(await f.call(options+shift.id,f.mgr));
+  assert.deepEqual(result.candidates.map((x:{id:string})=>x.id),['debit-pos']);
+  const {posRegisters}=await import('../../src/modules/sales/pos-schema.ts');
+  const [reg]=await f.db.select().from(posRegisters).where(eq(posRegisters.id,f.registerId));
+  await f.db.insert(posRegisters).values({...reg!,id:'fixture-other-register'});
+  assert.deepEqual(ok(await f.call(options+shift.id,f.mgr)).candidates,[]);
+  await f.db.delete(posRegisters).where(eq(posRegisters.id,'fixture-other-register'));
   const body={key:crypto.randomUUID(),shiftId:shift.id,confirmed:true,amount:o.total,method:'transfer',reference:'Văn bản độc lập',
     overrideReason:'Khách đã xác nhận nhận chuyển khoản',overrideEvidence:'Biên bản mẫu',evidenceKind:'sepay',sepayDebitId:'debit-pos'};
   const posted=ok(await f.call('/pos/returns/'+r.id+'/refund',f.mgr,'POST',body),201);

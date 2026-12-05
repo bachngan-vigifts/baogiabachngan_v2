@@ -8,6 +8,7 @@ import { posRegisters, webStoreOrders } from "../../src/modules/sales/pos-schema
 import { sepayTransactions } from "../../src/modules/integrations/schema.ts";
 const { chromium } = await import(process.env.PLAYWRIGHT_MODULE || "playwright");
 const f = await setupSepay(), root = fileURLToPath(new URL("../../trial-ui/", import.meta.url));
+  await f.client.exec('UPDATE refund_evidence_rollout SET active=true WHERE version=1');
 
 await f.db.update(posRegisters).set({bankAccount:"579268",bankAccountName:"Bách Ngân"}).where(eq(posRegisters.id,f.registerId));
 const server = createServer(async (req, res) => {

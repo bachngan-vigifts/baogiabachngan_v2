@@ -78,9 +78,13 @@ test('changes while GHN is being read and pending product amendments cannot be b
 });
 test('GHN quick cancellation reserves a verified debit in the same transaction as the return',async()=>{
  const f=await fixture(true,50000),at=new Date().toISOString();
+  await f.client.exec('UPDATE refund_evidence_rollout SET active=true WHERE version=1');
  const {sepayTransactions}=await import('../../src/modules/integrations/schema.ts');
  await f.db.insert(sepayTransactions).values({id:'ghn-debit',providerId:'provider-ghn',transferType:'out',amount:50000,
    accountNumber:'123456',transactionAt:at,receivedAt:at,payload:'{}',content:'Hoàn khách mẫu',status:'review'});
+ const choices=f.path+'/refund-evidence?shiftId='+f.shift.id;
+ assert.equal((await f.call(choices,f.emp)).status,403);
+ assert.deepEqual(ok(await f.call(choices,f.mgr)).candidates.map((x:{id:string})=>x.id),['ghn-debit']);
  const body={...f.body,method:'transfer',reference:'Phiếu mẫu',evidenceKind:'sepay',sepayDebitId:'ghn-debit'};
  ok(await f.call(f.path,f.mgr,'POST',body));
  assert.equal(ok(await f.call(f.path,f.mgr,'POST',body)).replayed,true);

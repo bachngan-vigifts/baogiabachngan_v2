@@ -1,4 +1,4 @@
-import { assertDebitAvailable } from './refund-debit-evidence.ts';
+import { assertDebitAvailable, refundEvidenceMode } from './refund-debit-evidence.ts';
 import { and, eq, desc, sql, isNull } from 'drizzle-orm';
 import { AppError } from '../../../core/errors.ts';
 import { json, readJson, type Router, type RouteContext } from '../../../core/http/router.ts';
@@ -15,8 +15,7 @@ import { hasDetailedSepay } from './sepay-allocation-store.ts';
 type Context = RouteContext<StaffEnv>;
 const unavailable = () => new AppError(409, 'Chưa đủ chứng từ để đối soát khoản hoàn này.');
 export async function webRefundSchemaReady(db: CashDb) {
-  const [schema] = await db.select({present:sql<boolean>`to_regclass('public.uq_sepay_web_refund_active') is not null and to_regclass('public.refund_debit_claims') is not null`}).from(sql`(select 1) as probe`);
-  return schema?.present === true;
+  return await refundEvidenceMode(db)==='active';
 }
 async function source(db: CashDb, c: Context, lock: boolean) {
   const member = (c.state.session as SessionState).member;
@@ -50,6 +49,7 @@ async function candidate(db: CashDb, provider: string, receipt: typeof bank.$inf
 }
 export function registerSepayWebRefunds(router: Router<StaffEnv>) {
   const path = '/sepay/transactions/:id/web-refunds';
+  router.get('/refund-evidence/readiness',async c=>json({version:1,mode:await refundEvidenceMode(c.env.db)}),'business');
   router.post('/sepay/transactions/:id/refund-evidence-review', async c => {
     const member = (c.state.session as SessionState).member;
     if (member.role !== 'manager') throw new AppError(403,'Cần Manager đối chiếu chứng từ gốc.');

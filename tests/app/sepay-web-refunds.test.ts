@@ -9,6 +9,7 @@ import { auditLogs } from '../../src/core/db/schema.ts';
 
 test('manual web refunds reconcile immutable bank legs once, including after web cancellation', async () => {
   const f = await setupSepay();
+  await f.client.exec('UPDATE refund_evidence_rollout SET active=true WHERE version=1');
   const account = '579268', webOrderId = 'fixture-web', path = '/sepay/transactions/receipt/web-refunds';
   await f.db.update(posRegisters).set({bankAccount:account,bankAccountName:'Bách Ngân'}).where(eq(posRegisters.id,f.registerId));
   await f.db.insert(webStoreOrders).values({id:webOrderId,source:'minhlong',externalId:'fixture',orderNo:'FIXTURE',registerId:f.registerId,

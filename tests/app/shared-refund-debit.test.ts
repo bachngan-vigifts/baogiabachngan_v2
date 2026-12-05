@@ -8,6 +8,7 @@ import {posRefunds} from '../../src/modules/sales/return-schema.ts';
 
 test('web and CRM compete for one debit, void releases only its owner, failed correction rolls back',async()=>{
   const f=await setupCrmReturns(), amount=585241, at='2026-11-08T03:00:00Z', account='579268';
+  await f.client.exec('UPDATE refund_evidence_rollout SET active=true WHERE version=1');
   await f.db.update(posRegisters).set({bankAccount:account,bankAccountName:'Bách Ngân'}).where(eq(posRegisters.id,f.registerId));
   await f.seed('claim');
   const {data:r}=await f.create('claim',[{orderLineId:'claim-b',qty:2,disposition:'restock'}]);
@@ -24,7 +25,7 @@ test('web and CRM compete for one debit, void releases only its owner, failed co
     evidenceKind:'sepay',sepayDebitId:'out'};
   const web=()=>f.call(path,f.mgr,'POST',webBody);
   const crm=(extra={})=>f.call('/orders/claim/returns/'+r.id+'/refund',f.mgr,'POST',{...crmBody,...extra});
-  assert.equal((await crm({evidenceKind:null})).status,400);
+  assert.equal((await crm({evidenceKind:null})).status,409);
   const [w,p]=await Promise.all([web(),crm()]);
   assert.ok(w.status===200 && p.status===409 || w.status===409 && p.status===201,JSON.stringify([w,p]));
   if (p.status===201) {
@@ -34,6 +35,9 @@ test('web and CRM compete for one debit, void releases only its owner, failed co
   }
   assert.equal((await crm()).status,409);
   const external=f.ok(await crm({key:crypto.randomUUID(),method:'cash',evidenceKind:null,sepayDebitId:null,overrideReason:'Thử hoàn bằng tiền mặt',overrideEvidence:'Xác nhận chứng từ mẫu'}),201);
+  const choices='/refunds/'+external.id+'/correct/refund-evidence';
+  assert.equal((await f.call(choices,f.emp)).status,403);
+  assert.deepEqual(f.ok(await f.call(choices,f.mgr)).candidates,[]);
   const correction={key:crypto.randomUUID(),action:'change_method',method:'transfer',evidenceKind:'sepay',sepayDebitId:'out',
     reference:'Chứng từ mẫu',reason:'Đính chính phương thức trả khách',evidence:'Sao kê mẫu'};
   const correct=()=>f.call('/refunds/'+external.id+'/correct',f.mgr,'POST',correction);
@@ -46,6 +50,7 @@ test('web and CRM compete for one debit, void releases only its owner, failed co
 
 test('legacy text remains untouched; a Manager reviews the original evidence for one debit only',async()=>{
   const f=await setupCrmReturns();
+  await f.client.exec('UPDATE refund_evidence_rollout SET active=true WHERE version=1');
   await f.seed('legacy');
   const {data:r}=await f.create('legacy',[{orderLineId:'legacy-b',qty:2,disposition:'restock'}]);
   const at='2026-11-08T03:00:00Z', amount=585241;

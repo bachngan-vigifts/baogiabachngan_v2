@@ -33,12 +33,35 @@ DO $$ BEGIN
   END IF;
 END $$;
 
+CREATE TABLE refund_evidence_rollout (
+  version integer PRIMARY KEY CHECK (version=1),
+  active boolean NOT NULL DEFAULT false
+);
+INSERT INTO refund_evidence_rollout(version) VALUES(1);
+ALTER TABLE refund_evidence_rollout ENABLE ROW LEVEL SECURITY;
+CREATE FUNCTION guard_refund_activation() RETURNS trigger LANGUAGE plpgsql AS $$
+BEGIN
+  IF TG_OP='DELETE' OR OLD.active THEN RAISE EXCEPTION 'Refund evidence activation is permanent'; END IF;
+  RETURN NEW;
+END $$;
+CREATE TRIGGER guard_refund_activation BEFORE UPDATE OR DELETE ON refund_evidence_rollout
+FOR EACH ROW EXECUTE FUNCTION guard_refund_activation();
+
 CREATE FUNCTION synchronize_refund_debit() RETURNS trigger LANGUAGE plpgsql AS $$
 DECLARE
+  enabled boolean;
   debit text;
   web_link text;
   pos_refund text;
 BEGIN
+  IF TG_OP='INSERT' THEN
+    SELECT active INTO STRICT enabled FROM refund_evidence_rollout WHERE version=1 FOR SHARE;
+    IF NOT enabled THEN
+      IF TG_TABLE_NAME='sepay_web_refunds' THEN RAISE EXCEPTION 'Refund evidence is not activated'; END IF;
+      IF NEW.evidence_kind IS NOT NULL THEN RAISE EXCEPTION 'Refund evidence is not activated'; END IF;
+      RETURN NEW;
+    END IF;
+  END IF;
   IF TG_TABLE_NAME = 'pos_refunds' THEN
     IF TG_OP = 'INSERT' AND NEW.method = 'transfer' AND NEW.evidence_kind IS NULL THEN
       RAISE EXCEPTION 'Transfer refund requires explicit evidence kind';
