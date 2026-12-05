@@ -184,11 +184,17 @@ const mine = (m: { id: string; role: string }) => or(eq(webNotifications.targetM
 async function visibleNotes<T extends { eventType: string; url: string; dataJson: string }>(db: StaffEnv['db'], m: { id: string }, notes: T[]): Promise<T[]> {
   if (!notes.length) return [];
   const scope = await notificationScope(db);
-  const checked = await boundedMap(notes,2,async n => {
+  const refs = notes.map(n => {
     let data: Record<string, unknown> = {};
     try { data = JSON.parse(n.dataJson); } catch { /* malformed legacy payload has no grants */ }
-    if(!(await scope.recipients({ ...n, data }, [m.id])).length)return null;
-    const projected=await scope.project?.({...n,data},m.id);
+    return { ...n, data };
+  });
+  const allowed = await scope.visibleSaved(refs, m.id);
+  const checked = await boundedMap(notes,2,async (n, index) => {
+    const ref = refs[index]!;
+    if (!allowed[index]) return null;
+    if(!(await scope.recipients(ref, [m.id])).length)return null;
+    const projected=await scope.project?.(ref,m.id);
     return projected?{...n,...projected,dataJson:JSON.stringify(projected.data)}:n;
   });
   return checked.filter((n):n is T=>n!==null);
