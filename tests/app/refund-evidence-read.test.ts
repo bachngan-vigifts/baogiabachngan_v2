@@ -38,15 +38,23 @@ test('CRM options bind return, warehouse, drawer, amount and current permissions
   const oldest='2026-10-26T00:00:00+07:00';
   await f.db.insert(bank).values([{...row('boundary'),transactionAt:oldest},
     {...row('expired'),transactionAt:'2026-10-25T23:59:59.999+07:00'},
+    {...row('invalid'),transactionAt:'2026-11-99T08:00:00+07:00'},
+    {...row('no-offset'),transactionAt:'2026-11-08T16:59:00'},
     {...row('future'),transactionAt:'2026-11-09T00:00:00.001+07:00'}]);
   assert.deepEqual((await get()).data.candidates.map((x:{id:string})=>x.id).sort(),['boundary','good']);
-  for(const id of ['expired','future']){
+  for(const id of ['expired','future','invalid','no-offset']){
     assert.equal((await f.call(path+'/refund',f.mgr,'POST',{...old,evidenceKind:'sepay',sepayDebitId:id})).status,409);
   }
-  await f.db.insert(bank).values({...row('zzz-private'),content:'\uFEFF'});
-  await f.db.insert(bank).values(Array.from({length:23},(_,i)=>row('extra-'+i)));
+  // "good" is newest in UTC, although the older +07:00 strings sort above it as text.
+  const tied=Array.from({length:50},(_,i)=>({
+    ...row('tie-'+String(i).padStart(2,'0')),
+    transactionAt:i%2 ? '2026-11-08T23:59:00.000001+07:00' : '2026-11-08T16:59:00.000001Z',
+  }));
+  // The privacy filter discards these rows, forcing a second SQL page inside the tie.
+  const hidden=Array.from({length:11},(_,i)=>({...row('zzz-private-'+i),content:'\uFEFF'}));
+  await f.db.insert(bank).values([...hidden,...tied]);
   const ids=(await get()).data.candidates.map((x:{id:string})=>x.id);
-  assert.equal(new Set(ids).size,20);assert.ok(!ids.includes('zzz-private'));
+  assert.deepEqual(ids,['good',...tied.slice(-19).reverse().map(x=>x.id)]);
   f.env.nowSec=()=>(clock+1000)/1000;
   const saveBoundary=()=>f.call(path+'/refund',f.mgr,'POST',{...old,evidenceKind:'sepay',sepayDebitId:'boundary'});
   assert.equal((await saveBoundary()).status,409);

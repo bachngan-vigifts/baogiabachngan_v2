@@ -40,12 +40,12 @@ async function scopedAccount(db:CashDb, drawer:string, register?:string|null, wa
 }
 // SePay ingestion stores the bank's ICT instant as ISO UTC. Compare instants, including
 // legacy ISO values with an explicit offset, independently of the DB session timezone.
+const evidenceInstant = sql`case when ${bank.transactionAt} ~ '(Z|[+-][0-9]{2}:[0-9]{2})$'
+    and pg_input_is_valid(${bank.transactionAt}, 'timestamptz') then ${bank.transactionAt}::timestamptz end`;
 function evidenceWindow(nowSec?: () => number) {
   const end = nowSec ? nowSec() * 1000 : Date.now();
   const start = new Date(end - 14 * 86400000).toISOString();
-  const instant = sql`case when ${bank.transactionAt} ~ '(Z|[+-][0-9]{2}:[0-9]{2})$'
-    and pg_input_is_valid(${bank.transactionAt}, 'timestamptz') then ${bank.transactionAt}::timestamptz end`;
-  return sql`${instant} between ${start}::timestamptz and ${new Date(end).toISOString()}::timestamptz`;
+  return sql`${evidenceInstant} between ${start}::timestamptz and ${new Date(end).toISOString()}::timestamptz`;
 }
 export async function refundEvidenceOptions(db:CashDb, member:CashMember, drawer:string, register:string|null,
   amount:number, maximum:number, nowSec:(()=>number)|undefined, warehouse?:string|null) {
@@ -64,12 +64,12 @@ export async function refundEvidenceOptions(db:CashDb, member:CashMember, drawer
       .from(bank).where(and(eq(bank.accountNumber,account),eq(bank.amount,amount),eq(bank.transferType,'out'),ne(bank.status,'matched'),
         isNull(bank.paymentId),isNull(bank.orderId),isNull(bank.webOrderId),sql`not ${detailedSepay(bank.id)}`,
         sql`${bank.content} ~ '[^[:space:]]' and not (${foldSql(bank.content)} ~ ${PAYROLL_TRANSFER_PATTERN})`,
-        window, cursor && sql`(${bank.transactionAt},${bank.id}) < (${cursor.at},${cursor.id})`,
+        window, cursor && sql`(${evidenceInstant},${bank.id}) < (${cursor.at}::timestamptz,${cursor.id})`,
         sql`not exists(select from refund_debit_claims where debit_id=sepay_transactions.id)
           and not exists(select from refund_debit_reviews where debit_id=sepay_transactions.id and decision='already_used')
           and (not exists(select from pos_refunds where method='transfer' and evidence_kind is null and voided_at is null)
             or exists(select from refund_debit_reviews where debit_id=sepay_transactions.id and decision='available'))`
-      )).orderBy(desc(bank.transactionAt),desc(bank.id)).limit(limit);
+      )).orderBy(desc(evidenceInstant),desc(bank.id)).limit(limit);
     for (const r of rows) {
       if (!r.content.trim() || isPayrollTransfer(r.content)) continue;
       base.candidates.push({id:r.id,label:`SePay ${r.provider} · ${new Date(r.at).toLocaleString('vi-VN',{timeZone:'Asia/Ho_Chi_Minh'})} · ${r.amount.toLocaleString('vi-VN')} ₫`});
