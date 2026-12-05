@@ -1,4 +1,6 @@
 import {storeManagerSaleIn} from './store-manager-sale-in.ts';
+import {stocktakeByWarehouse} from './store-manager-stocktake.ts';
+import {posRegisters} from '../modules/sales/pos-schema.ts';
 import {and,desc,eq,inArray,isNull,lte} from 'drizzle-orm';
 import type {Router} from '../core/http/router.ts';
 import {json,readJson} from '../core/http/router.ts';
@@ -23,7 +25,9 @@ async function state(db:AnyDb,month:string){
  const saved=ids.length?await db.select().from(hrStoreManagerMonths).where(and(eq(hrStoreManagerMonths.month,month),inArray(hrStoreManagerMonths.memberId,ids))):[];
  const slips=ids.length?await db.select({id:hrPayslips.memberId}).from(hrPayslips).where(and(eq(hrPayslips.month,month),inArray(hrPayslips.memberId,ids))):[];
  const proposals=new Map(await Promise.all(people.filter(p=>ids.includes(p.id)).map(async p=>[p.id,await storeManagerSaleIn(db,month,p.registerId)] as const)));
- return {month,rows:people.filter(p=>ids.includes(p.id)).map(p=>{const s=saved.find(s=>s.memberId===p.id);const assessment=s&&s.registerId===p.registerId?JSON.parse(s.assessment):null;const auto=proposals.get(p.id)!;return {...p,auto,assessment,bonus:assessment?storeManagerBonus(assessment):null,approvedAt:s?.approvedAt??null,locked:slips.some(s=>s.id===p.id),version:sha256Hex(JSON.stringify({p,s:s??null,sourceVersion:auto.version}))};})};
+ const regs=ids.length?await db.select({id:posRegisters.id,warehouseId:posRegisters.warehouseId}).from(posRegisters):[],warehouseOf=(registerId:string)=>regs.find(r=>r.id===registerId)?.warehouseId??'';
+ const counts=await stocktakeByWarehouse(db,month,people.filter(p=>ids.includes(p.id)).map(p=>warehouseOf(p.registerId)).filter(Boolean));
+ return {month,rows:people.filter(p=>ids.includes(p.id)).map(p=>{const s=saved.find(s=>s.memberId===p.id);const assessment=s&&s.registerId===p.registerId?JSON.parse(s.assessment):null;const stocktake=counts.get(warehouseOf(p.registerId))??null;const auto={...proposals.get(p.id)!,stocktake};return {...p,auto,assessment,bonus:assessment?storeManagerBonus(assessment):null,approvedAt:s?.approvedAt??null,locked:slips.some(s=>s.id===p.id),version:sha256Hex(JSON.stringify({p,s:s??null,sourceVersion:auto.version,stocktakeVersion:stocktake?.version??null}))};})};
 }
 export function registerStoreManagerPayroll(router:Router<StaffEnv>){
  router.get('/hr/store-manager-payroll/:month',async c=>{manager(c);return json(await state(c.env.db,validMonth(c.params.month)));},'admin');
@@ -34,10 +38,13 @@ export function registerStoreManagerPayroll(router:Router<StaffEnv>){
    const row=(await state(db,month)).rows.find(r=>r.id===b.memberId);if(!row)throw new AppError(404,'Không có CHT được phân công cho tháng này.');
    if(row.locked)throw new AppError(409,'Phiếu lương đã chốt; không sửa căn cứ.');
    if(row.version!==b.version)throw new AppError(409,'Căn cứ đã đổi. Tải lại trước khi duyệt.');
+   // Kiểm kê hàng hóa: điểm tự tính theo phiếu kiểm kho đã cân bằng, Manager không nhập tay.
+   const stocktake=row.auto.stocktake;if(!stocktake)throw new AppError(409,'Chưa xác định kho của quầy để tính điểm kiểm kê.');
+   if(b.assessment.scores?.[3]!==stocktake.score)throw new AppError(400,`Điểm Kiểm kê hàng hóa được tự tính: ${stocktake.passed?'đạt 0,25':'0 (chưa kiểm đủ '+stocktake.missingCount+' mã)'}. Tải lại trước khi duyệt.`,'STOCKTAKE_SCORE_AUTO');
    const adjustmentReason=typeof b.adjustmentReason==='string'?b.adjustmentReason.trim():'';
    if(adjustmentReason.length>2000)throw new AppError(400,'Lý do điều chỉnh tối đa 2000 ký tự.');
    if((b.assessment.saleInAmount!==row.auto.amount||!row.auto.complete)&&adjustmentReason.length<3)throw new AppError(400,'Nhập lý do đối chiếu khi sửa số tự tính hoặc nguồn còn thiếu/chưa rõ.');
-   const a=b.assessment,assessment={saleInAmount:a.saleInAmount,scores:a.scores,variance:a.variance,fraudConfirmed:a.fraudConfirmed,reconciliationConfirmed:a.reconciliationConfirmed,evidence:a.evidence.trim(),auto:{amount:row.auto.amount,sourceVersion:row.auto.version,rows:row.auto.rows,warnings:row.auto.warnings},adjustmentReason};
+   const a=b.assessment,assessment={saleInAmount:a.saleInAmount,scores:a.scores,variance:a.variance,fraudConfirmed:a.fraudConfirmed,reconciliationConfirmed:a.reconciliationConfirmed,evidence:a.evidence.trim(),auto:{amount:row.auto.amount,sourceVersion:row.auto.version,rows:row.auto.rows,warnings:row.auto.warnings,stocktake},adjustmentReason};
    const [old]=await db.select().from(hrStoreManagerMonths).where(and(eq(hrStoreManagerMonths.memberId,row.id),eq(hrStoreManagerMonths.month,month)));
    const at=new Date().toISOString(),values={memberId:row.id,month,registerId:row.registerId,assessment:JSON.stringify(assessment),revision:(old?.revision??0)+1,approvedBy:actor.id,approvedAt:at};
    await db.insert(hrStoreManagerMonths).values(values).onConflictDoUpdate({target:[hrStoreManagerMonths.memberId,hrStoreManagerMonths.month],set:values});
