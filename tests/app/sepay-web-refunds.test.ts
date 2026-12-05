@@ -21,8 +21,9 @@ test('manual web refunds reconcile immutable bank legs once, including after web
   const bankBefore = await f.db.select().from(bank);
   const webBefore = await f.db.select().from(webStoreOrders);
   const receiptsBefore = await f.db.select().from(customerPayments);
+  const partialKey = crypto.randomUUID();
   const post = (providerId:string,amount:number,overrides={}) => f.call(path,f.mgr,'POST',{
-    webOrderId,providerId,amount,confirmed:true,reason:'Đã kiểm tra chứng từ giả',...overrides});
+    linkId:providerId === 'partial' ? partialKey : crypto.randomUUID(),webOrderId,providerId,amount,confirmed:true,reason:'Đã kiểm tra chứng từ giả',...overrides});
   assert.equal((await f.call(path,f.emp)).status,403);
   for (const id of ['salary','blank','other','receipt']) {
     assert.equal((await f.call(path+'?provider='+id,f.mgr)).status,409);
@@ -42,7 +43,25 @@ test('manual web refunds reconcile immutable bank legs once, including after web
   assert.equal(summary.remaining,0);
   assert.equal(summary.links.length,2);
   assert.equal((await f.db.select().from(auditLogs).where(eq(auditLogs.action,'sepay.link-web-refund'))).length,2);
+  const unlink = path+'/'+partialKey+'/void';
+  const why = {reason:'Đã đối chiếu nhầm chứng từ'};
+  assert.equal((await f.call(unlink,f.emp,'POST',why)).status,403);
+  assert.equal((await f.call(unlink,f.mgr,'POST',{reason:' '})).status,400);
+  assert.equal((await f.call(unlink,f.mgr,'POST',why)).data.replayed,false);
+  assert.equal((await f.call(unlink,f.mgr,'POST',why)).data.replayed,true);
+  assert.equal((await post('partial',40000)).data.replayed,true);
+  assert.equal((await f.call(path,f.mgr)).data.remaining,40000);
+  assert.equal((await post('partial',40000,{linkId:crypto.randomUUID()})).status,200);
+  assert.equal((await f.call(unlink,f.mgr,'POST',why)).data.replayed,true);
+  assert.equal((await f.call(path,f.mgr)).data.remaining,0);
+  assert.equal((await f.db.select().from(auditLogs).where(eq(auditLogs.action,'sepay.unlink-web-refund'))).length,1);
   assert.deepEqual(await f.db.select().from(bank),bankBefore);
   assert.deepEqual(await f.db.select().from(webStoreOrders),webBefore);
   assert.deepEqual(await f.db.select().from(customerPayments),receiptsBefore);
+  await f.client.exec('DROP TABLE sepay_web_refunds');
+  assert.equal((await f.call(path,f.mgr)).status,503);
+  assert.equal((await post('partial',40000)).status,503);
+  const detail = await f.call('/sepay/transactions/receipt',f.mgr);
+  assert.equal(detail.status,200);
+  assert.equal(detail.data.capabilities.webRefundSchemaReady,false);
 });
