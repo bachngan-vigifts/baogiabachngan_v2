@@ -96,13 +96,13 @@ test('trước ngày triển khai (06/11/2026): kỳ có hạn trước đó mà
   assert.deepEqual(remindersAtLaunch(new Date('2026-11-06T13:00:00Z').toISOString(), ['2026-11-01', '2026-11-05', '2026-11-06'], new Set()).map(x => x.period), ['2026-11-06']);
 });
 
-test('kiểm tượng trưng hoặc thiếu bằng chứng không hưởng khoản kiểm kho', () => {
-  for (const [data, amount] of [
-    [JSON.stringify({facts:{scope:{stockedSkus:100,countedSkus:3,notCounted:97}}}),0],
-    ['{}',0],
-    [JSON.stringify({facts:{scope:{stockedSkus:100,countedSkus:100,notCounted:0}}}),250000],
-  ] as const) {
-    const report={...r('stocktake','2026-11','2026-12-01T05:00:00Z'),stocktakeComplete:completeStocktakeSnapshot(data)};
-    assert.equal(responsibilityOf({month:'2026-11',dailyDays:[],weeks:[],reports:[report],now}).parts[3]!.amount,amount);
-  }
+test('phạm vi đã xác minh mới quyết định phụ cấp; số tổng legacy và kho chung cần đối chiếu', () => {
+ const proof={version:2,month:'2026-11',registerId:'lock',historyVerified:true,exclusive:true,stockedSkus:2,countedSkus:2,notCounted:0};
+ for(const [scope,amount,pending] of [[proof,250000,false],[{...proof,countedSkus:1,notCounted:1},0,false],
+   [{stockedSkus:2,countedSkus:2,notCounted:0},250000,true],[{...proof,exclusive:false},250000,true],
+   [{...proof,historyVerified:false},250000,true],[{...proof,registerId:'ml'},250000,true]] as const){
+   const report={...r('stocktake','2026-11','2026-12-01T05:00:00Z'),stocktakeComplete:completeStocktakeSnapshot(JSON.stringify({facts:{scope}}),'lock','2026-11')};
+   const part=responsibilityOf({month:'2026-11',dailyDays:[],weeks:[],reports:[report],now}).parts[3]!;
+   assert.equal(part.amount,amount);assert.equal(!!part.pending,pending);
+ }
 });

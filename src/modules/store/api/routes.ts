@@ -27,7 +27,7 @@ import { posRegisters, posShifts } from '../../sales/pos-schema.ts';
 import { customerPayments, salesOrderLines, salesOrders } from '../../sales/schema.ts';
 import { cashEntries } from '../../sales/cash-schema.ts';
 import { posExchangeAllocations, posRefunds, posReturns } from '../../sales/return-schema.ts';
-import { inventoryAdjustments, stockBalances, stockTransferLines, stockTransfers } from '../../inventory/schema.ts';
+import { inventoryAdjustments, stockMoves, stockBalances, stockTransferLines, stockTransfers } from '../../inventory/schema.ts';
 import { posReturnLines } from '../../sales/return-schema.ts';
 import { reservedBySku } from '../../sales/api/pos-store.ts';
 import type { StoreAttendanceOf, StoreTargetOf } from '../../../core/contracts/store-report.ts';
@@ -178,7 +178,7 @@ async function lastCosts(db: AnyDb, skus: readonly string[]) {
  * Phải kiểm đủ mọi mã đang có tồn của kho cửa hàng mới nộp chính thức được (scope.notCounted = 0).
  * Phiếu chờ duyệt vẫn tính (không bắt buộc đã duyệt). Phạm vi: mã đã đếm so với mã đang có tồn. Thừa / thiếu tách riêng; hàng hỏng từ phiếu trả.
  */
-async function stocktakeFacts(db: AnyDb, warehouseId: string, month: string, threshold: number | null) {
+async function stocktakeFacts(db: AnyDb, registerId: string, warehouseId: string, month: string, threshold: number | null) {
   const from = vnStart(month + '-01'), to = deadlineOf('stocktake', month);
   const rows = await db.select({ id: inventoryAdjustments.id, refNo: inventoryAdjustments.refNo, status: inventoryAdjustments.status, createdAt: inventoryAdjustments.createdAt, lines: inventoryAdjustments.lines })
     .from(inventoryAdjustments).where(and(eq(inventoryAdjustments.warehouseId, warehouseId), gte(inventoryAdjustments.createdAt, from), lt(inventoryAdjustments.createdAt, to),
@@ -193,20 +193,33 @@ async function stocktakeFacts(db: AnyDb, warehouseId: string, month: string, thr
   const costs = await lastCosts(db, [...latest.values()].filter(l => l.qty).map(l => l.sku));
   const lines = [...latest.values()].map(l => ({ sku: l.sku, qty: l.qty, status: l.status, value: l.qty ? (costs.has(l.sku) ? Math.round(Math.abs(l.qty) * costs.get(l.sku)!) : null) : 0 }));
   const gaps = stocktakeGaps(lines, threshold);
-  const [stocked, damaged, names] = await Promise.all([
-    db.select({ sku: stockBalances.sku }).from(stockBalances).where(and(eq(stockBalances.warehouseId, warehouseId), sql`${stockBalances.qty} > 0`)),
+  const cutoff = vnStart(nextMonth(month) + '-01');
+  const before = sql`${stockMoves.createdAt}::timestamptz < ${cutoff}::timestamptz`;
+  const [ledger, balances, registers, damaged, names] = await Promise.all([
+    db.select({sku:stockMoves.sku, closing:sql<number>`sum(case when ${before} then ${stockMoves.qty} else 0 end)`.mapWith(Number),
+      total:sql<number>`sum(${stockMoves.qty})`.mapWith(Number), opening:sql<boolean>`bool_or(${before} and ${stockMoves.kind}='opening')`})
+      .from(stockMoves).where(eq(stockMoves.warehouseId,warehouseId)).groupBy(stockMoves.sku),
+    db.select({sku:stockBalances.sku,qty:stockBalances.qty}).from(stockBalances).where(eq(stockBalances.warehouseId,warehouseId)),
+    db.select({id:posRegisters.id}).from(posRegisters).where(eq(posRegisters.warehouseId,warehouseId)),
     db.select({ sku: posReturnLines.sku, name: posReturnLines.name, qty: sql<number>`sum(${posReturnLines.receivedQty} - ${posReturnLines.restockQty})`.mapWith(Number) })
       .from(posReturnLines).innerJoin(posReturns, eq(posReturns.id, posReturnLines.returnId))
       .where(and(eq(posReturns.warehouseId, warehouseId), sql`${posReturnLines.receivedQty} - ${posReturnLines.restockQty} > 0`, sql`${posReturns.receivedAt} is not null`, gte(posReturns.receivedAt, vnStart(month + '-01')), lt(posReturns.receivedAt, vnStart(nextMonth(month) + '-01'))))
       .groupBy(posReturnLines.sku, posReturnLines.name),
     latest.size ? db.select({ sku: products.sku, name: products.name }).from(products).where(inArray(products.sku, [...latest.keys()])) : Promise.resolve([]),
   ]);
+  const totals = new Map(ledger.map(r=>[r.sku,r.total]));
+  const historyVerified = ledger.some(r=>r.opening) && balances.every(b=>{
+    const matches = Math.abs((totals.get(b.sku) ?? 0)-b.qty)<0.0001;
+    totals.delete(b.sku);
+    return matches;
+  }) && [...totals.values()].every(q=>Math.abs(q)<0.0001);
+  const stocked = ledger.filter(r=>r.closing>0.0001);
   const notCounted = stocked.map(s => s.sku).filter(sku => !counted.has(sku)).sort();
   const name = new Map(names.map(n => [n.sku, n.name]));
   return { from, to, valuation: 'Giá nhập gần nhất (lịch sử sản phẩm, dòng Nhập hàng) × |SL lệch|. Chỉ để đánh giá, không phải tiền bồi thường. Mã thiếu giá không tính giá trị.',
     counts: rows.map(r => { const ls = countedLines(r.lines);
       return { id: r.id, refNo: r.refNo, status: r.status, createdAt: r.createdAt, countedSkus: ls.length, gapSkus: ls.filter(l => l.qty).length, noGap: ls.length > 0 && ls.every(l => !l.qty) }; }),
-    scope: { countedSkus: counted.size, stockedSkus: stocked.length, notCounted: notCounted.length, notCountedSample: notCounted.slice(0, 20) },
+    scope: { version: 2, registerId, month, cutoff, historyVerified, exclusive: registers.length===1 && registers[0]?.id===registerId, countedSkus: counted.size, stockedSkus: stocked.length, notCounted: notCounted.length, notCountedSample: notCounted.slice(0, 20) },
     lines: lines.filter(l => l.qty).map(l => ({ ...l, name: name.get(l.sku) ?? '', mustExplain: gaps.mustExplain.includes(l.sku) })).sort((a, b) => (b.value ?? 0) - (a.value ?? 0)),
     surplus: gaps.surplus, shortage: gaps.shortage, missingCost: gaps.missingCost, noGap: live.length > 0 && gaps.noGap,
     pending: rows.filter(r => r.status === 'pending').length, damaged: damaged.filter(d => d.qty > 0), threshold };
@@ -303,7 +316,7 @@ async function factsFor(db: AnyDb, store: { id: string; warehouseId: string }, k
         targetRevenue: pt, targetCompare: compareMonth(t, pt) },
       target: { month: period, ...target },
       staff: staffRows.map(s => ({ member: s.member, shifts: s.shifts, days: s.days, hrWorked: hr?.get(s.memberId)?.recorded ? hr.get(s.memberId)!.worked : null, hrRecorded: hr?.get(s.memberId)?.recorded ?? null })) }; }
-  return stocktakeFacts(db, store.warehouseId, period, (await settingsOf(db, store.id)).stocktakeExplainThreshold);
+  return stocktakeFacts(db, store.id, store.warehouseId, period, (await settingsOf(db, store.id)).stocktakeExplainThreshold);
 }
 /** Giá vốn / giá trị lệch kiểm kê chỉ Manager xem (cùng quy tắc phiếu kiểm kê). */
 function redactCosts(kind: StoreReportKind, facts: any, canSeeCost: boolean) {
@@ -346,7 +359,7 @@ function officialProblems(kind: StoreReportKind, v: Inputs, facts: any) {
     if (!st.counted) out.push('Xác nhận đã kiểm kê theo đúng quy trình.');
     const sc = facts?.scope as { notCounted: number; notCountedSample: string[] } | undefined;
     if (!sc) out.push('Chưa đọc được phạm vi kiểm kê – thử lại.');
-    else if (sc.notCounted > 0) out.push(`Phải kiểm đủ mọi mã đang có tồn tại cửa hàng: còn ${sc.notCounted} mã chưa kiểm (${sc.notCountedSample.slice(0, 10).join(', ')}${sc.notCounted > 10 ? '…' : ''}).`);
+    else if (facts.scope.historyVerified && facts.scope.exclusive && sc.notCounted > 0) out.push(`Phải kiểm đủ mọi mã đang có tồn tại cửa hàng: còn ${sc.notCounted} mã chưa kiểm (${sc.notCountedSample.slice(0, 10).join(', ')}${sc.notCounted > 10 ? '…' : ''}).`);
     const miss = (facts?.lines ?? []).filter((l: { mustExplain: boolean; sku: string }) => l.mustExplain && (st.skuExplanations[l.sku] ?? '').length < 3).map((l: { sku: string }) => l.sku);
     if (miss.length) out.push(`Giải trình riêng các mã lệch vượt ngưỡng: ${miss.slice(0, 10).join(', ')}${miss.length > 10 ? '…' : ''}.`);
   }
@@ -395,7 +408,7 @@ export function registerStoreRoutes(router: Router<StaffEnv>, deps: Deps = {}) {
       .orderBy(asc(storeReports.period));
     const drafts = await db.select({ kind: storeReportDrafts.kind, period: storeReportDrafts.period, updatedAt: storeReportDrafts.updatedAt }).from(storeReportDrafts).where(eq(storeReportDrafts.registerId, store.id));
     const reports = rows.map(({ data, ...r }) => ({ ...r, provisional: !!parse(data)?.meta?.provisional, deadline: deadlineOf(r.kind, r.period), state: slotState(r.kind, r.period, r.submittedAt, now) }));
-    const responsibility = responsibilityOf({ month, dailyDays, weeks, now, reports: rows.map(r => ({ stocktakeComplete: r.kind === 'stocktake' && completeStocktakeSnapshot(r.data), kind: r.kind, period: r.period, submittedAt: r.submittedAt, review: r.review })) });
+    const responsibility = responsibilityOf({ month, dailyDays, weeks, now, reports: rows.map(r => ({ stocktakeComplete: r.kind === 'stocktake' ? completeStocktakeSnapshot(r.data,store.id,month) : undefined, kind: r.kind, period: r.period, submittedAt: r.submittedAt, review: r.review })) });
     return json({ store: { registerId: store.id, name: store.name }, isManager: store.isManager, canReview: reviews(me(c)), canConfigure: me(c).role === 'manager', launchAt: storeReportsLaunchAt(), month, dailyDays, weeks, reports, drafts, responsibility });
   }, 'business');
 

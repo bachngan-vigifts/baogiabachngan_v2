@@ -2,8 +2,8 @@ import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { eq } from 'drizzle-orm';
 import { setup } from '../helpers/pos-fixture.ts';
-import { posShifts } from '../../src/modules/sales/pos-schema.ts';
-import { inventoryAdjustments, stockBalances, stockTransfers, stockTransferLines } from '../../src/modules/inventory/schema.ts';
+import { posRegisters,posShifts } from '../../src/modules/sales/pos-schema.ts';
+import { inventoryAdjustments, stockMoves, stockBalances, stockTransfers, stockTransferLines } from '../../src/modules/inventory/schema.ts';
 import { products, productMovements, warehouses } from '../../src/modules/catalog/schema.ts';
 import { hrAttendance } from '../../src/modules/hr/schema.ts';
 import { compareMonth, prevMonth, restockNeeds, stocktakeGaps, vnClock, mondayOf } from '../../src/modules/store/domain/reports.ts';
@@ -99,6 +99,13 @@ test('kiểm tồn: đúng kho + kỳ, phiếu chờ duyệt vẫn nộp đượ
   const prev = prevMonth(f.month), at = new Date(Date.parse(prev + '-20T10:00:00+07:00')).toISOString();
   await f.db.insert(products).values([{ sku: 'B2', name: 'Bát', updatedAt: at }, { sku: 'C3', name: 'Chén', updatedAt: at }]);
   await f.db.insert(stockBalances).values([{ sku: 'B2', warehouseId: 'pos-wh', qty: 4, updatedAt: at }, { sku: 'C3', warehouseId: 'pos-wh', qty: 2, updatedAt: at }]);
+  const cutoff=new Date(f.month+'-01T00:00:00+07:00').toISOString(), last=new Date(Date.parse(cutoff)-1).toISOString();
+  await f.db.update(stockMoves).set({createdAt:at}).where(eq(stockMoves.kind,'opening'));
+  for(const [id,sku,qty,when] of [['b','B2',4,last],['c','C3',2,last],['sold','B2',-4,cutoff],['new','AFTER',5,cutoff]] as const){
+    await f.db.insert(stockMoves).values({id,sku,warehouseId:'pos-wh',qty,createdAt:when,createdBy:'mgr',kind:'adjust',refType:'adjustment',refId:id});
+  }
+  await f.db.update(stockBalances).set({qty:0}).where(eq(stockBalances.sku,'B2'));
+  await f.db.insert(stockBalances).values({sku:'AFTER',warehouseId:'pos-wh',qty:5,updatedAt:cutoff});
   await f.db.insert(productMovements).values({ id: 'pm1', refKey: 'k1', sku: '00123', kind: 'purchase', qty: 10, unitPrice: 60_000, occurredAt: at, recordedAt: at });
   await f.db.insert(warehouses).values({ id: 'other-wh', name: 'Kho khác', kind: 'stock' });
   const adj = (id: string, warehouseId: string, lines: unknown[], status = 'pending', createdAt = at) =>
@@ -116,7 +123,7 @@ test('kiểm tồn: đúng kho + kỳ, phiếu chờ duyệt vẫn nộp đượ
   assert.equal(mgr.facts.pending, 1);
   assert.equal(mgr.facts.surplus.qty, 0, 'B2 đếm lại ở phiếu sau → lấy kết quả mới nhất'); assert.equal(mgr.facts.shortage.qty, 3);
   assert.equal(mgr.facts.shortage.value, 180_000); assert.match(mgr.facts.valuation, /không phải tiền bồi thường/);
-  assert.deepEqual(mgr.facts.scope, { countedSkus: 2, stockedSkus: 3, notCounted: 1, notCountedSample: ['C3'] });
+  assert.deepEqual(mgr.facts.scope, { version:2,month:prev,registerId:f.registerId,cutoff,historyVerified:true,exclusive:true,countedSkus: 2, stockedSkus: 3, notCounted: 1, notCountedSample: ['C3'] });
   assert.deepEqual(mgr.facts.lines.filter((l: any) => l.mustExplain).map((l: any) => l.sku), ['00123']);
   const cht = await f.draft('stocktake', prev);
   assert.equal(cht.facts.costHidden, true); assert.equal(cht.facts.lines[0].value, null); assert.equal(cht.facts.shortage.value, null, 'CHT không thấy giá vốn');
@@ -136,5 +143,12 @@ test('kiểm tồn: đúng kho + kỳ, phiếu chờ duyệt vẫn nộp đượ
   assert.equal(rep.report.data.facts.costHidden, true, 'bản chụp trả về CHT cũng ẩn giá vốn');
   assert.equal(rep.report.data.facts.scope.notCounted, 0, 'bản chụp lưu phạm vi đã kiểm đủ');
   assert.equal((await f.draft('stocktake', prev, f.mgr)).report.data.facts.shortage.value, 180_000);
+  const [reg]=await f.db.select().from(posRegisters).where(eq(posRegisters.id,f.registerId));
+  await f.db.insert(posRegisters).values({...reg!,id:'second-counter',name:'Quầy thứ hai'});
+  const shared=await f.draft('stocktake',prev,f.mgr);
+  const second=ok(await f.call('/store/reports/draft?registerId=second-counter&kind=stocktake&period='+prev,f.mgr));
+  assert.equal(shared.facts.scope.exclusive,false);assert.equal(second.facts.scope.exclusive,false);
+  assert.notEqual(shared.facts.scope.registerId,second.facts.scope.registerId);
+  assert.equal(second.report,null);
   assert.ok(t);
 });

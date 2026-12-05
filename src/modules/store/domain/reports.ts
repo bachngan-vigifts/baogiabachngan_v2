@@ -74,15 +74,18 @@ export function slotState(kind: StoreReportKind, period: string, submittedAt: st
 }
 
 /** Use the server snapshot captured at submission; later warehouse movements do not change the report. */
-export function completeStocktakeSnapshot(data: string | null): boolean {
+export function completeStocktakeSnapshot(data: string | null, registerId: string, month: string): boolean | undefined {
   try {
     const scope = JSON.parse(data ?? 'null')?.facts?.scope;
-    return Number.isSafeInteger(scope?.stockedSkus) && scope.stockedSkus > 0 &&
-      Number.isSafeInteger(scope.countedSkus) && scope.countedSkus >= scope.stockedSkus && scope.notCounted === 0;
-  } catch { return false; }
+    if (scope?.version!==2 || scope.registerId!==registerId || scope.month!==month || scope.historyVerified!==true ||
+        scope.exclusive!==true || !Number.isSafeInteger(scope.stockedSkus) || scope.stockedSkus<=0 ||
+        !Number.isSafeInteger(scope.countedSkus) || scope.countedSkus<0 || !Number.isSafeInteger(scope.notCounted) ||
+        scope.notCounted<0 || scope.notCounted>scope.stockedSkus || scope.countedSkus<scope.stockedSkus-scope.notCounted) return undefined;
+    return scope.notCounted === 0;
+  } catch { return undefined; }
 }
 export interface ReportRow { stocktakeComplete?: boolean; kind: StoreReportKind; period: string; submittedAt: string | null; review: StoreReviewStatus }
-export interface ResponsibilityPart { reason?: string; slot: StoreReportKind; amount: number; fails: number; detail: { period: string; state: SlotState; review: StoreReviewStatus; fails: number }[] }
+export interface ResponsibilityPart { pending?: boolean; reason?: string; slot: StoreReportKind; amount: number; fails: number; detail: { period: string; state: SlotState; review: StoreReviewStatus; fails: number }[] }
 
 const tierDaily = (n: number) => n === 0 ? 250_000 : n <= 2 ? 150_000 : n <= 4 ? 50_000 : 0;
 const tierWeekly = (n: number) => n === 0 ? 250_000 : n === 1 ? 150_000 : n === 2 ? 50_000 : 0;
@@ -102,14 +105,15 @@ export function responsibilityOf(a: { month: string; dailyDays: readonly string[
   const once = (kind: 'monthly' | 'stocktake') => {
     const r = find(kind, a.month), st = slotState(kind, a.month, r?.submittedAt ?? null, a.now, launch), review = r?.review ?? 'pending';
     let amount: number;
-    const unverified = kind === 'stocktake' && !!r?.submittedAt && !r.stocktakeComplete && review !== 'excused';
+    const unverified = kind === 'stocktake' && !!r?.submittedAt && r.stocktakeComplete === false && review !== 'excused';
+    const pending = kind === 'stocktake' && !!r?.submittedAt && r.stocktakeComplete === undefined && review !== 'excused';
     if (unverified) amount = 0;
     else if (review === 'excused' || st.state === 'not_due' || st.state === 'exempt') amount = RESPONSIBILITY_SLOT;
     else if (kind === 'stocktake' && review === 'gap_unreported') amount = 0;
     else if (st.state === 'on_time') amount = RESPONSIBILITY_SLOT;
     else if (st.state === 'late' && st.lateDays <= 2) amount = kind === 'monthly' ? 100_000 : 150_000;
     else amount = 0;
-    return { slot: kind, amount, ...(unverified ? { reason: 'Chưa có bằng chứng kiểm đủ mã tồn của cửa hàng' } : {}), fails: amount === RESPONSIBILITY_SLOT ? 0 : 1, detail: [{ period: a.month, state: st.state, review, fails: amount === RESPONSIBILITY_SLOT ? 0 : 1 }] } satisfies ResponsibilityPart;
+    return { slot: kind, amount, ...(pending ? {pending:true,reason:'Cần đối chiếu phạm vi kiểm kho của quầy; số tiền tạm tính'} : {}), ...(unverified ? { reason: 'Chưa có bằng chứng kiểm đủ mã tồn của cửa hàng' } : {}), fails: amount === RESPONSIBILITY_SLOT ? 0 : 1, detail: [{ period: a.month, state: st.state, review, fails: amount === RESPONSIBILITY_SLOT ? 0 : 1 }] } satisfies ResponsibilityPart;
   };
   const dFails = dayDetail.reduce((s, d) => s + d.fails, 0), wFails = weekDetail.reduce((s, d) => s + d.fails, 0);
   const parts: ResponsibilityPart[] = [

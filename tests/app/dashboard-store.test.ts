@@ -103,7 +103,7 @@ test('CHT report responsibility replaces the configured amount once and settled 
  const before=await board();
  await f.db.insert(storeManagers).values({registerId:'ml-register',memberId:'emp',assignedBy:'mgr',assignedAt:now});
  await f.db.insert(storeReports).values({id:'partial',registerId:'ml-register',kind:'stocktake',period:month,memberId:'emp',
-   data:JSON.stringify({facts:{scope:{stockedSkus:100,countedSkus:3,notCounted:97}}}),submittedAt:now,updatedAt:now,clientKey:'partial'});
+   data:JSON.stringify({facts:{scope:{version:2,month,registerId:'ml-register',historyVerified:true,exclusive:true,stockedSkus:100,countedSkus:3,notCounted:97}}}),submittedAt:now,updatedAt:now,clientKey:'partial'});
  const report=await f.call('/store/reports?registerId=ml-register&month='+month,f.mgr);assert.equal(report.status,200);
  const row=await board(),line=(r:any)=>r.payslip.income.find((l:any)=>l.key==='responsibility');
  assert.equal(report.data.responsibility.parts.find((p:any)=>p.slot==='stocktake').amount,0);
@@ -116,6 +116,12 @@ test('CHT report responsibility replaces the configured amount once and settled 
  const pending=await f.call('/hr/members/emp/payslips/'+month,f.mgr,'POST',{confirmationHash:own.confirmationHash});assert.equal(pending.status,409);assert.equal(pending.data.code,'STORE_MANAGER_PENDING');
  const review=(await f.call('/hr/store-manager-payroll/'+month,f.mgr)).data.rows.find((r:any)=>r.id==='emp');
  assert.equal((await f.call('/hr/store-manager-payroll/'+month,f.mgr,'PUT',{memberId:'emp',version:review.version,adjustmentReason:'Đối chiếu phân bổ kho dùng chung',assessment:{saleInAmount:0,scores:[0,0,0,0],variance:0,fraudConfirmed:false,reconciliationConfirmed:true,evidence:'Không nhận hàng / biên bản giả'}})).status,200);
+ const [record]=await f.db.select().from(storeReports).where(eq(storeReports.id,'partial'));
+ const legacy=JSON.stringify({facts:{scope:{stockedSkus:2,countedSkus:2,notCounted:0},counts:[{countedSkus:1}]}});
+ await f.db.update(storeReports).set({data:legacy}).where(eq(storeReports.id,'partial'));
+ const held=await f.call('/hr/members/emp/payslips/'+month,f.mgr,'POST',{});
+ assert.equal(held.status,409);assert.equal(held.data.code,'STOCKTAKE_COVERAGE_PENDING');
+ await f.db.update(storeReports).set({data:record!.data}).where(eq(storeReports.id,'partial'));
  const ready=(await f.call('/members/emp/overview?month='+month,f.mgr)).data.payroll;
  const confirmed=await f.call('/hr/members/emp/payslips/'+month,f.mgr,'POST',{confirmationHash:ready.confirmationHash});assert.equal(confirmed.status,201,JSON.stringify(confirmed.data));
  await f.db.delete(storeManagers).where(eq(storeManagers.memberId,'emp'));

@@ -222,6 +222,7 @@ export function registerHrRoutes(router: Router<StaffEnv>, deps: { revenueOf: Re
     const m=month(c.params.month),me=actor(c).id,body=await readJson(c.req,2000),db=c.env.db,b=await buildPayroll(db,m,deps.revenueOf,undefined,deps.crmFactsOf,true,deps.teamRevenueOf,deps.weeklyReportOf,deps.warehouseBonusOf,deps.storeManagerPayrollOf);
     const open=b.rows.filter(r=>!r.slip&&r.profile.effectiveMonth!==null);
     if(open.some(r=>r.calc.storeManagerBasis?.saleInPending))throw new AppError(409,'Còn CHT chưa duyệt căn cứ Sale-in / H_QL.','STORE_MANAGER_PENDING');
+    if(open.some(r=>r.calc.storeManagerBasis?.responsibility.parts.some(p=>p.pending)))throw new AppError(409,'Cần đối chiếu phạm vi kiểm kho của quầy trước khi chốt lương.','STOCKTAKE_COVERAGE_PENDING');
     if(open.some(r=>r.calc.storeReconciliationPending))throw new AppError(409,'Manager cần kiểm tra nhật ký gốc để xác minh quầy của lần nhập trước khi chốt.','STORE_RECONCILIATION_PENDING');
     if(open.some(r=>r.calc.teamRevenueBasis?.issues))throw new AppError(409,'Doanh số team còn đơn chưa đối chiếu hoa hồng. Kiểm tra nguồn trước khi chốt.','TEAM_REVENUE_UNVERIFIED');
     if(open.some(r=>r.calc.kpiNetBasis?.issues&&(r.calc.kpi?.policy==='appsheet'||r.calc.kpiNetBasis.rate>0)))throw new AppError(409,'Có đơn chưa đối chiếu được hoa hồng khách hàng. Kiểm tra báo giá nguồn trước khi chốt lương.','KPI_NET_UNVERIFIED');
@@ -393,6 +394,7 @@ export function registerHrRoutes(router: Router<StaffEnv>, deps: { revenueOf: Re
     await assertOpen(db, id, m);
     const board=await buildPayroll(db,m,deps.revenueOf,[id],deps.crmFactsOf,true,deps.teamRevenueOf,deps.weeklyReportOf,deps.warehouseBonusOf,deps.storeManagerPayrollOf),[row]=board.rows;
     if(row?.calc.storeManagerBasis?.saleInPending)throw new AppError(409,'Chưa duyệt căn cứ Sale-in / H_QL CHT.','STORE_MANAGER_PENDING');
+    if(row?.calc.storeManagerBasis?.responsibility.parts.some(p=>p.pending))throw new AppError(409,'Cần đối chiếu phạm vi kiểm kho của quầy trước khi chốt lương.','STOCKTAKE_COVERAGE_PENDING');
     if(row?.calc.storeReconciliationPending)throw new AppError(409,'Manager cần kiểm tra nhật ký gốc để xác minh quầy của lần nhập trước khi chốt.','STORE_RECONCILIATION_PENDING');
     if(row?.calc.teamRevenueBasis?.issues)throw new AppError(409,'Doanh số team còn đơn chưa đối chiếu hoa hồng.','TEAM_REVENUE_UNVERIFIED');
     if(row?.calc.kpiNetBasis?.issues&&(row.calc.kpi?.policy==='appsheet'||row.calc.kpiNetBasis.rate>0))throw new AppError(409,'Có đơn chưa đối chiếu được hoa hồng khách hàng. Kiểm tra báo giá nguồn trước khi chốt lương.','KPI_NET_UNVERIFIED');
