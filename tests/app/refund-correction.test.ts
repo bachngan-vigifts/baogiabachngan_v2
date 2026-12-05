@@ -1,6 +1,7 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
+import type { Sql } from 'postgres';
 import { eq } from 'drizzle-orm';
 import { setupCrmReturns } from '../helpers/crm-return-fixture.ts';
 import { createTestDb } from '../helpers/postgres.ts';
@@ -79,10 +80,20 @@ test('refund correction migration is repeatable and its read-only gate rejects m
   const migration = readFileSync(new URL('../../migrations/postgres/20261128100000_refund_corrections.sql', import.meta.url), 'utf8');
   const gate = readFileSync(new URL('../../scripts/sql/assert-refund-corrections.sql', import.meta.url), 'utf8');
   await client.exec(migration);
-  await client.exec('BEGIN READ ONLY'); await client.exec(gate); await client.exec('ROLLBACK');
-  for (const mutation of ['ALTER TABLE pos_refunds DROP COLUMN replaced_by_refund_id', 'DROP INDEX uq_refund_correction_refund', 'ALTER TABLE pos_refund_corrections DISABLE ROW LEVEL SECURITY']) {
-    await client.exec('BEGIN'); await client.exec(mutation); await client.exec('SAVEPOINT gate');
-    await assert.rejects(client.exec(gate));
-    await client.exec('ROLLBACK TO SAVEPOINT gate'); await client.exec('ROLLBACK');
-  }
+  const connection=process.env.TEST_PG_URL ? await (client as unknown as {sql:Sql}).sql.reserve() : null;
+  const exec=async (statement:string)=>{
+    if (connection) await connection.unsafe(statement).simple();
+    else await client.exec(statement);
+  };
+  try {
+    await exec('BEGIN READ ONLY');
+    try { await exec(gate); } finally { await exec('ROLLBACK'); }
+    for (const mutation of ['ALTER TABLE pos_refunds DROP COLUMN replaced_by_refund_id', 'DROP INDEX uq_refund_correction_refund', 'ALTER TABLE pos_refund_corrections DISABLE ROW LEVEL SECURITY']) {
+      await exec('BEGIN');
+      try {
+        await exec(mutation);
+        await assert.rejects(exec(gate), /Run 20261128100000_refund_corrections.sql/);
+      } finally { await exec('ROLLBACK'); }
+    }
+  } finally { connection?.release(); }
 });

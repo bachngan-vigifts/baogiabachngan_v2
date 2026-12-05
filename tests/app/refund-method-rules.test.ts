@@ -1,3 +1,4 @@
+import type { Sql } from 'postgres';
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
@@ -115,10 +116,20 @@ test('refund source migration is repeatable and its read-only gate rejects a mis
   const migration = readFileSync(new URL('../../migrations/postgres/20261128090000_refund_source_method.sql', import.meta.url), 'utf8');
   const gate = readFileSync(new URL('../../scripts/sql/assert-refund-source-method.sql', import.meta.url), 'utf8');
   await client.exec(migration);
-  await client.exec('BEGIN READ ONLY'); await client.exec(gate); await client.exec('ROLLBACK');
-  for (const mutation of ['ALTER TABLE pos_refunds DROP COLUMN override_evidence', 'ALTER TABLE pos_refunds DROP CONSTRAINT chk_pos_refund_override']) {
-    await client.exec('BEGIN'); await client.exec(mutation); await client.exec('SAVEPOINT gate');
-    await assert.rejects(client.exec(gate));
-    await client.exec('ROLLBACK TO SAVEPOINT gate'); await client.exec('ROLLBACK');
-  }
+  const connection=process.env.TEST_PG_URL ? await (client as unknown as {sql:Sql}).sql.reserve() : null;
+  const exec=async (statement:string)=>{
+    if (connection) await connection.unsafe(statement).simple();
+    else await client.exec(statement);
+  };
+  try {
+    await exec('BEGIN READ ONLY');
+    try { await exec(gate); } finally { await exec('ROLLBACK'); }
+    for (const mutation of ['ALTER TABLE pos_refunds DROP COLUMN override_evidence', 'ALTER TABLE pos_refunds DROP CONSTRAINT chk_pos_refund_override']) {
+      await exec('BEGIN');
+      try {
+        await exec(mutation);
+        await assert.rejects(exec(gate), /20261128090000_refund_source_method/);
+      } finally { await exec('ROLLBACK'); }
+    }
+  } finally { connection?.release(); }
 });

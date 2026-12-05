@@ -619,27 +619,36 @@ test('Giữ chỗ đổi hàng hết hạn được nhả; RLS/revoke bảng m�
   );
   assert.equal(tables.rows.length, 4);
   assert.ok(tables.rows.every((t) => t.relrowsecurity));
-  await f.client.exec('CREATE ROLE anon; CREATE ROLE authenticated;');
   const { readFileSync } = await import('node:fs');
-  await f.client.exec(
-    readFileSync(
-      new URL(
-        '../../migrations/postgres/20261019072202_supabase_access_pos_returns.sql',
-        import.meta.url,
-      ),
-      'utf8',
-    ),
-  );
-  for (const role of ['anon', 'authenticated']) {
-    await f.client.exec('SET ROLE ' + role);
-    try {
-      await assert.rejects(
-        f.client.query('select * from pos_returns'),
-        /permission denied/,
-      );
-    } finally {
-      await f.client.exec('RESET ROLE');
-    }
+  const revoke = readFileSync(new URL('../../migrations/postgres/20261019072202_supabase_access_pos_returns.sql', import.meta.url),'utf8');
+  for (const role of ['anon','authenticated']) {
+    // SET LOCAL and the denied query must run on the same pooled connection.
+    await f.client.exec(`BEGIN;
+      DO $$ BEGIN
+        IF NOT EXISTS (SELECT FROM pg_roles WHERE rolname='anon') THEN CREATE ROLE anon; END IF;
+        IF NOT EXISTS (SELECT FROM pg_roles WHERE rolname='authenticated') THEN CREATE ROLE authenticated; END IF;
+      END $$;
+      ${revoke}
+      SET LOCAL ROLE ${role};
+      DO $$ BEGIN
+        IF current_user <> '${role}' OR EXISTS (
+          SELECT FROM pg_roles WHERE rolname=current_user AND (rolsuper OR rolbypassrls)
+        ) OR pg_has_role(current_user,(SELECT relowner FROM pg_class WHERE oid='pos_returns'::regclass),'USAGE')
+        THEN RAISE EXCEPTION 'Expected non-owner client role'; END IF;
+        BEGIN
+          PERFORM 1 FROM pos_returns;
+          RAISE EXCEPTION 'Client could read POS returns';
+        EXCEPTION WHEN insufficient_privilege THEN NULL;
+        END;
+      END $$;
+      RESET ROLE;
+      GRANT SELECT ON pos_returns TO ${role};
+      SET LOCAL ROLE ${role};
+      DO $$ BEGIN
+        IF NOT row_security_active('pos_returns') OR EXISTS (SELECT FROM pos_returns)
+        THEN RAISE EXCEPTION 'RLS exposed a fixture return'; END IF;
+      END $$;
+      ROLLBACK`);
   }
 });
 
@@ -778,4 +787,38 @@ test('Người được chỉ định không có quyền bán vẫn duyệt qua 
     .set({ canApprove: false })
     .where(eq(employees.id, 'cashier2'));
   assert.equal((await f.call('/pos/returns', f.other)).status, 403);
+});
+
+test('POS transfer claims the selected bank debit and web cannot reuse it',async()=>{
+  const f=await setup(), shift=await f.open(), {o,lines}=await sale(f,shift);
+  await f.client.exec('UPDATE refund_evidence_rollout SET active=true WHERE version=1');
+  const {r}=await request(f,shift,o,lines);
+  ok(await f.call('/pos/returns/'+r.id+'/approve',f.mgr,'POST',{}));
+  ok(await f.call('/pos/returns/'+r.id+'/receive',f.emp,'POST',{shiftId:shift.id,confirmed:true}));
+  const at=new Date(Date.now()-60000).toISOString();
+  const {webStoreOrders}=await import('../../src/modules/sales/pos-schema.ts');
+  const {sepayTransactions}=await import('../../src/modules/integrations/schema.ts');
+  await f.db.insert(webStoreOrders).values({id:'web-pos',source:'minhlong',externalId:'wp',orderNo:o.orderNo,registerId:f.registerId,
+    status:'cancelled',total:o.total,orderedAt:at,updatedAt:at});
+  const base={amount:o.total,accountNumber:'123456',transactionAt:at,receivedAt:at,payload:'{}',content:'Hoàn khách đơn '+o.orderNo};
+  await f.db.insert(sepayTransactions).values([{...base,id:'receipt-pos',providerId:'receipt-pos',transferType:'in',status:'matched',webOrderId:'web-pos'},
+    {...base,id:'wrong-bill',providerId:'wrong-bill',transferType:'out',status:'review',content:'Hoàn khách đơn '+o.orderNo+'-1'},
+    {...base,id:'debit-pos',providerId:'debit-pos',transferType:'out',status:'review'}]);
+  const options='/pos/returns/'+r.id+'/refund-evidence?amount='+o.total+'&shiftId=';
+  assert.equal((await f.call(options+'missing',f.mgr)).status,404);
+  const result=ok(await f.call(options+shift.id,f.mgr));
+  assert.deepEqual(result.candidates.map((x:{id:string})=>x.id),['debit-pos']);
+  const {posRegisters}=await import('../../src/modules/sales/pos-schema.ts');
+  const [reg]=await f.db.select().from(posRegisters).where(eq(posRegisters.id,f.registerId));
+  await f.db.insert(posRegisters).values({...reg!,id:'fixture-other-register'});
+  assert.deepEqual(ok(await f.call(options+shift.id,f.mgr)).candidates,[]);
+  await f.db.delete(posRegisters).where(eq(posRegisters.id,'fixture-other-register'));
+  const body={key:crypto.randomUUID(),shiftId:shift.id,confirmed:true,amount:o.total,method:'transfer',reference:'Văn bản độc lập',
+    overrideReason:'Khách đã xác nhận nhận chuyển khoản',overrideEvidence:'Biên bản mẫu',evidenceKind:'sepay',sepayDebitId:'debit-pos'};
+  assert.equal((await f.call('/pos/returns/'+r.id+'/refund',f.mgr,'POST',{
+    ...body,sepayDebitId:'wrong-bill',orderNo:o.orderNo+'-1'})).status,409);
+  const posted=ok(await f.call('/pos/returns/'+r.id+'/refund',f.mgr,'POST',body),201);
+  assert.equal(posted.sepayDebitId,'debit-pos');
+  assert.equal((await f.call('/sepay/transactions/receipt-pos/web-refunds',f.mgr,'POST',{
+    linkId:crypto.randomUUID(),confirmed:true,reason:'Kiểm tra trùng chứng từ',webOrderId:'web-pos',providerId:'debit-pos',amount:o.total})).status,409);
 });

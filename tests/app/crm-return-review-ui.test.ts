@@ -1,6 +1,7 @@
 import {test} from 'node:test';
 import assert from 'node:assert/strict';
-import {readFileSync} from 'node:fs';
+import {buildSync} from 'esbuild';
+import {fileURLToPath} from 'node:url';
 import {runInNewContext} from 'node:vm';
 
 class Element {
@@ -12,7 +13,9 @@ class Element {
 }
 function load(file:string){
  const body=new Element(),ctx:any={document:{body,createElement:()=>new Element()},crypto,console};
- runInNewContext(readFileSync(new URL('../../trial-ui/'+file,import.meta.url),'utf8').replace(/export (async )?function /g,'$1function ')+'\nglobalThis.render=typeof renderOrderReturns==="function"?renderOrderReturns:openCrmReturns;',ctx);
+ const source=buildSync({entryPoints:[fileURLToPath(new URL('../../trial-ui/'+file,import.meta.url))],bundle:true,write:false,format:'iife',globalName:'ui'}).outputFiles[0]!.text;
+ runInNewContext(source,ctx);
+ ctx.render=ctx.ui.renderOrderReturns??ctx.ui.openCrmReturns;
  return {body,render:ctx.render};
 }
 test('review 1 UI: tóm tắt ghi đúng 2 hàng hỏng của dòng restock một phần',()=>{

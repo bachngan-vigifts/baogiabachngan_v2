@@ -1,3 +1,4 @@
+import { refundDebitEvidence, refundEvidenceOptions } from './refund-debit-evidence.ts';
 import type { RefundMethod } from '../domain/pos-return-money.ts';
 import { flowIssued } from './pos-order-flow-guards.ts';
 import {assertPromotionReturn} from './pos-promotions.ts';
@@ -182,6 +183,25 @@ function issuedLineQuantity(line:{sku:string;qty:number;lineNo:number},lines:{sk
  return Math.max(0,Math.min(line.qty,total-earlier));
 }
 export function registerPosReturnRoutes(router: Router<StaffEnv>) {
+  router.get('/pos/orders/:id/quick-cancel/refund-evidence',async c=>{
+    const {o,s,snap}=await quickCancelData(c,c.env.db,c.params.id!);
+    if (snap.method!=='transfer') throw new AppError(409,'Bill không hoàn qua ngân hàng.');
+    const shift=await current(c,c.env.db,c.url.searchParams.get('shiftId'),s.registerId);
+    if (shift.cashDrawerId!==s.cashDrawerId) throw new AppError(403,'Sai két gốc.');
+    return json(await refundEvidenceOptions(c.env.db,who(c),shift.cashDrawerId,s.registerId,o.total,o.total,o.id,c.env.nowSec));
+  },'business');
+  router.get('/pos/returns/:id/refund-evidence',async c=>{
+    access(c);
+    const db=c.env.db,r=await getReturn(c,db,c.params.id!);
+    const shift=await current(c,db,c.url.searchParams.get('shiftId'),r.registerId);
+    if (!r.creditEffectiveAt || !r.approvedBy) throw new AppError(409,'Phiếu chưa đủ điều kiện hoàn.');
+    const account=await returnAccount(db,r.orderId),reserved=await activeReservations(db,account.allocations);
+    const used=account.refunds.filter(x=>x.returnId===r.id).reduce((n,x)=>n+x.amount,0)
+      +account.allocations.filter(x=>x.returnId===r.id && x.status==='applied').reduce((n,x)=>n+x.amount,0);
+    const channel=who(c).role==='manager'?Infinity:(await refundMethodInfo(db,account)).remaining.transfer;
+    return json(await refundEvidenceOptions(db,who(c),shift.cashDrawerId,r.registerId,Number(c.url.searchParams.get('amount')),
+      Math.min(channel,r.total-used,account.available-reserved),r.orderId,c.env.nowSec));
+  },'business');
   router.get('/pos/orders/:id/quick-cancel',async c=>{
     const {o,s,snap,lines}=await quickCancelData(c,c.env.db,c.params.id!);
     const shifts=await c.env.db.select({id:posShifts.id,openedAt:posShifts.openedAt,memberName:employees.name})
@@ -200,7 +220,7 @@ export function registerPosReturnRoutes(router: Router<StaffEnv>) {
       const [locked]=await tx.select().from(salesOrders).where(eq(salesOrders.id,c.params.id!)).for('update');
       if(!locked)throw new AppError(404,'Không tìm thấy bill POS.');
       const prior=JSON.parse(locked.posSnapshot||'{}').quickCancellation;
-      if(prior){if(prior.key!==key||prior.by!==who(c).id||prior.reason!==reason||prior.reference!==reference||prior.shiftId!==shiftId||prior.revision!==b.revision)
+      if(prior){if(prior.key!==key||prior.by!==who(c).id||prior.reason!==reason||prior.reference!==reference||prior.evidenceKind!==b.evidenceKind||prior.sepayDebitId!==b.sepayDebitId||prior.shiftId!==shiftId||prior.revision!==b.revision)
         throw new AppError(409,'Bill đã được huỷ; không hoàn tiền hoặc nhập kho thêm lần nữa.');
         return {orderId:locked.id,returnId:prior.returnId,refundId:prior.refundId,replayed:true};}
       const {o,s,snap,lines,fees}=await quickCancelData(c,tx,c.params.id!);
@@ -225,8 +245,8 @@ export function registerPosReturnRoutes(router: Router<StaffEnv>) {
           await tx.insert(cashEntries).values({id:cashEntryId,entryNo:refundNo,drawerId:shift.cashDrawerId,shiftId:shift.id,kind:'customer_refund',direction:'out',amount:o.total,
             reason:`Huỷ nhanh ${o.orderNo}: ${reason}`,status:'posted',approvalThresholdSnapshot:drawer!.approvalThreshold,createdBy:who(c).id,createdAt:at,approvedBy:who(c).id,approvedAt:at,requestKey:key,updatedAt:at});}
         await tx.insert(posRefunds).values({id:refundId,refundNo,returnId,shiftId:shift.id,drawerId:shift.cashDrawerId,method:snap.method,amount:o.total,cashEntryId,
-          reference,confirmationNote:reason,confirmedBy:who(c).id,confirmedAt:at,requestKey:key,createdAt:at});}
-      const quickCancellation={key,by:who(c).id,at,returnId,refundId,reason,reference,shiftId,revision:o.revision,externalSync:'manual'};
+          ...await refundDebitEvidence(tx,who(c),snap.method,o.total,shift.cashDrawerId,b,o.id,c.env.nowSec,shift.registerId),reference,confirmationNote:reason,confirmedBy:who(c).id,confirmedAt:at,requestKey:key,createdAt:at});}
+      const quickCancellation={key,by:who(c).id,at,returnId,refundId,reason,reference,evidenceKind:b.evidenceKind,sepayDebitId:b.sepayDebitId,shiftId,revision:o.revision,externalSync:'manual'};
       await tx.update(salesOrders).set({status:'cancelled',holdsStock:false,revision:sql`${salesOrders.revision}+1`,updatedAt:at,posSnapshot:JSON.stringify({...snap,quickCancellation})}).where(eq(salesOrders.id,o.id));
       await cashAudit(tx,who(c).id,'quick-cancel-pos','sales-orders',o.id,{...quickCancellation,amount:o.total,warehouseId:snap.register.warehouseId,lines,method:snap.method,sapoOrderId:o.sapoOrderId});
       return {orderId:o.id,returnId,refundId,replayed:false};
@@ -843,7 +863,7 @@ export function registerPosReturnRoutes(router: Router<StaffEnv>) {
               prior.amount !== amount ||
               prior.method !== method ||
               prior.confirmedBy !== who(c).id ||
-              prior.reference !== reference ||
+              prior.reference !== reference || prior.evidenceKind !== (b.evidenceKind ?? null) || prior.sepayDebitId !== (b.sepayDebitId ?? null) ||
               prior.shiftId !== b.shiftId
             )
               throw new AppError(409, 'Mã hoàn tiền đã dùng.');
@@ -916,7 +936,7 @@ export function registerPosReturnRoutes(router: Router<StaffEnv>) {
               confirmedAt: at,
               requestKey: key,
               createdAt: at,
-              ...source,
+              ...source, ...await refundDebitEvidence(tx,who(c),method,amount,s.cashDrawerId,b,r.orderId,c.env.nowSec,s.registerId),
             })
             .returning();
           await cashAudit(tx, who(c).id, 'refund', 'pos-returns', r.id, {
