@@ -2,11 +2,12 @@ import {test} from 'node:test';
 import assert from 'node:assert/strict';
 import {eq} from 'drizzle-orm';
 import {setup} from '../helpers/pos-fixture.ts';
-import {storeManagerStocktake} from '../../src/app/store-manager-stocktake.ts';
+import {storeManagerStocktake,isStocktakeExempt} from '../../src/app/store-manager-stocktake.ts';
 import {stockMoves,inventoryAdjustments} from '../../src/modules/inventory/schema.ts';
 import {stocktakeStates} from '../../src/modules/inventory/stocktake-schema.ts';
 import {storeManagers} from '../../src/modules/store/schema.ts';
 import {hrSalaryProfiles} from '../../src/modules/hr/schema.ts';
+import {products} from '../../src/modules/catalog/schema.ts';
 const month='2026-11';
 async function seed(){
  const f=await setup();let n=0;
@@ -62,4 +63,14 @@ test('from 12/2026 CHT approval uses the automatic stocktake score; earlier mont
  row=await read(dec);assert.equal(row.auto.stocktake.score,.25);
  assert.equal((await put(dec,row,0)).status,400,'stale manual zero is rejected once the stocktake passes');
  assert.equal((await put(dec,row,.25)).status,200);row=await read(dec);assert.equal(row.bonus.factor,1);
+});
+
+test('packaging, paper bags and print fees are never required for the stocktake',async()=>{
+ for(const p of [{name:'Túi giấy đỏ - nhỏ (TGDON)'},{name:'TÚI GIẤY BHXH'},{name:'Phí in logo dĩa (ILGD)'},{name:'PHÍ IN LOGO (ILG)'},{name:'IN TÚI GIẤY (INTUI)'},{name:'In Thiệp (ML- TCM)'},{name:'Hộp giấy Carton - Trắng',brand:'Bao bì'}])assert.equal(isStocktakeExempt(p),true,p.name);
+ for(const p of [{name:'Bộ trà 0.8 L - Camellia',brand:'MINH LONG'},{name:'Hộp cơm Lock',brand:'Lock'},{name:'Bình in hoa văn'}])assert.equal(isStocktakeExempt(p),false,p.name);
+ const f=await seed();
+ await f.db.insert(products).values([{sku:'TG1',name:'Túi giấy Kraft nâu',brand:'',unit:'cái',updatedAt:'2026-10-01T00:00:00Z'},{sku:'ILG1',name:'Phí in logo lên chén',brand:'',unit:'lần',updatedAt:'2026-10-01T00:00:00Z'}]);
+ await f.db.insert(stockMoves).values([{id:'tg',sku:'TG1',warehouseId:'pos-wh',qty:40,kind:'opening',refType:'opening',refId:'o-tg',createdBy:'mgr',createdAt:'2026-10-01T00:00:00Z'},{id:'il',sku:'ILG1',warehouseId:'pos-wh',qty:3,kind:'receipt',refType:'supplier_receipt',refId:'r-il',createdBy:'mgr',createdAt:'2026-11-03T00:00:00Z'}]);
+ await f.sheet('s',['A','C','E'],'approved','2026-11-20T03:00:00Z');
+ const r=await storeManagerStocktake(f.db,month,'pos-wh');assert.equal(r.passed,true);assert.equal(r.exemptCount,2);assert.equal(r.required,3);
 });
