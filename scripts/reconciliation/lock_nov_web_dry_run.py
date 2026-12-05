@@ -72,7 +72,7 @@ def report(folder):
         src=source[key,entry['ma_ghn']]
         original=lines[entry['ma_sapo']]
         goods=[l for l in original if sku(l[9])]
-        net=sum(Decimal(str(l[17])) for l in goods)
+        net=sum(Decimal(str(l[17])) for l in goods if l[17] is not None and l[17]!='')
         tax=sum(Decimal(str(l[18] or 0))*Decimal(str(l[12])) for l in goods)
         diff=Decimal(entry['tien_hang_web_tham_chieu'])-net
         if abs(diff)<=1:
