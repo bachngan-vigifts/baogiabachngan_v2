@@ -136,6 +136,11 @@ async function names(db: AnyDb, orders: readonly OrderProfit[]) {
 
 /** Chức vụ được tính "chi phí bán hàng" (lương + thưởng Sale) vào đơn mình phụ trách. */
 const SELLING_POSITIONS = ['sale', 'sale-admin'];
+/**
+ * Chức vụ văn phòng / quản lý: lương luôn là chi phí chung, KHÔNG chia vào quầy dù có mở ca
+ * (Manager mở thử 1 ca ở quầy không được kéo cả tháng lương vào quầy đó).
+ */
+const OFFICE_POSITIONS = ['manager', 'accounting', 'it', 'warehouse', 'thiet-ke'];
 type StaffUnallocated = { month: string; memberId: string; name: string; salary: number; bonus: number; status: string; reason: string };
 /**
  * Chi phí nhân sự bán hàng (PR-C): mỗi tháng TRỌN trong kỳ lọc, lương + phụ cấp và thưởng của Sale / Sale Admin (bảng lương)
@@ -164,7 +169,7 @@ async function applyStaffCosts(db: AnyDb, orders: OrderProfit[], from: string, t
  * Chi phí chi nhánh (PR-D) – tính cho chi nhánh, KHÔNG chia xuống đơn:
  *  - Chi vặt két (phiếu đã ghi sổ, chưa huỷ, theo ngày VN trong kỳ) phân loại bằng `classifyCashEntry`; chỉ loại "chi phí hoạt động" được trừ.
  *  - Lương NVBH / CHT (người không thuộc Sale / Sale Admin) của tháng TRỌN: chia cho quầy theo số ca đã mở trong tháng (giữ nguyên tổng).
- *  - Người không có ca và không phải Sale (văn phòng, kho, quản lý…) → "chi phí chung chưa phân bổ" (chỉ hiện khi không lọc).
+ *  - Văn phòng / kho / quản lý (OFFICE_POSITIONS, kể cả khi có mở ca) và người không có ca → "chi phí chung chưa phân bổ" (chỉ hiện khi không lọc).
  * Đối soát: Σ LN sau chi phí chi nhánh − lương Sale chưa phân bổ − chi phí chung = LN công ty; bảng lương = Sale (phân bổ + chưa) + quầy + chung.
  */
 async function branchCosts(db: AnyDb, orders: OrderProfit[], from: string, to: string, getCosts: ((m: string) => Promise<StaffCost[]>) | null, branchName: (id: string) => string) {
@@ -196,7 +201,7 @@ async function branchCosts(db: AnyDb, orders: OrderProfit[], from: string, to: s
     for (const c of costs) {
       payrollTotal += c.gross;
       if (SELLING_POSITIONS.includes(c.positionId ?? '')) continue;
-      const mine = shifts.filter(x => x.memberId === c.memberId), regs = [...new Set(mine.map(x => x.registerId))];
+      const mine = OFFICE_POSITIONS.includes(c.positionId ?? '') ? [] : shifts.filter(x => x.memberId === c.memberId), regs = [...new Set(mine.map(x => x.registerId))];
       const parts = allocate(c.gross, regs.map(r => mine.filter(x => x.registerId === r).length));
       if (!parts) { overhead.push({ month, name: c.name, amount: c.gross, status: c.status }); continue; }
       regs.forEach((r, i) => { get(r).staff += parts[i]!; storeStaff += parts[i]!; });
@@ -224,7 +229,7 @@ export function registerProfitRoutes(router: Router<StaffEnv>, deps: { staffCost
     const requestedProductsOffset = groupOffset('productsOffset'), requestedCustomersOffset = groupOffset('customersOffset'), groupLimit = 300;
     const costs = q.get('costs') === 'confirmed' ? 'confirmed' : 'all';
     // Tính một lần cho mọi Manager (số liệu không phụ thuộc người xem), giữ 30 phút; "Cập nhật" (refresh=1) tính lại ngay.
-    const cacheParams = new URLSearchParams(q); cacheParams.delete('view'); cacheParams.delete('productsOffset'); cacheParams.delete('customersOffset'); cacheParams.set('_profitVersion', '3');
+    const cacheParams = new URLSearchParams(q); cacheParams.delete('view'); cacheParams.delete('productsOffset'); cacheParams.delete('customersOffset'); cacheParams.set('_profitVersion', '4');
     const report = await cachedReport(c.env.db, { scope: PROFIT_CACHE, viewer: 'manager', params: cacheParams, refresh: q.get('refresh') === '1' }, async () => {
     const all = await profitOrders(c.env.db, from, to, undefined, costs === 'confirmed', deps.lineCostFallbackOf), n = await names(c.env.db, all);
     const branch = q.get('branch') || '', owner = q.get('owner') || '', customer = q.get('customer') || '';
