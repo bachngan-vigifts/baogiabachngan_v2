@@ -1,6 +1,6 @@
 import { and, gte, inArray, lte } from 'drizzle-orm';
 import type { StoreAttendanceOf, StoreTargetOf } from '../core/contracts/store-report.ts';
-import { teamPayrollRevenues } from './team-payroll-revenues.ts';
+import { teamPayrollBreakdown } from './team-payroll-revenues.ts';
 import { paramsFor } from '../modules/hr/api/payroll-data.ts';
 import { monthRange, storeBonusRate, storeBonusTiers, summarizeAttendance } from '../modules/hr/domain/payroll.ts';
 import { hrAttendance } from '../modules/hr/schema.ts';
@@ -10,7 +10,7 @@ import { hrAttendance } from '../modules/hr/schema.ts';
  * cửa hàng và tham số lương của tháng; công chấm HR để đối chiếu ngày công. Cửa hàng chưa nằm trong cấu hình → configured=false.
  */
 export const storeTargetOf: StoreTargetOf = async (db, registerId, month) => {
-  const facts = await teamPayrollRevenues(db, month);
+  const facts = (await teamPayrollBreakdown(db, month))?.facts;
   if (!facts) return { configured: false, reason: 'Chưa cấu hình nguồn doanh số cửa hàng cho tháng này.' };
   const group = facts.bn.registerId === registerId ? 'bn' : facts.lock.registerId === registerId ? 'lock' : null;
   if (!group) return { configured: false, reason: 'Cửa hàng này chưa được gán chỉ tiêu trong cấu hình nguồn doanh số cửa hàng.' };
