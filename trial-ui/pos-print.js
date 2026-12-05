@@ -78,11 +78,17 @@ export function buildPosPrint(doc, data, kind = 'bill') {
   } else {
     const temporary = data.temporary === true,
       cod = data.method === 'cod',flow=data.saleFlow;
+    const balance=data.currentSettlement?.balance;
+    let settlementTitle='ĐƠN BÁN HÀNG - CHƯA XÁC MINH SỐ DƯ';
+    if(Number.isSafeInteger(balance)){
+      if(balance<0)settlementTitle='ĐƠN BÁN HÀNG - CÒN PHẢI HOÀN';
+      else settlementTitle=balance>0?'ĐƠN BÁN HÀNG - CÒN PHẢI THU':'ĐƠN BÁN HÀNG - ĐÃ THU ĐỦ';
+    }
     sheet.append(
       node(
         doc,
         'h3',
-        temporary ? 'BILL TẠM TÍNH - CHƯA THANH TOÁN' : data.currentSettlement ? (data.currentSettlement.balance>0?'ĐƠN BÁN HÀNG - CÒN PHẢI THU':'ĐƠN BÁN HÀNG - ĐÃ THU ĐỦ') : flow==='deposit'?'PHIẾU ĐẶT CỌC - NHẬN HÀNG SAU':flow==='prepaid'?'ĐƠN SHIP TRẢ TRƯỚC 100%': cod ? (data.depositAmount ? (data.codAmount === 0 ? 'ĐƠN GIAO HÀNG - ĐÃ THU ĐỦ' : 'ĐƠN SHIP COD - ĐÃ THU MỘT PHẦN') : 'ĐƠN SHIP COD - CHƯA THU') : 'HÓA ĐƠN BÁN HÀNG',
+        temporary ? 'BILL TẠM TÍNH - CHƯA THANH TOÁN' : data.currentSettlement ? settlementTitle : flow==='deposit'?'PHIẾU ĐẶT CỌC - NHẬN HÀNG SAU':flow==='prepaid'?'ĐƠN SHIP TRẢ TRƯỚC 100%': cod ? (data.depositAmount ? (data.codAmount === 0 ? 'ĐƠN GIAO HÀNG - ĐÃ THU ĐỦ' : 'ĐƠN SHIP COD - ĐÃ THU MỘT PHẦN') : 'ĐƠN SHIP COD - CHƯA THU') : 'HÓA ĐƠN BÁN HÀNG',
       ),
     );
     // Mẫu gọn kiểu siêu thị: mỗi dòng hàng 2 dòng in (mã · tên / giá × SL, giảm, thành tiền).
@@ -135,7 +141,7 @@ export function buildPosPrint(doc, data, kind = 'bill') {
     if(data.exchangeCredit){line('Thanh toán bằng tiền đổi hàng',money(data.exchangeCredit));line('Khách trả thêm',money(data.payable));}
     if (data.note) sheet.append(node(doc, 'p', 'Ghi chú: ' + data.note, 'order-note'));
     const qr = billQr(data);
-    if (qr && (temporary || (!flow && !cod && data.paid === false))) {
+    if (qr && (temporary || (!flow && !cod && data.paid === false && (!data.currentSettlement || balance===qr.amount)))) {
       // Chỉ in QR khi CHƯA thu tiền; nội dung CK = số đơn giữ chỗ để SePay tự khớp.
       const box = node(doc, 'div', null, 'qr-pay'), img = node(doc, 'img');
       img.src = qr.url; img.alt = 'VietQR thanh toán'; img.width = 96; img.height = 96;
@@ -146,7 +152,11 @@ export function buildPosPrint(doc, data, kind = 'bill') {
       box.append(bank);sheet.append(box);
     }
     if (temporary) sheet.append(node(doc, 'p', 'Chưa ghi thu, chưa trừ kho. Không phải hóa đơn VAT.', 'center'));
-    else if(data.currentSettlement){line('Đã thực nhận',money(data.currentSettlement.paid));line('Còn phải thu',money(data.currentSettlement.balance),true);}
+    else if(data.currentSettlement){
+      line('Đã thực nhận',money(data.currentSettlement.paid));
+      if(Number.isSafeInteger(balance))line(balance<0?'Còn phải hoàn':'Còn phải thu',money(Math.abs(balance)),true);
+      else line('Số dư','Chưa xác minh',true);
+    }
     else if(flow){
       line('Đã thực nhận',money(data.receivedAmount));line('Chuyển khoản đang chờ',money(data.pendingAmount??(data.pendingTransfer?data.initialAmount:0)));line('Còn phải thu',money(data.remaining??(data.total-(data.receivedAmount||0))),true);
       if(data.holdUntil&&!data.holdUntil.startsWith('9999'))line('Giữ hàng đến',new Date(data.holdUntil).toLocaleString('vi-VN',{timeZone:'Asia/Ho_Chi_Minh'}));
