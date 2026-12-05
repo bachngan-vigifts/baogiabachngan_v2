@@ -82,3 +82,16 @@ test('Manager sửa loại phiếu két: thắng phân loại tự động, đ�
   assert.equal(petty(ok(await f.call(q, f.mgr))), 100, 'bỏ → quay về tự phân loại');
 });
 
+
+test('lương Manager / văn phòng luôn là chi phí chung, kể cả khi người đó mở thử một ca ở quầy', async () => {
+  const f = await setup();
+  await f.open(f.mgr);
+  const today = new Date(Date.now() + 7 * 3600_000).toISOString().slice(0, 10), month = today.slice(0, 7);
+  const [y, m] = month.split('-').map(Number) as [number, number], last = new Date(Date.UTC(y, m, 0)).toISOString().slice(0, 10);
+  ok(await f.call('/hr/members/mgr/salary', f.mgr, 'PUT', { effectiveMonth: month, payrollGroup: 'lock', baseSalary: 9_000_000 }));
+  ok(await f.call(`/hr/members/mgr/inputs/${month}`, f.mgr, 'PUT', { workDays: 26 }));
+  const bc = ok(await f.call(`/profit?from=${month}-01&to=${last}`, f.mgr)).branchCosts;
+  assert.equal(bc.rows.find((r: any) => r.id === f.registerId)?.staff ?? 0, 0, 'không kéo lương Manager vào quầy');
+  assert.ok(bc.company.overheadItems.some((x: any) => x.amount > 0), 'lương Manager nằm ở chi phí chung');
+  assert.equal(bc.company.reconcile.payrollOk, true);
+});
