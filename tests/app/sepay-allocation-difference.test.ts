@@ -51,3 +51,32 @@ for(const delta of [-200,200])test('website debt and credit retain actual bank a
  const r=await f.call(path,f.mgr,'POST',{clientKey:crypto.randomUUID(),expectedRevision:0,lines:[{targetId:'web:'+id,amount:100000+delta,expectedAmount:100000,differenceConfirmed:true,paymentReviewed:true}]});assert.equal(r.status,200,JSON.stringify(r.data));
  const d=(await f.call('/orders/web:'+id,f.mgr)).data.document;assert.equal(d.paid,100000+delta);assert.equal(d.receivable.balance,-delta);assert.equal(d.overpaid,Math.max(0,delta));assert.equal(d.outstanding,Math.max(0,-delta));assert.equal((await f.db.select().from(customerPayments)).length,0);
 });
+
+test('một giao dịch giữ đúng số dư theo mã đơn khi hai chênh lệch bù nhau', async () => {
+  const f = await setupSepay();
+  const short = await f.order('THIEU_1');
+  const over = await f.order('DU_1');
+  const bank = await f.incoming('PHAN_BO_HAI_DON', 200000);
+  const path = `/sepay/transactions/${bank.id}/allocations`;
+  const response = await f.call(path, f.mgr, 'POST', {
+    clientKey: crypto.randomUUID(),
+    expectedRevision: 0,
+    lines: [
+      { targetId: short.id, amount: 99999, expectedAmount: 100000, differenceConfirmed: true },
+      { targetId: over.id, amount: 100001, expectedAmount: 100000, differenceConfirmed: true },
+    ],
+  });
+  assert.equal(response.status, 200, JSON.stringify(response.data));
+  assert.equal(response.data.allocated, 200000);
+  assert.equal(response.data.remaining, 0);
+
+  const balances = await netReceivables(f.db, [short.id, over.id], '2026-11-08');
+  assert.equal(balances.get(short.id)?.balance, 1, short.orderNo);
+  assert.equal(balances.get(over.id)?.balance, -1, over.orderNo);
+  const detail = await f.call(path, f.mgr);
+  assert.equal(detail.status, 200);
+  assert.deepEqual(
+    Object.fromEntries(detail.data.allocations.map((row: {orderId: string; amount: number}) => [row.orderId, row.amount])),
+    { [short.id]: 99999, [over.id]: 100001 },
+  );
+});
