@@ -4,7 +4,8 @@ import {purchaseScope} from '../modules/suppliers/api/purchase-store.ts';
 import {qrPhoneSeller} from '../modules/sales/domain/pos-qr-display.ts';
 import {posPaymentRequests} from '../modules/sales/pos-schema.ts';
 import {chatMembers,chatMessages} from '../modules/chat/schema.ts';
-import {canViewSepayDebits} from '../modules/sales/domain/sepay-page.ts';
+import {sepayTransactions} from '../modules/integrations/schema.ts';
+import {canViewSepayDebits, canViewPayrollTransfers, isPayrollTransfer} from '../modules/sales/domain/sepay-page.ts';
 import {warehouseWorkParts} from '../modules/warehouse-workspace/schema.ts';
 import { and, eq, inArray, isNull, or } from 'drizzle-orm';
 import type { StaffEnv } from '../modules/staff/api/auth-routes.ts';
@@ -209,6 +210,24 @@ export async function createNotificationScope(db: StaffEnv['db']) {
   }
   return {
     people,
+    async visibleSaved(notes: readonly NotificationRef[], memberId: string) {
+      const member = byId.get(memberId);
+      const transactionIds = notes.map(note => note.eventType === 'sepay_bank_movement'
+        && typeof note.data?.transactionId === 'string' && !note.data.transactionId.includes('\0')
+        ? note.data.transactionId : null);
+      const ids = [...new Set(transactionIds.filter((id): id is string => !!id))];
+      const canReadOrdinary = !!member && canViewSepayDebits(member);
+      const canReadPayroll = !!member && canViewPayrollTransfers(member);
+      const rows = ids.length && canReadOrdinary && !canReadPayroll
+        ? await db.select({ id: sepayTransactions.id, direction: sepayTransactions.transferType, content: sepayTransactions.content })
+          .from(sepayTransactions).where(inArray(sepayTransactions.id, ids))
+        : [];
+      const ordinary = new Set(rows.filter(row => row.direction === 'in'
+        || row.direction === 'out' && !isPayrollTransfer(row.content)).map(row => row.id));
+      // Unlinked legacy bank previews have unknown sensitivity; only managers may read them.
+      return notes.map((note, i) => note.eventType !== 'sepay_bank_movement'
+        || canReadOrdinary && (canReadPayroll || ordinary.has(transactionIds[i] ?? '')));
+    },
     async project(n:NotificationRef,memberId:string){
       const m=byId.get(memberId);if(!m||purchaseReadLevel(m)!=='none')return;
       const ref=refOf(n);let purchase=ref?.kind==='purchases';
