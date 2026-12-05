@@ -17,6 +17,8 @@
  * Chỉ CHT của cửa hàng (và người duyệt) xem / nộp báo cáo của cửa hàng đó – kiểm tra ở máy chủ.
  */
 import { and, asc, desc, eq, gte, inArray, isNull, lt, lte, ne, or, sql } from 'drizzle-orm';
+import { payrollLock } from '../../../core/db/payroll-lock.ts';
+import { auditLogs } from '../../../core/db/schema.ts';
 import { AppError } from '../../../core/errors.ts';
 import { json, readJson, type Router } from '../../../core/http/router.ts';
 import type { AnyDb } from '../../../core/db/client.ts';
@@ -30,7 +32,7 @@ import { posExchangeAllocations, posRefunds, posReturns } from '../../sales/retu
 import { inventoryAdjustments, stockBalances, stockTransferLines, stockTransfers } from '../../inventory/schema.ts';
 import { posReturnLines } from '../../sales/return-schema.ts';
 import { reservedBySku } from '../../sales/api/pos-store.ts';
-import type { StoreAttendanceOf, StoreTargetOf } from '../../../core/contracts/store-report.ts';
+import type { HasClosedPayslip, StoreAttendanceOf, StoreTargetOf } from '../../../core/contracts/store-report.ts';
 import { productMovements, products } from '../../catalog/schema.ts';
 import { readyFiles, registerStoreFileRoutes } from './file-routes.ts';
 import { storeRestockRules } from '../schema.ts';
@@ -46,6 +48,12 @@ type Ctx = Parameters<Parameters<Router<StaffEnv>['get']>[1]>[0];
 type Member = SessionState['member'];
 const me = (c: Ctx) => (c.state.session as SessionState).member;
 const reviews = (m: Member) => can(m as never, 'store.review');
+function stocktakeReviewFields(note: string) {
+  const separator = '\nChứng từ: ';
+  const offset = note.lastIndexOf(separator);
+  return offset < 0 ? { reviewReason: note, reviewEvidence: '' }
+    : { reviewReason: note.slice(0, offset), reviewEvidence: note.slice(offset + separator.length) };
+}
 const nowIso = () => new Date().toISOString();
 const text = (v: unknown, max: number = STORE_LIMITS.text) => String(v ?? '').replace(/\r\n/g, '\n').trim().slice(0, max);
 const money = (v: unknown, label: string) => {
@@ -360,14 +368,14 @@ const SOURCES: Record<StoreReportKind, string[]> = {
 };
 const provisionalOf = (kind: StoreReportKind, facts: any) => kind === 'daily' && Number(facts?.openShifts || 0) > 0;
 
-export function registerStoreRoutes(router: Router<StaffEnv>, deps: Deps = {}) {
+export function registerStoreRoutes(router: Router<StaffEnv>, deps: Deps & { hasClosedPayslip: HasClosedPayslip }) {
   registerStoreFileRoutes(router, { storeFor, myStore });
   router.get('/store/status', async c => {
     const m = me(c), db = c.env.db, mine = await myStore(db, m.id), canReview = reviews(m);
     const stores = canReview ? await db.select({ registerId: posRegisters.id, name: posRegisters.name, active: posRegisters.active, memberId: storeManagers.memberId, memberName: employees.name })
       .from(posRegisters).leftJoin(storeManagers, eq(storeManagers.registerId, posRegisters.id)).leftJoin(employees, eq(employees.id, storeManagers.memberId)).orderBy(asc(posRegisters.name)) : [];
     const pending = canReview ? Number((await db.select({ n: sql<number>`count(*)` }).from(storeReports).where(eq(storeReports.review, 'pending')))[0]?.n ?? 0) : 0;
-    return json({ mine: mine ? { registerId: mine.registerId, name: mine.name } : null, canReview, canAssign: m.role === 'manager', stores, pending,
+    return json({ mine: mine ? { registerId: mine.registerId, name: mine.name } : null, canReview, stocktakeReviewFields: true, canAssign: m.role === 'manager', stores, pending,
       labels: { kinds: STORE_REPORT_LABEL, reviews: STORE_REVIEW_LABEL }, reviewFor: REVIEW_FOR });
   }, 'business');
 
@@ -420,7 +428,7 @@ export function registerStoreRoutes(router: Router<StaffEnv>, deps: Deps = {}) {
       blockers: [...(!started ? ['Kỳ báo cáo chưa bắt đầu.'] : []), ...(started && !official ? [`Kỳ chưa kết thúc – chỉ lưu nháp; nộp chính thức từ ${new Date(periodEndsAt(kind, period)).toLocaleString('vi-VN', { timeZone: 'Asia/Ho_Chi_Minh', hour: '2-digit', minute: '2-digit', day: '2-digit', month: '2-digit' })}.`] : []),
         ...(locked ? ['Báo cáo đã được duyệt – không sửa được. Dùng "Giải trình" nếu cần.'] : [])],
       draft: draft ? { inputs: draftInputs, updatedAt: draft.updatedAt } : null, versions,
-      report: existing ? { ...existing, data: reportData ? { ...reportData, facts: redactCosts(kind, reportData.facts, me(c).role === 'manager') } : null, state: slotState(kind, period, existing.submittedAt, now) } : null });
+      report: existing ? { ...existing, ...(existing.review === 'stocktake_incomplete' ? stocktakeReviewFields(existing.reviewNote) : {}), data: reportData ? { ...reportData, facts: redactCosts(kind, reportData.facts, me(c).role === 'manager') } : null, state: slotState(kind, period, existing.submittedAt, now) } : null });
   }, 'business');
 
   /** Lưu nháp: chỉ CHT của cửa hàng, kỳ đã bắt đầu, báo cáo chưa duyệt. Không tính là đã nộp. */
@@ -538,14 +546,39 @@ export function registerStoreRoutes(router: Router<StaffEnv>, deps: Deps = {}) {
   router.post('/store/reports/:id/review', async c => {
     const m = me(c); if (!reviews(m)) throw new AppError(403, 'Bạn chưa được cấp quyền duyệt báo cáo Cửa hàng trưởng.');
     const b = await readJson(c.req, 4_000), db = c.env.db;
-    const [r] = await db.select({ id: storeReports.id, kind: storeReports.kind }).from(storeReports).where(eq(storeReports.id, c.params.id!)).limit(1);
-    if (!r) throw new AppError(404, 'Không tìm thấy báo cáo.');
-    const review = b.review as StoreReviewStatus;
-    if (!REVIEW_FOR[r.kind].includes(review)) throw new AppError(400, 'Kết quả duyệt không hợp lệ với loại báo cáo này.');
-    const note = text(b.note, 1000);
-    if (review !== 'ok' && note.length < 3) throw new AppError(400, 'Nhập lý do (bắt buộc khi không đạt hoặc miễn).');
-    await db.update(storeReports).set({ review, reviewNote: note, reviewedBy: m.id, reviewedAt: nowIso() }).where(eq(storeReports.id, r.id));
-    return json({ ok: true });
+    return db.transaction(async tx => {
+      await payrollLock(tx as unknown as AnyDb);
+      const [r] = await tx.select().from(storeReports).where(eq(storeReports.id, c.params.id!)).for('update');
+      if (!r) throw new AppError(404, 'Không tìm thấy báo cáo.');
+      const review = b.review as StoreReviewStatus;
+      if (!REVIEW_FOR[r.kind].includes(review)) throw new AppError(400, 'Kết quả duyệt không hợp lệ với loại báo cáo này.');
+      const note = text(b.note, 1000);
+      if (review !== 'ok' && note.length < 3) throw new AppError(400, 'Nhập lý do (bắt buộc khi không đạt hoặc miễn).');
+      const now = nowIso();
+      let reviewNote = note;
+      if (review === 'stocktake_incomplete' || r.review === 'stocktake_incomplete') {
+        if (m.role !== 'manager') throw new AppError(403, 'Chỉ Manager được duyệt việc kiểm thiếu mã.');
+        if (r.period < '2026-11' || r.review === 'excused') throw new AppError(409, 'Kỳ hoặc trạng thái miễn không cho phép thao tác này.');
+        const evidence = text(b.evidence, 500).replace(/[\r\n]+/g, ' ');
+        if (review === 'stocktake_incomplete') {
+          const schema = await tx.select({ found: sql<number>`1` }).from(sql`pg_constraint`).where(sql` conrelid = 'store_reports'::regclass and conname = 'chk_store_reports_review'
+            and position('stocktake_incomplete' in pg_get_constraintdef(oid)) > 0`);
+          if (!schema.length) throw new AppError(503, 'Chưa cập nhật cấu trúc dữ liệu duyệt kiểm thiếu mã.');
+        }
+        if (note.length < 3 || evidence.length < 3) throw new AppError(400, 'Nhập lý do và chứng từ đối chiếu.');
+        const saved = stocktakeReviewFields(r.reviewNote);
+        if (review === r.review && evidence === saved.reviewEvidence &&
+            (note === saved.reviewReason || b.note === r.reviewNote)) return json({ ok: true });
+        reviewNote = note + '\nChứng từ: ' + evidence;
+        const managers = await tx.select({ id: storeManagers.memberId }).from(storeManagers).where(eq(storeManagers.registerId,r.registerId));
+        const locked = await deps.hasClosedPayslip(tx as unknown as AnyDb, r.period, [r.memberId, ...managers.map(x => x.id)]);
+        if (locked) throw new AppError(409, 'Phiếu lương đã chốt.');
+        await tx.insert(auditLogs).values({ id: crypto.randomUUID(), actorId: m.id, module: 'store', action: 'review-stocktake', entityType: 'store_report', entityId: r.id, createdAt: now,
+          data: JSON.stringify({ registerId: r.registerId, period: r.period, before: r.review, beforeNote: r.reviewNote, after: review, note, evidence }) });
+      }
+      await tx.update(storeReports).set({ review, reviewNote, reviewedBy: m.id, reviewedAt: now }).where(eq(storeReports.id, r.id));
+      return json({ ok: true });
+    });
   }, 'business');
 
   router.post('/store/reports/:id/explain', async c => {

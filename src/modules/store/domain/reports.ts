@@ -16,14 +16,14 @@ export type StoreReportKind = typeof STORE_REPORT_KINDS[number];
 export const STORE_REPORT_LABEL: Record<StoreReportKind, string> = { daily: 'Báo cáo ngày', weekly: 'Báo cáo tuần', monthly: 'Báo cáo tháng', stocktake: 'Báo cáo kiểm tồn kho' };
 /** Kết quả duyệt: pending = chưa duyệt (tính theo giờ nộp), ok = đạt, cash_error = sai số liệu sổ quỹ (×2), order_error = đề xuất đặt hàng sai,
  *  gap_unreported = có chênh lệch kho nhưng không báo trong biên bản, excused = lý do khách quan (không tính chưa đạt). */
-export const STORE_REVIEW_STATUSES = ['pending', 'ok', 'cash_error', 'order_error', 'gap_unreported', 'excused'] as const;
+export const STORE_REVIEW_STATUSES = ['pending', 'ok', 'cash_error', 'order_error', 'gap_unreported', 'stocktake_incomplete', 'excused'] as const;
 export type StoreReviewStatus = typeof STORE_REVIEW_STATUSES[number];
 export const STORE_REVIEW_LABEL: Record<StoreReviewStatus, string> = {
-  pending: 'Chờ duyệt', ok: 'Đạt', cash_error: 'Sai số liệu sổ quỹ (tính 2 lần)', order_error: 'Đề xuất đặt hàng sai', gap_unreported: 'Có chênh lệch kho nhưng không báo', excused: 'Miễn (lý do khách quan)',
+  pending: 'Chờ duyệt', ok: 'Đạt', cash_error: 'Sai số liệu sổ quỹ (tính 2 lần)', order_error: 'Đề xuất đặt hàng sai', stocktake_incomplete: 'Không đạt – kiểm thiếu mã', gap_unreported: 'Có chênh lệch kho nhưng không báo', excused: 'Miễn (lý do khách quan)',
 };
 /** Kết quả duyệt hợp lệ theo loại báo cáo. */
 export const REVIEW_FOR: Record<StoreReportKind, readonly StoreReviewStatus[]> = {
-  daily: ['ok', 'cash_error', 'excused'], weekly: ['ok', 'order_error', 'excused'], monthly: ['ok', 'excused'], stocktake: ['ok', 'gap_unreported', 'excused'],
+  daily: ['ok', 'cash_error', 'excused'], weekly: ['ok', 'order_error', 'excused'], monthly: ['ok', 'excused'], stocktake: ['ok', 'gap_unreported', 'stocktake_incomplete', 'excused'],
 };
 export const RESPONSIBILITY_SLOT = 250_000;
 export const STORE_LIMITS = { text: 2000, money: 100_000_000_000 } as const;
@@ -94,7 +94,8 @@ export function responsibilityOf(a: { month: string; dailyDays: readonly string[
   const once = (kind: 'monthly' | 'stocktake') => {
     const r = find(kind, a.month), st = slotState(kind, a.month, r?.submittedAt ?? null, a.now, launch), review = r?.review ?? 'pending';
     let amount: number;
-    if (review === 'excused' || st.state === 'not_due' || st.state === 'exempt') amount = RESPONSIBILITY_SLOT;
+    if (kind === 'stocktake' && a.month >= '2026-11' && review === 'stocktake_incomplete') amount = 0;
+    else if (review === 'excused' || st.state === 'not_due' || st.state === 'exempt') amount = RESPONSIBILITY_SLOT;
     else if (kind === 'stocktake' && review === 'gap_unreported') amount = 0;
     else if (st.state === 'on_time') amount = RESPONSIBILITY_SLOT;
     else if (st.state === 'late' && st.lateDays <= 2) amount = kind === 'monthly' ? 100_000 : 150_000;
