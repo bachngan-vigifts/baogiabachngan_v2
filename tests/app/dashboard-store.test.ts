@@ -1,6 +1,7 @@
 import {contractTest as test,assert} from '../TEST_TEMPLATE.ts';
 import {setup} from '../helpers/pos-fixture.ts';
 import {eq} from 'drizzle-orm';
+import {auditLogs} from '../../src/core/db/schema.ts';
 import {posRegisters,posShifts} from '../../src/modules/sales/pos-schema.ts';
 import {salesOrders} from '../../src/modules/sales/schema.ts';
 import {hrSalaryProfiles} from '../../src/modules/hr/schema.ts';
@@ -158,3 +159,69 @@ test('manager approved Sale-in flows once into payroll; revisions, authorization
   await f.db.update(hrSalaryProfiles).set({payrollGroup:'bn',positionLabel:'TV'}).where(eq(hrSalaryProfiles.memberId,'emp'));
   assert.equal((await roster()).length,0);
  });
+
+test('November Lock payroll reconciliation is visible on next dashboard read, scoped to register, month and viewer',async()=>{
+ const f=await seed();
+ await f.order('fixture',80000000,f.lockShift);
+ const read=(m=month,viewer=f.mgr)=>f.call('/dashboard/store?month='+m,viewer);
+ const before=await read();
+ assert.equal(store(before,'lock').reconciled,undefined);
+ assert.equal(before.data.cache.hit,false);
+ assert.equal((await read()).data.cache.hit,true);
+ const path='/hr/months/'+month+'/store-revenue/lock';
+ assert.equal((await f.call(path,f.mgr,'PUT',{registerId:f.registerId,expected:80000000,amount:95000000,reason:'Sổ kiểm thử'})).status,200);
+ const after=await read();
+ assert.equal(after.data.cache.hit,true);
+ const lock=store(after,'lock'),previous=store(before,'lock');
+ const {reconciled,...orderFacts}=lock;
+ assert.deepEqual(orderFacts,previous);
+ assert.deepEqual(store(after,'bn'),store(before,'bn'));
+ assert.equal(reconciled.revenue,95000000);
+ const rows=await f.db.select({at:auditLogs.createdAt}).from(auditLogs).where(eq(auditLogs.action,'hr-store-revenue-reconcile'));
+ assert.equal(reconciled.recordedAt,rows[0]!.at);
+ assert.deepEqual(store(await read(month,f.other),'lock').reconciled,reconciled);
+ assert.deepEqual((await read(month,f.office)).data.stores,[]);
+ await f.db.insert(hrSalaryProfiles).values({memberId:'cashier2',effectiveMonth:month,payrollGroup:'bn',positionLabel:'NVBH',
+   updatedBy:'mgr',updatedAt:now});
+ assert.equal(store(await read(month,f.other),'lock'),undefined);
+ assert.equal(store(await read('2026-12'),'lock').reconciled,undefined);
+ // Remove only the immutable register evidence to simulate an event from the unpatched writer.
+ await f.client.exec("update audit_logs set data=(data::jsonb - 'registerId')::text where action='hr-store-revenue-reconcile'");
+ assert.equal(store(await read(),'lock').reconciled,undefined);
+ await f.client.exec("delete from sales_payroll_team_sources");
+ assert.deepEqual((await read()).data.stores,[]);
+});
+
+test('pre-migration dashboard still reports raw orders while the new payroll write is unavailable',async()=>{
+ const f=await seed();
+ await f.client.exec('alter table hr_payroll_months drop column bn_reconciled, drop column lock_reconciled');
+ await f.order('fixture-legacy',123,f.lockShift);
+ const result=await f.call('/dashboard/store?month='+month,f.mgr);
+ assert.equal(result.status,200);
+ assert.equal(store(result,'lock').revenue,123);
+ assert.equal(store(result,'lock').reconciled,undefined);
+ assert.equal((await f.call('/hr/months/'+month+'/store-revenue/lock',f.mgr,'PUT',{expected:123,amount:456,reason:'Sổ thử'})).status,503);
+});
+
+test('dashboard source caption uses the recording instant in Vietnam and identifies missing timestamps',async()=>{
+ const {reconciliationCaption}=await import(new URL('../../trial-ui/dashboard.js',import.meta.url).href);
+ const caption=reconciliationCaption({source:'Sổ thử',recordedAt:'2026-12-05T18:25:00Z'});
+ assert.match(caption,/01:25/);
+ assert.match(caption,/06\/12\/2026/);
+ assert.match(reconciliationCaption({source:'Sổ thử',recordedAt:null}),/Chưa xác minh/);
+});
+
+test('changing the effective register never transfers the prior reconciliation to the new register',async()=>{
+ const f=await seed();
+ const endpoint='/hr/months/'+month+'/store-revenue/lock';
+ assert.equal((await f.call(endpoint,f.mgr,'PUT',{registerId:f.registerId,expected:0,amount:95000000,reason:'Sổ thử'})).status,200);
+ const read=()=>f.call('/dashboard/store?month='+month,f.mgr);
+ assert.equal(store(await read(),'lock').reconciled.revenue,95000000);
+ const version=(await f.call(path,f.mgr)).data.version;
+ assert.equal((await f.call(path,f.mgr,'PUT',{version,lockRegisterId:'ml-register',bnRegisterId:f.registerId,
+   bonusMode:'threshold',reason:'Đổi quầy thử'})).status,200);
+ const changed=await read();
+ assert.equal(store(changed,'lock').registerId,'ml-register');
+ assert.equal(store(changed,'lock').reconciled,undefined);
+ assert.equal(store(changed,'bn').reconciled,undefined);
+});
