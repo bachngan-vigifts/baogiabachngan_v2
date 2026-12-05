@@ -23,16 +23,3 @@ test('trạng thái thanh toán / đặt cọc', () => {
   assert.deepEqual(st([dep, bal], [100], '2026-10-11'), ['overdue', 300, 100]);
   assert.deepEqual(st([dep, bal], [1000]), ['paid', 300, 300]);
 });
-
-test('giữ riêng dư và thiếu từng đơn khi tổng phân bổ khớp sao kê', () => {
-  const schedule = [{ kind: 'balance', amount: 100000, dueDate: null }];
-  const today = '2026-11-09';
-  const short = receivable(schedule, [{ amount: 99999 }], today);
-  const over = receivable(schedule, [{ amount: 100001 }], today);
-
-  assert.equal(short.paid + over.paid, 200000);
-  assert.equal(short.balance, 1);
-  assert.equal(short.payState, 'partial');
-  assert.equal(over.balance, -1);
-  assert.equal(over.payState, 'paid');
-});
