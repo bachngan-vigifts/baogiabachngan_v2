@@ -38,7 +38,7 @@ test('official submission atomically persists new features and actions, retries 
 test('server rejects incomplete new forms and linked data outside the employee facts without creating follow-ups',async t=>{
  const f=await fixture(t),body={period:'2026-11-30',clientKey:crypto.randomUUID(),expectedVersion:0,expectedDraftAt:null,inputs:{...good(),quoteFollowups:{foreign:{feedback:'Không phải báo giá của tôi',probability:1,signThisWeek:true}}}};
  assert.equal((await f.call('/staff-reports',f.emp,'POST',body)).status,400);assert.equal((await f.db.select().from(tasks).where(like(tasks.autoKey,'weekly-report:%'))).length,0);
- assert.equal((await f.call('/staff-reports',f.emp,'POST',{...body,clientKey:crypto.randomUUID(),inputs:{...good(),sectors:[]}})).status,400);
+ assert.equal((await f.call('/staff-reports',f.emp,'POST',{...body,clientKey:crypto.randomUUID(),inputs:{...good(),overview:''}})).status,400);
  assert.equal((await f.call('/staff-reports/draft',f.other,'PUT',{period:'2026-11-30',inputs:good()})).status,403);
 });
 
