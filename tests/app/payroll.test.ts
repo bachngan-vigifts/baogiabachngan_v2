@@ -1,6 +1,3 @@
-import {warehouses,pricePolicies} from '../../src/modules/catalog/schema.ts';
-import {posRegisters} from '../../src/modules/sales/pos-schema.ts';
-import {salesPayrollTeamSources} from '../../src/modules/sales/team-payroll-schema.ts';
 import {storeManagers} from '../../src/modules/store/schema.ts';
 import {hrStoreManagerMonths} from '../../src/modules/hr/store-manager-schema.ts';
 import {hrSalaryProfiles} from '../../src/modules/hr/schema.ts';
@@ -11,7 +8,7 @@ import {eq,sql} from 'drizzle-orm';
 import {auditLogs} from '../../src/core/db/schema.ts';
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import {setupPayroll as setup} from '../helpers/payroll-fixture.ts';
+import {setupPayroll as setup,configureStores} from '../helpers/payroll-fixture.ts';
 
 
 test('bảng lương công ty: tham số theo tháng, DS nhóm, thưởng quý tự tính, chốt cả bảng, phiếu đã chốt không đổi khi sửa tham số', async () => {
@@ -115,13 +112,6 @@ test('manual sales bonus replaces only the selected month, preserves other input
  ok(await call(base+'/payslips/'+M,mgr,'DELETE'));ok(await put(null));assert.equal(bonus(await get()),bonus(before));
 });
 
-async function configureStores(f:Awaited<ReturnType<typeof setup>>,period:string){
- await f.db.insert(warehouses).values({id:'test-wh',name:'Fixture'});
- await f.db.insert(pricePolicies).values([{id:'test-a',name:'A'},{id:'test-b',name:'B'}]);
- for(const id of ['reg-ml','reg-lock'])await f.db.insert(posRegisters).values({id,name:id,warehouseId:'test-wh',pricePolicyId:'test-a',secondPricePolicyId:'test-b',updatedAt:'',createdAt:'',updatedBy:'mgr'});
- await f.db.insert(salesPayrollTeamSources).values({effectiveMonth:period,bnRegisterId:'reg-ml',lockRegisterId:'reg-lock',bonusMode:'threshold',updatedBy:'mgr',updatedAt:''});
-}
-
 for(const period of ['2026-11','2026-12','2027-01']) test('Store reconciliation '+period+' updates Sale-out and freezes a booked store',async()=>{
  const f=await setup(), endpoint='/hr/months/'+period+'/store-revenue/lock';
  const preflight=readFileSync(new URL('../../scripts/sql/check-store-revenue-rollback.sql',import.meta.url),'utf8');
@@ -131,14 +121,14 @@ for(const period of ['2026-11','2026-12','2027-01']) test('Store reconciliation 
   await f.db.insert(hrSalaryProfiles).values({memberId,effectiveMonth:period,payrollGroup:'lock',positionLabel:'NVBH',teamBonus:true,baseSalary:5200000,updatedBy:'mgr',updatedAt:''});
  }
  await f.db.insert(hrSalaryProfiles).values({memberId:'new',effectiveMonth:period,payrollGroup:'bn',positionLabel:'NVBH',teamBonus:true,updatedBy:'mgr',updatedAt:''});
- assert.equal((await f.call('/hr/months/'+period+'/store-revenue/bn',f.mgr,'PUT',{amount:350000000,expected:0,reason:'Fixture ML'})).status,200);
+ assert.equal((await f.call('/hr/months/'+period+'/store-revenue/bn',f.mgr,'PUT',{registerId:'reg-ml',amount:350000000,expected:0,reason:'Fixture ML'})).status,200);
  await f.db.insert(storeManagers).values({registerId:'reg-lock',memberId:'emp',assignedBy:'mgr',assignedAt:period+'-01'});
  await f.db.insert(hrStoreManagerMonths).values({memberId:'emp',month:period,registerId:'reg-lock',approvedBy:'mgr',approvedAt:period+'-01',assessment:JSON.stringify({saleInAmount:180000000,scores:[.25,.25,.25,.25],variance:0,fraudConfirmed:false,reconciliationConfirmed:true,evidence:'Fixture Sale-in'})});
  const manual=await f.call('/hr/members/old/sales-bonus/'+period,f.mgr,'PUT',{amount:42,reason:'Fixture cũ',expectedAmount:null,expectedReason:''});
  assert.equal(manual.status,200);
  const board=async()=>(await f.call('/hr/payroll/'+period,f.mgr)).data;
  const income=(b:any,id:string,key:string)=>b.rows.find((r:any)=>r.member.id===id).payslip.income.find((l:any)=>l.key===key)?.amount;
- const before=await board(),body={amount:300000000,expected:0,reason:'Đối soát thử'};
+ const before=await board(),body={registerId:'reg-lock',amount:300000000,expected:0,reason:'Đối soát thử'};
  assert.equal((await f.call(endpoint,f.emp,'PUT',body)).status,403);
  assert.equal((await f.call(endpoint,f.mgr,'PUT',body)).status,200);
  assert.equal((await f.call(endpoint,f.mgr,'PUT',body)).status,409);
@@ -168,10 +158,16 @@ for(const period of ['2026-11','2026-12','2027-01']) test('Store reconciliation 
     }
     assert.fail('Payroll writers did not queue on separate connections');
    };
-   booking=book();await waiters(1);editing=reconcile();await waiters(2);
+   if(period==='2026-12'){editing=reconcile();await waiters(1);booking=book();}
+   else {booking=book();await waiters(1);editing=reconcile();}
+   await waiters(2);
   });
-  assert.equal((await booking).status,201);
-  assert.equal((await editing).status,409);
+  if(period==='2026-12'){
+   assert.equal((await editing).status,200);assert.equal((await booking).status,409);
+   assert.equal((await f.call(endpoint,f.mgr,'PUT',{...body,expected:1})).status,200);
+   const current=(await f.call('/members/emp/overview?month='+period,f.mgr)).data.payroll;
+   assert.equal((await f.call('/hr/members/emp/payslips/'+period,f.mgr,'POST',{confirmationHash:current.confirmationHash})).status,201);
+  }else{assert.equal((await booking).status,201);assert.equal((await editing).status,409);}
  }else assert.equal((await book()).status,201);
  assert.equal((await f.call(endpoint,f.mgr,'PUT',{...body,expected:body.amount,amount:1})).status,409);
  assert.equal(income(await board(),'emp','salesBonus'),1285714);
@@ -180,7 +176,7 @@ for(const period of ['2026-11','2026-12','2027-01']) test('Store reconciliation 
 
 test('store reconciliation rollout keeps legacy payroll readable and detects schema changes without restarting', async()=>{
  const f=await setup(),month='2026-11',months='/hr/months/'+month,board='/hr/payroll/'+month;
- const save=(expected:number)=>f.call(months+'/store-revenue/lock',f.mgr,'PUT',{expected,amount:456,reason:'Fixture rollout'});
+ const save=(expected:number)=>f.call(months+'/store-revenue/lock',f.mgr,'PUT',{registerId:'reg-lock',expected,amount:456,reason:'Fixture rollout'});
  await f.client.exec('alter table hr_payroll_months drop column bn_reconciled, drop column lock_reconciled');
  assert.equal((await f.call(board,f.mgr)).status,200);
  assert.equal((await f.call(months,f.mgr,'PUT',{lockRevenue:123})).status,200);
@@ -197,4 +193,34 @@ test('store reconciliation rollout keeps legacy payroll readable and detects sch
  assert.equal((await f.call(months,f.mgr,'PUT',{note:'Fixture'})).status,200);
  const after=await f.call(board,f.mgr);assert.equal(after.status,200);
  assert.equal(after.data.groupMonth.lockRevenue,456);assert.equal(after.data.groupMonth.lockReconciled,true);
+});
+
+test('đổi quầy hai chiều, phiên nhập cũ và lịch sử thiếu ID đều cần xác minh trước khi chốt',async()=>{
+ const f=await setup(),m='2026-11',source='/hr/team-revenue-sources/'+m,endpoint='/hr/months/'+m+'/store-revenue/lock';
+ await configureStores(f,m);
+ await f.db.insert(hrSalaryProfiles).values({memberId:'emp',effectiveMonth:m,payrollGroup:'lock',positionLabel:'NVBH',teamBonus:true,updatedBy:'mgr',updatedAt:''});
+ const detail=async()=>(await f.call('/members/emp/overview?month='+m,f.mgr)).data.payroll;
+ const save=(registerId:string,amount:number,expected:number)=>f.call(endpoint,f.mgr,'PUT',{registerId,amount,expected,reason:'Sổ thử'});
+ const swap=async(lock:string,bn:string)=>assert.equal((await f.call(source,f.mgr,'PUT',{lockRegisterId:lock,bnRegisterId:bn,version:(await f.call(source,f.mgr)).data.version,bonusMode:'threshold',reason:'Đổi thử'})).status,200);
+ assert.equal((await save('reg-lock',321,0)).status,200);
+ await swap('reg-ml','reg-lock');
+ for(const [current,other] of [['reg-ml','reg-lock'],['reg-lock','reg-ml']] as const){
+  const p=await detail();
+  assert.equal(p.groupMonth.lockRevenue,0);assert.equal(p.payslip.storeReconciliationPending,true);
+  assert.equal((await f.call('/hr/members/emp/payslips/'+m,f.mgr,'POST',{confirmationHash:p.confirmationHash})).data.code,'STORE_RECONCILIATION_PENDING');
+  assert.equal((await save(other,321,0)).data.code,'STORE_REGISTER_CHANGED');
+  assert.equal((await save(current,321,0)).status,200);
+  assert.equal((await detail()).groupMonth.lockRevenue,321);
+  if(current==='reg-ml')await swap(other,current);
+ }
+ await f.client.exec("update audit_logs set data=(data::jsonb - 'registerId')::text where action='hr-store-revenue-reconcile'");
+ assert.equal((await detail()).payslip.storeReconciliationPending,true);
+ assert.equal((await f.call('/hr/months/'+m,f.mgr,'PUT',{note:'Ghi chú thử'})).status,200);
+ const raw=await f.client.query<{lock_revenue:number}>('select lock_revenue from hr_payroll_months');
+ assert.equal(Number(raw.rows[0]?.lock_revenue),321);
+ assert.equal((await save('reg-lock',456,0)).status,200);
+ const logs=await f.db.select().from(auditLogs).where(eq(auditLogs.action,'hr-store-revenue-reconcile'));
+ assert.equal(logs.length,4);
+ const last=logs.map(e=>JSON.parse(e.data)).find(e=>e.amount===456);
+ assert.equal(last.previousSaved,321);assert.equal(last.registerId,'reg-lock');
 });

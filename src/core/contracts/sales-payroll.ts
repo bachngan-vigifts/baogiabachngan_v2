@@ -10,7 +10,7 @@ export type NewCustomerFactsOf=(db:AnyDb,from:string,next:string)=>Promise<Map<s
 export interface TeamRevenueFacts {
  bonuses?:Record<'bn'|'lock',{fund:number;rate:number;totalWeight:number;shares:{id:string;weight:number;amount:number}[]}>;
  policyMonth:string;bonusMode:'threshold'|'tiers';target:number;
- bn:{crm:number;pos:number;revenue:number;issues:number;registerId:string};
- lock:{crm:number;pos:number;revenue:number;issues:number;registerId:string};
+ bn:{crm:number;pos:number;revenue:number;issues:number;reconciliationPending?:boolean;registerId:string};
+ lock:{crm:number;pos:number;revenue:number;issues:number;reconciliationPending?:boolean;registerId:string};
 }
 export type TeamRevenueOf=(db:AnyDb,month:string)=>Promise<TeamRevenueFacts|null>;

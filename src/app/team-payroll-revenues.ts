@@ -6,6 +6,7 @@ import {posRegisters,posShifts} from '../modules/sales/pos-schema.ts';
 import {employees} from '../modules/staff/schema.ts';
 import {hrSalaryProfiles} from '../modules/hr/schema.ts';
 import {allocateStoreBonus} from '../modules/hr/domain/store-bonus.ts';
+import {verifiedStoreEntry} from '../modules/hr/api/store-reconciliation.ts';
 import {groupMonthOf,paramsFor} from '../modules/hr/api/payroll-data.ts';
 import {storeManagers} from '../modules/store/schema.ts';
 import {defaultProfileFor,isProbation,monthRange} from '../modules/hr/domain/payroll.ts';
@@ -39,8 +40,12 @@ export async function teamPayrollBreakdown(db:Parameters<TeamRevenueOf>[0],month
  });
  if(forPayroll){
   const saved=await groupMonthOf(db,month);
-  if(saved?.bnReconciled)result.bn.revenue=saved.bnRevenue;
-  if(saved?.lockReconciled)result.lock.revenue=saved.lockRevenue;
+  for (const group of ['bn','lock'] as const) {
+   if (!(group === 'lock' ? saved.lockReconciled : saved.bnReconciled)) continue;
+   const amount = group === 'lock' ? saved.lockRevenue : saved.bnRevenue;
+   if (await verifiedStoreEntry(db,month,group,result[group].registerId,amount)) result[group].revenue=amount;
+   else Object.assign(result[group],{ reconciliationPending:true });
+  }
  }
  const bonuses={bn:allocateStoreBonus(params,result.bn.revenue,result.target,eligible('bn')),lock:allocateStoreBonus(params,result.lock.revenue,result.target,eligible('lock'))};
  return {facts:{...result,bonuses},members:team};

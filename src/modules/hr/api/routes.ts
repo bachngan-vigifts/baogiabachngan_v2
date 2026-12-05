@@ -128,13 +128,15 @@ export function registerHrRoutes(router: Router<StaffEnv>, deps: { revenueOf: Re
     if (locked) throw new AppError(409, 'Cửa hàng đã có phiếu lương chốt trong kỳ.');
     const [prior] = await db.select().from(hrPayrollMonths).where(eq(hrPayrollMonths.month,m));
     const automatic = await deps.teamRevenueOf?.(db,m);
+    const registerId=automatic?.[group].registerId;
+    if(!registerId || registerId!==b.registerId) throw new AppError(409,'Quầy đã đổi hoặc chưa được cấu hình. Tải lại trước khi đối soát.','STORE_REGISTER_CHANGED');
     const field = group === 'lock' ? 'lockRevenue' : 'bnRevenue';
     const flag = group === 'lock' ? 'lockReconciled' : 'bnReconciled';
     const before = automatic?.[group].revenue ?? prior?.[field] ?? 0;
     if (before !== b.expected) throw new AppError(409, 'Doanh số đã đổi. Tải lại phiếu trước khi lưu.');
     const set = {[field]:amount,[flag]:true,updatedBy:actor(c).id,updatedAt:nowIso()};
     await db.insert(hrPayrollMonths).values({month:m,...set}).onConflictDoUpdate({target:hrPayrollMonths.month,set});
-    await db.insert(auditLogs).values({id:crypto.randomUUID(),actorId:actor(c).id,module:'hr',action:'hr-store-revenue-reconcile',entityType:'hr-payroll-month',entityId:m,data:JSON.stringify({group,before,amount,reason}),createdAt:set.updatedAt});
+    await db.insert(auditLogs).values({id:crypto.randomUUID(),actorId:actor(c).id,module:'hr',action:'hr-store-revenue-reconcile',entityType:'hr-payroll-month',entityId:m,data:JSON.stringify({group,registerId,before,previousSaved:prior?.[flag]?prior[field]:null,amount,reason}),createdAt:set.updatedAt});
     return json({ok:true});
   }), 'admin');
 
@@ -149,7 +151,7 @@ export function registerHrRoutes(router: Router<StaffEnv>, deps: { revenueOf: Re
       const [locked]=await c.env.db.select({id:hrPayslips.memberId}).from(hrPayslips).where(and(eq(hrPayslips.month,m),eq(hrPayslips.payrollGroup,group))).limit(1);
       if(locked) throw new AppError(409,'Cửa hàng đã có phiếu lương chốt trong kỳ.');
     }
-    const row = { month: m, bnRevenue: automatic?automatic.bn.revenue:num(b.bnRevenue??prior?.bnRevenue??0, 'DS Bách Ngân', 1e13), bnAvgRevenue: num(b.bnAvgRevenue??prior?.bnAvgRevenue??0, 'DS TB 6 tháng', 1e13), lockRevenue: automatic?automatic.lock.revenue:num(b.lockRevenue??prior?.lockRevenue??0, 'DS team Lock', 1e13),
+    const row = { month: m, bnRevenue: prior.bnReconciled?prior.bnRevenue:automatic?automatic.bn.revenue:num(b.bnRevenue??prior?.bnRevenue??0, 'DS Bách Ngân', 1e13), bnAvgRevenue: num(b.bnAvgRevenue??prior?.bnAvgRevenue??0, 'DS TB 6 tháng', 1e13), lockRevenue: prior.lockReconciled?prior.lockRevenue:automatic?automatic.lock.revenue:num(b.lockRevenue??prior?.lockRevenue??0, 'DS team Lock', 1e13),
       payQuarterBonus: b.payQuarterBonus === true, note: text(b.note, HR_LIMITS.note), updatedBy: actor(c).id, updatedAt: nowIso() };
     // Drizzle insert includes DEFAULT for all mapped columns, including flags absent before rollout.
     await c.env.db.execute(sql`insert into ${hrPayrollMonths}
@@ -186,6 +188,7 @@ export function registerHrRoutes(router: Router<StaffEnv>, deps: { revenueOf: Re
     const m=month(c.params.month),me=actor(c).id,body=await readJson(c.req,2000),db=c.env.db,b=await buildPayroll(db,m,deps.revenueOf,undefined,deps.crmFactsOf,true,deps.teamRevenueOf,deps.weeklyReportOf,deps.warehouseBonusOf,deps.storeManagerPayrollOf);
     const open=b.rows.filter(r=>!r.slip&&r.profile.effectiveMonth!==null);
     if(open.some(r=>r.calc.storeManagerBasis?.saleInPending))throw new AppError(409,'Còn CHT chưa duyệt căn cứ Sale-in / H_QL.','STORE_MANAGER_PENDING');
+    if(open.some(r=>r.calc.storeReconciliationPending))throw new AppError(409,'Cần xác minh quầy và đối soát lại doanh số trước khi chốt.','STORE_RECONCILIATION_PENDING');
     if(open.some(r=>r.calc.teamRevenueBasis?.issues))throw new AppError(409,'Doanh số team còn đơn chưa đối chiếu hoa hồng. Kiểm tra nguồn trước khi chốt.','TEAM_REVENUE_UNVERIFIED');
     if(open.some(r=>r.calc.kpiNetBasis?.issues&&(r.calc.kpi?.policy==='appsheet'||r.calc.kpiNetBasis.rate>0)))throw new AppError(409,'Có đơn chưa đối chiếu được hoa hồng khách hàng. Kiểm tra báo giá nguồn trước khi chốt lương.','KPI_NET_UNVERIFIED');
     if((body.confirmationHash!==undefined||open.some(r=>r.calc.salesCrm?.apply||r.calc.kpiNetBasis||r.calc.teamRevenueBasis||r.calc.warehouseBonusBasis||r.calc.storeManagerBasis||r.profile.registeredRevenueTarget!=null))&&body.confirmationHash!==b.confirmationHash)throw new AppError(409,'Số liệu lương đã đổi. Xem lại rồi chốt.','PAYROLL_CHANGED');
@@ -356,6 +359,7 @@ export function registerHrRoutes(router: Router<StaffEnv>, deps: { revenueOf: Re
     await assertOpen(db, id, m);
     const board=await buildPayroll(db,m,deps.revenueOf,[id],deps.crmFactsOf,true,deps.teamRevenueOf,deps.weeklyReportOf,deps.warehouseBonusOf,deps.storeManagerPayrollOf),[row]=board.rows;
     if(row?.calc.storeManagerBasis?.saleInPending)throw new AppError(409,'Chưa duyệt căn cứ Sale-in / H_QL CHT.','STORE_MANAGER_PENDING');
+    if(row?.calc.storeReconciliationPending)throw new AppError(409,'Cần xác minh quầy và đối soát lại doanh số trước khi chốt.','STORE_RECONCILIATION_PENDING');
     if(row?.calc.teamRevenueBasis?.issues)throw new AppError(409,'Doanh số team còn đơn chưa đối chiếu hoa hồng.','TEAM_REVENUE_UNVERIFIED');
     if(row?.calc.kpiNetBasis?.issues&&(row.calc.kpi?.policy==='appsheet'||row.calc.kpiNetBasis.rate>0))throw new AppError(409,'Có đơn chưa đối chiếu được hoa hồng khách hàng. Kiểm tra báo giá nguồn trước khi chốt lương.','KPI_NET_UNVERIFIED');
     if (!row || row.profile.effectiveMonth === null) throw new AppError(400, 'Chưa đặt hồ sơ lương cho nhân viên này.');

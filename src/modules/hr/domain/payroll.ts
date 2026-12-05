@@ -169,6 +169,7 @@ export interface PayslipCalc {
   weeklyReportBasis?:import('../../../core/contracts/weekly-report.ts').WeeklyReportPoints;
   /** Read-only report score snapshot, including employees whose wage policy does not use report points. */
   reportScoreBasis?:import('../../../core/contracts/weekly-report.ts').WeeklyReportPoints;
+  storeReconciliationPending?: boolean;
   teamRevenueBasis?:{target:number;revenue:number;crm:number;pos:number;issues:number;policyMonth:string;bonusMode:'threshold'|'tiers'};
   kpiNetBasis?:{netRevenue:number;issues:number;rate:number};
   kpi: KpiCvResult | null;snapshotUnavailable?:boolean;

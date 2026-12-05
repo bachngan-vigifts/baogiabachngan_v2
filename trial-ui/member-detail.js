@@ -144,7 +144,7 @@ export function initMemberDetail(deps) {
           <dt>Giờ tăng ca</dt><dd>${inp.overtimeHours || 0}</dd>
           ${s.group === 'sale' ? `<dt>DS tháng</dt><dd class="num">${money(s.revenue)} <small class="muted">${inp.revenue === null ? 'đơn hàng trên hệ thống' : 'nhập tay'}</small></dd>
             ${inp.outputQty ? `<dt>Sản lượng</dt><dd>${Number(inp.outputQty).toLocaleString('vi-VN')}</dd>` : ''}`
-          : `<dt>DS ${s.group === 'bn' ? 'cửa hàng' : 'team'}</dt><dd class="num">${money(s.group === 'bn' ? p.groupMonth.bnRevenue : p.groupMonth.lockRevenue)} <small class="muted">${p.groupMonth[s.group==='bn'?'bnReconciled':'lockReconciled']?'đã đối soát':p.groupMonth.teamRevenue?'tự tính từ CRM và POS':'nhập ở Bảng lương'}</small></dd>
+          : `<dt>DS ${s.group === 'bn' ? 'cửa hàng' : 'team'}</dt><dd class="num">${money(s.group === 'bn' ? p.groupMonth.bnRevenue : p.groupMonth.lockRevenue)} <small class="muted">${s.storeReconciliationPending?'chờ đối soát lại quầy':p.groupMonth[s.group==='bn'?'bnReconciled':'lockReconciled']?'đã đối soát':p.groupMonth.teamRevenue?'tự tính từ CRM và POS':'nhập ở Bảng lương'}</small></dd>
             <dt>BHYT / TNCN</dt><dd class="num">${money(inp.healthInsurance)} / ${money(inp.incomeTax)}</dd>`}
           ${inp.note ? `<dt>Ghi chú</dt><dd>${esc(inp.note)}</dd>` : ''}</dl>
         <div class="card-title-row md-gap"><h3>Thưởng, công tác, vi phạm, tạm ứng</h3>${edit ? '<button type="button" class="btn secondary small" data-act="add-adj">＋ Thêm khoản</button>' : ''}</div>
@@ -458,7 +458,9 @@ export function initMemberDetail(deps) {
         if(!can()||locked())return;
         const group=p.payslip.group;
         const amount=group==='lock'?p.groupMonth.lockRevenue:p.groupMonth.bnRevenue;
-        editStoreRevenueInline({button:t.closest('button'),store:group==='lock'?'Lock':'Minh Long',amount,save:body=>api(`/hr/months/${st.month}/store-revenue/${group}`,'PUT',body),done:()=>{toast('Đã lưu doanh số cửa hàng.');reload();}});
+        const registerId=p.groupMonth.teamRevenue?.[group]?.registerId,month=st.month;
+        if(!registerId){toast('Cần cấu hình quầy cho kỳ này trước khi đối soát.');return;}
+        editStoreRevenueInline({button:t.closest('button'),store:group==='lock'?'Lock':'Minh Long',amount,save:body=>api(`/hr/months/${month}/store-revenue/${group}`,'PUT',{...body,registerId}),done:()=>{toast('Đã lưu doanh số cửa hàng.');reload();}});
       }
       else if (act === 'contract-bonus')openContractBonusDetails(st.d.payroll.payslip,{kpiEligible:st.d.payroll.profile.kpiEligible});
       else if (act === 'salary') editSalary();

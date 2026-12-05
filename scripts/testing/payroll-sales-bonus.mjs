@@ -3,8 +3,9 @@ import assert from 'node:assert/strict';
 import {createServer} from 'node:http';
 import {readFile} from 'node:fs/promises';
 import {fileURLToPath} from 'node:url';
-import {setupPayroll} from '../../tests/helpers/payroll-fixture.ts';
+import {setupPayroll,configureStores} from '../../tests/helpers/payroll-fixture.ts';
 const {chromium}=await import(process.env.PLAYWRIGHT_MODULE||'playwright'),f=await setupPayroll();
+await configureStores(f,'2026-11');
 const root=fileURLToPath(new URL('../../trial-ui/',import.meta.url));
 const r=await f.call('/hr/members/emp/salary',f.mgr,'PUT',{effectiveMonth:'2026-11',payrollGroup:'lock',positionLabel:'NVBH',teamBonus:true});assert.equal(r.status,200,JSON.stringify(r.data));
 
