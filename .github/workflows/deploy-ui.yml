@@ -34,7 +34,7 @@ jobs:
         run: |
           # Keep paths aligned with deploy-api.yml. First-parent finds the main merge SHA,
           # which actually triggers deployment, rather than a private feature-branch SHA.
-          API_SOURCE_SHA=$(git log --first-parent -1 --format=%H HEAD -- src/ supabase/ migrations/postgres/ package-lock.json .github/workflows/deploy-api.yml)
+          API_SOURCE_SHA=$(git log --first-parent -1 --format=%H HEAD -- src/ supabase/ migrations/postgres/ package-lock.json scripts/build-edge-bundle.mjs .github/workflows/deploy-api.yml)
           test -n "$API_SOURCE_SHA"
           echo "sha=$API_SOURCE_SHA" >> "$GITHUB_OUTPUT"
       - name: Chờ API tương ứng triển khai thành công

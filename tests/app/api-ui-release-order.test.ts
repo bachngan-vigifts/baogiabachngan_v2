@@ -105,3 +105,21 @@ test('incomplete history or missing start time cannot prove the production API',
  const truncated=fixture([Array.from({length:1001},(_,i)=>run(i+1,newer))]);
  await assert.rejects(()=>waitForApiDeployment(truncated.options),/API_DEPLOYMENT_HISTORY_INCOMPLETE/);
 });
+test('UI targets the bundle commit and keeps it for a later UI-only change',async()=>{
+ const workflow=readFileSync(new URL('../../.github/workflows/deploy-ui.yml',import.meta.url),'utf8');
+ const selector=workflow.match(/API_SOURCE_SHA=\$\(git ([^\r\n)]+)\)/)?.[1];
+ assert.ok(selector,'workflow must select the API source from Git history');
+ git('checkout','-q',newer);
+ const select=()=>git(...selector.split(/\s+/));
+ assert.equal(select(),sha);
+ write('scripts/build-edge-bundle.mjs','new bundler');write('trial-ui/index.html','UI for new bundle');
+ const bundle=commit();
+ assert.equal(select(),bundle);
+ write('trial-ui/index.html','later UI');const ui=commit();
+ assert.equal(select(),bundle);
+ const stale=fixture([[run(11)]],{mainRef:ui});
+ await assert.rejects(()=>waitForApiDeployment({...stale.options,sha:select()}),/API_DEPLOYMENT_SUPERSEDED/);
+ const f=fixture([[run(12,bundle,'in_progress',null),run(11)],[run(12,bundle),run(11)]],{mainRef:ui});
+ assert.equal(await waitForApiDeployment({...f.options,sha:select()}),12);
+ assert.equal(f.calls(),2);
+});
