@@ -115,7 +115,10 @@ export async function stockWarehouseByName(db: LedgerDb, name: string): Promise<
   const n = name.trim().toLowerCase();
   if (!n) return null;
   const [w] = await db.select({ id: warehouses.id }).from(warehouses).where(and(eq(warehouses.kind, 'stock'), eq(warehouses.active, true), sql`lower(trim(${warehouses.name})) = ${n}`)).limit(1);
-  return w?.id ?? null;
+  if (w) return w.id;
+  // Phiếu cũ còn tên kho trước khi đổi tên / tách kho: khớp tên Sapo đã lưu, chỉ khi duy nhất.
+  const alias = await db.select({ id: warehouses.id }).from(warehouses).where(and(eq(warehouses.kind, 'stock'), eq(warehouses.active, true), sql`lower(trim(${warehouses.sapoLocation})) = ${n}`)).limit(2);
+  return alias.length === 1 ? alias[0]!.id : null;
 }
 
 /** Các dòng đã ghi của đơn / HĐKT (lần đầu `refId` = id đơn, các lần chỉnh sau `id#…`). */

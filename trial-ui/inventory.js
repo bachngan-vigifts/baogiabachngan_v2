@@ -1,4 +1,5 @@
 import { initAdjustmentQueue } from './inventory-adjustments.js';
+import { openWarehouseSplit } from './warehouse-split.js';
 /**
  * ĐỐI CHIẾU TỒN SAPO (#/inventory; trang giao dịch "Sổ kho" là #/stock-moves – stock-ops.js) – giai đoạn 1 chạy song song với Sapo (docs/SO-KHO.md).
  *  Đối chiếu tồn sổ kho ↔ tồn Sapo theo (mã, kho) · thẻ kho từng mã · Manager chốt tồn đầu kỳ / lập phiếu điều chỉnh.
@@ -125,6 +126,7 @@ export function initInventory({ api, root, toast, confirmBox }) {
         } catch (e) { toast(e.message || 'Không chốt được.', 'err'); }
       }));
     }
+    if (s.canApproveAdjustment) openingTools.append(btn('Tách kho', 'btn ghost', () => openWarehouseSplit({ api, toast, confirmBox }, load).catch(e => toast(e.message || 'Không mở được.', 'err'))));
     if (s.warehouseRestricted) info.append(el('p', 'muted small', 'Sổ kho của nhân viên Kho chỉ hiển thị KHO VIGIFTS.'));
     updatePage();
   }

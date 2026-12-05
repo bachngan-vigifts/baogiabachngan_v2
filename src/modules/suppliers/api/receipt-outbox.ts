@@ -1,3 +1,4 @@
+import {sapoLocationName} from '../../catalog/api/warehouse-alias.ts';
 import { and, asc, eq, inArray, sql } from 'drizzle-orm';
 import type { AnyDb } from '../../../core/db/client.ts';
 import type { Router } from '../../../core/http/router.ts';
@@ -226,7 +227,7 @@ export function registerReceiptJobRoutes(router: Router<StaffEnv>) {
         .innerJoin(incomingShipmentLines,eq(incomingShipmentLines.id,supplierReceiptLines.lineId)).where(eq(supplierReceiptLines.receiptId,id));
       const reference={crm_order:{id:r.shipmentId,code:order?.ticketNumber??'',note:order?.note??''},
         crm_receipt:{id,code:r.receiptNo,received_date:r.receivedDate,note:r.note},
-        supplier:{id:supplier?.id??'',name:supplier?.name??order?.supplierName??'',tax_code:supplier?.taxCode??''},warehouse:{name:r.warehouse},employee:{id:r.receivedBy,name:employee?.name??''},
+        supplier:{id:supplier?.id??'',name:supplier?.name??order?.supplierName??'',tax_code:supplier?.taxCode??''},warehouse:{name:await sapoLocationName(tx as unknown as AnyDb,r.warehouse)},employee:{id:r.receivedBy,name:employee?.name??''},
         items:lines.filter(x=>x.received.goodQty>0).map(({received:l,source:s})=>({crm_line_id:l.lineId,sku:l.sku,name:s.name,unit:s.unit,good_quantity:l.goodQty,unit_price:s.price,purchase_discount_percent:s.confirmedPurchaseDiscount??s.purchaseDiscount,vat_percent:s.taxRate,note:l.note}))};
       // Existing jobs retain the receipt-time snapshot even if purchase prices changed later.
       const saved=j ? JSON.parse(j.payload) : reference;
