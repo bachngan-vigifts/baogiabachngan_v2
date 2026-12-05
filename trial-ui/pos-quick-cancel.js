@@ -1,3 +1,4 @@
+import { bindRefundEvidence } from './refund-evidence-picker.js';
 /** Manager confirms physical return/refund; this dialog only records CRM documents. */
 export async function openPosQuickCancel({api,toast,orderId,money,onChanged,ghn=false}){
  const path='/pos/orders/'+encodeURIComponent(orderId)+(ghn?'/ghn-quick-cancel':'/quick-cancel'),d=await api(path);
@@ -16,6 +17,8 @@ export async function openPosQuickCancel({api,toast,orderId,money,onChanged,ghn=
  const reason=field('Lý do huỷ',el('textarea'));reason.required=true;reason.maxLength=2000;
  let reference=null;if((ghn||d.method==='transfer')&&d.amount>0){reference=field('Mã giao dịch đã chuyển hoàn tiền',el('input'));reference.required=true;reference.maxLength=200;}
  if(method&&reference)method.addEventListener('change',()=>{reference.parentElement.hidden=method.value!=='transfer';reference.required=method.value==='transfer';});
+ const proof=bindRefundEvidence(api,path,()=>d.amount>0&&(method?.value||d.method)==='transfer'?{shiftId:shift.value}:null,[shift,method]);
+ body.append(proof.box);
  const accepted=el('input');accepted.type='checkbox';accepted.required=true;
  const check=el('label',null,'pos-cancel-check');check.append(accepted,document.createTextNode(ghn?' Tôi xác nhận huỷ đơn này'+(d.lines.length?', đã nhận lại số hàng nêu trên':'')+(d.amount>0?' và đã hoàn đúng tiền thực tế cho khách.':'.'):' Tôi xác nhận đã nhận lại đủ hàng nguyên vẹn và đã hoàn tiền thực tế cho khách.'));body.append(check);
  const error=el('p',null,'error');error.setAttribute('role','alert');body.append(error);
@@ -27,7 +30,7 @@ export async function openPosQuickCancel({api,toast,orderId,money,onChanged,ghn=
  form.addEventListener('submit',async e=>{e.preventDefault();if(busy||!form.reportValidity())return;
   const input={key,revision:d.revision,shiftId:shift.value,reason:reason.value.trim(),reference:method?.value==='cash'?'':reference?.value.trim()||'',confirmed:accepted.checked,...(ghn?{method:method?.value||'',shiftId:d.amount>0?shift.value:''}:{})};
   busy=true;form.inert=true;save.disabled=cancel.disabled=true;error.textContent='';
-  try{await api(path,'POST',input);busy=false;dialog.close();toast(ghn?'Đã huỷ đơn, giải phóng hàng giữ và ghi kho/hoàn tiền theo xác nhận.':'Đã huỷ trong CRM, nhập lại kho và ghi hoàn tiền. Sapo/GHN xử lý thủ công.');await onChanged();}
+  try{await proof.submit(fields=>api(path,'POST',{...input,...fields}));busy=false;dialog.close();toast(ghn?'Đã huỷ đơn, giải phóng hàng giữ và ghi kho/hoàn tiền theo xác nhận.':'Đã huỷ trong CRM, nhập lại kho và ghi hoàn tiền. Sapo/GHN xử lý thủ công.');await onChanged();}
   catch(ex){error.textContent=ex.message;}finally{busy=false;form.inert=false;save.disabled=cancel.disabled=false;}
  });
  dialog.showModal();reason.focus();
