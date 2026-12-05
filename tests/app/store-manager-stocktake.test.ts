@@ -53,7 +53,7 @@ test('from 12/2026 CHT approval uses the automatic stocktake score; earlier mont
  await f.db.insert(storeManagers).values({registerId:f.registerId,memberId:'emp',assignedBy:'mgr',assignedAt:'2026-10-01T00:00:00Z'});
  await f.db.insert(hrSalaryProfiles).values({memberId:'emp',effectiveMonth:'2026-10',payrollGroup:'lock',positionLabel:'CHT',baseSalary:5200000,updatedBy:'mgr',updatedAt:'2026-10-01T00:00:00Z'});
  const read=async(m:string)=>{const r=await f.call('/hr/store-manager-payroll/'+m,f.mgr);assert.equal(r.status,200,JSON.stringify(r.data));return r.data.rows[0];};
- const put=(m:string,row:any,s3:number)=>f.call('/hr/store-manager-payroll/'+m,f.mgr,'PUT',{memberId:'emp',version:row.version,assessment:{saleInAmount:row.auto.amount,scores:[.25,.25,.25,s3],variance:0,fraudConfirmed:false,reconciliationConfirmed:true,evidence:'Biên bản kiểm kho'},adjustmentReason:'Đối chiếu nguồn'});
+ const put=(m:string,row:any,s3:number)=>f.call('/hr/store-manager-payroll/'+m,f.mgr,'PUT',{memberId:'emp',version:row.version,assessment:{saleInAmount:row.auto.amount,scores:row.auto.scores.applied?[row.auto.scores.stock.score,row.auto.scores.cash.score,row.auto.scores.attendance.score,s3]:[.25,.25,.25,s3],variance:0,fraudConfirmed:false,reconciliationConfirmed:true,evidence:'Biên bản kiểm kho'},adjustmentReason:'Đối chiếu nguồn'});
  // Tháng 11: chưa áp dụng, Manager chấm tay dù chưa kiểm đủ.
  let nov=await read(month);assert.equal(nov.auto.stocktake.applied,false);assert.equal(nov.auto.stocktake.passed,false);
  assert.equal((await put(month,nov,.2)).status,200);nov=await read(month);assert.equal(nov.bonus.factor,.95);
