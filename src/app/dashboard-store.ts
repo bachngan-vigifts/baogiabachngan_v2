@@ -1,8 +1,9 @@
-import { and, eq, gte, inArray, lt, sql } from 'drizzle-orm';
+import { and, desc, eq, gte, inArray, lt, sql } from 'drizzle-orm';
 import type { DashboardStore, DashboardStoreOf } from '../core/contracts/dashboard-store.ts';
 import { teamPayrollBreakdown } from './team-payroll-revenues.ts';
 import { deliveredRevenue } from './delivered-revenue.ts';
-import { paramsFor } from '../modules/hr/api/payroll-data.ts';
+import { auditLogs } from '../core/db/schema.ts';
+import { groupMonthOf, paramsFor } from '../modules/hr/api/payroll-data.ts';
 import { monthRange, storeBonusRate, storeBonusTiers } from '../modules/hr/domain/payroll.ts';
 import { salesOrders } from '../modules/sales/schema.ts';
 import { posRegisters, posShifts } from '../modules/sales/pos-schema.ts';
@@ -31,6 +32,14 @@ export const dashboardStoreOf: DashboardStoreOf = async (db, month) => {
     db.select({ registerId: storeManagers.registerId, memberId: storeManagers.memberId }).from(storeManagers).where(inArray(storeManagers.registerId, registerIds)),
     deliveredRevenue(db, month),
   ]);
+  const saved = await groupMonthOf(db, month);
+  const events = saved.lockReconciled || saved.bnReconciled ? await db.select({
+    group: sql<string>`(${auditLogs.data}::jsonb)->>'group'`,
+    amount: sql<string>`(${auditLogs.data}::jsonb)->>'amount'`,
+    at: auditLogs.createdAt,
+  }).from(auditLogs).where(and(eq(auditLogs.module, 'hr'), eq(auditLogs.action, 'hr-store-revenue-reconcile'),
+    eq(auditLogs.entityType, 'hr-payroll-month'), eq(auditLogs.entityId, month)))
+    .orderBy(desc(auditLogs.createdAt), desc(auditLogs.id)) : [];
   const ids = [...new Set([...team.members.map(m => m.id), ...pos.map(p => p.memberId), ...managers.map(m => m.memberId)])];
   const people = ids.length ? await db.select({ id: employees.id, name: employees.name, active: employees.active, deletedAt: employees.deletedAt }).from(employees).where(inArray(employees.id, ids)) : [];
   const person = new Map(people.map(p => [p.id, p]));
@@ -52,7 +61,12 @@ export const dashboardStoreOf: DashboardStoreOf = async (db, month) => {
     const bonus=facts.bonuses[key];
     const { tiers } = storeBonusTiers(params, key, facts.bonusMode, facts.target);
     const rate = storeBonusRate(params, t.revenue, facts.target);
-    stores.push({ key, registerId: t.registerId, name: reg.name, target: facts.target, revenue: t.revenue, crm: t.crm, pos: t.pos, issues: t.issues,
+    const confirmed = key === 'lock' ? saved.lockReconciled : saved.bnReconciled;
+    const revenue = key === 'lock' ? saved.lockRevenue : saved.bnRevenue;
+    const event = events.find(e => e.group === key);
+    const reconciled = confirmed ? { revenue, source: 'Đối soát doanh số tại tab Lương',
+      recordedAt: event?.amount === String(revenue) ? event.at : null } : undefined;
+    stores.push({ reconciled, key, registerId: t.registerId, name: reg.name, target: facts.target, revenue: t.revenue, crm: t.crm, pos: t.pos, issues: t.issues,
       bonusMode: facts.bonusMode, tiers, rate, bonusFund:bonus.fund,totalWeight:bonus.totalWeight, members:members.map(m=>{const s=bonus.shares.find(s=>s.id===m.id);return {...m,bonusWeight:s?.weight??0,bonusAmount:s?.amount??0};}),
       delivered: delivered.active && delivered.stores ? { revenue: delivered.stores[key].delivered, crm: delivered.stores[key].crm, pos: delivered.stores[key].pos, from: delivered.fromMonth! } : null });
   }

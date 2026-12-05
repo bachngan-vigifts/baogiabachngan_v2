@@ -100,11 +100,12 @@ export function registerDashboardRoutes(router: Router<StaffEnv>, deps: { kpiOf?
     const today = vietnamDate().iso, raw = c.url.searchParams.get('month') || today.slice(0, 7);
     const f = dashboardFilters(new URLSearchParams({ from: raw, to: raw }), me, today);
     const month = f.months[0]!;
-    return json(await cachedReport(c.env.db, cacheOf(c, 'dashboard-store-weighted-v2', me, f), async () => {
-      const board = deps.storeOf ? await deps.storeOf(c.env.db, month) : null;
+    // Read the configured registers, viewer scope and payroll reconciliation together after each save.
+    return json(await c.env.db.transaction(async db => {
+      const board = deps.storeOf ? await deps.storeOf(db, month) : null;
       const stores = (board?.stores ?? []).filter(s => f.manager || s.members.some(m => m.id === me.id));
       return { month, available: stores.length > 0, scope: f.manager ? 'company' : 'self', me: me.id, today, policyMonth: board?.policyMonth ?? null, stores };
-    }));
+    }, { isolationLevel: 'repeatable read', accessMode: 'read only' }));
   }, 'business');
 
   router.get('/dashboard/revenue', async c => {
