@@ -1,3 +1,4 @@
+import {editStoreRevenueInline} from './payroll-store-revenue.js';
 import {editSalesBonusInline} from './payroll-sales-bonus.js';
 import {createReportScoreCard,reportScoreText} from './report-scores.js';
 import {openContractBonusDetails} from './contract-bonus-detail.js';
@@ -101,8 +102,8 @@ export function initMemberDetail(deps) {
   function payrollHtml(d) {
     if(!d.payroll)return `<div class="card">${d.reportScores?createReportScoreCard(d.reportScores).outerHTML:''}<p class="muted">Phiếu lương tháng này chưa được chốt. Anh/chị sẽ xem được sau khi quản lý chốt lương.</p></div>`;
     const p = d.payroll, s = p.payslip, pr = p.profile, inp = p.input, edit = can() && !locked(), hasProfile = !!pr.effectiveMonth;
-    const salesBonusEditable=edit&&hasProfile&&pr.teamBonus&&['bn','lock'].includes(s.group)&&!['TV','THỬ VIỆC'].includes(String(pr.positionLabel).trim().toLocaleUpperCase('vi'));
-    const row = (l, cls = '') => `<tr class="${cls}"><td>${l.key==='salesBonus'&&salesBonusEditable?`<button type="button" class="btn ghost small" data-act="sales-bonus">${esc(l.label)} · Nhập sau đối soát</button>`:esc(l.label)}${l.note ? `<small>${esc(l.note)}</small>` : ''}</td><td class="right num">${cls === 'minus' ? '−' : ''}${money(l.amount)}</td></tr>`;
+    const salesBonusEditable=(hasProfile||st.month==='2026-12')&&edit&&pr.teamBonus&&['bn','lock'].includes(s.group)&&!['TV','THỬ VIỆC'].includes(String(pr.positionLabel).trim().toLocaleUpperCase('vi'));
+    const row = (l, cls = '') => `<tr class="${cls}"><td>${l.key==='salesBonus'&&salesBonusEditable?`<button type="button" class="btn ghost small" data-act="sales-bonus">${esc(l.label)} · ${st.month==='2026-12'?'Đối soát doanh số cửa hàng':'Nhập sau đối soát'}</button>`:esc(l.label)}${l.note ? `<small>${esc(l.note)}</small>` : ''}</td><td class="right num">${cls === 'minus' ? '−' : ''}${money(l.amount)}</td></tr>`;
     const shown = list => list.filter(l => l.amount || l.key==='salesBonus'&&(salesBonusEditable||inp.salesBonusOverride!=null) || l.key === 'salaryByDays' || s.group==='sale'&&pr.kpiEligible===false&&['contractBonus','contractBonusAdjustment'].includes(l.key));
     const pctTxt = v => v === null || v === undefined ? '—' : `${Math.round(v * 1000) / 10}%`;
     // Chỉ tiêu đã dùng: lưu trong kết quả KPI (phiếu mới); phiếu cũ → theo hồ sơ / tham số trong bản chụp lúc chốt.
@@ -144,7 +145,7 @@ export function initMemberDetail(deps) {
           <dt>Giờ tăng ca</dt><dd>${inp.overtimeHours || 0}</dd>
           ${s.group === 'sale' ? `<dt>DS tháng</dt><dd class="num">${money(s.revenue)} <small class="muted">${inp.revenue === null ? 'đơn hàng trên hệ thống' : 'nhập tay'}</small></dd>
             ${inp.outputQty ? `<dt>Sản lượng</dt><dd>${Number(inp.outputQty).toLocaleString('vi-VN')}</dd>` : ''}`
-          : `<dt>DS ${s.group === 'bn' ? 'cửa hàng' : 'team'}</dt><dd class="num">${money(s.group === 'bn' ? p.groupMonth.bnRevenue : p.groupMonth.lockRevenue)} <small class="muted">nhập ở Bảng lương</small></dd>
+          : `<dt>DS ${s.group === 'bn' ? 'cửa hàng' : 'team'}</dt><dd class="num">${money(s.group === 'bn' ? p.groupMonth.bnRevenue : p.groupMonth.lockRevenue)} <small class="muted">${p.groupMonth[s.group==='bn'?'bnReconciled':'lockReconciled']?'đã đối soát':p.groupMonth.teamRevenue?'tự tính từ CRM và POS':'nhập ở Bảng lương'}</small></dd>
             <dt>BHYT / TNCN</dt><dd class="num">${money(inp.healthInsurance)} / ${money(inp.incomeTax)}</dd>`}
           ${inp.note ? `<dt>Ghi chú</dt><dd>${esc(inp.note)}</dd>` : ''}</dl>
         <div class="card-title-row md-gap"><h3>Thưởng, công tác, vi phạm, tạm ứng</h3>${edit ? '<button type="button" class="btn secondary small" data-act="add-adj">＋ Thêm khoản</button>' : ''}</div>
@@ -456,7 +457,13 @@ export function initMemberDetail(deps) {
       else if (act === 'sales-bonus') {
         const p=st.d.payroll;
         if(!can()||locked())return;
-        editSalesBonusInline({button:root.querySelector('[data-act="sales-bonus"]'),input:p.input,amount:p.payslip.income.find(l=>l.key==='salesBonus')?.amount||0,save:body=>api(`${base()}/sales-bonus/${st.month}`,'PUT',body),done:()=>{toast('Đã cập nhật thưởng DS.');reload();}});
+        if(st.month!=='2026-12'){
+          editSalesBonusInline({button:t.closest('button'),input:p.input,amount:p.payslip.income.find(l=>l.key==='salesBonus')?.amount||0,save:body=>api(`${base()}/sales-bonus/${st.month}`,'PUT',body),done:()=>{toast('Đã cập nhật thưởng DS.');reload();}});
+          return;
+        }
+        const group=p.payslip.group;
+        const amount=group==='lock'?p.groupMonth.lockRevenue:p.groupMonth.bnRevenue;
+        editStoreRevenueInline({button:t.closest('button'),store:group==='lock'?'Lock':'Minh Long',amount,save:body=>api(`/hr/months/${st.month}/store-revenue/${group}`,'PUT',body),done:()=>{toast('Đã lưu doanh số cửa hàng.');reload();}});
       }
       else if (act === 'contract-bonus')openContractBonusDetails(st.d.payroll.payslip,{kpiEligible:st.d.payroll.profile.kpiEligible});
       else if (act === 'salary') editSalary();

@@ -1,3 +1,9 @@
+import {warehouses,pricePolicies} from '../../src/modules/catalog/schema.ts';
+import {posRegisters} from '../../src/modules/sales/pos-schema.ts';
+import {salesPayrollTeamSources} from '../../src/modules/sales/team-payroll-schema.ts';
+import {storeManagers} from '../../src/modules/store/schema.ts';
+import {hrStoreManagerMonths} from '../../src/modules/hr/store-manager-schema.ts';
+import {hrSalaryProfiles} from '../../src/modules/hr/schema.ts';
 import {eq} from 'drizzle-orm';
 import {auditLogs} from '../../src/core/db/schema.ts';
 import { test } from 'node:test';
@@ -118,4 +124,41 @@ test('manual sales bonus replaces only the selected month, preserves other input
  const current=await get();ok(await call(base+'/payslips/'+M,mgr,'POST',{confirmationHash:current.confirmationHash}),201);
  ok(await put(9),409);assert.equal(bonus(await get()),1234567);
  ok(await call(base+'/payslips/'+M,mgr,'DELETE'));ok(await put(null));assert.equal(bonus(await get()),bonus(before));
+});
+
+test('December store reconciliation updates shared Sale-out only, preserves overrides and freezes a booked store',async()=>{
+ const f=await setup(), period='2026-12', endpoint='/hr/months/'+period+'/store-revenue/lock';
+ await f.db.insert(warehouses).values({id:'test-wh',name:'Fixture'});
+ await f.db.insert(pricePolicies).values([{id:'test-a',name:'A'},{id:'test-b',name:'B'}]);
+ for(const id of ['reg-ml','reg-lock'])await f.db.insert(posRegisters).values({id,name:id,warehouseId:'test-wh',pricePolicyId:'test-a',secondPricePolicyId:'test-b',updatedAt:'',createdAt:'',updatedBy:'mgr'});
+ await f.db.insert(salesPayrollTeamSources).values({effectiveMonth:period,bnRegisterId:'reg-ml',lockRegisterId:'reg-lock',bonusMode:'threshold',updatedBy:'mgr',updatedAt:''});
+ for(const memberId of ['emp','off','old']){
+  await f.db.insert(hrSalaryProfiles).values({memberId,effectiveMonth:period,payrollGroup:'lock',positionLabel:'NVBH',teamBonus:true,baseSalary:5200000,updatedBy:'mgr',updatedAt:''});
+ }
+ await f.db.insert(hrSalaryProfiles).values({memberId:'new',effectiveMonth:period,payrollGroup:'bn',positionLabel:'NVBH',teamBonus:true,updatedBy:'mgr',updatedAt:''});
+ assert.equal((await f.call('/hr/months/'+period+'/store-revenue/bn',f.mgr,'PUT',{amount:350000000,expected:0,reason:'Fixture ML'})).status,200);
+ await f.db.insert(storeManagers).values({registerId:'reg-lock',memberId:'emp',assignedBy:'mgr',assignedAt:'2026-12-01'});
+ await f.db.insert(hrStoreManagerMonths).values({memberId:'emp',month:period,registerId:'reg-lock',approvedBy:'mgr',approvedAt:'2026-12-01',assessment:JSON.stringify({saleInAmount:180000000,scores:[.25,.25,.25,.25],variance:0,fraudConfirmed:false,reconciliationConfirmed:true,evidence:'Fixture Sale-in'})});
+ const manual=await f.call('/hr/members/old/sales-bonus/'+period,f.mgr,'PUT',{amount:42,reason:'Fixture cũ',expectedAmount:null,expectedReason:''});
+ assert.equal(manual.status,200);
+ const board=async()=>(await f.call('/hr/payroll/'+period,f.mgr)).data;
+ const income=(b:any,id:string,key:string)=>b.rows.find((r:any)=>r.member.id===id).payslip.income.find((l:any)=>l.key===key)?.amount;
+ const before=await board(),body={amount:300000000,expected:0,reason:'Đối soát thử'};
+ assert.equal((await f.call(endpoint,f.emp,'PUT',body)).status,403);
+ assert.equal((await f.call(endpoint,f.mgr,'PUT',body)).status,200);
+ assert.equal((await f.call(endpoint,f.mgr,'PUT',body)).status,409);
+ const after=await board();
+ for(const id of ['emp','off']){
+  assert.equal(income(before,id,'salesBonus'),0);
+  assert.equal(income(after,id,'salesBonus'),id==='emp'?1285714:857143);
+  assert.equal(income(after,id,'saleInBonus'),income(before,id,'saleInBonus'));
+ }
+ assert.equal(income(after,'new','salesBonus'),income(before,'new','salesBonus'));
+ assert.equal(income(after,'old','salesBonus'),42);
+ assert.equal(after.groupMonth.teamRevenue.lock.pos,0);
+ const overview=(await f.call('/members/emp/overview?month='+period,f.mgr)).data;
+ assert.equal((await f.call('/hr/members/emp/payslips/'+period,f.mgr,'POST',{confirmationHash:overview.payroll.confirmationHash})).status,201);
+ assert.equal((await f.call(endpoint,f.mgr,'PUT',{...body,expected:body.amount,amount:1})).status,409);
+ assert.equal(income(await board(),'emp','salesBonus'),1285714);
+ assert.equal(income(after,'emp','saleInBonus'),900000);
 });

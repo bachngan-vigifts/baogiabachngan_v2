@@ -136,6 +136,8 @@ export const hrPayrollMonths = pgTable('hr_payroll_months', {
   bnAvgRevenue: doublePrecision('bn_avg_revenue').notNull().default(0),
   /** DS team Lock (xét thưởng DS Lock). */
   lockRevenue: doublePrecision('lock_revenue').notNull().default(0),
+  bnReconciled: boolean('bn_reconciled').notNull().default(false),
+  lockReconciled: boolean('lock_reconciled').notNull().default(false),
   /** Chi trả thưởng quý team Sale trong kỳ lương này (tháng cuối quý). */
   payQuarterBonus: boolean('pay_quarter_bonus').notNull().default(false),
   note: text('note').notNull().default(''),

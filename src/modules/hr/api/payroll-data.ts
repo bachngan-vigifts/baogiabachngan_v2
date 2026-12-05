@@ -46,9 +46,9 @@ export async function paramsFor(db: AnyDb, month: string): Promise<{ params: Pay
   let saved: unknown = {}; try { saved = s ? JSON.parse(s.params) : {}; } catch { /* hỏng → mặc định */ }
   return { params: mergeParams(saved), effectiveMonth: s?.effectiveMonth ?? null };
 }
-export async function groupMonthOf(db: AnyDb, month: string): Promise<GroupMonth & { note: string }> {
+export async function groupMonthOf(db: AnyDb, month: string): Promise<GroupMonth & { note: string; bnReconciled?:boolean; lockReconciled?:boolean }> {
   const [g] = await db.select().from(hrPayrollMonths).where(eq(hrPayrollMonths.month, month)).limit(1);
-  return g ? { bnRevenue: g.bnRevenue, bnAvgRevenue: g.bnAvgRevenue, lockRevenue: g.lockRevenue, payQuarterBonus: g.payQuarterBonus, note: g.note } : { ...EMPTY_GROUP_MONTH, note: '' };
+  return g ? { bnReconciled:g.bnReconciled, lockReconciled:g.lockReconciled, bnRevenue: g.bnRevenue, bnAvgRevenue: g.bnAvgRevenue, lockRevenue: g.lockRevenue, payQuarterBonus: g.payQuarterBonus, note: g.note } : { ...EMPTY_GROUP_MONTH, note: '' };
 }
 /** Hồ sơ lương áp dụng cho tháng của nhiều người (mỗi người: bản effective_month mới nhất ≤ tháng). */
 async function profilesFor(db: AnyDb, month: string, memberIds?: readonly string[]) {

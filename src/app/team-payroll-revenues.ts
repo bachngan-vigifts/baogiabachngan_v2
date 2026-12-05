@@ -4,7 +4,7 @@ import {salesPayrollTeamSources} from '../modules/sales/team-payroll-schema.ts';
 import {salesOrders} from '../modules/sales/schema.ts';
 import {posRegisters,posShifts} from '../modules/sales/pos-schema.ts';
 import {employees} from '../modules/staff/schema.ts';
-import {hrSalaryProfiles} from '../modules/hr/schema.ts';
+import {hrPayrollMonths,hrSalaryProfiles} from '../modules/hr/schema.ts';
 import {allocateStoreBonus} from '../modules/hr/domain/store-bonus.ts';
 import {paramsFor} from '../modules/hr/api/payroll-data.ts';
 import {storeManagers} from '../modules/store/schema.ts';
@@ -13,8 +13,8 @@ import {kpiNetRevenue} from '../modules/sales/api/kpi-net-revenue.ts';
 /** Thành viên tính DS chung của từng cửa hàng (nhóm lương bn / lock) và DS CRM của từng người – dùng cho Tổng quan. */
 export interface TeamPayrollMember{id:string;group:'bn'|'lock';crm:number;issues:number}
 /** CRM follows effective payroll team; POS follows its store, irrespective of cashier. */
-export const teamPayrollRevenues:TeamRevenueOf=async(db,month)=>(await teamPayrollBreakdown(db,month))?.facts??null;
-export async function teamPayrollBreakdown(db:Parameters<TeamRevenueOf>[0],month:string){
+export const teamPayrollRevenues:TeamRevenueOf=async(db,month)=>(await teamPayrollBreakdown(db,month,true))?.facts??null;
+export async function teamPayrollBreakdown(db:Parameters<TeamRevenueOf>[0],month:string,forPayroll=false){
  const [config]=await db.select().from(salesPayrollTeamSources).where(lte(salesPayrollTeamSources.effectiveMonth,month)).orderBy(desc(salesPayrollTeamSources.effectiveMonth)).limit(1);
  if(!config)return null;
  const from=monthRange(month).from,next=month.slice(0,4)==='9999'?'9999-13-01':new Date(Date.UTC(+month.slice(0,4),+month.slice(5),1)).toISOString().slice(0,10);
@@ -37,6 +37,11 @@ export async function teamPayrollBreakdown(db:Parameters<TeamRevenueOf>[0],month
   if(m.deletedAt||(!m.active&&!saved)||p.payrollGroup!==group||!p.teamBonus||isProbation(p.positionLabel))return [];
   return [{id:m.id,manager:managers.some(x=>x.registerId===result[group].registerId&&x.memberId===m.id)}];
  });
+ if(forPayroll && month==='2026-12'){
+  const [saved]=await db.select().from(hrPayrollMonths).where(eq(hrPayrollMonths.month,month));
+  if(saved?.bnReconciled)result.bn.revenue=saved.bnRevenue;
+  if(saved?.lockReconciled)result.lock.revenue=saved.lockRevenue;
+ }
  const bonuses={bn:allocateStoreBonus(params,result.bn.revenue,result.target,eligible('bn')),lock:allocateStoreBonus(params,result.lock.revenue,result.target,eligible('lock'))};
  return {facts:{...result,bonuses},members:team};
 }

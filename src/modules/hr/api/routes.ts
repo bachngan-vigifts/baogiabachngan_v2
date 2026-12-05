@@ -112,9 +112,32 @@ export function registerHrRoutes(router: Router<StaffEnv>, deps: { revenueOf: Re
     return json({ ok: true });
   }), 'admin');
 
+  router.put('/hr/months/:month/store-revenue/:group', write(async c => {
+    const m = month(c.params.month), group = c.params.group;
+    if (m !== '2026-12' || (group !== 'lock' && group !== 'bn')) throw new AppError(400, 'Cửa hàng hoặc kỳ chưa được mở đối soát.');
+    const b = await readJson(c.req, 4000), amount = b.amount;
+    if (typeof amount !== 'number' || !Number.isSafeInteger(amount) || amount < 0 || amount > 1e13) throw new AppError(400, 'Doanh số không hợp lệ.');
+    const reason = text(b.reason, HR_LIMITS.note);
+    if (reason.length < 3) throw new AppError(400, 'Cần ghi lý do đối soát.');
+    const db = c.env.db;
+    const [locked] = await db.select({id:hrPayslips.memberId}).from(hrPayslips).where(and(eq(hrPayslips.month,m),eq(hrPayslips.payrollGroup,group))).limit(1);
+    if (locked) throw new AppError(409, 'Cửa hàng đã có phiếu lương chốt trong kỳ.');
+    const [prior] = await db.select().from(hrPayrollMonths).where(eq(hrPayrollMonths.month,m));
+    const automatic = await deps.teamRevenueOf?.(db,m);
+    const field = group === 'lock' ? 'lockRevenue' : 'bnRevenue';
+    const flag = group === 'lock' ? 'lockReconciled' : 'bnReconciled';
+    const before = automatic?.[group].revenue ?? prior?.[field] ?? 0;
+    if (before !== b.expected) throw new AppError(409, 'Doanh số đã đổi. Tải lại phiếu trước khi lưu.');
+    const set = {[field]:amount,[flag]:true,updatedBy:actor(c).id,updatedAt:nowIso()};
+    await db.insert(hrPayrollMonths).values({month:m,...set}).onConflictDoUpdate({target:hrPayrollMonths.month,set});
+    await db.insert(auditLogs).values({id:crypto.randomUUID(),actorId:actor(c).id,module:'hr',action:'hr-store-revenue-reconcile',entityType:'hr-payroll-month',entityId:m,data:JSON.stringify({group,before,amount,reason}),createdAt:set.updatedAt});
+    return json({ok:true});
+  }), 'admin');
+
   router.put('/hr/months/:month', write(async c => {
     const m = month(c.params.month), b = await readJson(c.req, 4_000);
     const [prior]=await c.env.db.select().from(hrPayrollMonths).where(eq(hrPayrollMonths.month,m)).limit(1),automatic=deps.teamRevenueOf?await deps.teamRevenueOf(c.env.db,m):null;
+    if(m==='2026-12'&&(b.bnRevenue!==undefined||b.lockRevenue!==undefined))throw new AppError(409,'Dùng đối soát doanh số từng cửa hàng.');
     if(automatic&&(b.bnRevenue!==undefined||b.lockRevenue!==undefined||b.bnAvgRevenue!==undefined))throw new AppError(409,'Doanh số cửa hàng được tự tính từ CRM và POS. Tải lại trang.','TEAM_REVENUE_AUTOMATIC');
     const row = { month: m, bnRevenue: automatic?automatic.bn.revenue:num(b.bnRevenue??prior?.bnRevenue??0, 'DS Bách Ngân', 1e13), bnAvgRevenue: num(b.bnAvgRevenue??prior?.bnAvgRevenue??0, 'DS TB 6 tháng', 1e13), lockRevenue: automatic?automatic.lock.revenue:num(b.lockRevenue??prior?.lockRevenue??0, 'DS team Lock', 1e13),
       payQuarterBonus: b.payQuarterBonus === true, note: text(b.note, HR_LIMITS.note), updatedBy: actor(c).id, updatedAt: nowIso() };
