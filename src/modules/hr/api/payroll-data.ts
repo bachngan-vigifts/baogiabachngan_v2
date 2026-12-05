@@ -9,7 +9,7 @@ import {awardHistory,proposeAwards} from './contract-bonuses.ts';
 import {sha256Hex} from '../../staff/domain/session.ts';
 import {AppError} from '../../../core/errors.ts';
 import {revenueTargetsFor,targetKey} from './revenue-target-data.ts';
-import { and, asc, desc, eq, gte, inArray, isNull, lte, notInArray } from 'drizzle-orm';
+import { and, asc, desc, eq, gte, inArray, isNull, lte, notInArray, sql } from 'drizzle-orm';
 import type { AnyDb } from '../../../core/db/client.ts';
 import { departments, employees } from '../../staff/schema.ts';
 import { hrAdjustments, hrAttendance, hrPayrollInputs, hrPayrollMonths, hrPayrollSettings, hrPayslips, hrSalaryProfiles } from '../schema.ts';
@@ -47,8 +47,15 @@ export async function paramsFor(db: AnyDb, month: string): Promise<{ params: Pay
   return { params: mergeParams(saved), effectiveMonth: s?.effectiveMonth ?? null };
 }
 export async function groupMonthOf(db: AnyDb, month: string): Promise<GroupMonth & { note: string; bnReconciled?:boolean; lockReconciled?:boolean }> {
-  const [g] = await db.select().from(hrPayrollMonths).where(eq(hrPayrollMonths.month, month)).limit(1);
-  return g ? { bnReconciled:g.bnReconciled, lockReconciled:g.lockReconciled, bnRevenue: g.bnRevenue, bnAvgRevenue: g.bnAvgRevenue, lockRevenue: g.lockRevenue, payQuarterBonus: g.payQuarterBonus, note: g.note } : { ...EMPTY_GROUP_MONTH, note: '' };
+  const t = hrPayrollMonths;
+  // Read the two additive flags from the row image. All legacy fields remain required SQL columns.
+  const [g] = await db.select({
+    bnRevenue:t.bnRevenue, bnAvgRevenue:t.bnAvgRevenue, lockRevenue:t.lockRevenue,
+    payQuarterBonus:t.payQuarterBonus, note:t.note,
+    bnReconciled:sql<boolean>`coalesce((to_jsonb(${t})->>'bn_reconciled')::boolean,false)`,
+    lockReconciled:sql<boolean>`coalesce((to_jsonb(${t})->>'lock_reconciled')::boolean,false)`,
+  }).from(t).where(eq(t.month,month)).limit(1);
+  return g ?? { ...EMPTY_GROUP_MONTH, note: '' };
 }
 /** Hồ sơ lương áp dụng cho tháng của nhiều người (mỗi người: bản effective_month mới nhất ≤ tháng). */
 async function profilesFor(db: AnyDb, month: string, memberIds?: readonly string[]) {

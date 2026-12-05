@@ -115,14 +115,18 @@ test('manual sales bonus replaces only the selected month, preserves other input
  ok(await call(base+'/payslips/'+M,mgr,'DELETE'));ok(await put(null));assert.equal(bonus(await get()),bonus(before));
 });
 
-for(const period of ['2026-11','2026-12','2027-01']) test('Store reconciliation '+period+' updates Sale-out and freezes a booked store',async()=>{
- const f=await setup(), endpoint='/hr/months/'+period+'/store-revenue/lock';
- const preflight=readFileSync(new URL('../../scripts/sql/check-store-revenue-rollback.sql',import.meta.url),'utf8');
- await f.client.exec(preflight);
+async function configureStores(f:Awaited<ReturnType<typeof setup>>,period:string){
  await f.db.insert(warehouses).values({id:'test-wh',name:'Fixture'});
  await f.db.insert(pricePolicies).values([{id:'test-a',name:'A'},{id:'test-b',name:'B'}]);
  for(const id of ['reg-ml','reg-lock'])await f.db.insert(posRegisters).values({id,name:id,warehouseId:'test-wh',pricePolicyId:'test-a',secondPricePolicyId:'test-b',updatedAt:'',createdAt:'',updatedBy:'mgr'});
  await f.db.insert(salesPayrollTeamSources).values({effectiveMonth:period,bnRegisterId:'reg-ml',lockRegisterId:'reg-lock',bonusMode:'threshold',updatedBy:'mgr',updatedAt:''});
+}
+
+for(const period of ['2026-11','2026-12','2027-01']) test('Store reconciliation '+period+' updates Sale-out and freezes a booked store',async()=>{
+ const f=await setup(), endpoint='/hr/months/'+period+'/store-revenue/lock';
+ const preflight=readFileSync(new URL('../../scripts/sql/check-store-revenue-rollback.sql',import.meta.url),'utf8');
+ await f.client.exec(preflight);
+ await configureStores(f,period);
  for(const memberId of ['emp','off','old']){
   await f.db.insert(hrSalaryProfiles).values({memberId,effectiveMonth:period,payrollGroup:'lock',positionLabel:'NVBH',teamBonus:true,baseSalary:5200000,updatedBy:'mgr',updatedAt:''});
  }
@@ -172,4 +176,25 @@ for(const period of ['2026-11','2026-12','2027-01']) test('Store reconciliation 
  assert.equal((await f.call(endpoint,f.mgr,'PUT',{...body,expected:body.amount,amount:1})).status,409);
  assert.equal(income(await board(),'emp','salesBonus'),1285714);
  assert.equal(income(after,'emp','saleInBonus'),900000);
+});
+
+test('store reconciliation rollout keeps legacy payroll readable and detects schema changes without restarting', async()=>{
+ const f=await setup(),month='2026-11',months='/hr/months/'+month,board='/hr/payroll/'+month;
+ const save=(expected:number)=>f.call(months+'/store-revenue/lock',f.mgr,'PUT',{expected,amount:456,reason:'Fixture rollout'});
+ await f.client.exec('alter table hr_payroll_months drop column bn_reconciled, drop column lock_reconciled');
+ assert.equal((await f.call(board,f.mgr)).status,200);
+ assert.equal((await f.call(months,f.mgr,'PUT',{lockRevenue:123})).status,200);
+ const before=await f.call(board,f.mgr);
+ assert.equal(before.status,200);assert.equal(before.data.groupMonth.lockRevenue,123);
+ const pending=await save(123);
+ assert.equal(pending.status,503);assert.equal(pending.data.code,'STORE_RECONCILIATION_SCHEMA_PENDING');
+ assert.equal((await f.call(board,f.mgr)).data.groupMonth.lockRevenue,123);
+ await configureStores(f,month);
+ const automatic=await f.call(board,f.mgr);assert.equal(automatic.status,200);
+ assert.equal(automatic.data.groupMonth.teamRevenue.lock.revenue,0);
+ await f.client.exec(readFileSync(new URL('../../migrations/postgres/20261205120000_store_revenue_reconciliation.sql',import.meta.url),'utf8'));
+ assert.equal((await save(0)).status,200);
+ assert.equal((await f.call(months,f.mgr,'PUT',{note:'Fixture'})).status,200);
+ const after=await f.call(board,f.mgr);assert.equal(after.status,200);
+ assert.equal(after.data.groupMonth.lockRevenue,456);assert.equal(after.data.groupMonth.lockReconciled,true);
 });

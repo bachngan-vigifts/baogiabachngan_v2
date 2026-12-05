@@ -4,9 +4,9 @@ import {salesPayrollTeamSources} from '../modules/sales/team-payroll-schema.ts';
 import {salesOrders} from '../modules/sales/schema.ts';
 import {posRegisters,posShifts} from '../modules/sales/pos-schema.ts';
 import {employees} from '../modules/staff/schema.ts';
-import {hrPayrollMonths,hrSalaryProfiles} from '../modules/hr/schema.ts';
+import {hrSalaryProfiles} from '../modules/hr/schema.ts';
 import {allocateStoreBonus} from '../modules/hr/domain/store-bonus.ts';
-import {paramsFor} from '../modules/hr/api/payroll-data.ts';
+import {groupMonthOf,paramsFor} from '../modules/hr/api/payroll-data.ts';
 import {storeManagers} from '../modules/store/schema.ts';
 import {defaultProfileFor,isProbation,monthRange} from '../modules/hr/domain/payroll.ts';
 import {kpiNetRevenue} from '../modules/sales/api/kpi-net-revenue.ts';
@@ -38,7 +38,7 @@ export async function teamPayrollBreakdown(db:Parameters<TeamRevenueOf>[0],month
   return [{id:m.id,manager:managers.some(x=>x.registerId===result[group].registerId&&x.memberId===m.id)}];
  });
  if(forPayroll){
-  const [saved]=await db.select().from(hrPayrollMonths).where(eq(hrPayrollMonths.month,month));
+  const saved=await groupMonthOf(db,month);
   if(saved?.bnReconciled)result.bn.revenue=saved.bnRevenue;
   if(saved?.lockReconciled)result.lock.revenue=saved.lockRevenue;
  }

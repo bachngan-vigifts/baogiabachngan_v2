@@ -9,7 +9,7 @@ import {hasRevenueTargetHistory} from './revenue-target-data.ts';
 import type {TeamRevenueOf,CrmFactsOf} from '../../../core/contracts/sales-payroll.ts';
 import {payrollLock} from '../../../core/db/payroll-lock.ts';
 import {reserveAwards,releaseAwards,payAwards} from './contract-bonuses.ts';
-import { and, desc, eq, inArray, isNull,lt,lte } from 'drizzle-orm';
+import { and, desc, eq, inArray, isNull,lt,lte,sql } from 'drizzle-orm';
 import type { Router, RouteContext } from '../../../core/http/router.ts';
 import { json, readJson } from '../../../core/http/router.ts';
 import { AppError } from '../../../core/errors.ts';
@@ -23,7 +23,7 @@ import {
   ADJUSTMENT_KINDS, ATTENDANCE_STATUSES, DATE_RE, GROUP_DEDUCTION, GROUP_INCOME, GROUP_LABEL, HR_LIMITS, LINE_LABEL, PAYROLL_GROUPS,
   RESPONSIBILITY_MODES,isProbation,salaryKpiEligible, isMonth, monthRange, payrollPeriod,daysInMonth, vietQrUrl, normalizeBank,
 } from '../domain/payroll.ts';
-import { buildPayroll, paramsFor, payslipView, slipBank, type PayrollRow, type RevenueOf } from './payroll-data.ts';
+import { buildPayroll, groupMonthOf, paramsFor, payslipView, slipBank, type PayrollRow, type RevenueOf } from './payroll-data.ts';
 
 export { payrollOf, type RevenueOf } from './payroll-data.ts';
 
@@ -120,6 +120,10 @@ export function registerHrRoutes(router: Router<StaffEnv>, deps: { revenueOf: Re
     const reason = text(b.reason, HR_LIMITS.note);
     if (reason.length < 3) throw new AppError(400, 'Cần ghi lý do đối soát.');
     const db = c.env.db;
+    const [schema] = await db.select({columns:sql<number>`count(*)`.mapWith(Number)})
+      .from(sql`pg_catalog.pg_attribute`)
+      .where(sql`attrelid='hr_payroll_months'::regclass and not attisdropped and attname in ('bn_reconciled','lock_reconciled')`);
+    if (schema?.columns !== 2) throw new AppError(503,'Chưa cập nhật cấu trúc dữ liệu đối soát doanh số cửa hàng.','STORE_RECONCILIATION_SCHEMA_PENDING');
     const [locked] = await db.select({id:hrPayslips.memberId}).from(hrPayslips).where(and(eq(hrPayslips.month,m),eq(hrPayslips.payrollGroup,group))).limit(1);
     if (locked) throw new AppError(409, 'Cửa hàng đã có phiếu lương chốt trong kỳ.');
     const [prior] = await db.select().from(hrPayrollMonths).where(eq(hrPayrollMonths.month,m));
@@ -136,7 +140,7 @@ export function registerHrRoutes(router: Router<StaffEnv>, deps: { revenueOf: Re
 
   router.put('/hr/months/:month', write(async c => {
     const m = month(c.params.month), b = await readJson(c.req, 4_000);
-    const [prior]=await c.env.db.select().from(hrPayrollMonths).where(eq(hrPayrollMonths.month,m)).limit(1),automatic=deps.teamRevenueOf?await deps.teamRevenueOf(c.env.db,m):null;
+    const prior=await groupMonthOf(c.env.db,m),automatic=deps.teamRevenueOf?await deps.teamRevenueOf(c.env.db,m):null;
     if((prior?.bnReconciled && b.bnRevenue!==undefined)||(prior?.lockReconciled && b.lockRevenue!==undefined))throw new AppError(409,'Dùng đối soát doanh số từng cửa hàng.');
     if(automatic&&(b.bnRevenue!==undefined||b.lockRevenue!==undefined||b.bnAvgRevenue!==undefined))throw new AppError(409,'Doanh số cửa hàng được tự tính từ CRM và POS. Tải lại trang.','TEAM_REVENUE_AUTOMATIC');
     for (const group of ['bn','lock'] as const) {
@@ -147,8 +151,13 @@ export function registerHrRoutes(router: Router<StaffEnv>, deps: { revenueOf: Re
     }
     const row = { month: m, bnRevenue: automatic?automatic.bn.revenue:num(b.bnRevenue??prior?.bnRevenue??0, 'DS Bách Ngân', 1e13), bnAvgRevenue: num(b.bnAvgRevenue??prior?.bnAvgRevenue??0, 'DS TB 6 tháng', 1e13), lockRevenue: automatic?automatic.lock.revenue:num(b.lockRevenue??prior?.lockRevenue??0, 'DS team Lock', 1e13),
       payQuarterBonus: b.payQuarterBonus === true, note: text(b.note, HR_LIMITS.note), updatedBy: actor(c).id, updatedAt: nowIso() };
-    const { month: _m, ...set } = row;
-    await c.env.db.insert(hrPayrollMonths).values(row).onConflictDoUpdate({ target: hrPayrollMonths.month, set });
+    // Drizzle insert includes DEFAULT for all mapped columns, including flags absent before rollout.
+    await c.env.db.execute(sql`insert into ${hrPayrollMonths}
+      (month,bn_revenue,bn_avg_revenue,lock_revenue,pay_quarter_bonus,note,updated_by,updated_at)
+      values (${m},${row.bnRevenue},${row.bnAvgRevenue},${row.lockRevenue},${row.payQuarterBonus},${row.note},${row.updatedBy},${row.updatedAt})
+      on conflict (month) do update set bn_revenue=excluded.bn_revenue,bn_avg_revenue=excluded.bn_avg_revenue,
+      lock_revenue=excluded.lock_revenue,pay_quarter_bonus=excluded.pay_quarter_bonus,note=excluded.note,
+      updated_by=excluded.updated_by,updated_at=excluded.updated_at`);
     return json({ ok: true });
   }), 'admin');
 
