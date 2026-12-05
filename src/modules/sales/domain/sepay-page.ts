@@ -2,6 +2,7 @@ import {SEPAY_ENTITIES} from './sepay-entities.ts';
 import { AppError } from "../../../core/errors.ts";
 import { documentDate } from "../../../core/document-number.ts";
 import { can, type PermissionMember } from "../../staff/domain/permissions.ts";
+import { fold } from "../../../core/text/fold.ts";
 import {
   normalizePosReference,
   posQrOrderNumbers,
@@ -24,6 +25,13 @@ export const SEPAY_PAGE_STATES = [
 export type SepayPageState = (typeof SEPAY_PAGE_STATES)[number];
 export const canViewSepay = (member: PermissionMember): boolean => can(member, 'page.sepay');
 export const canReconcileSepay=(m:PermissionMember)=>canViewSepay(m)&&can(m,'sepay.reconcile-incoming');
+/**
+ * Chuyển khoản lương (tiền ra có nội dung "chi lương", "lương T..", "lương"...) chỉ Manager xem được.
+ * Kế toán vẫn xem tiền ra khác (trả NCC...) để đối soát. So khớp trên nội dung đã bỏ dấu, chữ thường; ngân hàng hay viết liền nên bắt cả "chuyenluong", "luongt10".
+ */
+export const PAYROLL_TRANSFER_PATTERN='(^|[^a-z])luong([^a-z]|$)|chuyenluong|chiluong|traluong|luongt[0-9]|luongthang';
+export const isPayrollTransfer=(content:string|null|undefined)=>new RegExp(PAYROLL_TRANSFER_PATTERN).test(fold(content));
+export const canViewPayrollTransfers=(m:{role:string})=>m.role==='manager';
 export const canViewSepayDebits=(m:PermissionMember)=>canViewSepay(m)&&(m.role==='manager'||m.role==='employee'&&m.positionId==='accounting');
 export function sepayPageFilters(q: URLSearchParams, today: string) {
   const date = (s: string): string => {

@@ -55,6 +55,8 @@ import {
   canViewSepay,
   canReconcileSepay,
   canViewSepayDebits,
+  canViewPayrollTransfers,
+  PAYROLL_TRANSFER_PATTERN,
   sepayPageFilters,
   sepayManualChoice,
   sepayPosIntent,
@@ -115,6 +117,9 @@ const columns = {
   paymentVoidedAt: payments.voidedAt,
 };
 
+/** Người không phải Manager không thấy dòng chuyển khoản lương (kể cả tổng tiền ra). */
+const payrollTransferScope=(m:{role:string})=>canViewPayrollTransfers(m)?undefined:sql`not (${bank.transferType}='out' and ${foldSql(bank.content)} ~ ${PAYROLL_TRANSFER_PATTERN})`;
+
 export function registerSepayPageRoutes(router: Router<StaffEnv>): void {
   router.get(
     "/sepay/transactions",
@@ -133,7 +138,7 @@ export function registerSepayPageRoutes(router: Router<StaffEnv>): void {
             ? inArray(state, ["review", "unmatched"])
             : eq(state, f.status);
       const where = and(
-        bankStoreScope(member(c)),
+        bankStoreScope(member(c)),payrollTransferScope(member(c)),
         inArray(bank.transferType,f.direction==='all'?['in','out']:[f.direction]),company,
         gte(bank.transactionAt, f.start),
         lt(bank.transactionAt, f.end),
@@ -235,7 +240,7 @@ export function registerSepayPageRoutes(router: Router<StaffEnv>): void {
         .leftJoin(orders, eq(orders.id, bank.orderId))
         .leftJoin(contracts, eq(contracts.orderId, orders.id))
         .leftJoin(payments, eq(payments.id, bank.paymentId))
-        .where(and(eq(bank.id,c.params.id!),bankStoreScope(member(c)),canViewSepayDebits(member(c))?inArray(bank.transferType,['in','out']):eq(bank.transferType,'in')))
+        .where(and(eq(bank.id,c.params.id!),bankStoreScope(member(c)),payrollTransferScope(member(c)),canViewSepayDebits(member(c))?inArray(bank.transferType,['in','out']):eq(bank.transferType,'in')))
         .limit(1);
       if (!row) throw new AppError(404, "Không tìm thấy giao dịch SePay.");
       const history = await c.env.db
