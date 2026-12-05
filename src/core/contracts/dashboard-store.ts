@@ -13,6 +13,7 @@ export interface DashboardStoreMember {
 export interface DashboardStore {
   key: 'bn' | 'lock'; registerId: string; name: string;
   target: number; revenue: number; crm: number; pos: number;
+  reconciled?: { revenue: number; source: string };
   /** Số đơn chưa đối chiếu được (DS có thể còn thay đổi). */
   issues: number;
   bonusMode: 'threshold' | 'tiers'; tiers: DashboardStoreTier[];

@@ -373,10 +373,11 @@ export function initDashboard({ api, root, isManager, canOpenQuotes = () => fals
     box.append(node('h3', st.name, 'dash-store-name'));
     const tiles = node('div', null, 'dash-kpis dash-store-tiles');
     tiles.append(
-      tile('DS chung cửa hàng', compact(st.revenue), `${money(st.revenue)} · CRM ${compact(st.crm)} + POS ${compact(st.pos)}`, 'is-hero'),
+      ...(st.reconciled ? [tile('Doanh số đã đối soát', money(st.reconciled.revenue), st.reconciled.source, 'is-hero')] : []),
+      tile(st.reconciled ? 'Doanh số từ đơn hàng' : 'DS chung cửa hàng', compact(st.revenue), `${money(st.revenue)} · CRM ${compact(st.crm)} + POS ${compact(st.pos)}`, st.reconciled ? '' : 'is-hero'),
       tile('Chỉ tiêu tháng', compact(st.target), money(st.target)),
-      tile('Tỷ lệ đạt', kpiPercent(ratio), ratio >= 1 ? 'Đã vượt chỉ tiêu' : `Còn thiếu ${money(Math.max(0, st.target - st.revenue))}`),
-      tile('Quỹ thưởng cửa hàng', money(st.bonusFund ?? Math.round(st.revenue * st.rate)), `${rateText(st.rate)} × doanh số thực tế · Quỹ chung`),
+      tile(st.reconciled ? 'Tỷ lệ đạt theo đơn hàng' : 'Tỷ lệ đạt', kpiPercent(ratio), ratio >= 1 ? 'Đã vượt chỉ tiêu' : `Còn thiếu ${money(Math.max(0, st.target - st.revenue))}`),
+      tile(st.reconciled ? 'Quỹ thưởng theo đơn hàng' : 'Quỹ thưởng cửa hàng', money(st.bonusFund ?? Math.round(st.revenue * st.rate)), `${rateText(st.rate)} × doanh số thực tế · Quỹ chung`),
       tile('Mốc tiếp theo', nextTier ? `+${compact(nextTier.at - st.revenue)}` : 'Đã đạt hết', nextTier ? `${nextTier.strict ? 'Vượt' : 'Đạt'} ${money(nextTier.at)} → thưởng ${rateText(nextTier.rate)}` : 'Đã đạt mốc cao nhất'),
       ...(forecast != null ? [tile('Dự báo cuối tháng', compact(forecast), `Theo nhịp ${day}/${days} ngày · ${kpiPercent(st.target ? forecast / st.target : 0)} chỉ tiêu`)] : []),
       ...(st.delivered ? [tile('Theo ngày giao (đối chiếu)', compact(st.delivered.revenue), `${money(st.delivered.revenue)} · CRM ${compact(st.delivered.crm)} + POS ${compact(st.delivered.pos)} · chưa áp vào thưởng`)] : []));

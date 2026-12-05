@@ -1,6 +1,6 @@
 import {contractTest as test,assert} from '../TEST_TEMPLATE.ts';
 import {setup} from '../helpers/pos-fixture.ts';
-import {eq} from 'drizzle-orm';
+import {eq,sql} from 'drizzle-orm';
 import {posRegisters,posShifts} from '../../src/modules/sales/pos-schema.ts';
 import {salesOrders} from '../../src/modules/sales/schema.ts';
 import {hrSalaryProfiles} from '../../src/modules/hr/schema.ts';
@@ -158,3 +158,17 @@ test('manager approved Sale-in flows once into payroll; revisions, authorization
   await f.db.update(hrSalaryProfiles).set({payrollGroup:'bn',positionLabel:'TV'}).where(eq(hrSalaryProfiles.memberId,'emp'));
   assert.equal((await roster()).length,0);
  });
+
+test('manual accounting total is displayed only for the selected register and month',async()=>{
+ const f=await seed();
+ await f.order('fixture-order',80000000,f.lockShift);
+ await f.db.execute(sql`insert into dashboard_store_reconciliations(register_id,month,revenue,source)
+    values (${f.registerId},${month},95000000,'Sổ đối soát thử')`);
+ const read=async(m:string)=>(await f.call('/dashboard/store?month='+m,f.mgr));
+ const b=await read(month);
+ assert.equal(b.status,200);
+ assert.deepEqual(store(b,'lock').reconciled,{revenue:95000000,source:'Sổ đối soát thử'});
+ assert.equal(store(b,'lock').revenue,80000000);
+ assert.equal(store(b,'bn').reconciled,undefined);
+ assert.equal(store(await read('2026-12'),'lock').reconciled,undefined);
+});
