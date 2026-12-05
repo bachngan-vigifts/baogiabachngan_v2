@@ -3,6 +3,8 @@ import assert from 'node:assert/strict';
 import { eq } from 'drizzle-orm';
 import { setup } from '../helpers/pos-fixture.ts';
 import { DAILY_DONE } from '../helpers/store-daily.ts';
+import { hrPayslips } from '../../src/modules/hr/schema.ts';
+import { auditLogs } from '../../src/core/db/schema.ts';
 import { storeReports } from '../../src/modules/store/schema.ts';
 import { deadlineOf, vnClock } from '../../src/modules/store/domain/reports.ts';
 
@@ -99,4 +101,24 @@ test('duyệt: chỉ người có quyền, kết quả đúng loại, bắt bu�
   assert.equal((await f.db.select().from(storeReports).where(eq(storeReports.id, id))).length, 1, 'báo cáo cũ giữ nguyên');
   const status = (await f.call('/store/status', f.mgr)).data;
   assert.equal(status.canReview, true); assert.equal(status.stores.find((s: any) => s.registerId === f.registerId).memberId, 'cashier2');
+});
+
+test('Manager xác nhận thiếu mã theo kỳ, giữ phiếu chốt và lưu chứng từ một lần', async () => {
+  const f = await setup();
+  const month = '2026-11', at = '2026-12-01T00:00:00Z';
+  await f.db.insert(storeReports).values({ id: 'report', registerId: f.registerId, memberId: 'emp', kind: 'stocktake', period: month,
+    submittedAt: at, updatedAt: at, data: '{}', clientKey: 'stocktake-report' });
+  const url = '/store/reports/report/review';
+  const body = { review: 'stocktake_incomplete', note: 'Thiếu mã A', evidence: 'Biên bản thử số 12' };
+  assert.equal((await f.call(url,f.emp,'POST',body)).status,403);
+  assert.equal((await f.call(url,f.mgr,'POST',{...body,evidence:''})).status,400);
+  for (let i=0;i<2;i++) assert.equal((await f.call(url,f.mgr,'POST',body)).status,200);
+  const audits = await f.db.select().from(auditLogs).where(eq(auditLogs.action,'review-stocktake'));
+  assert.equal(audits.length,1);
+  assert.equal(JSON.parse(audits[0]!.data).evidence,body.evidence);
+  const board = await f.call('/store/reports?registerId='+f.registerId+'&month='+month,f.mgr);
+  assert.equal(board.data.responsibility.parts.find((p:any)=>p.slot==='stocktake').amount,0);
+  await f.db.insert(hrPayslips).values({memberId:'emp',month,confirmedAt:at,net:123,gross:123});
+  assert.equal((await f.call(url,f.mgr,'POST',{...body,review:'ok'})).status,409);
+  assert.equal((await f.db.select().from(hrPayslips))[0]!.net,123);
 });

@@ -95,3 +95,19 @@ test('trước ngày triển khai (06/11/2026): kỳ có hạn trước đó mà
   assert.equal(responsibilityAtLaunch({ month: '2026-10', now, dailyDays: ['2026-10-30'], weeks: [], reports: [] }).total, 1_000_000, 'tháng 10 (hạn 02/11) miễn cả tháng / kiểm tồn');
   assert.deepEqual(remindersAtLaunch(new Date('2026-11-06T13:00:00Z').toISOString(), ['2026-11-01', '2026-11-05', '2026-11-06'], new Set()).map(x => x.period), ['2026-11-06']);
 });
+
+test('mỗi quầy được duyệt riêng, chỉ phần kiểm kho tháng 11 về 0', () => {
+  const calculate = (month: string, review: ReportRow['review']) => responsibilityOf({
+    month, dailyDays: [], weeks: [], now: '2026-12-05T00:00:00Z',
+    reports: [{ kind: 'stocktake', period: month, submittedAt: month+'-28T00:00:00Z', review }],
+  }).parts.map(p=>p.amount);
+  const baseline = calculate('2026-11','ok');
+  for (const reviews of [['stocktake_incomplete','pending'], ['stocktake_incomplete','stocktake_incomplete']] as const) {
+    for (const review of reviews) {
+      const amounts = calculate('2026-11',review);
+      assert.deepEqual(amounts.slice(0,3),baseline.slice(0,3));
+      assert.equal(amounts[3], review==='pending' ? baseline[3] : 0);
+    }
+  }
+  assert.deepEqual(calculate('2026-10','stocktake_incomplete'),calculate('2026-10','ok'));
+});

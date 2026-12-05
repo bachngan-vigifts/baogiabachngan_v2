@@ -17,6 +17,9 @@
  * Chỉ CHT của cửa hàng (và người duyệt) xem / nộp báo cáo của cửa hàng đó – kiểm tra ở máy chủ.
  */
 import { and, asc, desc, eq, gte, inArray, isNull, lt, lte, ne, or, sql } from 'drizzle-orm';
+import { payrollLock } from '../../../core/db/payroll-lock.ts';
+import { auditLogs } from '../../../core/db/schema.ts';
+import { hrPayslips } from '../../hr/schema.ts';
 import { AppError } from '../../../core/errors.ts';
 import { json, readJson, type Router } from '../../../core/http/router.ts';
 import type { AnyDb } from '../../../core/db/client.ts';
@@ -538,14 +541,32 @@ export function registerStoreRoutes(router: Router<StaffEnv>, deps: Deps = {}) {
   router.post('/store/reports/:id/review', async c => {
     const m = me(c); if (!reviews(m)) throw new AppError(403, 'Bạn chưa được cấp quyền duyệt báo cáo Cửa hàng trưởng.');
     const b = await readJson(c.req, 4_000), db = c.env.db;
-    const [r] = await db.select({ id: storeReports.id, kind: storeReports.kind }).from(storeReports).where(eq(storeReports.id, c.params.id!)).limit(1);
-    if (!r) throw new AppError(404, 'Không tìm thấy báo cáo.');
-    const review = b.review as StoreReviewStatus;
-    if (!REVIEW_FOR[r.kind].includes(review)) throw new AppError(400, 'Kết quả duyệt không hợp lệ với loại báo cáo này.');
-    const note = text(b.note, 1000);
-    if (review !== 'ok' && note.length < 3) throw new AppError(400, 'Nhập lý do (bắt buộc khi không đạt hoặc miễn).');
-    await db.update(storeReports).set({ review, reviewNote: note, reviewedBy: m.id, reviewedAt: nowIso() }).where(eq(storeReports.id, r.id));
-    return json({ ok: true });
+    return db.transaction(async tx => {
+      await payrollLock(tx as unknown as AnyDb);
+      const [r] = await tx.select().from(storeReports).where(eq(storeReports.id, c.params.id!)).for('update');
+      if (!r) throw new AppError(404, 'Không tìm thấy báo cáo.');
+      const review = b.review as StoreReviewStatus;
+      if (!REVIEW_FOR[r.kind].includes(review)) throw new AppError(400, 'Kết quả duyệt không hợp lệ với loại báo cáo này.');
+      const note = text(b.note, 1000);
+      if (review !== 'ok' && note.length < 3) throw new AppError(400, 'Nhập lý do (bắt buộc khi không đạt hoặc miễn).');
+      const now = nowIso();
+      let reviewNote = note;
+      if (review === 'stocktake_incomplete' || r.review === 'stocktake_incomplete') {
+        if (m.role !== 'manager') throw new AppError(403, 'Chỉ Manager được duyệt việc kiểm thiếu mã.');
+        if (r.period < '2026-11' || r.review === 'excused') throw new AppError(409, 'Kỳ hoặc trạng thái miễn không cho phép thao tác này.');
+        const evidence = text(b.evidence, 500);
+        if (note.length < 3 || evidence.length < 3) throw new AppError(400, 'Nhập lý do và chứng từ đối chiếu.');
+        reviewNote = note + '\nChứng từ: ' + evidence;
+        if (review === r.review && reviewNote === r.reviewNote) return json({ ok: true });
+        const managers = await tx.select({ id: storeManagers.memberId }).from(storeManagers).where(eq(storeManagers.registerId,r.registerId));
+        const [locked] = await tx.select({ id: hrPayslips.memberId }).from(hrPayslips).where(and(eq(hrPayslips.month,r.period),inArray(hrPayslips.memberId,[r.memberId,...managers.map(x=>x.id)]))).limit(1);
+        if (locked) throw new AppError(409, 'Phiếu lương đã chốt.');
+        await tx.insert(auditLogs).values({ id: crypto.randomUUID(), actorId: m.id, module: 'store', action: 'review-stocktake', entityType: 'store_report', entityId: r.id, createdAt: now,
+          data: JSON.stringify({ registerId: r.registerId, period: r.period, before: r.review, beforeNote: r.reviewNote, after: review, note, evidence }) });
+      }
+      await tx.update(storeReports).set({ review, reviewNote, reviewedBy: m.id, reviewedAt: now }).where(eq(storeReports.id, r.id));
+      return json({ ok: true });
+    });
   }, 'business');
 
   router.post('/store/reports/:id/explain', async c => {
