@@ -224,3 +224,50 @@ test('đổi quầy hai chiều, phiên nhập cũ và lịch sử thiếu ID đ
  const last=logs.map(e=>JSON.parse(e.data)).find(e=>e.amount===456);
  assert.equal(last.previousSaved,321);assert.equal(last.registerId,'reg-lock');
 });
+
+test('Manager links a legacy write to historical register evidence in a partially booked month',async()=>{
+ const f=await setup(),m='2026-11',source='/hr/team-revenue-sources/'+m,write='/hr/months/'+m+'/store-revenue/lock';
+ await configureStores(f,m);
+ for(const id of ['emp','off']) await f.db.insert(hrSalaryProfiles).values({memberId:id,effectiveMonth:m,payrollGroup:'lock',
+   positionLabel:'NVBH',teamBonus:true,baseSalary:5200000,updatedBy:'mgr',updatedAt:''});
+ const change=async(lock:string,bn:string)=>assert.equal((await f.call(source,f.mgr,'PUT',{lockRegisterId:lock,bnRegisterId:bn,
+   bonusMode:'threshold',reason:'Fixture lịch sử',version:(await f.call(source,f.mgr)).data.version})).status,200);
+ await change('reg-ml','reg-lock');await change('reg-lock','reg-ml');
+ const events=async(action:string)=>f.db.select().from(auditLogs).where(eq(auditLogs.action,action));
+ const maps=await events('hr-team-revenue-source-update');
+ const mapping=maps.find(e=>JSON.parse(e.data).to.lockRegisterId==='reg-lock')!;
+ assert.equal((await f.call(write,f.mgr,'PUT',{registerId:'reg-lock',expected:0,amount:123456,reason:'Fixture sổ'})).status,200);
+ const original=(await events('hr-store-revenue-reconcile'))[0]!;
+ const book=async(id:string)=>{
+   const detail=(await f.call('/members/'+id+'/overview?month='+m,f.mgr)).data.payroll;
+   return f.call('/hr/members/'+id+'/payslips/'+m,f.mgr,'POST',{confirmationHash:detail.confirmationHash});
+ };
+ assert.equal((await book('emp')).status,201);
+ const slip=async()=>(await f.client.query("select * from hr_payslips where member_id='emp'")).rows;
+ const monthRow=async()=>(await f.client.query("select * from hr_payroll_months where month='2026-11'")).rows;
+ const snapshot=await slip(), saved=await monthRow();
+ await f.client.exec("update audit_logs set data=(data::jsonb - 'registerId')::text where action='hr-store-revenue-reconcile'");
+ const dashboard=async()=>(await f.call('/dashboard/store?month='+m,f.mgr)).data;
+ assert.equal((await dashboard()).stores.find((s:any)=>s.key==='lock').reconciled,undefined);
+ assert.equal((await book('off')).data.code,'STORE_RECONCILIATION_PENDING');
+ const body={amount:123456,registerId:'reg-lock',writeId:original.id,mappingId:mapping.id};
+ const verify=(patch:object={},user=f.mgr)=>f.call(write+'/verify-register',user,'PUT',{...body,...patch});
+ assert.equal((await verify({},f.emp)).status,403);
+ for(const patch of [{amount:0},{registerId:'reg-ml'},{mappingId:'absent'},{writeId:'absent'},
+   {mappingId:maps.find(e=>e.id!==mapping.id)!.id}]) assert.equal((await verify(patch)).status,409);
+ assert.equal((await events('hr-store-register-verified')).length,0);
+ const both=await Promise.all([verify(),verify()]);
+ assert.deepEqual(both.map(r=>r.status),[200,200]);
+ assert.deepEqual(both.map(r=>r.data.created).sort(),[false,true]);
+ assert.equal((await verify()).data.created,false);
+ const verification=await events('hr-store-register-verified');
+ assert.equal(verification.length,1);assert.equal(verification[0]!.actorId,'mgr');
+ assert.deepEqual(JSON.parse(verification[0]!.data),{...body,group:'lock'});
+ const fresh=await dashboard();
+ assert.equal(fresh.cache.hit,true);
+ assert.equal(fresh.stores.find((s:any)=>s.key==='lock').reconciled.recordedAt,original.createdAt);
+ assert.equal((await book('off')).status,201);
+ assert.deepEqual(await slip(),snapshot);assert.deepEqual(await monthRow(),saved);
+ await f.client.exec('alter table hr_payroll_months drop column bn_reconciled, drop column lock_reconciled');
+ assert.equal((await verify()).status,503);
+});
