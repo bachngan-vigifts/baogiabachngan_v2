@@ -9,6 +9,7 @@ import { AppError } from '../../../core/errors.ts';
 import type { StaffEnv } from '../../staff/api/auth-routes.ts';
 import { posRegisters, posShifts } from '../pos-schema.ts';
 import { deliveries, deliveryLines, salesOrderLines, salesOrders } from '../schema.ts';
+import { stockMoves } from '../../inventory/schema.ts';
 import { cashLock } from './cash-store.ts';
 import { assertNoStockRecovery } from './pos-order-flow-guards.ts';
 import { recordDispatch } from './cancellation-guards.ts';
@@ -25,8 +26,11 @@ import { LOCK_GHN_SHOP_ID, posGhnAccount, posGhnKind } from './pos-ghn-account.t
 import { GHN_FAILED, webGhnOrderStatus } from '../domain/ghn-status.ts';
 
 const GHN_DETAIL = 'https://online-gateway.ghn.vn/shiip/public-api/v2/shipping-order/detail';
-const IN_TRANSIT = new Set(['picked', 'storing', 'transporting', 'sorting', 'delivering', 'money_collect_delivering', 'delivery_fail', 'delivery_failed', 'exception']);
-const FAILED = GHN_FAILED;
+// Only statuses proving GHN has physically taken the parcel may issue stock.
+// `delivery_fail` / `exception` can be reported before pickup (for example a wrong pickup employee).
+const IN_TRANSIT = new Set(['picked', 'storing', 'transporting', 'sorting', 'delivering', 'money_collect_delivering']);
+const CANCELLED = new Set(['cancel', 'cancelled']);
+const FAILED = new Set([...GHN_FAILED, 'delivery_fail', 'delivery_failed', 'exception']);
 const text = (value: unknown, max = 100) => String(value ?? '').trim().slice(0, max);
 
 async function ghnDetail(env: StaffEnv, code: string, registerName: string) {
@@ -57,6 +61,15 @@ export async function applyGhnStatus(env: StaffEnv, deliveryId: string, status: 
     await tx.update(deliveries).set({ trackingStatus: status, trackingUpdatedAt: observedAt, updatedAt: now }).where(eq(deliveries.id, deliveryId));
     // Chuyến / đơn đã huỷ: chỉ lưu trạng thái GHN, không xuất kho, không ghi thu COD (hàng hoàn nhận lại qua "Nhận hàng hoàn").
     if (row.delivery.status === 'cancelled' || row.order.status === 'cancelled') return { changed: true, delivered: false, orderId: row.order.id };
+
+    if (CANCELLED.has(status) && row.delivery.status !== 'delivered') {
+      // GHN đã huỷ trước khi xuất hàng: đóng chuyến để nhân viên có thể lên lịch lại.
+      // Nếu CRM đã ghi xuất kho thì không tự hoàn tồn; giữ "Giao lỗi" để đi đúng luồng thu hồi/nhận hàng hoàn.
+      const [issued] = await tx.select({ id: stockMoves.id }).from(stockMoves)
+        .where(and(eq(stockMoves.refType, 'pos_delivery'), eq(stockMoves.refId, deliveryId))).limit(1);
+      if (!issued) await tx.update(deliveries).set({ status: 'cancelled' }).where(eq(deliveries.id, deliveryId));
+      return { changed: true, delivered: false, orderId: row.order.id };
+    }
 
     if ((IN_TRANSIT.has(status)||status==='delivered') && row.delivery.status!=='delivered') await assertNoStockRecovery(tx,row.order.id);
     if (IN_TRANSIT.has(status) && !['in_transit', 'delivered'].includes(row.delivery.status)) {

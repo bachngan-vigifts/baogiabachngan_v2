@@ -4,9 +4,45 @@ import { eq } from 'drizzle-orm';
 import { setup } from '../helpers/pos-fixture.ts';
 import { customerPayments, deliveries, salesOrders } from '../../src/modules/sales/schema.ts';
 import { stockBalances, stockMoves } from '../../src/modules/inventory/schema.ts';
-import { syncPosLockGhn } from '../../src/modules/sales/api/pos-ghn-sync.ts';
+import { applyGhnStatus, syncPosLockGhn } from '../../src/modules/sales/api/pos-ghn-sync.ts';
 
 const delivery = { address: '123 Test', receiverName: 'Khách', receiverPhone: '0901234567', plannedDate: '2026-10-22' };
+
+test('GHN lỗi trước khi lấy hàng không xuất kho; GHN huỷ thì đóng chuyến để lên lịch lại', async () => {
+  const f = await setup(), shift = await f.open();
+  const made = await f.call('/pos/checkout', f.emp, 'POST', f.cart(shift.id, {
+    fulfillmentMode: 'cod', delivery, note: 'GHN-PREPICK1', depositAmount: 0,
+  }));
+  assert.equal(made.status, 201, JSON.stringify(made.data));
+  const [ship] = await f.db.select().from(deliveries);
+  assert.ok(ship);
+
+  await applyGhnStatus(f.env, ship.id, 'delivery_fail', '2026-10-22T01:00:00Z');
+  assert.equal((await f.db.select().from(deliveries))[0]!.status, 'failed');
+  assert.equal((await f.db.select().from(stockBalances))[0]!.qty, 10, 'chưa có bằng chứng GHN lấy hàng nên không trừ kho');
+  assert.equal((await f.db.select().from(stockMoves).where(eq(stockMoves.refId, ship.id))).length, 0);
+
+  await applyGhnStatus(f.env, ship.id, 'cancel', '2026-10-22T01:05:00Z');
+  const [cancelled] = await f.db.select().from(deliveries);
+  assert.deepEqual([cancelled!.status, cancelled!.trackingStatus], ['cancelled', 'cancel']);
+  assert.equal((await f.db.select().from(stockBalances))[0]!.qty, 10);
+});
+
+test('GHN huỷ sau khi đã lấy hàng không tự hoàn tồn hoặc đóng chuyến', async () => {
+  const f = await setup(), shift = await f.open();
+  const made = await f.call('/pos/checkout', f.emp, 'POST', f.cart(shift.id, {
+    fulfillmentMode: 'cod', delivery, note: 'GHN-AFTERPICK', depositAmount: 0,
+  }));
+  assert.equal(made.status, 201, JSON.stringify(made.data));
+  const [ship] = await f.db.select().from(deliveries);
+  assert.ok(ship);
+
+  await applyGhnStatus(f.env, ship.id, 'picked', '2026-10-22T01:00:00Z');
+  await applyGhnStatus(f.env, ship.id, 'cancel', '2026-10-22T02:00:00Z');
+  const [kept] = await f.db.select().from(deliveries);
+  assert.deepEqual([kept!.status, kept!.trackingStatus], ['in_transit', 'cancel']);
+  assert.equal((await f.db.select().from(stockBalances))[0]!.qty, 8, 'đã xuất kho thì phải qua thu hồi, không tự cộng lại');
+});
 
 test('GHN Lock: lấy hàng trừ kho một lần; giao xong hoàn tất nhưng chờ đối soát tiền GHN', async () => {
   const f = await setup(), shift = await f.open();
