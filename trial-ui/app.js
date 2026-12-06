@@ -4033,8 +4033,8 @@ function deliveryReceiver(x) {
   return [esc(name), tel].filter(Boolean).join(' · ') || '<span class="muted">—</span>';
 }
 // Kho: nút "Đã giao" to, không có "Huỷ" (chỉ nhân viên phụ trách / Manager huỷ chuyến – máy chủ cũng chặn).
-const deliveryButtons = x => x.canConfirm!==false&&['planned', 'in_transit'].includes(x.status)
-  ? `${x.status === 'planned' ? `<button class="btn ghost small" data-ship="${esc(x.id)}" data-to="in_transit">Đang giao</button>` : ''}<button class="btn ${isWarehouse() ? 'primary ship-done' : 'secondary small'}" data-ship="${esc(x.id)}" data-to="delivered">${isWarehouse() ? '✅ Đã giao' : 'Đã giao'}</button>${isWarehouse()||x.canCancel===false ? '' : `<button class="btn ghost small" data-ship="${esc(x.id)}" data-to="cancelled">Huỷ</button>`}` : '';
+const deliveryButtons = x => x.canConfirm!==false&&['planned', 'in_transit', 'failed'].includes(x.status)
+  ? `${x.status === 'planned' ? `<button class="btn ghost small" data-ship="${esc(x.id)}" data-to="in_transit">Đang giao</button>` : ''}${x.status === 'failed' ? '' : `<button class="btn ${isWarehouse() ? 'primary ship-done' : 'secondary small'}" data-ship="${esc(x.id)}" data-to="delivered">${isWarehouse() ? '✅ Đã giao' : 'Đã giao'}</button>`}${isWarehouse()||x.canCancel===false ? '' : `<button class="btn ghost small" data-ship="${esc(x.id)}" data-to="cancelled">Huỷ</button>`}` : '';
 const deliveryConfirmation=x=>x.confirmedBy&&x.confirmedAt?`<small class="ship-confirmation">Xác nhận ${esc(DELIVERY_STATUS[x.confirmedStatus]?.[0]||'giao hàng')} · ${esc(x.confirmedByName||x.confirmedBy)} · ${esc(new Date(x.confirmedAt).toLocaleString('vi-VN',{timeZone:'Asia/Ho_Chi_Minh'}))}</small>`:'';
 /** Ảnh xác nhận đã giao (hàng đã giao / biên bản ký nhận) – bấm để xem lớn. */
 const deliveryPhotos = x => x.photos?.length ? `<span class="ship-photos">${x.photos.map((u, i) => `<a href="${esc(u)}" target="_blank" rel="noopener"><img src="${esc(u)}" alt="Ảnh giao hàng ${i + 1}" loading="lazy"></a>`).join('')}</span>` : '';
