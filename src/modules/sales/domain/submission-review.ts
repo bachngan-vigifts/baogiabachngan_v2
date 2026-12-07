@@ -3,7 +3,7 @@ export const SUBMISSION_PAYMENT_METHODS={transfer:'Chuyển khoản',cash:'Tiề
 export const SUBMISSION_PRINT_MODES={sample:'Làm mẫu để khách duyệt trước',bulk:'Đã được phép sản xuất hàng loạt'} as const;
 export interface SubmissionReview {
  deliveryDate:string;deliveryAddress:string;receiverName:string;receiverPhone:string;
- shippingPayer:'sender'|'receiver';paymentMethod:keyof typeof SUBMISSION_PAYMENT_METHODS;paymentOther:string;
+ shippingFee?:number;shippingPayer:'sender'|'receiver';paymentMethod:keyof typeof SUBMISSION_PAYMENT_METHODS;paymentOther:string;
  printMode:''|'sample'|'bulk';printInstructions:string;sampleDate:string;bulkConfirmed:boolean;
  confirmations:{products:boolean;delivery:boolean;payment:boolean;printing:boolean};
 }
@@ -19,6 +19,7 @@ export function submissionReviewProblem(input:unknown,printing:boolean):string {
  if(!text(input.receiverName)||text(input.receiverName).length>500)return 'Nhập tên người nhận hàng (tối đa 500 ký tự).';
  if(typeof input.receiverPhone!=='string'||!/^[+\d\s().-]+$/.test(input.receiverPhone)||!/^\d{8,15}$/.test(input.receiverPhone.replace(/\D/g,'')))return 'Nhập số điện thoại người nhận từ 8–15 chữ số.';
  if(!['sender','receiver'].includes(input.shippingPayer))return 'Chọn rõ công ty hay khách hàng trả phí giao hàng.';
+ if(input.shippingFee!==undefined&&(typeof input.shippingFee!=='number'||!Number.isSafeInteger(input.shippingFee)||input.shippingFee<0||input.shippingFee>1e12))return 'Nhập phí giao hàng bằng số đồng nguyên từ 0 đến 1.000.000.000.000.';
  if(typeof input.paymentMethod!=='string'||!Object.hasOwn(SUBMISSION_PAYMENT_METHODS,input.paymentMethod))return 'Chọn hình thức thanh toán.';
  if(input.paymentMethod==='other'&&(!text(input.paymentOther)||text(input.paymentOther).length>1000))return 'Ghi rõ hình thức thanh toán khác (tối đa 1.000 ký tự).';
  if(printing){
@@ -32,7 +33,7 @@ export function submissionReviewProblem(input:unknown,printing:boolean):string {
  return '';
 }
 export function normalizeSubmissionReview(input:SubmissionReview,printing:boolean):SubmissionReview {
- return {deliveryDate:input.deliveryDate,deliveryAddress:text(input.deliveryAddress),receiverName:text(input.receiverName),receiverPhone:text(input.receiverPhone),shippingPayer:input.shippingPayer,paymentMethod:input.paymentMethod,paymentOther:input.paymentMethod==='other'?text(input.paymentOther):'',printMode:printing?input.printMode:'',printInstructions:printing?text(input.printInstructions):'',sampleDate:printing&&input.printMode==='sample'?input.sampleDate:'',bulkConfirmed:printing&&input.printMode==='bulk'&&input.bulkConfirmed===true,confirmations:{products:true,delivery:true,payment:true,printing}};
+ return {...(input.shippingFee!==undefined?{shippingFee:input.shippingFee}:{}),deliveryDate:input.deliveryDate,deliveryAddress:text(input.deliveryAddress),receiverName:text(input.receiverName),receiverPhone:text(input.receiverPhone),shippingPayer:input.shippingPayer,paymentMethod:input.paymentMethod,paymentOther:input.paymentMethod==='other'?text(input.paymentOther):'',printMode:printing?input.printMode:'',printInstructions:printing?text(input.printInstructions):'',sampleDate:printing&&input.printMode==='sample'?input.sampleDate:'',bulkConfirmed:printing&&input.printMode==='bulk'&&input.bulkConfirmed===true,confirmations:{products:true,delivery:true,payment:true,printing}};
 }
 export interface SubmissionRecord extends SubmissionReview {version:1;printing:boolean;quoteFingerprint:string;deliveryFingerprint:string;submittedBy:string;submittedAt:string}
 export function readSubmissionRecord(value:unknown):SubmissionRecord|null {

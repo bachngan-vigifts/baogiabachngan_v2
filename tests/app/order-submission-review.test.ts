@@ -2,11 +2,11 @@ import {test} from 'node:test';
 import assert from 'node:assert/strict';
 import {eq,and} from 'drizzle-orm';
 import {setup} from '../helpers/pos-fixture.ts';
-import {salesOrders,salesContracts,orderProgressMarks} from '../../src/modules/sales/schema.ts';
+import {salesOrders,salesContracts,orderProgressMarks,packingSlips,packingSlipLines,salesOrderLines} from '../../src/modules/sales/schema.ts';
 import {auditLogs} from '../../src/core/db/schema.ts';
 import {submissionReviewProblem,readSubmissionRecord,submissionQuoteBasis} from '../../src/modules/sales/domain/submission-review.ts';
 const ok=(r:any,status=200)=>{assert.equal(r.status,status,JSON.stringify(r.data));return r.data;};
-const complete=(extra:any={})=>({deliveryDate:'2026-12-20',deliveryAddress:'Địa chỉ giao hàng kiểm thử',receiverName:'Anh nhận hàng',receiverPhone:'0901234567',shippingPayer:'receiver',paymentMethod:'transfer',paymentOther:'',printMode:'',printInstructions:'',sampleDate:'',bulkConfirmed:false,confirmations:{products:true,delivery:true,payment:true,printing:false},...extra});
+const complete=(extra:any={})=>({deliveryDate:'2026-12-20',deliveryAddress:'Địa chỉ giao hàng kiểm thử',receiverName:'Anh nhận hàng',receiverPhone:'0901234567',shippingPayer:'receiver',shippingFee:0,paymentMethod:'transfer',paymentOther:'',printMode:'',printInstructions:'',sampleDate:'',bulkConfirmed:false,confirmations:{products:true,delivery:true,payment:true,printing:false},...extra});
 async function fixture(printing=false,contract=false,choice:'B2B'|'VIGIFTS'|'SALE'='B2B'){
  const f=await setup();
  const q=ok(await f.call('/quotes',f.emp,'POST',{type:choice==='SALE'?'B2B':choice,...(choice==='SALE'?{template:'sale'}:{}),quoteNo:'SUBMIT-'+crypto.randomUUID(),customer:'Khách kiểm thử',customerTaxCode:'0312345678',customerCode:'SUBMIT-FIXTURE',customerAddress:'Địa chỉ khách trên báo giá',vat:8,shipping:{payer:'receiver'},rows:[{name:printing?'Ly sứ in logo':'Ly sứ',sku:'00123',unit:'cái',qty:2,price:100000,printFee:0,...(choice==='SALE'?{image:'https://example.test/sale-design.png',designImage:true}:{}),...(printing?{printDescription:'In logo miễn phí'}:{})}]}),201);
@@ -102,4 +102,42 @@ test('changing new Sale product specifications requires re-confirmation while le
  const old={type:'B2B',rows:[{sku:'A',name:'Ly',qty:1,price:100}]};
  assert(!Object.hasOwn(JSON.parse(submissionQuoteBasis(old)),'saleSpecifications'));
  assert.equal(submissionQuoteBasis({...old,rows:[{...old.rows[0],materialDescription:'Không dùng cho mẫu cũ'}]}),submissionQuoteBasis(old));
+});
+
+
+test('submission shipping fee persists for both payers without changing order totals; approval reads per-line supply plans',async()=>{
+ for(const shippingPayer of ['sender','receiver']){
+  const f=await fixture(),before=ok(await f.call(f.path,f.emp));
+  for(const shippingFee of [-1,1.5,1e13,'15000',null])assert.ok(submissionReviewProblem(complete({shippingPayer,shippingFee}),false));
+  ok(await f.send(complete({shippingPayer,shippingFee:shippingPayer==='sender'?150000:0})));
+  const saved=ok(await f.call(f.path,f.emp));assert.equal(saved.order.total,before.order.total);
+  const [order]=await f.db.select().from(salesOrders).where(eq(salesOrders.id,f.id));
+  assert.equal(readSubmissionRecord(order!.submissionReview)!.shippingFee,shippingPayer==='sender'?150000:0);
+  const [line]=await f.db.select().from(salesOrderLines).where(eq(salesOrderLines.orderId,f.id));
+  const at=new Date().toISOString();
+  for(const [i,planSource] of ['stock','transfer','purchase','incoming'].entries()){
+   const id=crypto.randomUUID();await f.db.insert(packingSlips).values({id,slipNo:'PLAN-'+i,orderId:f.id,planSource:planSource as any,status:i===3?'cancelled':'draft',sourceNote:'Nguồn kiểm thử '+i,createdBy:'emp',createdAt:at,updatedAt:at});
+   await f.db.insert(packingSlipLines).values({id:crypto.randomUUID(),slipId:id,orderLineId:line!.id,sku:line!.sku,name:line!.name,qty:1,unit:line!.unit});
+  }
+  const review=ok(await f.call(f.path+'/approval-preflight',f.mgr));assert.equal(review.shippingFee,shippingPayer==='sender'?150000:0);assert.equal(review.sourcePlan.length,3);assert.ok(review.sourcePlan.every((p:any)=>p.orderLineId===line!.id));assert.deepEqual(review.sourcePlan.map((p:any)=>p.planSource).sort(),['purchase','stock','transfer']);
+ }
+});
+
+
+test('new submission requires fee at API boundary; legacy records can retry and approve',async()=>{
+ const f=await fixture(),before=ok(await f.call(f.path,f.emp));
+ for(const shippingFee of [undefined,null,-1,0.5,'0',1e13]){
+  const result=await f.send(complete({shippingFee}));assert.equal(result.status,400);assert.equal(result.data.code,'SUBMISSION_REVIEW_REQUIRED');
+ }
+ const unchanged=ok(await f.call(f.path,f.emp));assert.equal(unchanged.order.total,before.order.total);assert.equal(unchanged.order.submittedAt,null);
+ ok(await f.send(complete({shippingFee:0})));
+ const [stored]=await f.db.select().from(salesOrders).where(eq(salesOrders.id,f.id));assert.ok(stored);
+ const legacy=JSON.parse(stored.submissionReview!);delete legacy.shippingFee;
+ await f.db.update(salesOrders).set({submissionReview:JSON.stringify(legacy)}).where(eq(salesOrders.id,f.id));
+ assert.ok(readSubmissionRecord(JSON.stringify(legacy)));assert.equal(readSubmissionRecord(JSON.stringify(legacy))?.shippingFee,undefined);
+ ok(await f.call(f.path+'/submit',f.emp,'POST',{}));
+ assert.equal(ok(await f.call(f.path+'/approval-preflight',f.mgr)).shippingFee,null);
+ ok(await f.call(f.path+'/status',f.mgr,'PUT',{status:'confirmed',verified:true,costWarningsReviewed:true}));
+ const after=ok(await f.call(f.path,f.mgr));assert.equal(after.order.total,before.order.total);
+ assert.equal((await f.db.select().from(auditLogs).where(and(eq(auditLogs.entityId,f.id),eq(auditLogs.action,'submission-review')))).length,1);
 });

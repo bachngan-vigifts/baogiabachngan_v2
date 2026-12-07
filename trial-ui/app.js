@@ -5321,9 +5321,10 @@ document.addEventListener('click', async e => {
 /** Xác nhận đơn của khách: bắt buộc kiểm tra các thông tin quan trọng trước khi duyệt. */
 async function verifyAndConfirmOrder() {
   const d = sales.detail, o = d.order;
-  let debtWarningAccepted=false,costQuoteRevision=null;
+  let debtWarningAccepted=false,costQuoteRevision=null,sourcePlan=[];
   try {
     const review = await api(`/orders/${encodeURIComponent(o.id)}/approval-preflight`);
+    sourcePlan=review.sourcePlan||[];
     if (review.debt.total > 0) {
       debtWarningAccepted=await confirmApprovalDebt(review,isContractDoc(d)?'Vẫn duyệt HĐKT':'Vẫn duyệt đơn');
       if(!debtWarningAccepted)return;
@@ -5336,7 +5337,7 @@ async function verifyAndConfirmOrder() {
   const whPick = wh?.warehouseId || (wh?.warehouses.length === 1 ? wh.warehouses[0].id : '');
   const whField = wh && wh.warehouses.length ? `<label class="verify-field"><span>Kho dự kiến xuất hàng</span><select name="warehouseId">${wh.configured && !whPick ? '<option value="">Chọn kho</option>' : ''}${wh.warehouses.map(w => `<option value="${esc(w.id)}" ${w.id === whPick ? 'selected' : ''}>${esc(w.name)}</option>`).join('')}</select></label>` : '';
   const label=isContractDoc(d)?'HĐKT':'đơn';
-  const productReview=approvalProductTable({lines:d.lines,warehouses:wh?.warehouses||[],label,total:o.total},{esc,fmtNum,money});
+  const productReview=approvalProductTable({lines:d.lines,sourcePlan,warehouses:wh?.warehouses||[],label,total:o.total},{esc,fmtNum,money});
   const orderReview = `
     <section class="verify-page-card"><h3>Thông tin khách hàng</h3><dl class="kv verify-customer">
       ${[['Khách hàng', o.customerName], ['MST', o.taxCode], ['Người nhận / SĐT', [o.contact, o.phone].filter(Boolean).join(' · ')], ['Địa chỉ giao', o.address]].map(([label, value]) => `<dt>${esc(label)}</dt><dd>${value ? esc(value) : '<span class="danger-text">Chưa có</span>'}</dd>`).join('')}</dl></section>

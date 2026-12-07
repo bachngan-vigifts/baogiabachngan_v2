@@ -14,6 +14,7 @@ function submissionReviewProblem(input, printing) {
   if (!text(input.receiverName) || text(input.receiverName).length > 500) return "Nh\u1EADp t\xEAn ng\u01B0\u1EDDi nh\u1EADn h\xE0ng (t\u1ED1i \u0111a 500 k\xFD t\u1EF1).";
   if (typeof input.receiverPhone !== "string" || !/^[+\d\s().-]+$/.test(input.receiverPhone) || !/^\d{8,15}$/.test(input.receiverPhone.replace(/\D/g, ""))) return "Nh\u1EADp s\u1ED1 \u0111i\u1EC7n tho\u1EA1i ng\u01B0\u1EDDi nh\u1EADn t\u1EEB 8\u201315 ch\u1EEF s\u1ED1.";
   if (!["sender", "receiver"].includes(input.shippingPayer)) return "Ch\u1ECDn r\xF5 c\xF4ng ty hay kh\xE1ch h\xE0ng tr\u1EA3 ph\xED giao h\xE0ng.";
+  if (input.shippingFee !== void 0 && (typeof input.shippingFee !== "number" || !Number.isSafeInteger(input.shippingFee) || input.shippingFee < 0 || input.shippingFee > 1e12)) return "Nh\u1EADp ph\xED giao h\xE0ng b\u1EB1ng s\u1ED1 \u0111\u1ED3ng nguy\xEAn t\u1EEB 0 \u0111\u1EBFn 1.000.000.000.000.";
   if (typeof input.paymentMethod !== "string" || !Object.hasOwn(SUBMISSION_PAYMENT_METHODS, input.paymentMethod)) return "Ch\u1ECDn h\xECnh th\u1EE9c thanh to\xE1n.";
   if (input.paymentMethod === "other" && (!text(input.paymentOther) || text(input.paymentOther).length > 1e3)) return "Ghi r\xF5 h\xECnh th\u1EE9c thanh to\xE1n kh\xE1c (t\u1ED1i \u0111a 1.000 k\xFD t\u1EF1).";
   if (printing) {
@@ -27,7 +28,7 @@ function submissionReviewProblem(input, printing) {
   return "";
 }
 function normalizeSubmissionReview(input, printing) {
-  return { deliveryDate: input.deliveryDate, deliveryAddress: text(input.deliveryAddress), receiverName: text(input.receiverName), receiverPhone: text(input.receiverPhone), shippingPayer: input.shippingPayer, paymentMethod: input.paymentMethod, paymentOther: input.paymentMethod === "other" ? text(input.paymentOther) : "", printMode: printing ? input.printMode : "", printInstructions: printing ? text(input.printInstructions) : "", sampleDate: printing && input.printMode === "sample" ? input.sampleDate : "", bulkConfirmed: printing && input.printMode === "bulk" && input.bulkConfirmed === true, confirmations: { products: true, delivery: true, payment: true, printing } };
+  return { ...input.shippingFee !== void 0 ? { shippingFee: input.shippingFee } : {}, deliveryDate: input.deliveryDate, deliveryAddress: text(input.deliveryAddress), receiverName: text(input.receiverName), receiverPhone: text(input.receiverPhone), shippingPayer: input.shippingPayer, paymentMethod: input.paymentMethod, paymentOther: input.paymentMethod === "other" ? text(input.paymentOther) : "", printMode: printing ? input.printMode : "", printInstructions: printing ? text(input.printInstructions) : "", sampleDate: printing && input.printMode === "sample" ? input.sampleDate : "", bulkConfirmed: printing && input.printMode === "bulk" && input.bulkConfirmed === true, confirmations: { products: true, delivery: true, payment: true, printing } };
 }
 function readSubmissionRecord(value) {
   try {

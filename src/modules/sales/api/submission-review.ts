@@ -28,7 +28,7 @@ export function registerSubmissionReview(router:Router<StaffEnv>,loadOrder:(c:Ct
   return json({revision:order.revision,quoteRevision:quote?.revision??null,printing:needsPrinting(doc),submittedAt:order.submittedAt,
    documentNo:contract?.contractNo||order.orderNo,kind:contract?'HĐKT':'Đơn hàng',
    products:lines.map(l=>({name:l.name,sku:l.sku,qty:l.qty,unit:l.unit,unitPrice:l.unitPrice,amount:l.amount})),
-   defaults:{deliveryDate:order.expectedDeliveryDate||'',deliveryAddress:contract?.deliveryAddress||order.address,...orderRecipient(order),shippingPayer:saved?.shippingPayer||doc.shipping?.payer||'',paymentMethod:saved?.paymentMethod||'',paymentOther:saved?.paymentOther||'',paymentHint:contract?.paymentMethod||terms.method||terms.payment,printMode:saved?.printMode||'',printInstructions:saved?.printInstructions||doc.rows.map(r=>r.printDescription||'').filter(Boolean).join('; '),sampleDate:saved?.sampleDate||''}});
+   defaults:{shippingFee:saved?.shippingFee??null,deliveryDate:order.expectedDeliveryDate||'',deliveryAddress:contract?.deliveryAddress||order.address,...orderRecipient(order),shippingPayer:saved?.shippingPayer||doc.shipping?.payer||'',paymentMethod:saved?.paymentMethod||'',paymentOther:saved?.paymentOther||'',paymentHint:contract?.paymentMethod||terms.method||terms.payment,printMode:saved?.printMode||'',printInstructions:saved?.printInstructions||doc.rows.map(r=>r.printDescription||'').filter(Boolean).join('; '),sampleDate:saved?.sampleDate||''}});
  },'business');
  router.post('/orders/:id/submit',async c=>{
   const me=viewer(c),found=await loadOrder(c,c.params.id!);await canEdit(c,found);
@@ -49,6 +49,7 @@ export function registerSubmissionReview(router:Router<StaffEnv>,loadOrder:(c:Ct
    if(!lines.some(l=>l.qty>0))throw new AppError(409,'Đơn chưa có sản phẩm cần duyệt.');
    const doc:QuoteDoc=quote?JSON.parse(quote.data):{type:order.quoteType,rows:lines},printing=needsPrinting(doc);
    const problem=submissionReviewProblem(body.review,printing);if(problem)throw new AppError(400,problem,'SUBMISSION_REVIEW_REQUIRED');
+   if((body.review as SubmissionReview).shippingFee===undefined)throw new AppError(400,'Nhập số tiền phí giao hàng, nhập 0 nếu không có phí.','SUBMISSION_REVIEW_REQUIRED');
    const review=normalizeSubmissionReview(body.review as SubmissionReview,printing),now=new Date().toISOString();
    const record:SubmissionRecord={...review,version:1,printing,quoteFingerprint:await submissionQuoteFingerprint(doc),deliveryFingerprint:await submissionDeliveryFingerprint(doc),submittedBy:me.id,submittedAt:now};
    await tx.update(salesOrders).set({submittedAt:now,submissionReview:JSON.stringify(record),expectedDeliveryDate:review.deliveryDate,address:review.deliveryAddress,receiverName:review.receiverName,receiverPhone:review.receiverPhone,note:syncOrderDeliveryNotes(order.note,{deliveryDate:review.deliveryDate,deliveryAddress:review.deliveryAddress},{notes:(doc as any).notes}),updatedAt:now,revision:sql`${salesOrders.revision}+1`}).where(eq(salesOrders.id,order.id));
