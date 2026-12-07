@@ -721,7 +721,8 @@ async function loadAll() {
   // Danh sách báo giá / khách / nhân viên dùng ở nhiều chỗ nên luôn tải, nhưng nếu đang mở trang khác thì chờ trang đó tải xong.
   const page = location.hash.replace(/^#\/?/, '').split(/[/?]/)[0] || 'quotes';
   const later = (home, load) => home.includes(page) ? load() : requestPriority.idle().then(() => state.user ? load() : undefined);
-  const jobs = [can('page.quotes') && later(['quotes'], loadQuotes), can('page.customers') && later(['customers'], loadCustomers)].filter(Boolean);
+  // Đang ở trang Báo giá thì route() đã tải; trang khác thì tải sẵn lúc rảnh.
+  const jobs = [can('page.quotes') && page !== 'quotes' && later([], loadQuotes), can('page.customers') && later(['customers'], loadCustomers)].filter(Boolean);
   // Ô đồng bộ Sapo chỉ hiện ở trang Nhân viên: tải khi mở trang đó (route), không tải lúc mở app.
   if (isManager()) jobs.push(later(['staff', 'members'], loadMembers));
   loadBadges({ startChat: true }); $('#chat-launcher').hidden = false; approvalView().start(); storeView().start(); weeklyView().start();
@@ -1060,6 +1061,9 @@ function route() {
   }
   // Mở app từ Trang chủ thì chưa có danh sách nhân viên / chức vụ: tải khi vào trang Nhân viên (hộp Thêm nhân viên cần chức vụ).
   if (view === 'staff' && isManager()) { loadSapoSync(); loadMembers(); }
+  // Như Đơn hàng / HĐKT: vào trang danh sách Báo giá là tải. Mở app ở Trang chủ không tải sẵn báo giá (loadAll trả sớm),
+  // nên trước đây bấm sang Báo giá chỉ thấy khung chờ mãi tới khi có nhịp làm mới.
+  if (view === 'quotes') loadQuotes();
   if (view === 'orders') loadOrders();
   if (view === 'contracts') loadContracts();
   if (view === 'receiving') receivingView().load();
