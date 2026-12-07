@@ -52,6 +52,8 @@ export interface OrderProfit {
   revenue: number; coveredRevenue: number; cost: number; printing: number; commission: number; shipping: number; gross: number;
   /** Dòng KHÔNG có nguồn giá nào / dòng có giá ước tính nhưng bị loại (chỉ tính giá chính xác) – doanh thu tương ứng. */
   missingLines: number; missingRevenue: number; unconfirmedLines: number; unconfirmedRevenue: number; lines: LineProfit[];
+  /** Dòng có doanh thu nhưng giá vốn = 0 (thường là nhập thiếu giá) – vẫn tính, nhưng cảnh báo vì làm biên LN cao ảo. */
+  zeroCostLines: number; zeroCostRevenue: number;
   /** Doanh thu theo mức tin cậy giá vốn (đối soát: tổng = revenue). */
   revenueBy: Record<CostConfidence | 'missing', number>;
   /** Giai đoạn 2: thu phí của khách (POS, chưa VAT), phí GHN trả hãng; LN sau chi phí = gross + feeRevenue − carrierFee. */
@@ -80,7 +82,7 @@ export function applyOrderFees(o: OrderProfit, f: { feeRevenue: number; carrierF
  * Lợi nhuận một đơn. Phí ship (nếu mình trả) chỉ trừ khi mọi dòng đủ giá vốn – tránh cộng chi phí vào phần doanh thu đã bị loại.
  * `onlyConfirmed`: chỉ tính dòng có giá vốn "chính xác"; dòng ước tính / backfill coi như thiếu giá vốn.
  */
-export function orderProfit(o: Omit<OrderProfit, 'revenue' | 'coveredRevenue' | 'cost' | 'printing' | 'commission' | 'shipping' | 'gross' | 'missingLines' | 'missingRevenue' | 'unconfirmedLines' | 'unconfirmedRevenue' | 'lines' | 'revenueBy' | 'feeRevenue' | 'carrierFee' | 'net' | 'carrierUnknown' | 'staffSalary' | 'staffBonus'> & { shippingCost: number },
+export function orderProfit(o: Omit<OrderProfit, 'revenue' | 'coveredRevenue' | 'cost' | 'printing' | 'commission' | 'shipping' | 'gross' | 'missingLines' | 'missingRevenue' | 'unconfirmedLines' | 'unconfirmedRevenue' | 'lines' | 'zeroCostLines' | 'zeroCostRevenue' | 'revenueBy' | 'feeRevenue' | 'carrierFee' | 'net' | 'carrierUnknown' | 'staffSalary' | 'staffBonus'> & { shippingCost: number },
   lines: readonly LineInput[], purchase: (sku: string, line: LineInput) => { cost: number; source: CostSource } | null, onlyConfirmed = false): OrderProfit {
   const out: LineProfit[] = [];
   for (const l of lines) {
@@ -108,7 +110,9 @@ export function orderProfit(o: Omit<OrderProfit, 'revenue' | 'coveredRevenue' | 
   for (const l of out) revenueBy[l.pending?.confidence ?? l.confidence ?? 'missing'] += l.revenue;
   const unconfirmedRevenue = pendingLines.reduce((n, l) => n + l.revenue, 0), missingRevenue = sum(out, 'revenue') - coveredRevenue - unconfirmedRevenue;
   const gross = coveredRevenue - cost - printing - commission - shipping;
-  return { ...head, revenue: sum(out, 'revenue'), coveredRevenue, cost, printing, commission, shipping, gross, missingLines, missingRevenue, unconfirmedLines: pendingLines.length, unconfirmedRevenue, lines: out, revenueBy, feeRevenue: 0, carrierFee: 0, net: gross, carrierUnknown: false, staffSalary: 0, staffBonus: 0 };
+  const zero = covered.filter(l => l.unitCost === 0 && l.revenue > 0);
+  return { ...head, revenue: sum(out, 'revenue'), coveredRevenue, cost, printing, commission, shipping, gross, missingLines, missingRevenue, unconfirmedLines: pendingLines.length, unconfirmedRevenue, lines: out,
+    zeroCostLines: zero.length, zeroCostRevenue: sum(zero, 'revenue'), revenueBy, feeRevenue: 0, carrierFee: 0, net: gross, carrierUnknown: false, staffSalary: 0, staffBonus: 0 };
 }
 
 export interface ProfitRow {
@@ -117,17 +121,19 @@ export interface ProfitRow {
   margin: number | null; missingOrders: number; missingRevenue: number;
   /** Đơn / doanh thu có giá ước tính bị loại khi chỉ tính giá vốn chính xác (chờ Manager xác nhận). */ unconfirmedOrders: number; unconfirmedRevenue: number;
   /** Doanh thu theo mức tin cậy giá vốn. */ revenueBy: Record<CostConfidence | 'missing', number>;
+  /** Đơn / doanh thu có dòng giá vốn = 0. */ zeroCostOrders: number; zeroCostRevenue: number;
   feeRevenue: number; carrierFee: number; net: number; netMargin: number | null; carrierUnknownOrders: number;
   staffSalary: number; staffBonus: number;
 }
 export function emptyRow(key: string, label: string): ProfitRow {
-  return { key, label, orders: 0, revenue: 0, coveredRevenue: 0, cost: 0, direct: 0, gross: 0, margin: null, missingOrders: 0, missingRevenue: 0, unconfirmedOrders: 0, unconfirmedRevenue: 0, revenueBy: { confirmed: 0, estimate: 0, backfill: 0, missing: 0 },
+  return { key, label, orders: 0, revenue: 0, coveredRevenue: 0, cost: 0, direct: 0, gross: 0, margin: null, missingOrders: 0, missingRevenue: 0, unconfirmedOrders: 0, unconfirmedRevenue: 0, revenueBy: { confirmed: 0, estimate: 0, backfill: 0, missing: 0 }, zeroCostOrders: 0, zeroCostRevenue: 0,
     feeRevenue: 0, carrierFee: 0, net: 0, netMargin: null, carrierUnknownOrders: 0, staffSalary: 0, staffBonus: 0 };
 }
 export function addOrder(r: ProfitRow, o: OrderProfit) {
   r.orders++; r.revenue += o.revenue; r.coveredRevenue += o.coveredRevenue; r.cost += o.cost; r.direct += o.printing + o.commission + o.shipping; r.gross += o.gross;
   if (o.missingLines) { r.missingOrders++; r.missingRevenue += o.missingRevenue; }
   if (o.unconfirmedLines) { r.unconfirmedOrders++; r.unconfirmedRevenue += o.unconfirmedRevenue; }
+  if (o.zeroCostLines) { r.zeroCostOrders++; r.zeroCostRevenue += o.zeroCostRevenue; }
   for (const k of ['confirmed', 'estimate', 'backfill', 'missing'] as const) r.revenueBy[k] += o.revenueBy[k];
   r.feeRevenue += o.feeRevenue; r.carrierFee += o.carrierFee; r.net += o.net; if (o.carrierUnknown) r.carrierUnknownOrders++;
   r.staffSalary += o.staffSalary; r.staffBonus += o.staffBonus;

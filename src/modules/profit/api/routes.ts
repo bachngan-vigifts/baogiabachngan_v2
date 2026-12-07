@@ -28,7 +28,7 @@ import { LINE_COST_CONFIDENCE_LABEL, pickLineCost, quoteLineCost } from '../../s
 import type { LineCostFallbackOf, SkuFallbackCosts } from '../../../core/contracts/line-cost-fallback.ts';
 import { cashEntryClasses } from '../schema.ts';
 import { posFeeFacts } from '../domain/pos-fees.ts';
-import { allocate, fullMonths, isMonthEnd, vnDay } from '../domain/allocation.ts';
+import { allocate, comparePeriod, fullMonths, isMonthEnd, vnDay } from '../domain/allocation.ts';
 import type { StaffCost, StaffCostOf } from '../../../core/contracts/staff-cost.ts';
 import { cashEntries } from '../../sales/cash-schema.ts';
 import { CASH_CLASSES, CASH_CLASS_LABEL, classifyCashEntry, type CashClass } from '../domain/branch-costs.ts';
@@ -245,17 +245,9 @@ export function registerProfitRoutes(router: Router<StaffEnv>, deps: { staffCost
     const filtered = !!(branch || owner || customer);
     const orders = all.filter(o => (!branch || o.branchId === branch) && (!owner || o.ownerId === owner) && (!customer || o.customerId === customer));
     const [summary] = groupBy(orders, () => 'all', () => 'Tổng');
-    // So với kỳ trước (cùng độ dài; chọn trọn tháng thì so với các tháng liền trước): DT, LN gộp, biên. Không tính lại bảng lương.
+    // So với kỳ trước (comparePeriod): trọn tháng → các tháng liền trước; trong một tháng → cùng ngày tháng trước; còn lại → cùng số ngày liền trước.
     const compare = q.get('compare') === '0' ? null : await (async () => {
-      const days = Math.round((Date.parse(to) - Date.parse(from)) / 86400_000) + 1, wholeMonths = from.slice(8) === '01' && isMonthEnd(to);
-      let pFrom: string, pTo: string;
-      if (wholeMonths) {
-        const n = (Number(to.slice(0, 4)) - Number(from.slice(0, 4))) * 12 + Number(to.slice(5, 7)) - Number(from.slice(5, 7)) + 1;
-        const start = new Date(Date.UTC(Number(from.slice(0, 4)), Number(from.slice(5, 7)) - 1 - n, 1));
-        pFrom = start.toISOString().slice(0, 10); pTo = new Date(Date.UTC(Number(from.slice(0, 4)), Number(from.slice(5, 7)) - 1, 0)).toISOString().slice(0, 10);
-      } else {
-        pTo = new Date(Date.parse(from) - 86400_000).toISOString().slice(0, 10); pFrom = new Date(Date.parse(pTo) - (days - 1) * 86400_000).toISOString().slice(0, 10);
-      }
+      const { from: pFrom, to: pTo } = comparePeriod(from, to);
       const prev = (await profitOrders(c.env.db, pFrom, pTo, undefined, costs === 'confirmed', deps.lineCostFallbackOf))
         .filter(o => (!branch || o.branchId === branch) && (!owner || o.ownerId === owner) && (!customer || o.customerId === customer));
       const [p] = groupBy(prev, () => 'all', () => 'Kỳ trước');
