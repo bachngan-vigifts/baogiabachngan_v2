@@ -1,3 +1,4 @@
+import {orderPaymentQr} from '../domain/order-payment-qr.ts';
 import {registerOrderLiquidationRoutes,assertNoOrderLiquidationHistory} from './order-liquidation.ts';
 import {assertSalePurchasing,missingSalePurchasing} from '../../quotes/domain/sale-template.ts';
 import {registerContractSourceRoutes} from './contract-template-sources.ts';
@@ -655,6 +656,11 @@ export function registerSalesRoutes(router: Router<StaffEnv>, options: { purchas
       progress: (await progressOf(db, [order.id])).get(order.id),
     };
   }
+  router.get('/orders/:id/payment-qr',async c=>{
+    const d=await orderDetail(c,c.params.id!);
+    if(isWarehouseMember(viewer(c)))throw new AppError(403,'Không có quyền tạo QR thanh toán.');
+    return json(orderPaymentQr({channel:d.order.channel,status:d.order.status,quoteType:d.order.quoteType,orderNo:d.order.orderNo,contract:d.contract,balance:d.receivable.balance,held:d.cashHeld}));
+  },'business');
   // A successful write remains successful if its optional read projection fails.
   async function confirmedDetail(c: Ctx, id: string) { try { return await orderDetail(c,id); } catch { return undefined; } }
   router.get('/orders/:id', async c => json(c.params.id!.startsWith('web:')?await webDocumentDetail(c,c.params.id!.slice(4)):await orderDetail(c,c.params.id!)), 'business');

@@ -3190,3 +3190,5 @@ body:has(.reminder-launcher:not([hidden])) .main::after{content:'';display:block
 .approval-shared-sources { margin-top:12px; padding:12px; border:1px solid var(--line); border-radius:8px; }
 .approval-shared-sources > div + div { margin-top:10px; }
 .approval-shared-sources small { display:block; overflow-wrap:anywhere; }
+.order-payment-qr-dialog{width:min(440px,calc(100vw - 32px));max-height:90dvh;overflow:auto;padding:20px;border:1px solid var(--line);border-radius:12px;text-align:center;overflow-wrap:anywhere}
+.order-payment-qr-dialog::backdrop{background:#0006}
