@@ -2,13 +2,13 @@ import {manualPosDelivery} from '../domain/pos-delivery-method.ts';
 import { enqueueSyncJob, type SyncStep } from '../../../core/jobs/sync-jobs.ts';
 import { externalText } from '../../../core/http/external-request.ts';
 import { pendingGhnEdit } from '../domain/pos-ghn-edit.ts';
-import { and, asc, eq, gt, inArray, sql } from 'drizzle-orm';
+import { and, asc, eq, gt, inArray, or, sql } from 'drizzle-orm';
 import type { Router } from '../../../core/http/router.ts';
 import { json, readJson } from '../../../core/http/router.ts';
 import { AppError } from '../../../core/errors.ts';
 import type { StaffEnv } from '../../staff/api/auth-routes.ts';
 import { posRegisters, posShifts } from '../pos-schema.ts';
-import { deliveries, deliveryLines, salesOrderLines, salesOrders } from '../schema.ts';
+import { deliveries, deliveryLines, packingSlips, salesOrderLines, salesOrders } from '../schema.ts';
 import { stockMoves } from '../../inventory/schema.ts';
 import { cashLock } from './cash-store.ts';
 import { assertNoStockRecovery } from './pos-order-flow-guards.ts';
@@ -65,9 +65,13 @@ export async function applyGhnStatus(env: StaffEnv, deliveryId: string, status: 
     if (CANCELLED.has(status) && row.delivery.status !== 'delivered') {
       // GHN đã huỷ trước khi xuất hàng: đóng chuyến để nhân viên có thể lên lịch lại.
       // Nếu CRM đã ghi xuất kho thì không tự hoàn tồn; giữ "Giao lỗi" để đi đúng luồng thu hồi/nhận hàng hoàn.
+      // Hàng có thể đã xuất theo chuyến (pos_delivery) hoặc theo phiếu xuất kho của đơn (packing_slip).
       const [issued] = await tx.select({ id: stockMoves.id }).from(stockMoves)
-        .where(and(eq(stockMoves.refType, 'pos_delivery'), eq(stockMoves.refId, deliveryId))).limit(1);
-      if (!issued) await tx.update(deliveries).set({ status: 'cancelled' }).where(eq(deliveries.id, deliveryId));
+        .where(or(
+          and(eq(stockMoves.refType, 'pos_delivery'), eq(stockMoves.refId, deliveryId)),
+          sql`${stockMoves.refType}='packing_slip' and exists(select 1 from ${packingSlips} where ${packingSlips.id}=split_part(${stockMoves.refId},'#',1) and ${packingSlips.orderId}=${row.order.id})`,
+        )).limit(1);
+      await tx.update(deliveries).set({ status: issued ? 'failed' : 'cancelled' }).where(eq(deliveries.id, deliveryId));
       return { changed: true, delivered: false, orderId: row.order.id };
     }
 
