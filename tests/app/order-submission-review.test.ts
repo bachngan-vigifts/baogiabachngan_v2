@@ -2,7 +2,7 @@ import {test} from 'node:test';
 import assert from 'node:assert/strict';
 import {eq,and} from 'drizzle-orm';
 import {setup} from '../helpers/pos-fixture.ts';
-import {salesOrders,salesContracts,orderProgressMarks} from '../../src/modules/sales/schema.ts';
+import {salesOrders,salesContracts,orderProgressMarks,packingSlips,packingSlipLines,salesOrderLines} from '../../src/modules/sales/schema.ts';
 import {auditLogs} from '../../src/core/db/schema.ts';
 import {submissionReviewProblem,readSubmissionRecord,submissionQuoteBasis} from '../../src/modules/sales/domain/submission-review.ts';
 const ok=(r:any,status=200)=>{assert.equal(r.status,status,JSON.stringify(r.data));return r.data;};
@@ -102,4 +102,23 @@ test('changing new Sale product specifications requires re-confirmation while le
  const old={type:'B2B',rows:[{sku:'A',name:'Ly',qty:1,price:100}]};
  assert(!Object.hasOwn(JSON.parse(submissionQuoteBasis(old)),'saleSpecifications'));
  assert.equal(submissionQuoteBasis({...old,rows:[{...old.rows[0],materialDescription:'Không dùng cho mẫu cũ'}]}),submissionQuoteBasis(old));
+});
+
+
+test('submission shipping fee persists for both payers without changing order totals; approval reads per-line supply plans',async()=>{
+ for(const shippingPayer of ['sender','receiver']){
+  const f=await fixture(),before=ok(await f.call(f.path,f.emp));
+  for(const shippingFee of [-1,1.5,1e13,'15000',null])assert.ok(submissionReviewProblem(complete({shippingPayer,shippingFee}),false));
+  ok(await f.send(complete({shippingPayer,shippingFee:shippingPayer==='sender'?150000:0})));
+  const saved=ok(await f.call(f.path,f.emp));assert.equal(saved.order.total,before.order.total);
+  const [order]=await f.db.select().from(salesOrders).where(eq(salesOrders.id,f.id));
+  assert.equal(readSubmissionRecord(order!.submissionReview)!.shippingFee,shippingPayer==='sender'?150000:0);
+  const [line]=await f.db.select().from(salesOrderLines).where(eq(salesOrderLines.orderId,f.id));
+  const at=new Date().toISOString();
+  for(const [i,planSource] of ['stock','transfer','purchase','incoming'].entries()){
+   const id=crypto.randomUUID();await f.db.insert(packingSlips).values({id,slipNo:'PLAN-'+i,orderId:f.id,planSource:planSource as any,status:i===3?'cancelled':'draft',sourceNote:'Nguồn kiểm thử '+i,createdBy:'emp',createdAt:at,updatedAt:at});
+   await f.db.insert(packingSlipLines).values({id:crypto.randomUUID(),slipId:id,orderLineId:line!.id,sku:line!.sku,name:line!.name,qty:1,unit:line!.unit});
+  }
+  const review=ok(await f.call(f.path+'/approval-preflight',f.mgr));assert.equal(review.shippingFee,shippingPayer==='sender'?150000:0);assert.equal(review.sourcePlan.length,3);assert.ok(review.sourcePlan.every((p:any)=>p.orderLineId===line!.id));assert.deepEqual(review.sourcePlan.map((p:any)=>p.planSource).sort(),['purchase','stock','transfer']);
+ }
 });

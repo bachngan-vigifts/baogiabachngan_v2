@@ -24,3 +24,9 @@ test('Mã lặp nhiều dòng cộng nhu cầu nhưng không nhân tồn kho',()
  const html=approvalProductTable({lines:[{sku:'A',name:'A',qty:2,unitPrice:1,taxRate:8}],warehouses:[{name:'Kho',lines:[{sku:'A',stock:4,need:2},{sku:'A',stock:4,need:3}]}],label:'đơn',total:2},format);
  assert.ok(html.includes('<strong>4</strong>'));assert.ok(html.includes('Cần 5'));assert.ok(html.includes('Thiếu hàng'));assert.ok(!html.includes('<strong>8</strong>'));
 });
+
+
+test('Supply plans are attached by line ID, not repeated for duplicate SKUs, and escaped',()=>{
+ const html=approvalProductTable({lines:[{id:'l1',sku:'A',name:'A',qty:3,unit:'cái',unitPrice:1,taxRate:8},{id:'l2',sku:'A',name:'A',qty:2,unitPrice:1,taxRate:8}],sourcePlan:[{orderLineId:'l1',sku:'A',qty:1,planSource:'stock',warehouseName:'Kho 1',slipNo:'DG1',status:'draft'},{orderLineId:'l1',sku:'A',qty:2,planSource:'purchase',sourceNote:'NCC <script>',slipNo:'DG2',status:'sent'}],label:'đơn',total:5},format);
+ assert.equal((html.match(/DG1/g)||[]).length,1);assert.equal((html.match(/DG2/g)||[]).length,1);assert.ok(html.includes('Lấy kho'));assert.ok(html.includes('Đặt NCC'));assert.ok(html.includes('NCC &lt;script&gt;'));assert.ok(!html.includes('<script>'));assert.ok(html.includes('Chưa có kế hoạch nguồn hàng'));
+});

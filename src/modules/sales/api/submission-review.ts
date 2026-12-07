@@ -28,7 +28,7 @@ export function registerSubmissionReview(router:Router<StaffEnv>,loadOrder:(c:Ct
   return json({revision:order.revision,quoteRevision:quote?.revision??null,printing:needsPrinting(doc),submittedAt:order.submittedAt,
    documentNo:contract?.contractNo||order.orderNo,kind:contract?'HĐKT':'Đơn hàng',
    products:lines.map(l=>({name:l.name,sku:l.sku,qty:l.qty,unit:l.unit,unitPrice:l.unitPrice,amount:l.amount})),
-   defaults:{deliveryDate:order.expectedDeliveryDate||'',deliveryAddress:contract?.deliveryAddress||order.address,...orderRecipient(order),shippingPayer:saved?.shippingPayer||doc.shipping?.payer||'',paymentMethod:saved?.paymentMethod||'',paymentOther:saved?.paymentOther||'',paymentHint:contract?.paymentMethod||terms.method||terms.payment,printMode:saved?.printMode||'',printInstructions:saved?.printInstructions||doc.rows.map(r=>r.printDescription||'').filter(Boolean).join('; '),sampleDate:saved?.sampleDate||''}});
+   defaults:{shippingFee:saved?.shippingFee??null,deliveryDate:order.expectedDeliveryDate||'',deliveryAddress:contract?.deliveryAddress||order.address,...orderRecipient(order),shippingPayer:saved?.shippingPayer||doc.shipping?.payer||'',paymentMethod:saved?.paymentMethod||'',paymentOther:saved?.paymentOther||'',paymentHint:contract?.paymentMethod||terms.method||terms.payment,printMode:saved?.printMode||'',printInstructions:saved?.printInstructions||doc.rows.map(r=>r.printDescription||'').filter(Boolean).join('; '),sampleDate:saved?.sampleDate||''}});
  },'business');
  router.post('/orders/:id/submit',async c=>{
   const me=viewer(c),found=await loadOrder(c,c.params.id!);await canEdit(c,found);

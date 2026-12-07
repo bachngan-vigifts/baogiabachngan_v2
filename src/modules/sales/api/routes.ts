@@ -786,12 +786,13 @@ export function registerSalesRoutes(router: Router<StaffEnv>, options: { purchas
     const order = await loadOrder(c, c.params.id!);
     const [quote] = order.quoteId ? await c.env.db.select().from(quotations).where(eq(quotations.id, order.quoteId)) : [];
     const requestedPayer=readSubmissionRecord(order.submissionReview)?.shippingPayer;
+    const sourcePlan=await c.env.db.select({orderLineId:packingSlipLines.orderLineId,sku:packingSlipLines.sku,qty:packingSlipLines.qty,slipNo:packingSlips.slipNo,planSource:packingSlips.planSource,source:packingSlips.source,sourceNote:packingSlips.sourceNote,status:packingSlips.status,warehouseName:warehouses.name,plannedDate:packingSlips.plannedDeliveryDate}).from(packingSlips).innerJoin(packingSlipLines,eq(packingSlipLines.slipId,packingSlips.id)).leftJoin(warehouses,eq(warehouses.id,packingSlips.stockWarehouseId)).where(and(eq(packingSlips.orderId,order.id),ne(packingSlips.status,'cancelled'))).orderBy(asc(packingSlips.createdAt),asc(packingSlips.id));
     const costReview=quote?await orderCostReview(c.env.db,order.id,JSON.parse(quote.data)):null;
     return json({ customerName: order.customerName, asOf: vietnamDate().iso,
       ...(viewer(c).role==='manager'&&costReview?{purchaseCosts:costReview.purchaseCosts}:{}),
       debt: await approvalDebt(c.env.db, order.customerId, order.taxCode, order.id),
       costs: costReview?{...costReview.costs,missingShipping:costReview.costs.missingShipping||!!requestedPayer&&JSON.parse(quote!.data).shipping?.payer!==requestedPayer}:{missingSource:true},
-      shippingPayer:readSubmissionRecord(order.submissionReview)?.shippingPayer??null,quoteRevision:quote?.revision??null,quoteId: can(viewer(c), 'page.quotes') ? order.quoteId : null });
+      sourcePlan,shippingFee:readSubmissionRecord(order.submissionReview)?.shippingFee??null,shippingPayer:readSubmissionRecord(order.submissionReview)?.shippingPayer??null,quoteRevision:quote?.revision??null,quoteId: can(viewer(c), 'page.quotes') ? order.quoteId : null });
   }, 'business');
 
   router.put('/orders/:id/status', async c => {

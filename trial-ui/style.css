@@ -3185,3 +3185,5 @@ body:has(.reminder-launcher:not([hidden])) .main::after{content:'';display:block
 #view-member [data-sales-bonus-editor] input { width:100%; min-width:0; box-sizing:border-box; }
 #view-member [data-sales-bonus-editor] .row-actions { flex-wrap:wrap; }
 #view-member [data-act="sales-bonus"] { white-space:normal; text-align:left; }
+.approval-source + .approval-source { margin-top:10px; padding-top:8px; border-top:1px dashed var(--line); }
+.approval-product-table .approval-source strong { white-space:normal; }
