@@ -49,21 +49,23 @@ test('đơn nháp: duyệt → xác nhận NCC → nhận đủ mọi mã vào k
   assert.deepEqual(approve.lines, [{lineId: 'l1', price: 100, purchaseDiscount: 0, taxRate: 8}, {lineId: 'l2', price: 100, purchaseDiscount: 0, taxRate: 8}], 'duyệt đúng giá đang có');
   assert.equal(r.calls[1]![2].revision, 2, 'bước sau dùng phiên bản mới');
   const receipt = r.calls[2]![2];
-  assert.equal(receipt.warehouse, 'Kho SR', 'mặc định kho nhận của đơn'); assert.equal(receipt.receivedDate, '2026-12-03'); assert.equal(receipt.createSapo, true);
+  assert.equal(receipt.warehouse, 'Kho SR', 'mặc định kho nhận của đơn'); assert.equal(receipt.receivedDate, '2026-12-03'); assert.equal(receipt.createSapo, false);
   assert.deepEqual(receipt.lines, [{lineId: 'l1', goodQty: 3, damagedQty: 0, note: ''}, {lineId: 'l2', goodQty: 2, damagedQty: 0, note: ''}]);
   assert.ok(receipt.clientKey.length >= 8, 'có mã chống bấm lặp');
   assert.match(r.toasts[0]!, /chưa ghi thanh toán/); assert.equal(r.done[0].state, 'received');
 });
 
-test('đơn đã duyệt / đã xác nhận: chỉ chạy bước còn thiếu; bỏ chọn Sapo → chỉ nhập CRM', async () => {
+test('đơn đã duyệt / đã xác nhận: chỉ chạy bước còn thiếu; chủ động chọn tạo phiếu Sapo', async () => {
   assert.deepEqual(ui.quickSteps(order({state: 'awaiting_confirmation'})), ['confirm', 'receive']);
   assert.deepEqual(ui.quickSteps(order({state: 'partially_received', confirmedAt: 'x', progress: {missing: 1}})), ['receive']);
   made.length = 0;
   const v = order({state: 'confirmed', confirmedAt: 'x'}), calls: any[] = [];
   ui.openQuickComplete({api: async (p: string, m: string, b: any) => { calls.push([p, b]); return {...v, state: 'received'}; }, order: v, warehouses: [{id: 'w1', name: 'Kho SR'}], today: () => '2026-12-03', toast() {}, onDone() {}});
-  made.find(e => e.type === 'checkbox')!.checked = false;
+  const sapo = made.find(e => e.type === 'checkbox')!;
+  assert.equal(sapo.checked, false);
+  sapo.checked = true;
   await made.find(e => e.tag === 'form')!.events.submit!({preventDefault() {}});
-  assert.equal(calls.length, 1); assert.match(calls[0][0], /receipts$/); assert.equal(calls[0][1].createSapo, false);
+  assert.equal(calls.length, 1); assert.match(calls[0][0], /receipts$/); assert.equal(calls[0][1].createSapo, true);
 });
 
 test('thiếu giá mua → không cho chạy; NCC Minh Long thiếu số đơn NCC → báo, không gọi API', async () => {
