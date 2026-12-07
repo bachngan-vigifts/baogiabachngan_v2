@@ -15,3 +15,10 @@ test('vào trang danh sách Báo giá luôn tải danh sách (như Đơn hàng /
 test('mở app thẳng vào Báo giá không tải danh sách hai lần (route đã tải)', () => {
   assert.match(loadAll, /can\('page\.quotes'\) && page !== 'quotes' && later\(\[\], loadQuotes\)/);
 });
+test('nhịp làm mới chỉ so dữ liệu trang đang xem, không đọc thêm cả 3 danh sách báo giá / đơn / HĐKT', () => {
+  const setup=source.slice(source.indexOf('var dataRefresh = setupDataRefresh({'),source.indexOf('var homeNotifications'));
+  assert.doesNotMatch(setup, /'\/quotes'|'\/orders'|'\/contracts'/);
+  const refresh=source.slice(source.indexOf('async function refreshData() {'),source.indexOf('async function refreshData() {')+900);
+  assert.match(refresh, /const jobs = \[approvalView\(\)\.refresh\(\), loadBadges\(\)\];/);
+  assert.match(refresh, /if \(page === 'quotes' && !id\) jobs\.push\(loadQuotes\(\)\);/);
+});
