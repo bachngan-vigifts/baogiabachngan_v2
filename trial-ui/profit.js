@@ -85,6 +85,9 @@ export function initProfit({ api, root, toast, esc, money }) {
     if (st.grain === 'year') { const y = Number(vnToday().slice(0, 4)); return `<select id="pf-year" aria-label="Năm">${[0, 1, 2, 3].map(i => `<option value="${y - i}" ${String(y - i) === st.from.slice(0, 4) ? 'selected' : ''}>Năm ${y - i}</option>`).join('')}</select>`; }
     return `<input type="date" id="pf-from" aria-label="Từ ngày" value="${esc(st.from)}"><span class="muted">→</span><input type="date" id="pf-to" aria-label="Đến ngày" value="${esc(st.to)}">`;
   }
+  const dmy = day => String(day || '').split('-').reverse().join('/');
+  /** Kỳ có tháng lẻ: lương / thưởng chỉ trừ cho tháng trọn – ghi rõ trên ô LN sau chi phí. */
+  const payrollNote = d => !d.staff?.available || !d.staff.partial ? '' : d.staff.months.length ? ' · lương chỉ trừ tháng trọn' : ' · <b class="warn-text">chưa trừ lương</b>';
   function render() {
     const d = st.data, s = d.summary, co = d.branchCosts?.company, cmp = d.compare;
     const opt = (list, val, all, pre) => `<option value="">${pre}: ${all}</option>` + list.map(o => `<option value="${esc(o.id)}" ${o.id === val ? 'selected' : ''}>${pre}: ${esc(o.name)}</option>`).join('');
@@ -101,7 +104,7 @@ export function initProfit({ api, root, toast, esc, money }) {
           <select id="pf-owner" aria-label="Nhân viên">${opt(d.filterOptions.owners, st.owner, 'Tất cả', 'Nhân viên')}</select>
           <select id="pf-costs" aria-label="Giá vốn"><option value="confirmed" ${st.costs === 'confirmed' ? 'selected' : ''}>Giá vốn: chỉ chính xác</option><option value="all" ${st.costs === 'all' ? 'selected' : ''}>Giá vốn: gồm ước tính</option></select>
           <button type="button" class="btn secondary" id="pf-csv">⬇ Xuất Excel</button></div>
-        <p class="muted small">Số liệu đơn hàng: ${esc((d.from || st.from).split('-').reverse().join('/'))} – ${esc((d.to || st.to).split('-').reverse().join('/'))}</p>
+        <p class="muted small">Số liệu đơn hàng: ${esc(dmy(d.from || st.from))} – ${esc(dmy(d.to || st.to))}${st.compare && cmp ? ` · so với ${esc(dmy(cmp.from))} – ${esc(dmy(cmp.to))}` : ''}</p>
         <p data-pf-status role="status" class="muted" hidden></p></div><div class="pf-results">
       <div class="card pf-analysis" data-pf-analysis><p class="pf-period-total">Doanh thu thuần kỳ đã chọn <strong class="num">${num(s.revenue)} đ</strong></p><div class="pf-tabs" role="tablist">${Object.entries(TABS).map(([k, v]) => `<button type="button" role="tab" data-tab="${k}" aria-selected="${k === st.tab}" class="${k === st.tab ? 'on' : ''}">${v}</button>`).join('')}</div>
         <div id="pf-tab">${tabBody()}</div>
@@ -110,7 +113,7 @@ export function initProfit({ api, root, toast, esc, money }) {
       <div class="pf-kpis">
         <div class="card"><small>Doanh thu thuần</small><b class="num">${short(s.revenue)}</b><span>${s.orders} đơn${st.compare && cmp ? ' · ' + delta(s.revenue, cmp.revenue) : ''}</span></div>
         <div class="card"><small>LN gộp</small><b class="num ${s.gross < 0 ? 'neg' : ''}">${profitHasCoverage(s) ? short(s.gross) : '—'}</b><span>biên ${pct(s.margin)}${st.compare && cmp && cmp.margin !== null && s.margin !== null ? ` · <span class="${s.margin < cmp.margin ? 'neg' : 'pos'}">${s.margin < cmp.margin ? '▼' : '▲'} ${(Math.abs(s.margin - cmp.margin) * 100).toLocaleString('vi-VN', { maximumFractionDigits: 1 })} điểm</span>` : ''}</span></div>
-        <div class="card"><small>LN sau chi phí</small><b class="num ${net < 0 ? 'neg' : ''}">${profitHasCoverage(s) ? short(net) : '—'}</b><span>biên ${netBase > 0 ? pct(net / netBase) : '—'}${co ? ' · toàn công ty' : ' · theo bộ lọc'}</span></div>
+        <div class="card"><small>LN sau chi phí</small><b class="num ${net < 0 ? 'neg' : ''}">${profitHasCoverage(s) ? short(net) : '—'}</b><span>biên ${netBase > 0 ? pct(net / netBase) : '—'}${co ? ' · toàn công ty' : ' · theo bộ lọc'}${payrollNote(d)}</span></div>
         <div class="card"><small>Chưa phân bổ</small><b class="num">${unalloc === null ? '—' : short(unalloc)}</b><span>${unalloc === null ? 'chỉ xem khi không lọc' : 'chi phí chung văn phòng + lương Sale chưa phân bổ'}</span></div>
         <div class="card"><small>Độ tin cậy giá vốn</small><b class="num">${share('confirmed')}</b><span>chính xác · ${share('estimate')} ước tính · ${share('backfill')} backfill · ${share('missing')} thiếu</span></div></div>
       ${co ? `<p class="pf-check ${co.reconcile.ok && co.reconcile.payrollOk ? '' : 'bad'}">${co.reconcile.ok && co.reconcile.payrollOk ? '✔ <b>Đối soát khớp:</b>' : '⚠ <b>Đối soát lệch:</b>'} Σ theo chi nhánh ${esc(short(co.reconcile.branches))} − lương Sale chưa phân bổ ${esc(short(co.saleUnallocated))} − chi phí chung ${esc(short(co.overhead))} = LN sau chi phí công ty ${esc(short(co.net))} · bảng lương ${esc(short(co.reconcile.payroll))} = Sale ${esc(short(co.reconcile.payrollParts.sale))} + quầy ${esc(short(co.reconcile.payrollParts.store))} + chung ${esc(short(co.reconcile.payrollParts.overhead))}${co.reconcile.ok && co.reconcile.payrollOk ? '' : ' – báo kỹ thuật kiểm tra'}</p>` : ''}
@@ -146,6 +149,8 @@ export function initProfit({ api, root, toast, esc, money }) {
       s.missingOrders ? `<div class="pf-warn" role="status"><span>⚠ ${s.missingOrders} đơn (${esc(money(s.missingRevenue))} doanh thu) có dòng thiếu giá vốn – không tính vào lợi nhuận, không coi là 0.</span>
         <button type="button" class="btn ghost small" id="pf-missing">${st.missingOnly ? 'Xem tất cả đơn' : 'Xem các đơn cần bổ sung'}</button>
         <button type="button" class="btn secondary small" id="pf-fill">Nhập giá vốn cho mã thiếu</button></div>` : '',
+      s.zeroCostOrders ? `<div class="pf-warn" role="status"><span>⚠ ${s.zeroCostOrders} đơn (${esc(money(s.zeroCostRevenue))} doanh thu) có dòng <b>giá vốn = 0</b> – vẫn tính vào lợi nhuận nên biên có thể cao ảo. Kiểm tra giá nhập / giá vốn các dòng này.</span></div>` : '',
+      d.staff?.available && d.staff.partial && !d.staff.months.length && d.branchCosts?.company ? `<div class="pf-warn" role="status"><span>ℹ Kỳ đang xem chưa trọn tháng: <b>LN sau chi phí chưa trừ lương / thưởng</b> (bảng lương chỉ tính khi đủ tháng) nhưng đã trừ chi vặt – số này cao hơn thực tế.</span></div>` : '',
       s.carrierUnknownOrders ? `<div class="pf-warn" role="status">⚠ ${s.carrierUnknownOrders} đơn POS có vận đơn GHN nhưng chưa có phí GHN – chưa trừ (không coi là 0).</div>` : '',
     ].join('');
   }
@@ -201,7 +206,8 @@ export function initProfit({ api, root, toast, esc, money }) {
     const t = d.staff, r = t?.reconcile;
     const rules = [['Đơn nháp / sửa đơn trước duyệt', 'Cập nhật giá vốn theo báo giá / giá nhập mới'], ['Duyệt đơn / bán POS', 'Chốt giá vốn của dòng (snapshot)'],
       ['Sau duyệt', 'Khoá; chỉ Manager điều chỉnh, bắt buộc lý do, lưu lịch sử'], ['Huỷ đơn', 'Giữ lịch sử, loại khỏi báo cáo'], ['Đổi / trả hàng', 'Trừ theo giá vốn của dòng gốc'],
-      ['Thiếu giá vốn', 'Không tính vào lợi nhuận, không coi là 0'], ['Chỉ giá vốn chính xác (mặc định)', 'Giá ước tính / tham chiếu tách riêng đến khi Manager xác nhận']];
+      ['Thiếu giá vốn', 'Không tính vào lợi nhuận, không coi là 0'], ['Giá vốn ước tính / tham chiếu', 'Mặc định gồm vào lợi nhuận (có cảnh báo riêng); chọn "Giá vốn: chỉ chính xác" để tách riêng đến khi Manager xác nhận'],
+      ['Giá vốn = 0', 'Vẫn tính nhưng cảnh báo (thường là nhập thiếu giá, làm biên lợi nhuận cao ảo)']];
     return `<div class="card"><h3 class="pf-h">Quy tắc & cảnh báo</h3>
       ${table(['Sự kiện', 'Giá vốn'], rules.map(([a, b]) => [esc(a), esc(b)]))}
       <ul class="pf-notes small">
