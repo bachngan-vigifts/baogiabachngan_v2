@@ -15,6 +15,12 @@ test('autosave compare-and-set rejects a stale tab and legacy downgrade without 
  const stale=await f.call('/staff-reports/draft',f.emp,'PUT',{period,expectedDraftAt:null,inputs:{...good(),overview:'Sai bản cũ'}});assert.equal(stale.status,409);
  const b=await f.call('/staff-reports/draft',f.emp,'PUT',{period,expectedDraftAt:a.data.updatedAt,inputs:{...good(),overview:'Cập nhật đúng phiên bản'}});assert.equal(b.status,200);assert.notEqual(b.data.updatedAt,a.data.updatedAt);
  assert.equal((await f.call('/staff-reports/draft',f.emp,'PUT',{period,inputs:{nextWeekPlan:'App cũ'}})).status,409);
+ const managerView=(await f.call('/staff-reports/week?period='+period+'&memberId=emp',f.mgr)).data;
+ assert.equal(managerView.draft.inputs.overview,'Cập nhật đúng phiên bản');
+ assert.equal(managerView.canEdit,false);assert.equal(managerView.canReview,false);assert.equal(managerView.canSubmit,false);
+ const board=(await f.call('/staff-reports/review?month=2026-12',f.mgr)).data;
+ const slot=board.people.find((p:any)=>p.id==='emp').weeks.find((w:any)=>w.period===period);
+ assert.equal(slot.draftAt,b.data.updatedAt);assert.equal(slot.reportId,null);assert.equal(slot.score,null);
  const read=await f.call('/staff-reports/week?period='+period,f.emp);assert.equal(read.data.draft.inputs.overview,'Cập nhật đúng phiên bản');assert.equal((await f.call('/staff-reports/week?period='+period+'&memberId=emp',f.other)).status,403);
 });
 test('official submission atomically persists new features and actions, retries do not duplicate them, stale versions cannot overwrite',async t=>{

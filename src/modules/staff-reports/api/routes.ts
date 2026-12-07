@@ -269,7 +269,7 @@ export function registerStaffReportRoutes(router: Router<StaffEnv>, deps: StaffR
     return json({ kind: sp.kind, member: { id: person.id, name: person.name }, period, deadline: sp.deadline, opensAt: sp.opensAt, factsAt: now,
       facts: await sp.facts(db, memberId), canEdit: own && started && !locked, canSubmit: own && official && !locked, canReview: isManager(m) && !!report,
       blockers: [...(!started ? [sp.notStarted] : []), ...(started && !official ? [sp.blockerOpen] : []), ...(locked ? ['Báo cáo đã được duyệt – không sửa được.'] : [])],
-      draft: own && draft ? { inputs: parse(draft.inputs), updatedAt: draft.updatedAt } : null, versions,
+      draft: draft && (own || (sp.kind === 'weekly' && !report && isManager(m))) ? { inputs: parse(draft.inputs), updatedAt: draft.updatedAt } : null, versions,
       report: report ? { ...report, data: parse(report.data), state: sp.state(report.submittedAt, now), score: sp.score({ submittedAt: report.submittedAt, review: report.review as WeeklyReview }, now) } : null,
       reviewLabels: WEEKLY_REVIEW_LABEL });
   }, 'business');
@@ -356,10 +356,14 @@ export function registerStaffReportRoutes(router: Router<StaffEnv>, deps: StaffR
     const weeks = weeksOfMonth(month), people = await reporters(db);
     const rows = people.length ? await db.select({ id: staffWeeklyReports.id, memberId: staffWeeklyReports.memberId, period: staffWeeklyReports.period, submittedAt: staffWeeklyReports.submittedAt, review: staffWeeklyReports.review })
       .from(staffWeeklyReports).where(and(inArray(staffWeeklyReports.memberId, people.map(p => p.id)), inArray(staffWeeklyReports.period, [...weeks, month]))) : [];
+    const weeklyDrafts = people.length && weeks.length ? await db.select({
+      memberId: staffWeeklyReportDrafts.memberId, period: staffWeeklyReportDrafts.period, updatedAt: staffWeeklyReportDrafts.updatedAt,
+    }).from(staffWeeklyReportDrafts).where(and(inArray(staffWeeklyReportDrafts.memberId, people.map(p => p.id)), inArray(staffWeeklyReportDrafts.period, weeks))) : [];
+    const draftTimes = new Map(weeklyDrafts.map(d => [d.memberId + '|' + d.period, d.updatedAt]));
     return json({ month, applies: appliesTo(month), weeks, hasMonthly: monthlyRequired(month), reviewLabels: WEEKLY_REVIEW_LABEL,
       people: people.map(p => { const mine = rows.filter(r => r.memberId === p.id);
         const pts = monthPoints(month, new Map(mine.map(r => [r.period, { submittedAt: r.submittedAt, review: r.review as WeeklyReview }])), now);
-        return { id: p.id, name: p.name, positionId: p.positionId, points: pts.points, required: pts.required, weeks: pts.weeks.map(w => ({ ...w, reportId: mine.find(r => r.period === w.period)?.id ?? null })),
+        return { id: p.id, name: p.name, positionId: p.positionId, points: pts.points, required: pts.required, weeks: pts.weeks.map(w => ({ ...w, draftAt: draftTimes.get(p.id + '|' + w.period) ?? null, reportId: mine.find(r => r.period === w.period)?.id ?? null })),
           monthly: pts.monthly ? { ...pts.monthly, reportId: mine.find(r => r.period === month)?.id ?? null } : null }; }) });
   }, 'business');
 
