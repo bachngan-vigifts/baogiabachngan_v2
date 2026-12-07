@@ -63,7 +63,7 @@ test('Manager splits one brand into a new warehouse: stock, register, sellers, n
  // Running it again is blocked by the taken names / moved register.
  const again=(await f.preview()).data;assert(again.blockers.length>0);
 });
-test('split is blocked while the moving register has an open shift or the warehouse has transfers in flight',async()=>{
+test('split is blocked while the moving register has an open shift; transfers in flight only warn and stay as they are',async()=>{
  const f=await seed();
  await f.open(f.mgr);
  let p=(await f.preview()).data;assert.match(p.blockers.join(' '),/đang mở ca/);
@@ -71,6 +71,8 @@ test('split is blocked while the moving register has an open shift or the wareho
  const other={...f.input,registerId:'ml-reg',newName:'CH MINH LONG 2',sourceName:'KHO CU'};
  await f.db.insert(warehouses).values({id:'pos-wh-2',name:'Kho 2',kind:'stock'});
  await f.db.insert(stockTransfers).values({id:'t',transferNo:'DC-1',fromWarehouseId:'pos-wh',toWarehouseId:'pos-wh-2',status:'pending',requestedBy:'mgr',createdAt:at,updatedAt:at});
- p=(await f.preview(other)).data;assert.match(p.blockers.join(' '),/điều chuyển chưa xong/);
+ p=(await f.preview(other)).data;assert.doesNotMatch(p.blockers.join(' '),/điều chuyển/);assert.match(p.warnings.join(' '),/1 phiếu điều chuyển chưa xong.*DC-1/);
+ assert.deepEqual(p.blockers,[]);const done=await f.split(p.hash,other);assert.equal(done.status,200,JSON.stringify(done.data));
+ const [kept]=await f.db.select().from(stockTransfers).where(eq(stockTransfers.id,'t'));assert.deepEqual([kept!.status,kept!.fromWarehouseId],['pending','pos-wh'],'pending transfer keeps its status and old warehouse');
  assert.equal((await f.call('/inventory/warehouse-split/preview',f.mgr,'POST',{...f.input,newName:'X',sourceName:'Y'})).status,400,'names must be 2–120 chars');
 });

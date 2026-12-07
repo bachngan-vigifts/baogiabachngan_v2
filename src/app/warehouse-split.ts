@@ -43,7 +43,8 @@ export async function previewWarehouseSplit(db:AnyDb,input:SplitInput){
  const open=register?await db.select({id:posShifts.id}).from(posShifts).where(and(eq(posShifts.registerId,register.id),isNull(posShifts.closedAt))).limit(1):[];
  if(open.length)blockers.push(`Quầy "${register!.name}" đang mở ca: đóng ca trước khi tách kho.`);
  const transfers=await db.select({no:stockTransfers.transferNo}).from(stockTransfers).where(and(inArray(stockTransfers.status,['pending','approved','shipped']),or(eq(stockTransfers.fromWarehouseId,source.id),eq(stockTransfers.toWarehouseId,source.id))));
- if(transfers.length)blockers.push(`Còn ${transfers.length} phiếu điều chuyển chưa xong của kho này (${transfers.slice(0,10).map(t=>t.no).join(', ')}): hoàn tất hoặc huỷ trước.`);
+ // Phiếu điều chuyển đang treo không chặn tách: phiếu giữ nguyên trạng thái và vẫn gắn kho cũ (nhận/xuất ở kho cũ).
+ if(transfers.length)warnings.push(`${transfers.length} phiếu điều chuyển chưa xong vẫn giữ nguyên trạng thái và gắn với kho "${input.sourceName}" (${transfers.slice(0,10).map(t=>t.no).join(', ')}${transfers.length>10?', …':''}): hàng ${input.brand} nhận về sau sẽ vào kho "${input.sourceName}", cần điều chuyển tiếp sang "${input.newName}".`);
  const drafts=await db.select({refNo:inventoryAdjustments.refNo}).from(inventoryAdjustments).where(and(eq(inventoryAdjustments.warehouseId,source.id),eq(inventoryAdjustments.status,'pending')));
  if(drafts.length)blockers.push(`Còn ${drafts.length} phiếu kiểm/điều chỉnh tạm của kho này (${drafts.slice(0,10).map(d=>d.refNo).join(', ')}): cân bằng hoặc huỷ trước.`);
  const pos=await db.select({no:incomingShipments.ticketNumber}).from(incomingShipments).where(and(eq(incomingShipments.receivingWarehouseId,source.id),isNull(incomingShipments.cancelledAt),eq(incomingShipments.approvalStatus,'approved')));
