@@ -165,7 +165,7 @@ export function initPurchases({ api, root, toast, confirmBox, money, go, today, 
     if (!/^#\/purchases\/./.test(location.hash)) history.replaceState(null, '', value ? '#/purchases?mode=incoming'+(requestId?'&request='+encodeURIComponent(requestId):'') : '#/purchases');
   }
   const shade = el('div', 'sup-shade'); shade.hidden = true; shade.addEventListener('click', () => close());
-  const drawer = el('aside', 'sup-drawer pur-drawer'); drawer.hidden = true; drawer.setAttribute('role', 'dialog');
+  const drawer = el('section', 'sup-drawer pur-drawer'); drawer.hidden = true; drawer.setAttribute('role', 'dialog');
   // Lập đơn mua bổ sung: trang riêng (#/purchases/new?mode=restock) – danh sách dài không phải cuộn trong popup.
   const restockHost = el('div', 'pur-rs-host'); restockHost.hidden = true;
   root.append(page, restockHost, shade, drawer);
@@ -174,7 +174,7 @@ export function initPurchases({ api, root, toast, confirmBox, money, go, today, 
     if (on) { hide(); initRestockPage({ api, host: restockHost, toast, go, options, loadXlsx, confirmBox, onBack: () => go('#/purchases') }).open(); }
     else restockHost.replaceChildren();
   }
-  document.addEventListener('keydown', e => { if (e.key === 'Escape' && !drawer.hidden) close(); });
+  document.addEventListener('keydown', e => { if (e.key === 'Escape' && !drawer.hidden && !drawer.classList.contains('pur-order-page') && !root.hidden) close(); });
 
   async function options() { return opts ||= await api('/purchase-options'); }
 
@@ -263,6 +263,7 @@ export function initPurchases({ api, root, toast, confirmBox, money, go, today, 
   async function show(id, query = '') {
     const params = new URLSearchParams(query);
     if(!id&&FILTERS.some(([key])=>key&&key===params.get('state'))){filter=params.get('state');khoAll=true;chips.querySelectorAll('.chip').forEach(c=>{c.classList.toggle('active',c.dataset.filter===filter);c.setAttribute('aria-pressed',String(c.dataset.filter===filter));});}
+    if (id === 'new') hide();
     if (id === 'new' && params.get('mode') === 'restock') { showRestock(true); return; }
     if (!restockHost.hidden) showRestock(false);
     if (params.get('mode') === 'incoming') setMode(true,params.get('request')||'');
@@ -274,16 +275,28 @@ export function initPurchases({ api, root, toast, confirmBox, money, go, today, 
   }
 
   // ---------------------------------------------------------------- ngăn kéo
-  const hide = () => { disposeLookup(); drawer.hidden = true; shade.hidden = true; current = null;activeEarlyContext=null; };
+  const hide = () => { markOpening(''); disposeLookup(); drawer.hidden = true; shade.hidden = true; page.hidden = !restockHost.hidden; current = null;activeEarlyContext=null; };
   const close = () => { hide(); if (/^#\/purchases\/./.test(location.hash)) history.replaceState(null, '', incomingMode ? '#/purchases?mode=incoming' : '#/purchases'); };
   function frame(eyebrow, title, onBack) {
     disposeLookup(); disposeLookup = () => {};
     const top = el('div', 'sup-drawer-head'), t = el('div'); t.append(el('span', 'eyebrow', eyebrow), el('h2', '', title));
     const tools = el('div', 'pur-head-tools');
     if (onBack) tools.append(btn('← Quay lại', 'btn secondary small', onBack));
-    const x = btn('×', 'icon-btn', close); x.setAttribute('aria-label', 'Đóng'); tools.append(x);
+    const fullPage = !!current;
+    drawer.classList.remove('landscape-dialog','landscape-drawer','landscape-dialog-form');
+    drawer.classList.toggle('sup-drawer', !fullPage);
+    drawer.classList.toggle('pur-order-page', fullPage);
+    drawer.setAttribute('role', fullPage ? 'region' : 'dialog');
+    drawer.setAttribute('aria-label', title);
+    if (fullPage) {
+      const list = btn('‹ Danh sách đơn mua', 'btn secondary small', () => go(incomingMode ? '#/purchases?mode=incoming' : '#/purchases'));
+      tools.append(list);
+    } else {
+      const x = btn('×', 'icon-btn', close); x.setAttribute('aria-label','Đóng'); tools.append(x);
+    }
+    page.hidden = fullPage;
     top.append(t, tools);
-    drawer.replaceChildren(top); drawer.hidden = false; shade.hidden = false; drawer.scrollTop = 0;
+    drawer.replaceChildren(top); drawer.hidden = false; shade.hidden = fullPage; drawer.scrollTop = 0;
     return drawer;
   }
   const errorBox = () => { const e = el('p', 'error'); e.setAttribute('role', 'alert'); return e; };
@@ -314,8 +327,8 @@ export function initPurchases({ api, root, toast, confirmBox, money, go, today, 
     // Đang mở đúng đơn này: bỏ qua lần bấm / điều hướng trùng (dòng hiện đang tải).
     if (openingId === id) return;
     markOpening(id);activeEarlyContext=null;
-    try { [current] = await Promise.all([api('/purchase-orders/' + encodeURIComponent(id)), options()]); renderDetail(); if (receive && current.actions.includes('receive')) { const context=earlyRequestId?await api('/purchase-early-requests/'+encodeURIComponent(earlyRequestId)+'/receiving?orderId='+encodeURIComponent(id)):null; if(current?.id===id){activeEarlyContext=context;await confirmAndOpenReceiveForm(context);} } }
-    catch (e) { toast(e.message || 'Không mở được đơn mua.', 'err'); close(); }
+    try { const [order] = await Promise.all([api('/purchase-orders/' + encodeURIComponent(id)), options()]); if (openingId !== id) return; current = order; renderDetail(); if (receive && current.actions.includes('receive')) { const context=earlyRequestId?await api('/purchase-early-requests/'+encodeURIComponent(earlyRequestId)+'/receiving?orderId='+encodeURIComponent(id)):null; if(current?.id===id){activeEarlyContext=context;await confirmAndOpenReceiveForm(context);} } }
+    catch (e) { if (openingId === id) { toast(e.message || 'Không mở được đơn mua.', 'err'); close(); } }
     finally { if (openingId === id) markOpening(''); }
   }
   function renderDetail() {
@@ -964,10 +977,10 @@ export function initPurchases({ api, root, toast, confirmBox, money, go, today, 
       to = input('email', '', { placeholder: 'email nhận đơn', maxLength: 254 }); cc = input('text', '', { placeholder: 'CC, cách nhau dấu phẩy', maxLength: 2000 });
       const gg = el('div', 'form-grid two'); gg.append(field('Gửi tới', to), field('CC', cc)); r.append(gg);
       // Gộp bước: duyệt xong gửi luôn email đơn (kèm PDF) cho NCC – bỏ bước mở lại đơn bấm "Gửi email NCC".
-      sendNow = el('input'); sendNow.type = 'checkbox'; sendNow.checked = true; sendNow.setAttribute('aria-label', 'Gửi email đơn cho NCC ngay sau khi duyệt');
-      const sl = el('label', 'pur-send-now'); sl.append(sendNow, el('span', '', ' Gửi email đơn (kèm PDF) cho NCC ngay sau khi duyệt')); r.append(sl); f.append(r);
+      sendNow = el('input'); sendNow.type = 'checkbox'; sendNow.checked = false; sendNow.setAttribute('aria-label', 'Gửi email đơn cho NCC ngay sau khi duyệt');
+      const sl = el('label', 'pur-choice'); sl.append(sendNow, el('span', '', ' Gửi email đơn (kèm PDF) cho NCC ngay sau khi duyệt')); r.append(sl); f.append(r);
     }
-    const ok = el('button', 'btn primary', approve ? 'Duyệt & gửi NCC' : 'Lưu lịch trả'); ok.type = 'submit';
+    const ok = el('button', 'btn primary', approve ? 'Duyệt đơn' : 'Lưu lịch trả'); ok.type = 'submit';
     const priceLines = () => [...price.values()].map(({ l, p, dc, tx }) => ({ lineId: l.id, price: p.value === '' ? null : Number(p.value), purchaseDiscount: Number(dc.value || 0), taxRate: Number(tx.value || 0) }));
     // "Lưu giá nhập": lưu giá / CK / VAT đang nhập mà chưa duyệt (đơn vẫn là nháp), ở lại form để duyệt sau.
     let revision = v.revision;

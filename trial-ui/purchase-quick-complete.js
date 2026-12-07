@@ -32,11 +32,11 @@ export function openQuickComplete({ api, order, warehouses, today, toast, onDone
   const grid = el('div', 'form-grid two');
   const internal = Object.assign(el('input'), { type: 'text', maxLength: 100, value: v.internalNo || '' });
   if (steps.includes('approve') || steps.includes('confirm')) grid.append(field('Số đơn phía NCC' + (requiresSupplierOrderNumber(v.supplier?.name) ? ' *' : ''), internal));
-  const wh = el('select'), date = Object.assign(el('input'), { type: 'date', value: today(), max: today() }), sapo = Object.assign(el('input'), { type: 'checkbox', checked: true });
+  const wh = el('select'), date = Object.assign(el('input'), { type: 'date', value: today(), max: today() }), sapo = Object.assign(el('input'), { type: 'checkbox', checked: false });
   if (steps.includes('receive')) {
     wh.required = true; wh.append(Object.assign(el('option', '', '— Chọn kho nhận —'), { value: '' }));
     for (const w of warehouses || []) wh.append(Object.assign(el('option', '', w.name), { value: w.name, selected: w.id === v.receivingWarehouseId }));
-    const sapoLabel = el('label', 'check span-2'); sapoLabel.append(sapo, el('span', '', ' Tạo phiếu nhập hàng Sapo (bỏ chọn = chỉ nhập kho CRM)'));
+    const sapoLabel = el('label', 'pur-choice span-2'); sapoLabel.append(sapo, el('span', '', ' Tạo phiếu nhập hàng Sapo'));
     grid.append(field('Kho nhận *', wh), field('Ngày nhận', date), sapoLabel);
   }
   body.append(grid);

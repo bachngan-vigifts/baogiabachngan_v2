@@ -382,3 +382,15 @@ dialog.supplier-return-dialog[open]{display:flex;flex-direction:column}
 .transfer-compose .transfer-lines>.row-gap{padding:8px 6px}
 .transfer-compose .transfer-lines:empty::before{content:'Chưa có hàng. Tìm sản phẩm ở trên hoặc chọn Xin bằng file.';padding:18px;color:var(--muted)}
 body:has(.transfer-compose:not([hidden])) #reminder-launcher,body:has(.transfer-compose:not([hidden])) #chat-launcher{display:none}
+
+/* Order details and their workflow forms share the space of the purchases route. */
+.pur-drawer.pur-order-page { display:grid; grid-template-columns:minmax(0,1fr); gap:16px; width:100%; min-width:0; box-sizing:border-box; padding:clamp(12px,2vw,26px); background:var(--surface); border:1px solid var(--line); border-radius:12px; }
+.pur-order-page[hidden] { display:none; }
+.pur-order-page .sup-drawer-head { flex-wrap:wrap; }
+.pur-order-page .sup-drawer-head h2 { overflow-wrap:anywhere; }
+.pur-order-page .sup-form,.pur-order-page .sup-section,.pur-order-page .table-wrap { min-width:0; }
+.pur-order-page .sup-drawer-foot { bottom:0; padding:12px 0; }
+label.pur-choice,.sup-form label.pur-choice { display:flex; align-items:center; gap:10px; min-height:44px; box-sizing:border-box; padding:8px 12px; border:1px solid var(--line-strong); border-radius:8px; background:var(--surface-2); cursor:pointer; }
+label.pur-choice:has(input:checked) { border-color:var(--blue); background:var(--blue-50); }
+label.pur-choice input[type=checkbox] { flex:0 0 20px; width:20px; height:20px; min-height:0; margin:0; padding:0; accent-color:var(--blue); }
+@media(max-width:650px){.pur-order-page .sup-form .form-grid.two { grid-template-columns:minmax(0,1fr); } .pur-order-page .pur-info { grid-template-columns:auto minmax(0,1fr); }}
