@@ -82,7 +82,8 @@ export function createApiRegion({
 // Đường dự phòng (máy chủ mặc định, CSDL ở xa) chậm hơn nhiều (log 07/11: ~4,3 s so với ~0,75 s), nên phải QUAY LẠI SỚM:
 //  - Chỉ coi là lỗi vùng khi không tới được máy chủ của mình (lỗi mạng / quá giờ / 502–504 của cổng, không có Server-Timing).
 //    Máy chủ của mình trả 5xx (vd. 503 CSDL đang bận – Server-Timing có đúng vùng): vẫn ở vùng này, đọc thử lại một lần tại chỗ.
-//  - Thời gian chờ trước khi thử lại tăng dần theo số lần lỗi liên tiếp: 30 s → 1 → 2 → 4 → tối đa 5 phút; một lượt thành công là về 0.
+//  - Lỗi mạng một lần: thử lại ngay ở Seoul; lỗi lần hai mới chuyển dự phòng. Thời gian chờ trước khi dò lại tăng dần: 10 s → 20 → 40 → 80 s → tối đa 2 phút;
+//    một lượt thành công là về 0. Mở trang mới (F5 / tab mới) thì dò lại ngay.
 //  - Mạng có lại / quay lại tab (wake): thử lại ngay ở lượt đọc kế tiếp, không chờ hết thời gian.
 //  - Một lượt GET dò trước; lệnh ghi không bao giờ dò hay gửi lại. Manager tắt tay thì giữ tắt.
 //  - CÔNG TẮC TẮT CHO TẤT CẢ: đổi REGION_DEFAULT_ON thành false rồi deploy. Khi tắt, mọi máy về máy chủ mặc định và vùng / cờ
@@ -100,8 +101,8 @@ export function createRegionCanary({
   onDisabled = () => {},
   defaultOn = REGION_DEFAULT_ON,
   now = () => Date.now(),
-  retryMs = 30000,
-  maxRetryMs = 300000,
+  retryMs = 10000,
+  maxRetryMs = 120000,
 } = {}) {
   let region = '',
     manual = false,
@@ -136,6 +137,9 @@ export function createRegionCanary({
     if (!region) region = CANARY_REGION;
     // The old unqualified off=1 latch could strand a browser in Singapore forever.
     // New explicit manual choices are separate; network failures carry a bounded retry time.
+    // Mở trang mới (F5, tab mới) sau một đợt lỗi: lượt đọc đầu tiên dò lại Seoul ngay, không chờ hết thời gian chờ cũ
+    // (thời gian chờ lưu chung mọi tab – một tab lỗi không được kéo cả máy sang máy chủ dự phòng chậm).
+    if (retryAt && !manual) { retryAt = Math.min(retryAt, now()); store(RETRY_KEY, String(retryAt)); }
     if (manual || retryAt) region = '';
     else store(OFF_KEY, '');
   } else {
@@ -248,14 +252,22 @@ const wait = (ms) => new Promise((r) => setTimeout(r, ms));
 export async function requestWithRegion(canary, send, { read = true, delay = wait } = {}) {
   const headers = canary.headers(read),
     sent = headers['x-region'] || '';
-  const policy = sent && read ? { readRetries: 0, timeoutMs: 8000 } : undefined;
+  const policy = sent && read ? { readRetries: 0, timeoutMs: 12000 } : undefined;
   let response;
   try {
     response = await send(headers, policy);
   } catch (error) {
-    canary.failed(sent);
-    if (!sent || !read) throw error;
-    return send({});
+    if (!sent || !read) {
+      canary.failed(sent);
+      throw error;
+    }
+    // Mạng chập chờn một lần (hoặc tải chậm quá giờ) chưa phải lỗi vùng: thử lại một lần ở Seoul trước khi chuyển dự phòng.
+    try {
+      response = await send(headers, policy);
+    } catch {
+      canary.failed(sent);
+      return send({});
+    }
   }
   if (sent && [502, 503, 504].includes(response.status)) {
     if (fromOurRegion(response, sent)) {

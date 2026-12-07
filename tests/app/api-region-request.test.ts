@@ -17,18 +17,36 @@ const newCanary = () => {
   return createRegionCanary({ storage: () => store });
 };
 type Policy = { readRetries: number; timeoutMs: number } | undefined;
-test('regional reads have one bounded attempt, then fallback only on network or gateway failures', async () => {
-  for (const failure of ['network', 502, 503, 504]) {
+test('regional reads: one network failure retries the same region once; a second failure falls back', async () => {
+  const canary = newCanary();
+  const calls: Record<string, string>[] = [];
+  const ok = await requestWithRegion(canary, async (headers: Record<string, string>) => {
+    calls.push(headers);
+    if (calls.length === 1) throw Error('blip');
+    return new Response('{}', { status: 200, headers: { 'server-timing': 'region;desc="ap-northeast-2"' } });
+  });
+  assert.equal(ok.status, 200);
+  assert.deepEqual(calls, [{ 'x-region': 'ap-northeast-2' }, { 'x-region': 'ap-northeast-2' }]);
+  assert.equal(canary.enabled(), true, 'one blip keeps the region');
+  const twice: Record<string, string>[] = [];
+  const fallback = await requestWithRegion(canary, async (headers: Record<string, string>) => {
+    twice.push(headers);
+    if (twice.length <= 2) throw Error('down');
+    return Response.json({ ok: true });
+  });
+  assert.deepEqual(await fallback.json(), { ok: true });
+  assert.deepEqual(twice, [{ 'x-region': 'ap-northeast-2' }, { 'x-region': 'ap-northeast-2' }, {}]);
+  assert.equal(canary.enabled(), false);
+});
+test('regional reads have one bounded attempt, then fallback on gateway failures', async () => {
+  for (const failure of [502, 503, 504]) {
     const canary = newCanary();
     const calls: { headers: Record<string, string>; policy: Policy }[] = [];
     const result = await requestWithRegion(
       canary,
       async (headers: Record<string, string>, policy: Policy) => {
         calls.push({ headers, policy });
-        if (calls.length === 1) {
-          if (failure === 'network') throw Error('network');
-          return new Response('{}', { status: Number(failure) });
-        }
+        if (calls.length === 1) return new Response('{}', { status: Number(failure) });
         return Response.json({ ok: true });
       },
     );
@@ -36,7 +54,7 @@ test('regional reads have one bounded attempt, then fallback only on network or 
     assert.deepEqual(calls, [
       {
         headers: { 'x-region': 'ap-northeast-2' },
-        policy: { readRetries: 0, timeoutMs: 8000 },
+        policy: { readRetries: 0, timeoutMs: 12000 },
       },
       { headers: {}, policy: undefined },
     ]);
@@ -66,7 +84,7 @@ test('successful reads and permanent errors are returned once; fallback failures
     }),
     /offline/,
   );
-  assert.equal(calls, 2);
+  assert.equal(calls, 3, 'region, region retry, fallback');
   const manual = newCanary();
   manual.disable();
   calls = 0;

@@ -155,6 +155,29 @@ export async function syncStaff(db: AnyDb, body: Record<string, unknown>) {
 
 // ---------------- Sản phẩm ----------------
 const keep = <T>(value: T | null | '', column: AnyColumn) => value === null || value === '' ? sql`${column}` : value;
+/**
+ * Chỉ ghi lại sản phẩm khi Sapo gửi giá trị khác bản đang có. Ghi lại mã không đổi làm `updated_at` nhảy → phiên bản
+ * danh mục (catalog-snapshot) đổi sau mỗi lượt đồng bộ và mọi trình duyệt tải lại toàn bộ ~3 MB danh mục.
+ * Trường Sapo không gửi (null / rỗng) được giữ nguyên nên không cần so.
+ */
+function productChanged(v: SapoVariant) {
+  const given = (value: unknown) => value !== null && value !== undefined && value !== '';
+  const fields: AnyColumn[] = [products.name];
+  if (given(v.brand)) fields.push(products.brand);
+  if (given(v.pattern)) fields.push(products.pattern);
+  if (given(v.unit)) fields.push(products.unit);
+  if (given(v.imageUrl)) fields.push(products.imageUrl);
+  if (given(v.taxBasis)) fields.push(products.taxBasis);
+  if (given(v.taxable)) fields.push(products.taxable);
+  if (given(v.taxIn)) fields.push(products.taxIn);
+  if (given(v.taxOut)) fields.push(products.taxOut);
+  if (given(v.productId)) fields.push(products.sapoProductId);
+  return sql.join([
+    ...fields.map(col => sql`${col} is distinct from excluded.${sql.identifier(col.name)}`),
+    sql`${products.active} is distinct from (${products.archivedAt} is null)`,
+    sql`${products.approvalStatus} is distinct from 'approved'`,
+  ], sql` or `);
+}
 
 export async function syncProducts(db: AnyDb, body: Record<string, unknown>, locations: Map<string, string> = new Map()) {
   if (body.dry_run === true || body.test === true) return { ok: true, dryRun: true };
@@ -176,7 +199,7 @@ export async function syncProducts(db: AnyDb, body: Record<string, unknown>, loc
     for (const v of variants) {
       if (!v.active) {
         // Ngừng bán trên Sapo: ẩn nếu đã có, không tạo mới.
-        if (existing.has(v.sku)) { await tx.update(products).set({ active: false, updatedAt: now }).where(eq(products.sku, v.sku)); result.hidden++; } else result.skipped++;
+        if (existing.has(v.sku)) { await tx.update(products).set({ active: false, updatedAt: now }).where(and(eq(products.sku, v.sku), eq(products.active, true))); result.hidden++; } else result.skipped++;
         continue;
       }
       // Trường Sapo không gửi thì giữ giá trị đang có (kể cả kích thước thùng nhập tay).
@@ -188,7 +211,7 @@ export async function syncProducts(db: AnyDb, body: Record<string, unknown>, loc
         imageUrl: keep(v.imageUrl, products.imageUrl), taxBasis: keep(v.taxBasis, products.taxBasis), taxable: keep(v.taxable, products.taxable),
         taxIn: keep(v.taxIn, products.taxIn), taxOut: keep(v.taxOut, products.taxOut), sapoProductId: keep(v.productId, products.sapoProductId),
         active: sql`${products.archivedAt} is null`, updatedAt: now, approvalStatus: 'approved', // có trên Sapo = đã có hiệu lực
-      } });
+      }, setWhere: productChanged(v) });
       existing.has(v.sku) ? result.updated++ : result.created++;
       existing.add(v.sku);
       const prices = { ...v.prices };
@@ -206,8 +229,9 @@ export async function syncProducts(db: AnyDb, body: Record<string, unknown>, loc
     }
     // Last variant occurrence wins, as in the previous sequential upserts. Keep the same transaction.
     const pricesToWrite=[...priceWrites.values()],stockToWrite=[...stockWrites.values()];
-    for(let i=0;i<pricesToWrite.length;i+=500)await tx.insert(productPrices).values(pricesToWrite.slice(i,i+500)).onConflictDoUpdate({target:[productPrices.sku,productPrices.policyId],set:{price:sql`excluded.price`}});
-    for(let i=0;i<stockToWrite.length;i+=500)await tx.insert(productStock).values(stockToWrite.slice(i,i+500)).onConflictDoUpdate({target:[productStock.sku,productStock.warehouseId],set:{quantity:sql`excluded.quantity`,updatedAt:now}});
+    // Giá / tồn không đổi thì không ghi lại (giữ nguyên phiên bản danh mục, trình duyệt không phải tải lại).
+    for(let i=0;i<pricesToWrite.length;i+=500)await tx.insert(productPrices).values(pricesToWrite.slice(i,i+500)).onConflictDoUpdate({target:[productPrices.sku,productPrices.policyId],set:{price:sql`excluded.price`},setWhere:sql`${productPrices.price} is distinct from excluded.price`});
+    for(let i=0;i<stockToWrite.length;i+=500)await tx.insert(productStock).values(stockToWrite.slice(i,i+500)).onConflictDoUpdate({target:[productStock.sku,productStock.warehouseId],set:{quantity:sql`excluded.quantity`,updatedAt:now},setWhere:sql`${productStock.quantity} is distinct from excluded.quantity`});
   });
   // Bảng giá/kho chưa có trong app thì bỏ qua (không tự tạo) và báo lại để Manager nhập danh mục đầy đủ trước.
   return { ...result, unknownPolicies: [...unknownPolicies], unknownWarehouses: [...unknownWarehouses] };

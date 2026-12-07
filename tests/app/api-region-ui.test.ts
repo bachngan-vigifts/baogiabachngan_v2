@@ -73,7 +73,6 @@ test('only one GET probes after cooldown; writes and concurrent reads stay on fa
   let c = createRegionCanary({ storage: () => store, now: () => clock, retryMs: 1000 });
   c.failed('ap-northeast-2');
   clock = 1099; assert.deepEqual(c.headers(), {});
-  c = createRegionCanary({ storage: () => store, now: () => clock, retryMs: 1000 });
   clock = 1100;
   assert.deepEqual(c.headers(false), {}, 'writes never probe');
   assert.deepEqual(c.headers(true), { 'x-region': 'ap-northeast-2' });
@@ -105,8 +104,18 @@ test('invalid or distant retry timestamps cannot strand a browser on fallback fo
   assert.deepEqual(createRegionCanary({ storage: () => store }).headers(), { 'x-region': 'ap-northeast-2' });
   store.setItem('bn-api-region-retry-at', '9999999999999');
   const c = createRegionCanary({ storage: () => store, now: () => clock, retryMs: 1000, maxRetryMs: 1000 });
-  assert.deepEqual(c.headers(), {}); clock = 1100;
-  assert.deepEqual(c.headers(), { 'x-region': 'ap-northeast-2' });
+  assert.deepEqual(c.headers(), { 'x-region': 'ap-northeast-2' }, 'mở trang mới: dò lại ngay');
+});
+
+test('mở trang mới (F5 / tab khác) sau đợt lỗi: lượt đọc đầu dò lại Seoul ngay; Manager tắt tay thì vẫn tắt', () => {
+  const store = memory(); let clock = 100;
+  const tab = createRegionCanary({ storage: () => store, now: () => clock });
+  tab.failed('ap-northeast-2'); assert.deepEqual(tab.headers(), {}, 'tab đang mở vẫn chờ');
+  const reloaded = createRegionCanary({ storage: () => store, now: () => clock });
+  assert.deepEqual(reloaded.headers(false), {}, 'lệnh ghi không dò');
+  assert.deepEqual(reloaded.headers(), { 'x-region': 'ap-northeast-2' });
+  reloaded.disable();
+  assert.deepEqual(createRegionCanary({ storage: () => store, now: () => clock }).headers(), {});
 });
 
 test('công tắc tắt cho tất cả (REGION_DEFAULT_ON = false): mọi máy về máy chủ mặc định, xoá vùng / cờ đã lưu', () => {
@@ -118,16 +127,16 @@ test('công tắc tắt cho tất cả (REGION_DEFAULT_ON = false): mọi máy v
   assert.doesNotThrow(() => createRegionCanary({ storage: () => { throw Error('blocked'); } }).failed(true));
 });
 
-test('thời gian chờ tăng dần theo số lần lỗi liên tiếp (30 s → 5 phút), thành công là về 0; chỉ báo một lần mỗi đợt lỗi', () => {
+test('thời gian chờ tăng dần theo số lần lỗi liên tiếp (10 s → 2 phút), thành công là về 0; chỉ báo một lần mỗi đợt lỗi', () => {
   const store = memory(); let clock = 0, off = 0;
   const c = createRegionCanary({ storage: () => store, now: () => clock, onDisabled: () => off++ });
   const failAndWait = () => { c.failed('ap-northeast-2'); const { retryAt } = c.status(); const wait = retryAt - clock; clock = retryAt; assert.deepEqual(c.headers(), { 'x-region': 'ap-northeast-2' }, 'hết thời gian chờ thì dò lại'); return wait; };
-  assert.deepEqual([1, 2, 3, 4, 5, 6].map(failAndWait), [30_000, 60_000, 120_000, 240_000, 300_000, 300_000]);
+  assert.deepEqual([1, 2, 3, 4, 5, 6].map(failAndWait), [10_000, 20_000, 40_000, 80_000, 120_000, 120_000]);
   assert.equal(off, 1, 'lượt dò thất bại không báo lại');
   c.observe('total;dur=1, region;desc="ap-northeast-2"', 'ap-northeast-2');
   assert.deepEqual(c.status(), { streak: 0, retryAt: 0, manual: false });
   assert.equal(store.getItem('bn-api-region-fail-streak'), null);
-  c.failed('ap-northeast-2'); assert.equal(c.status().retryAt - clock, 30_000, 'đợt lỗi mới bắt đầu lại từ 30 s'); assert.equal(off, 2);
+  c.failed('ap-northeast-2'); assert.equal(c.status().retryAt - clock, 10_000, 'đợt lỗi mới bắt đầu lại từ 10 s'); assert.equal(off, 2);
   assert.equal(createRegionCanary({ storage: () => store, now: () => clock }).status().streak, 1, 'số lần lỗi được nhớ qua lần mở app');
 });
 
