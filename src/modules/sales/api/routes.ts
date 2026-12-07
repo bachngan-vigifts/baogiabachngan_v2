@@ -1,4 +1,3 @@
-import {orderPaymentQr} from '../domain/order-payment-qr.ts';
 import {registerOrderLiquidationRoutes,assertNoOrderLiquidationHistory} from './order-liquidation.ts';
 import {assertSalePurchasing,missingSalePurchasing} from '../../quotes/domain/sale-template.ts';
 import {registerContractSourceRoutes} from './contract-template-sources.ts';
@@ -657,9 +656,10 @@ export function registerSalesRoutes(router: Router<StaffEnv>, options: { purchas
     };
   }
   router.get('/orders/:id/payment-qr',async c=>{
-    const d=await orderDetail(c,c.params.id!);
+    await loadOrder(c,c.params.id!);
     if(isWarehouseMember(viewer(c)))throw new AppError(403,'Không có quyền tạo QR thanh toán.');
-    return json(orderPaymentQr({channel:d.order.channel,status:d.order.status,quoteType:d.order.quoteType,orderNo:d.order.orderNo,contract:d.contract,balance:d.receivable.balance,held:d.cashHeld}));
+    // No persisted selected receiving account / authoritative entity mapping exists for CRM orders yet.
+    throw new AppError(409,'Chưa có tài khoản nhận tiền được chọn và xác minh cho đơn/HĐKT. Chưa thể tạo QR.','QR_ACCOUNT_MAPPING_REQUIRED');
   },'business');
   // A successful write remains successful if its optional read projection fails.
   async function confirmedDetail(c: Ctx, id: string) { try { return await orderDetail(c,id); } catch { return undefined; } }
