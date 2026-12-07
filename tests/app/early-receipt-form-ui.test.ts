@@ -4,6 +4,10 @@ import {readFileSync} from 'node:fs';
 import vm from 'node:vm';
 class Node {
  children:Node[]=[];events:Record<string,Function>={};text='';value:any='';className='';type='';disabled=false;hidden=false;dataset:Record<string,string>={};open=false;removed=false;classList={toggle(){}};max:any;
+ set selectedIndex(index:number){
+  const options=this.children.filter(n=>n.tag==='option');
+  this.value=options[index]?.value ?? '';
+ }
  showModal(){this.open=true;}close(){this.open=false;this.events.close?.();}remove(){this.removed=true;}
  constructor(public tag:string,cls='',text=''){this.className=cls;this.text=text;}
  append(...n:Node[]){this.children.push(...n);}setAttribute(k:string,v:any){(this as any)[k]=v;}addEventListener(k:string,f:Function){this.events[k]=f;}focus(){}replaceChildren(...n:Node[]){this.children=n;}
@@ -43,7 +47,7 @@ test('Sapo choice opens the same scoped form with true/false; closing does not o
   const body=new Node('body'),forms:any[]=[];
   const el=(tag:string,cls='',text='')=>new Node(tag,cls,text);
   const btn=(text:string,cls:string,fn:Function)=>{const b=el('button',cls,text);b.addEventListener('click',fn);return b;};
-  const ctx:any={el,btn,document:{body,createElement:el},receiveForm:(...args:any[])=>forms.push(args)};
+  const ctx:any={detailVersion:1,el,btn,document:{body,createElement:el},receiveForm:(...args:any[])=>forms.push(args)};
   vm.createContext(ctx);vm.runInContext(helper,ctx);
   const context={requestId:'early-1',lines:[{lineId:'a',remaining:7}]};
   const pending=ctx.confirmAndOpenReceiveForm(context);

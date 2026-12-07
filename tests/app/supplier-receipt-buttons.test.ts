@@ -26,7 +26,7 @@ function fixture(api:Function){
  const source=readFileSync(new URL('../../trial-ui/purchases.js',import.meta.url),'utf8');
  const run=source.slice(source.indexOf('  async function run('),source.indexOf('  // ---------------------------------------------------------------- chi tiết'));
  const render=source.slice(source.indexOf('  function receiptCard('),source.indexOf('  function paymentRow('));
- const ctx:any={URL,encodeURIComponent,api,opts:{canReceive:true,isManager:true},current:null,
+ const ctx:any={detailVersion:1,URL,encodeURIComponent,api,opts:{canReceive:true,isManager:true},current:null,
   el:(tag:string,cls='',text='')=>new Node(tag,cls,text),input:(type:string,value:string)=>Object.assign(new Node('input'),{type,value}),field:(_label:string,n:Node)=>n,
   btn:(text:string,cls:string,click:Function)=>{const n=new Node('button',cls,text);n.events.click=click;return n;},
   errorBox:()=>Object.assign(new Node('p','error'),{attrs:{role:'alert'}}),confirmBox:async()=>true,
