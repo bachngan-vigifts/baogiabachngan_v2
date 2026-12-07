@@ -2,7 +2,8 @@ import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { eq } from 'drizzle-orm';
 import { setup } from '../helpers/pos-fixture.ts';
-import { customerPayments, deliveries, salesOrders } from '../../src/modules/sales/schema.ts';
+import { customerPayments, deliveries, packingSlips, salesOrders } from '../../src/modules/sales/schema.ts';
+import { postMoves } from '../../src/modules/inventory/api/ledger.ts';
 import { stockBalances, stockMoves } from '../../src/modules/inventory/schema.ts';
 import { applyGhnStatus, syncPosLockGhn } from '../../src/modules/sales/api/pos-ghn-sync.ts';
 
@@ -28,7 +29,7 @@ test('GHN lỗi trước khi lấy hàng không xuất kho; GHN huỷ thì đón
   assert.equal((await f.db.select().from(stockBalances))[0]!.qty, 10);
 });
 
-test('GHN huỷ sau khi đã lấy hàng không tự hoàn tồn hoặc đóng chuyến', async () => {
+test('GHN huỷ sau khi đã lấy hàng không tự hoàn tồn; chuyến về Thất bại để thu hồi', async () => {
   const f = await setup(), shift = await f.open();
   const made = await f.call('/pos/checkout', f.emp, 'POST', f.cart(shift.id, {
     fulfillmentMode: 'cod', delivery, note: 'GHN-AFTERPICK', depositAmount: 0,
@@ -40,8 +41,25 @@ test('GHN huỷ sau khi đã lấy hàng không tự hoàn tồn hoặc đóng c
   await applyGhnStatus(f.env, ship.id, 'picked', '2026-10-22T01:00:00Z');
   await applyGhnStatus(f.env, ship.id, 'cancel', '2026-10-22T02:00:00Z');
   const [kept] = await f.db.select().from(deliveries);
-  assert.deepEqual([kept!.status, kept!.trackingStatus], ['in_transit', 'cancel']);
+  assert.deepEqual([kept!.status, kept!.trackingStatus], ['failed', 'cancel'], 'không kẹt ở Đang giao');
   assert.equal((await f.db.select().from(stockBalances))[0]!.qty, 8, 'đã xuất kho thì phải qua thu hồi, không tự cộng lại');
+});
+
+test('GHN huỷ khi đơn đã xuất kho theo phiếu xuất: không tự đóng chuyến', async () => {
+  const f = await setup(), shift = await f.open();
+  const made = await f.call('/pos/checkout', f.emp, 'POST', f.cart(shift.id, {
+    fulfillmentMode: 'cod', delivery, note: 'GHN-PACKED', depositAmount: 0,
+  }));
+  assert.equal(made.status, 201, JSON.stringify(made.data));
+  const [ship] = await f.db.select().from(deliveries);
+  assert.ok(ship);
+  const now = new Date().toISOString();
+  await f.db.insert(packingSlips).values({ id: 'GHN-PACK', slipNo: 'GHN-PACK', orderId: ship.orderId, source: 'warehouse', sourceNote: 'Kho POS', status: 'packed', createdBy: 'mgr', createdAt: now, updatedAt: now });
+  await postMoves(f.db, 'mgr', [{ sku: '00123', warehouseId: 'pos-wh', qty: -2, kind: 'issue', refType: 'packing_slip', refId: 'GHN-PACK' }]);
+
+  await applyGhnStatus(f.env, ship.id, 'cancel', '2026-10-22T01:05:00Z');
+  const [kept] = await f.db.select().from(deliveries);
+  assert.deepEqual([kept!.status, kept!.trackingStatus], ['failed', 'cancel'], 'hàng đã rời kho theo phiếu xuất: phải đi luồng thu hồi');
 });
 
 test('GHN Lock: lấy hàng trừ kho một lần; giao xong hoàn tất nhưng chờ đối soát tiền GHN', async () => {
