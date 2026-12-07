@@ -15,6 +15,25 @@ export const SAPO_DOC_SOURCES: Record<SapoDocKind, { path: string; key: string; 
 type Raw = Record<string, any>;
 const str = (v: unknown) => (v === undefined || v === null ? '' : String(v)).trim();
 const num = (v: unknown) => { const n = Number(v); return Number.isFinite(n) ? n : null; };
+/**
+ * Đơn giá thực của dòng chứng từ Sapo, CHƯA VAT, đã trừ chiết khấu:
+ *  - `price` là giá niêm yết trước chiết khấu (dòng "giá đã gồm thuế" thì gồm VAT; `excluded_tax_price` là giá chưa VAT);
+ *  - `applied_discount.amount` = chiết khấu của cả dòng (theo % hay số tiền);
+ *  - `excluded_discount_allocation` / `discount_allocation` = phần chiết khấu cả đơn phân bổ cho dòng.
+ * Ví dụ đơn nhập 70.000 × 60, CK 25% (amount 1.050.000) → 52.500/cái (trước đây ghi 70.000).
+ * Dòng không có các trường này giữ cách đọc cũ (`price` / `cost_price` / `unit_price`).
+ */
+export function netUnitPrice(it: Raw, qty: number): number | null {
+  const listed = num(first(it, 'price', 'cost_price', 'unit_price'));
+  if (listed === null) return null;
+  const exTax = num(it?.excluded_tax_price), taxIncluded = it?.tax_included === true || it?.tax_included === 'true';
+  const ratio = taxIncluded && exTax !== null && listed > 0 ? exTax / listed : 1;
+  const base = exTax ?? listed;
+  const d = it?.applied_discount, discount = d && typeof d === 'object' ? (num((d as Raw).amount) ?? 0) * ratio : 0;
+  const allocation = num(it?.excluded_discount_allocation) ?? (num(it?.discount_allocation) ?? 0) * ratio;
+  if (!(qty > 0) || (!discount && !allocation && exTax === null)) return listed;
+  return Math.round(Math.max(0, base * qty - discount - allocation) / qty * 100) / 100;
+}
 const first = (o: Raw, ...keys: string[]) => { for (const k of keys) { const v = o?.[k]; if (v !== undefined && v !== null && v !== '') return v; } return undefined; };
 const nameOf = (v: unknown) => typeof v === 'object' && v ? str((v as Raw).name ?? (v as Raw).label) : str(v);
 
@@ -43,7 +62,7 @@ export function mapSapoDoc(kind: SapoDocKind, raw: Raw, locations: Map<string, s
     const diff = kind === 'stock_adjustment' ? num(first(it, 'adjustment_quantity', 'difference_quantity', 'difference', 'diff_quantity', 'variance')) : null;
     return {
       lineNo: i + 1, sku: str(first(it, 'sku', 'variant_sku')), variantId: str(first(it, 'variant_id', 'id')),
-      name: str(first(it, 'variant_name', 'product_name', 'name', 'title')), qty, diffQty: diff, price: num(first(it, 'price', 'cost_price', 'unit_price')),
+      name: str(first(it, 'variant_name', 'product_name', 'name', 'title')), qty, diffQty: diff, price: netUnitPrice(it, qty),
     };
   });
   const totalQty = num(first(raw, 'total_quantity', 'quantity')) ?? lines.reduce((s, l) => s + l.qty, 0);
