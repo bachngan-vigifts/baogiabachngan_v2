@@ -29,6 +29,31 @@ const openApprove=async id=>{await page.goto(origin+'/#/purchases/'+id);await pa
 const status=async id=>(await f.db.select().from(incomingShipments).where(eq(incomingShipments.id,id)))[0].approvalStatus;
 const waitToast=re=>page.waitForFunction(src=>[...document.querySelectorAll('.toast')].some(t=>new RegExp(src).test(t.textContent)),re.source,{timeout:15000});
 try{
+ for (const width of [1440,390]) {
+   if (width === 390) { await page.evaluate(()=>sessionStorage.clear()); await page.reload(); }
+   await page.setViewportSize({width,height:844});
+   await page.goto(origin+'/#/purchases/p2');
+   await page.getByRole('heading',{name:/PO-p2/}).waitFor();
+   let release;
+   const pending = new Promise(resolve => { release = resolve; });
+   const match = '**/api/staff/purchase-orders/p3';
+   await page.route(match, async route => {
+     const response = await route.fetch();
+     await pending;
+     await route.fulfill({response});
+   }, {times:1});
+   const requested = page.waitForRequest(match);
+   await page.goto(origin+'/#/purchases/p3');
+   await requested;
+   await page.getByText('Đang tải đơn mua…',{exact:true}).waitFor();
+   assert.equal(await page.locator('.pur-drawer button').count(),0);
+   await page.goto(origin+'/#/purchases/p1');
+   await page.getByRole('heading',{name:/PO-p1/}).waitFor();
+   const finished = page.waitForEvent('requestfinished',r=>r.url().endsWith('/purchase-orders/p3'));
+   release(); await finished;
+   await page.evaluate(()=>new Promise(r=>requestAnimationFrame(()=>requestAnimationFrame(r))));
+   assert.equal(await page.getByRole('heading',{name:/PO-p1/}).count(),1);
+ }
  // 1. Duyệt & gửi: một lần bấm, đơn duyệt + email PDF tới email nhận đơn trong danh bạ.
  await openApprove('p1');assert.equal(await page.getByRole('checkbox',{name:'Gửi email đơn cho NCC ngay sau khi duyệt'}).isChecked(),false);await page.getByRole('checkbox',{name:'Gửi email đơn cho NCC ngay sau khi duyệt'}).check();await page.screenshot({path:out+'/1-form.png'});
  await page.getByRole('button',{name:'Duyệt & gửi NCC'}).click();await waitToast(/Đã duyệt và gửi email đơn tới donhang@ncc-a\.test/);

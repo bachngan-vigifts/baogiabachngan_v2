@@ -275,7 +275,7 @@ export function initPurchases({ api, root, toast, confirmBox, money, go, today, 
   }
 
   // ---------------------------------------------------------------- ngăn kéo
-  const hide = () => { markOpening(''); disposeLookup(); drawer.hidden = true; shade.hidden = true; page.hidden = !restockHost.hidden; current = null;activeEarlyContext=null; };
+  const hide = () => { ++detailVersion; markOpening(''); disposeLookup(); drawer.hidden = true; shade.hidden = true; page.hidden = !restockHost.hidden; current = null;activeEarlyContext=null; };
   const close = () => { hide(); if (/^#\/purchases\/./.test(location.hash)) history.replaceState(null, '', incomingMode ? '#/purchases?mode=incoming' : '#/purchases'); };
   function frame(eyebrow, title, onBack) {
     disposeLookup(); disposeLookup = () => {};
@@ -302,16 +302,18 @@ export function initPurchases({ api, root, toast, confirmBox, money, go, today, 
   const errorBox = () => { const e = el('p', 'error'); e.setAttribute('role', 'alert'); return e; };
   /** Chạy thao tác ghi: khoá nút, báo lỗi tại chỗ, thành công thì vẽ lại chi tiết. */
   async function run(button, err, fn, ok) {
+    const version = detailVersion;
     err.textContent = ''; const disabled = button?.disabled ?? false; if (button) button.disabled = true;
-    try { const v = await fn(); if (ok) toast(ok); if (v && v.id) { current = v; renderDetail(); } load(); return v; }
+    try { const v = await fn(); if (version !== detailVersion) return; if (ok) toast(ok); if (v && v.id) { current = v; renderDetail(); } load(); return v; }
     catch (e) { const message = e?.message || 'Không thực hiện được.'; err.textContent = message; if (!err.isConnected) toast(message, 'err'); }
     finally { if (button?.isConnected) button.disabled = disabled; }
   }
 
   // ---------------------------------------------------------------- chi tiết
-  let openingId = '';
+  let openingId = '', detailVersion = 0;
   const markOpening = id => { openingId = id; for (const tr of tbody.children) tr.toggleAttribute('aria-busy', !!id && tr.dataset.id === id); };
   async function confirmAndOpenReceiveForm(context = null) {
+    const version = detailVersion;
     const choice=await new Promise(resolve=>{
       const modal=el('dialog','modal receipt-sapo-choice'),head=el('div','modal-head'),body=el('div','modal-body'),foot=el('div','modal-foot');let settled=false;
       modal.dataset.mobileActions='off';
@@ -321,15 +323,42 @@ export function initPurchases({ api, root, toast, confirmBox, money, go, today, 
       foot.append(btn('Không — chỉ nhập CRM','btn primary',()=>finish(false)),btn('Có — tạo đơn nhập Sapo','btn primary',()=>finish(true)));
       modal.append(head,body,foot);document.body.append(modal);modal.addEventListener('cancel',e=>{e.preventDefault();finish(null);});modal.addEventListener('close',()=>finish(null));modal.showModal();
     });
-    if(choice!==null)receiveForm(context,choice);
+    if(choice!==null && version===detailVersion)receiveForm(context,choice);
   }
   async function openDetail(id, receive = false, earlyRequestId = '') {
     // Đang mở đúng đơn này: bỏ qua lần bấm / điều hướng trùng (dòng hiện đang tải).
     if (openingId === id) return;
-    markOpening(id);activeEarlyContext=null;
-    try { const [order] = await Promise.all([api('/purchase-orders/' + encodeURIComponent(id)), options()]); if (openingId !== id) return; current = order; renderDetail(); if (receive && current.actions.includes('receive')) { const context=earlyRequestId?await api('/purchase-early-requests/'+encodeURIComponent(earlyRequestId)+'/receiving?orderId='+encodeURIComponent(id)):null; if(current?.id===id){activeEarlyContext=context;await confirmAndOpenReceiveForm(context);} } }
-    catch (e) { if (openingId === id) { toast(e.message || 'Không mở được đơn mua.', 'err'); close(); } }
-    finally { if (openingId === id) markOpening(''); }
+    const version = ++detailVersion;
+    markOpening(id);
+    current = null;
+    activeEarlyContext = null;
+    disposeLookup();
+    page.hidden = true;
+    shade.hidden = true;
+    drawer.hidden = false;
+    drawer.classList.remove('sup-drawer');
+    drawer.classList.add('pur-order-page');
+    drawer.setAttribute('role', 'region');
+    drawer.setAttribute('aria-label', 'Đang tải đơn mua');
+    const loading = el('p', 'muted', 'Đang tải đơn mua…');
+    loading.setAttribute('role', 'status');
+    drawer.replaceChildren(loading);
+    try {
+      const [order] = await Promise.all([api('/purchase-orders/' + encodeURIComponent(id)), options()]);
+      if (version !== detailVersion) return;
+      current = order;
+      renderDetail();
+      if (receive && order.actions.includes('receive')) {
+        const context = earlyRequestId ? await api('/purchase-early-requests/'+encodeURIComponent(earlyRequestId)+'/receiving?orderId='+encodeURIComponent(id)) : null;
+        if (version !== detailVersion) return;
+        activeEarlyContext = context;
+        await confirmAndOpenReceiveForm(context);
+      }
+    } catch (e) {
+      if (version === detailVersion) { toast(e.message || 'Không mở được đơn mua.', 'err'); close(); }
+    } finally {
+      if (version === detailVersion) markOpening('');
+    }
   }
   function renderDetail() {
     const v = current, d = frame(v.stateLabel + (v.confirmedOnBehalf ? ' · Ghi nhận thay NCC' : ''), `${v.ticketNumber} · ${v.supplier?.name || ''}`);
@@ -341,12 +370,22 @@ export function initPurchases({ api, root, toast, confirmBox, money, go, today, 
     const mainKey = v.state==='received'&&v.canRefund&&v.debt?.supplierCredit>0?'refund':byState.find(a => has(a)) || '';
     const label = a => a==='refund'?'Ghi nhận tiền NCC hoàn':a === 'confirm' ? confirmLabel : ACTION_LABEL[a];
     const moreItems = [];
-    const refreshReturnedOrder=async()=>{try{current=await api(`/purchase-orders/${encodeURIComponent(v.id)}`);renderDetail();load();}catch(e){toast('Chưa tải được số liệu mới. Tải lại đơn trước khi xử lý tiếp.','err');}};
+    const version = detailVersion;
+    async function refreshReturnedOrder(saved) {
+      if (version !== detailVersion) return;
+      try {
+        const updated = saved?.id === v.id ? saved : await api('/purchase-orders/' + encodeURIComponent(v.id));
+        if (version !== detailVersion) return;
+        current = updated;
+        renderDetail();
+        load();
+      } catch { toast('Chưa tải được số liệu mới. Tải lại đơn trước khi xử lý tiếp.', 'err'); }
+    }
     if(v.canReturn)moreItems.push(btn('Trả hàng / Huỷ phần chưa nhận','buy-menu-item',()=>openGoodsReturn({api,order:v,onChanged:refreshReturnedOrder})));
     if(v.canSetReceivingWarehouse)moreItems.push(btn('Kho nhận hàng…','buy-menu-item',receivingWarehouseForm));
     if(mainKey!=='refund'&&v.canRefund&&v.debt?.supplierCredit>0)moreItems.push(btn('Ghi nhận tiền NCC hoàn','buy-menu-item',()=>openSupplierRefund({api,order:v,onChanged:refreshReturnedOrder})));
     for (const a of ['confirm', 'receive', 'edit', 'pay', 'schedule', 'pdf']) if (has(a) && a !== mainKey) moreItems.push(btn(label(a), 'buy-menu-item' + (a === 'confirm' && v.confirmedAt ? ' status-confirmed' : ''), () => ACTIONS[a]()));
-    if(opts?.isManager&&!['draft','cancelled'].includes(v.state))moreItems.push(btn('Điều chỉnh đơn đã duyệt…','buy-menu-item',()=>openPurchaseAmend({api,id:v.id,onSaved:saved=>{current=saved;renderDetail();load();toast('Đã lưu điều chỉnh đơn.');}}).catch(e=>toast(e.message,'err'))));
+    if(opts?.isManager&&!['draft','cancelled'].includes(v.state))moreItems.push(btn('Điều chỉnh đơn đã duyệt…','buy-menu-item',()=>openPurchaseAmend({api,id:v.id,onSaved:saved=>{refreshReturnedOrder(saved);toast('Đã lưu điều chỉnh đơn.');}}).catch(e=>toast(e.message,'err'))));
     if (has('pdf')) {
       // Gửi email đơn đặt hàng (đơn đã duyệt) + hỏi tồn NCC (mọi người xem được đơn, không kèm giá).
       const mail = btn('✉ Gửi email NCC', 'buy-menu-item', () => sendOrderEmail(mail));
@@ -363,7 +402,7 @@ export function initPurchases({ api, root, toast, confirmBox, money, go, today, 
     if (has('cancel')) acts.append(btn(ACTION_LABEL.cancel, 'btn ghost small buy-danger', () => ACTIONS.cancel()));
     // Manager: duyệt → xác nhận NCC → nhận đủ hàng vào kho trong một lần bấm (không ghi thanh toán).
     if (canQuickComplete(v, opts?.isManager)) acts.append(btn('⚡ Hoàn thành nhanh', 'btn secondary small pur-quick', () => openQuickComplete({ api, order: v, warehouses: opts?.receivingWarehouses, today, toast,
-      onDone: async saved => { try { current = saved?.id ? saved : await api(`/purchase-orders/${encodeURIComponent(v.id)}`); } catch { /* giữ bản cũ, người dùng tải lại */ } renderDetail(); load(); } })));
+      onDone: refreshReturnedOrder })));
     if (mainKey) { const main = btn(label(mainKey), 'btn primary pur-main-action', () => mainKey==='refund'?openSupplierRefund({api,order:v,onChanged:refreshReturnedOrder}):ACTIONS[mainKey]()); acts.append(main); }
     if (acts.children.length) d.append(acts);
     if(v.remainderClosedAt)d.append(el('p','pur-note',`Đã huỷ phần chưa nhận: ${v.remainderCloseReason}. Hàng và thanh toán đã phát sinh được giữ lại để đối soát.`));
@@ -547,7 +586,7 @@ export function initPurchases({ api, root, toast, confirmBox, money, go, today, 
       const { purchasePdfBase64 } = await import('./purchase-pdf.js');
       const r = await api(`/purchase-orders/${encodeURIComponent(v.id)}/send-email`, 'POST', { pdf: await purchasePdfBase64(v) });
       toast(`Đã gửi email đơn đặt hàng tới ${r.to}${r.cc.length ? ' (CC ' + r.cc.join(', ') + ')' : ''}.`);
-      openDetail(v.id); // cập nhật lịch sử
+      if (current === v) openDetail(v.id); // cập nhật lịch sử
     } catch (e) {
       if (e.code === 'mail_not_configured') { toast('Máy chủ chưa bật gửi email – mở ứng dụng mail ở máy, nhớ đính kèm file PDF vừa tải.', 'err'); return mailSupplier('order'); }
       toast(e.message || 'Không gửi được email.', 'err');
@@ -567,7 +606,7 @@ export function initPurchases({ api, root, toast, confirmBox, money, go, today, 
       const href = `mailto:${encodeURIComponent(r.to)}?` + new URLSearchParams({ ...(r.cc.length ? { cc: r.cc.join(',') } : {}), subject, body: text }).toString().replace(/\+/g, '%20');
       const a = document.createElement('a'); a.href = href; a.rel = 'noopener'; document.body.append(a); a.click(); a.remove();
       toast(kind === 'order' ? 'Đã tải PDF và mở email gửi NCC – nhớ đính kèm file PDF vừa tải.' : 'Đã mở email hỏi tồn NCC.');
-      openDetail(v.id); // cập nhật lịch sử
+      if (current === v) openDetail(v.id); // cập nhật lịch sử
     } catch (e) { toast(e.message || 'Không soạn được email.', 'err'); }
   }
   /** Quy cách gợi ý (thùng chẵn + lẻ) – cùng cách tính `packingSuggestion` của phiếu đóng gói (src/modules/sales/domain/packing.ts). */
@@ -696,7 +735,8 @@ export function initPurchases({ api, root, toast, confirmBox, money, go, today, 
   }
   const ACTIONS = {
     submit: async () => {
-      try { current = await api(`/purchase-orders/${encodeURIComponent(current.id)}/submit`, 'POST', { revision: current.revision }); toast('Đã gửi Manager duyệt đơn mua.'); renderDetail(); load(); }
+      const version = detailVersion;
+      try { const saved = await api(`/purchase-orders/${encodeURIComponent(current.id)}/submit`, 'POST', { revision: current.revision }); if (version !== detailVersion) return; current = saved; toast('Đã gửi Manager duyệt đơn mua.'); renderDetail(); load(); }
       catch (e) { toast(e.message || 'Không gửi duyệt được.', 'err'); }
     },
     edit: () => editForm(),
@@ -988,6 +1028,7 @@ export function initPurchases({ api, root, toast, confirmBox, money, go, today, 
       err.textContent = ''; savePrices.disabled = true;
       try {
         const r = await api(`/purchase-orders/${encodeURIComponent(v.id)}/prices`, 'POST', { revision, lines: priceLines() });
+        if (!f.isConnected) return;
         current = r; revision = r.revision; toast('Đã lưu giá nhập (đơn vẫn chờ duyệt).'); load();
       } catch (e2) { err.textContent = e2.message || 'Không lưu được giá nhập.'; }
       finally { savePrices.disabled = false; }
@@ -1101,13 +1142,37 @@ export function initPurchases({ api, root, toast, confirmBox, money, go, today, 
     const date = input('date', today(), { max: today() }), note = input('text', '', { maxLength: 1000 });
     // Kho nhận chọn trong danh sách kho thật → hàng đạt tự cộng vào sổ kho đúng kho (giá trị gửi lên = tên kho).
     const wh = el('select'); wh.required = true; wh.append(Object.assign(el('option', '', '— Chọn kho nhận —'), { value: '' }));
-    api('/stock-warehouses').then(r => {
-      let last = ''; try { last = localStorage.getItem('bn-receive-wh') || ''; } catch { /* bỏ qua */ }
-      for (const w of r.warehouses) wh.append(Object.assign(el('option', '', w.name), { value: w.name }));
-      if (r.warehouses.length === 1) wh.value = r.warehouses[0].name; else if (r.warehouses.some(w => w.name === last)) wh.value = last;
-    }).catch(() => {});
-    wh.addEventListener('change', () => { try { localStorage.setItem('bn-receive-wh', wh.value); } catch { /* bỏ qua */ } });
-    const g = el('div', 'form-grid two'); g.append(field('Ngày nhận', date), field('Kho nhận *', wh), field('Ghi chú', note, 'span-2'));
+    const ok = el('button', 'btn primary big-btn', '✅ Lưu phiếu nhận hàng'); ok.type = 'submit';
+    const status = el('small', 'muted');
+    status.setAttribute('role', 'status');
+    const retry = btn('Thử lại danh sách kho', 'btn secondary small', loadWarehouses);
+    const valid = new Set();
+    async function loadWarehouses() {
+      wh.disabled = ok.disabled = retry.hidden = true;
+      status.textContent = 'Đang tải kho nhận…';
+      try {
+        const { warehouses } = await api('/stock-warehouses');
+        let last = ''; try { last = localStorage.getItem('bn-receive-wh') || ''; } catch {}
+        for (const w of warehouses) if (w.name) {
+          valid.add(w.name);
+          wh.append(Object.assign(el('option', '', w.name), { value: w.name }));
+        }
+        if (!valid.size) throw new Error('Chưa có kho nhận khả dụng.');
+        if (valid.size === 1) wh.selectedIndex = 1;
+        else if (valid.has(last)) wh.value = last;
+        wh.disabled = false;
+        ok.disabled = !valid.has(wh.value);
+        status.textContent = '';
+      } catch (e) {
+        status.textContent = 'Không tải được kho nhận. ' + (e.message || '');
+        retry.hidden = false;
+      }
+    }
+    wh.addEventListener('change', () => { ok.disabled = !valid.has(wh.value); try { localStorage.setItem('bn-receive-wh', wh.value); } catch {} });
+    const warehouseField = el('div');
+    warehouseField.append(field('Kho nhận *', wh), status, retry);
+    const g = el('div', 'form-grid two'); g.append(field('Ngày nhận', date), warehouseField, field('Ghi chú', note, 'span-2'));
+    loadWarehouses();
     // Mỗi mã một thẻ: "Cần nhận N" to, ô "Số đạt" / "Số hỏng" có nhãn, nút "Đủ N" điền nhanh (dễ dùng trên điện thoại).
     const cards = el('div', 'recv-cards');
     if(earlyContext)f.append(el('p','muted','Nhận theo phiếu xin lấy trước đã được đồng ý. Chỉ nhận các mã và số lượng còn lại trong phiếu này.'));
@@ -1158,10 +1223,10 @@ export function initPurchases({ api, root, toast, confirmBox, money, go, today, 
       phHint.className = 'small ' + (hasBad() && !photos.length ? 'danger-text' : 'muted');
     }
     sync();
-    const ok = el('button', 'btn primary big-btn', '✅ Lưu phiếu nhận hàng'); ok.type = 'submit';
     f.append(g, el('p', 'muted small', 'Nhập số đạt và số hỏng của từng mã. Hàng hỏng không tính vào số đã nhận, NCC phải giao bù. '+(createSapo?'Đã chọn tạo đơn nhập Sapo qua n8n/OpenClaw.':'Đã chọn chỉ nhập CRM, không gửi yêu cầu Sapo.')), btn('Đủ tất cả mã', 'btn secondary small', () => { ins.forEach(x => { x.good.value = String(x.l.missing); x.bad.value = ''; }); sync(); }), cards, ph, err, foot(ok));
     f.addEventListener('submit', e => {
       e.preventDefault();
+      if (wh.disabled || !valid.has(wh.value)) { err.textContent = 'Chọn kho nhận hợp lệ trước khi lưu.'; return; }
       const lines = ins.map(x => ({ lineId: x.l.id, goodQty: Number(x.good.value || 0), damagedQty: Number(x.bad.value || 0), note: x.nt.value })).filter(x => x.goodQty > 0 || x.damagedQty > 0);
       if (!lines.length) { err.textContent = 'Nhập số đạt hoặc số hỏng cho ít nhất một mã.'; return; }
       if (hasBad() && !photos.length) { err.textContent = 'Có hàng hỏng: chụp 1–3 ảnh hàng hỏng trước khi lưu.'; pick.focus(); return; }
