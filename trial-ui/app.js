@@ -721,7 +721,8 @@ async function loadAll() {
   // Danh sách báo giá / khách / nhân viên dùng ở nhiều chỗ nên luôn tải, nhưng nếu đang mở trang khác thì chờ trang đó tải xong.
   const page = location.hash.replace(/^#\/?/, '').split(/[/?]/)[0] || 'quotes';
   const later = (home, load) => home.includes(page) ? load() : requestPriority.idle().then(() => state.user ? load() : undefined);
-  const jobs = [can('page.quotes') && later(['quotes'], loadQuotes), can('page.customers') && later(['customers'], loadCustomers)].filter(Boolean);
+  // Đang ở trang Báo giá thì route() đã tải; trang khác thì tải sẵn lúc rảnh.
+  const jobs = [can('page.quotes') && page !== 'quotes' && later([], loadQuotes), can('page.customers') && later(['customers'], loadCustomers)].filter(Boolean);
   // Ô đồng bộ Sapo chỉ hiện ở trang Nhân viên: tải khi mở trang đó (route), không tải lúc mở app.
   if (isManager()) jobs.push(later(['staff', 'members'], loadMembers));
   loadBadges({ startChat: true }); $('#chat-launcher').hidden = false; approvalView().start(); storeView().start(); weeklyView().start();
@@ -1060,6 +1061,9 @@ function route() {
   }
   // Mở app từ Trang chủ thì chưa có danh sách nhân viên / chức vụ: tải khi vào trang Nhân viên (hộp Thêm nhân viên cần chức vụ).
   if (view === 'staff' && isManager()) { loadSapoSync(); loadMembers(); }
+  // Như Đơn hàng / HĐKT: vào trang danh sách Báo giá là tải. Mở app ở Trang chủ không tải sẵn báo giá (loadAll trả sớm),
+  // nên trước đây bấm sang Báo giá chỉ thấy khung chờ mãi tới khi có nhịp làm mới.
+  if (view === 'quotes') loadQuotes();
   if (view === 'orders') loadOrders();
   if (view === 'contracts') loadContracts();
   if (view === 'receiving') receivingView().load();
@@ -4353,7 +4357,9 @@ var dataRefresh = setupDataRefresh({
   enabled: () => !!state.user,
   blocked: () => (location.hash.startsWith('#/shift-reports') && !!document.activeElement?.closest('.srp-filters')) || (location.hash.startsWith('#/pos') && !!posUi?.dirty()) || (!$('#view-editor').hidden && editor.dirty) || saving || !!document.querySelector('dialog[open]'),
   routeKey: () => location.hash,
-  primaryPaths: () => location.hash.startsWith('#/home') ? [] : location.hash.startsWith('#/cash') ? ['/cash'] : location.hash.startsWith('#/pos') ? ['/pos/options'] : isWarehouse() ? ['/packing?status=sent'] : [can('page.quotes') && '/quotes', can('page.orders') && '/orders', can('page.contracts') && '/contracts'].filter(Boolean),
+  // Chỉ so dữ liệu của trang đang xem (đã có mốc qua observe). Trước đây mọi trang còn đọc thêm cả /quotes, /orders, /contracts
+  // sau mỗi nhịp có thay đổi: log 07/12 ~7.650 lượt/ngày (hơn nửa tải của ba danh sách) chỉ để so sánh, không hiện ra đâu.
+  primaryPaths: () => location.hash.startsWith('#/cash') ? ['/cash'] : location.hash.startsWith('#/pos') ? ['/pos/options'] : isWarehouse() && !location.hash.startsWith('#/home') ? ['/packing?status=sent'] : [],
   onDeferred: () => toast('Có dữ liệu mới. Trang sẽ cập nhật sau khi anh/chị lưu thay đổi và đóng biểu mẫu.'),
   // Không tự hỏi định kỳ / khi quay lại tab: `pulse` (GET /pulse mỗi 30 giây) gọi tick() khi máy chủ báo có thay đổi.
   schedule: () => 0, cancel: () => {}, wakeOnFocus: false,
@@ -4448,10 +4454,12 @@ function chatView() { return chatUi ||= initChat({ api, toast, isManager, userId
 async function refreshData() {
   if (!state.user) return;
   if(location.hash.split('?')[0]==='#/home'){await Promise.allSettled([homeUi?.refresh(),approvalView().refresh()]);return;}
-  const jobs = [approvalView().refresh(), loadQuotes(), loadBadges()];
+  const jobs = [approvalView().refresh(), loadBadges()];
   const [path, query = ''] = location.hash.replace(/^#\/?/, '').split('?');
   const [page, id] = path.split('/'), params = new URLSearchParams(query);
-  if (page === 'quotes' && id) { if (!editor.dirty && id !== 'new') jobs.push(openEditor(id)); }
+  // Danh sách báo giá chỉ tải lại khi đang xem (vào trang là route() tải mới).
+  if (page === 'quotes' && !id) jobs.push(loadQuotes());
+  else if (page === 'quotes' && id) { if (!editor.dirty && id !== 'new') jobs.push(openEditor(id)); }
   else if (page === 'orders') jobs.push(id ? openOrder(id) : loadOrders());
   else if (page === 'contracts') jobs.push(id ? openOrder(id) : loadContracts());
   else if (page === 'cash') jobs.push(cashView().load());
