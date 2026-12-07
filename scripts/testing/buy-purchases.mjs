@@ -73,9 +73,29 @@ try{
    assert.equal(await page.evaluate(()=>document.documentElement.scrollWidth-innerWidth),0,'không tràn ngang trên điện thoại');
    assert.equal(await page.locator(V+' [data-mobile-row-detail]').count(),0,'danh sách hiện dạng thẻ, không giấu cột sau nút Chi tiết');
    await page.screenshot({path:out+'/purchases-390.png',fullPage:true});assert.deepEqual(errors,[]);results.saleAdminMobile=true;await ctx.close();}
-  {const {ctx,page,errors}=await open('kho',390);await page.goto(origin+'/#/purchases');await page.locator(V+' .kho-recv:not([hidden])').waitFor();
-   assert.equal(await page.locator(V+' .buy-head .btn.primary').isVisible(),false,'kho không lập đơn');
-   assert.equal(await page.locator(V+' .buy-kpis').isVisible(),false,'kho thấy thẻ hàng chờ nhận thay bảng');
+  {const {ctx,page,errors}=await open('mgr',390);
+   await page.goto(origin+'/#/purchases/ready');
+   const detail=page.locator('.pur-order-page');
+   await detail.getByRole('button',{name:'Nhận hàng',exact:true}).click();
+
+   let attempts=0;
+   await page.route('**/api/staff/stock-warehouses', r=>r.fulfill(++attempts===1
+     ? {status:400,json:{error:'Kho tạm thời gián đoạn'}}
+     : {json:{warehouses:[{name:'Kho mẫu'}]}}));
+   await page.getByRole('button',{name:'Không — chỉ nhập CRM'}).click();
+   await detail.getByText(/Không tải được kho nhận/).waitFor();
+   const save=detail.getByRole('button',{name:/Lưu phiếu nhận hàng/});
+   assert.ok(await save.isDisabled());
+   await detail.getByRole('button',{name:'Thử lại danh sách kho'}).click();
+   await page.waitForFunction(()=>document.querySelector('.pur-order-page select')?.value==='Kho mẫu');
+   assert.ok(await save.isEnabled());
+   assert.deepEqual(errors,[]);results.warehouseRetry=true;await ctx.close();}
+  {const {ctx,page,errors}=await open('kho',390);
+   await page.goto(origin+'/#/purchases/ready');
+   await page.waitForURL(url=>url.hash!=='#/purchases/ready');
+   assert.equal(await page.locator('.pur-order-page:visible').count(),0);
+   await page.goto(origin+'/#/receiving');
+   await page.locator('#view-receiving:visible').waitFor();
    assert.deepEqual(errors,[]);results.warehouse=true;await ctx.close();}
   console.log(JSON.stringify(results));
 }finally{await browser.close();server.close();}
