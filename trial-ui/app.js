@@ -1,3 +1,4 @@
+import {mountOrderPaymentQr} from './order-payment-qr.js';
 import {orderOpenHref} from './pos-saved-order.js';
 import {contractsQuery,bindContractExport} from './contract-list-export.js';
 import {openPriceImport} from './product-price-import.js';
@@ -4754,6 +4755,7 @@ async function openOrder(id, confirmed = null) {
   $('#order-debt').innerHTML = `<dl class="totals"><div><dt>Giá trị ${what} (gồm VAT)</dt><dd>${money(o.total)}</dd></div><div><dt>Đã thu</dt><dd class="${r.paid > 0 ? 'paid-text' : ''}">${money(r.paid)}</dd></div>
     <div class="grand"><dt>${r.balance<0?"Khách trả dư":"Còn phải thu"}</dt><dd>${money(Math.abs(r.balance))}</dd></div>${r.overdue ? `<div><dt class="danger-text">Quá hạn</dt><dd class="danger-text">${money(r.overdue)}</dd></div>` : ''}</dl>
     <ul class="plain-list">${allocatePayments(d.effectiveSchedules || d.schedules, r.paid).map(s => `<li class="${s.left <= 0 ? 'installment-paid' : ''}"><span>${esc(s.note || s.kind)}<small>${installmentStatus(s)}</small></span><b>${money(s.amount)}</b><small>${s.left <= 0 ? 'Đã hoàn tất' : s.dueDate ? 'Hạn ' + fmtDate(s.dueDate) : 'Hạn: sau khi giao xong'}</small></li>`).join('')}</ul>`;
+  mountOrderPaymentQr({host:$('#order-debt'),order:o,balance:r.balance,held:d.cashHeld||0,allowed:!isWarehouse(),api,toast});
   renderOrderLineDetails({ head: $('#order-lines-head'), body: $('#order-lines'), details: $('#order-line-details'), order: o, lines: d.lines,returnSummary:d.returnSummary });
   const k = d.contract;
   // Đơn hàng và HĐKT là 2 luồng: đơn không có HĐKT (khách có HĐ nguyên tắc) hiện ô "Đơn hàng" thay cho ô HĐKT.
