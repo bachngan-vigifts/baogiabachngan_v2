@@ -23,6 +23,7 @@ import { posReturns } from '../modules/sales/return-schema.ts';
 import { cashAccess } from '../modules/sales/api/cash-store.ts';
 import { posStoreScopeFor } from '../modules/sales/api/pos-access.ts';
 import { cashEntryName } from '../modules/sales/domain/cash.ts';
+import { pendingFeeCosts } from '../modules/profit/api/fee-costs.ts';
 
 /** Loại việc cần duyệt (thứ tự hiển thị). */
 export const APPROVAL_KINDS = ['quote', 'order', 'contract', 'purchase', 'transfer', 'cash', 'return', 'customer', 'product'] as const;
@@ -34,6 +35,7 @@ export interface ApprovalItem { kind: ApprovalKind; id: string; title: string; s
  *  - Báo giá `approval_status = pending` (nhân viên lập hoặc khách gửi)
  *  - Đơn hàng nháp chưa có HĐKT · HĐKT của đơn nháp (duyệt đơn = duyệt HĐKT)
  *  - Đơn mua NCC đã gửi duyệt (chưa duyệt, chưa huỷ)
+ *  - Đơn POS / web có phí in · khắc · gói quà chưa được Manager duyệt giá vốn phí (chỉ Manager; mở trang Phân tích lợi nhuận)
  *  - Khách hàng nhân viên tạo chờ duyệt · Sản phẩm nhân viên thêm chờ duyệt
  *  - Phiếu thu/chi Sổ quỹ chờ duyệt (vd. nộp két ≥ ngưỡng) · Yêu cầu đổi / trả hàng POS chờ duyệt – chỉ khi có quyền Sổ quỹ,
  *    đúng két / quầy của cửa hàng mình; người được chỉ định không thấy phiếu tự lập (không tự duyệt được).
@@ -44,6 +46,9 @@ export function registerApprovalRoutes(router: Router<StaffEnv>) {
   router.get('/approvals', async c => {
     if (!canApprove((c.state.session as SessionState).member)) throw new AppError(403, 'Chỉ Manager hoặc người được Manager chỉ định xem được hộp Cần duyệt.', 'APPROVER_ONLY');
     const db = c.env.db, LIMIT = 200, member = (c.state.session as SessionState).member;
+    // Giá vốn phí dịch vụ POS: chỉ Manager duyệt (trang Phân tích lợi nhuận).
+    const today = new Date(Date.now() + 7 * 3600_000).toISOString().slice(0, 10);
+    const feeCosts = member.role === 'manager' ? pendingFeeCosts(db, today) : Promise.resolve([]);
     // Sổ quỹ: cùng điều kiện như nút Duyệt (quyền Sổ quỹ / bán hàng, đúng cửa hàng, không tự duyệt trừ Manager).
     let cashOk = true;
     try { cashAccess(member); } catch { cashOk = false; }
@@ -70,7 +75,7 @@ export function registerApprovalRoutes(router: Router<StaffEnv>) {
         member.role==='manager'?pendingQuoteEdits(db,true):Promise.resolve({count:0,items:[]}),
         member.role==='manager'?pendingOrderLiquidations(db,true):Promise.resolve({count:0,items:[]}),
       ]);
-      const counts = {quote:(quote[0]?.n??0)+editRequests.count,order:(orders[0]?.order??0)+orderLiquidations.count,contract:(orders[0]?.contract??0)+liquidations.count,customer:customer[0]?.n??0,product:product[0]?.n??0,purchase:purchase[0]?.n??0,transfer:transfer[0]?.n??0,cash:cash[0]?.n??0,return:returned[0]?.n??0};
+      const counts = {quote:(quote[0]?.n??0)+editRequests.count,order:(orders[0]?.order??0)+orderLiquidations.count+(await feeCosts).length,contract:(orders[0]?.contract??0)+liquidations.count,customer:customer[0]?.n??0,product:product[0]?.n??0,purchase:purchase[0]?.n??0,transfer:transfer[0]?.n??0,cash:cash[0]?.n??0,return:returned[0]?.n??0};
       return {...counts,total:Object.values(counts).reduce((sum,n)=>sum+n,0)};
     };
     if(c.url.searchParams.get('summary')==='1') return json({counts:await readCounts()});
@@ -103,8 +108,12 @@ export function registerApprovalRoutes(router: Router<StaffEnv>) {
     const contracts = os.length ? await db.select({ orderId: salesContracts.orderId, contractNo: salesContracts.contractNo }).from(salesContracts)
       .where(and(inArray(salesContracts.orderId, os.map(o => o.id)))) : [];
     const contractOf = new Map(contracts.map(k => [k.orderId, k.contractNo]));
+    const fees = await feeCosts;
     const items: ApprovalItem[] = [
       ...editRequests.items,
+      ...fees.slice(0, LIMIT).map(f => ({ kind: 'order' as const, id: 'fee:' + f.id, title: `Duyệt giá vốn phí dịch vụ · bill ${f.orderNo}`,
+        sub: `${f.branch} · ${f.services.map(x => x.name).join(', ').slice(0, 120)}`, by: '', at: f.orderDate, amount: f.serviceRevenue,
+        link: `#/profit?feeOrder=${encodeURIComponent(f.id)}` })),
       ...orderLiquidations.items.map(r=>({kind:'order' as const,id:r.id,title:'Duyệt thanh lý '+r.no,sub:r.customer,by:r.by||'',at:r.at,amount:null,link:'#/orders/'+encodeURIComponent(r.orderId)})),
       ...liquidations.items.map(r=>({kind:'contract' as const,id:r.id,title:'Duyệt thanh lý '+r.no,sub:r.customer,by:r.by||'',at:r.at,amount:null,link:'#/contracts/'+encodeURIComponent(r.orderId)})),
       ...qs.map(q => ({ kind: 'quote' as const, id: q.id, title: `Báo giá ${q.quoteNo}`, sub: (q.role === 'customer' ? 'Khách gửi · ' : '') + (q.customer || 'Chưa nhập khách'),
@@ -128,7 +137,7 @@ export function registerApprovalRoutes(router: Router<StaffEnv>) {
     // Mới sinh lên trên cùng (cùng quy tắc danh sách công việc); nhiều quá giới hạn thì giữ các chứng từ mới nhất.
     ].sort((a, b) => (b.at || '').localeCompare(a.at || ''));
     const counts = Object.fromEntries(APPROVAL_KINDS.map(k => [k, items.filter(i => i.kind === k).length])) as Record<ApprovalKind, number>;
-    const capped = [qs,os,cs,ps,pos,trs,ces,rets,liquidations.items,editRequests.items].some(rows=>rows.length===LIMIT);
+    const capped = [qs,os,cs,ps,pos,trs,ces,rets,liquidations.items,editRequests.items].some(rows=>rows.length===LIMIT) || fees.length > LIMIT;
     const totals = capped ? await readCounts() : { ...counts, total: items.length };
     return json({ counts: totals, items, ...(totals.total>items.length?{truncated:true}:{} ) });
   }, 'business');

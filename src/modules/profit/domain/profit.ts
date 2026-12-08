@@ -1,7 +1,8 @@
 /**
  * PHÂN TÍCH LỢI NHUẬN (giai đoạn 1: lợi nhuận gộp) – hàm thuần, không DB.
  *  Lợi nhuận gộp = Doanh thu thuần (chưa VAT, trừ hàng trả) − Giá vốn − Chi phí trực tiếp (in gia công, hoa hồng / CK khách, ship mình trả).
- *  Ghi nhận theo NGÀY ĐƠN. Giá vốn: dòng báo giá (Manager nhập / CK mua vào) → không có thì giá nhập gần nhất trong sổ sản phẩm.
+ *  Ghi nhận theo NGÀY ĐƠN. Đơn CRM: LẤY BÁO GIÁ LÀM CHUẨN (giá nhập, phí in, hoa hồng, ship trên báo giá); Manager điều chỉnh tay thắng báo giá.
+ *  Đơn POS / web: giá bán − giá nhập gần nhất (cùng đơn vị) − phí GHN + phí dịch vụ − giá vốn phí dịch vụ (Manager duyệt).
  *  Dòng thiếu giá vốn KHÔNG coi là 0: loại khỏi lợi nhuận, báo "thiếu giá vốn"; biên LN tính trên doanh thu đã đủ giá vốn.
  */
 export type Grain = 'day' | 'week' | 'month' | 'year';
@@ -33,8 +34,8 @@ export function purchaseCostAt(history: readonly { at: string; price: number }[]
 
 export interface LineInput {
   id: string; sku: string; name: string; qty: number; revenue: number; unit?: string;
-  /** Giá vốn / đơn vị từ báo giá (undefined = báo giá không có). */
-  quoteCost?: number; printingCost?: number; commission?: number;
+  /** Giá vốn / đơn vị từ báo giá (undefined = báo giá không có) và mức tin cậy (nhập tay = chính xác, theo CK = ước tính). */
+  quoteCost?: number; quoteConfidence?: LineCostConfidence; printingCost?: number; commission?: number;
   /** Giá vốn lưu lúc bán (snapshot). Không có → tính lại từ báo giá / giá nhập và gắn nhãn backfill. */
   snapshot?: { unitCost: number; source: LineCostSource; confidence: LineCostConfidence } | null;
   /** Số lượng / doanh thu chưa VAT đã trả lại (phiếu trả hàng đã ghi nhận). */
@@ -59,6 +60,9 @@ export interface OrderProfit {
   /** Giai đoạn 2: thu phí của khách (POS, chưa VAT), phí GHN trả hãng; LN sau chi phí = gross + feeRevenue − carrierFee. */
   feeRevenue: number; carrierFee: number; net: number;
   /** Có vận đơn GHN nhưng chưa biết phí. */ carrierUnknown: boolean;
+  /** Giá vốn phí dịch vụ POS (in / khắc / gói quà) Manager đã duyệt – trừ khỏi LN. */ serviceCost: number;
+  /** Đơn POS có phí dịch vụ nhưng Manager CHƯA duyệt giá vốn phần phí: phí đó chưa tính (không cộng, không trừ). */
+  feeCostPending: boolean; pendingServiceRevenue: number;
   /** PR-C: lương + phụ cấp / thưởng của người phụ trách (bảng lương tháng), phân bổ theo doanh thu đủ giá vốn. */
   staffSalary: number; staffBonus: number;
   /** Đơn đã giao xong chưa; trạng thái HĐKT (null = không có). Doanh thu vẫn ghi theo ngày đơn – dùng để cảnh báo đơn chưa giao. */
@@ -69,30 +73,34 @@ export function addStaffCost(o: OrderProfit, salary: number, bonus: number) {
   o.staffSalary += salary; o.staffBonus += bonus; o.net -= salary + bonus; return o;
 }
 /**
- * Gắn phí cấp đơn (thu phí khách, phí GHN). Như phí ship báo giá: chỉ cộng / trừ khi mọi dòng đủ giá vốn;
- * đơn còn dòng thiếu giá vốn thì phần này nằm ở `pendingFees` để không lệch biên LN.
+ * Gắn phí cấp đơn (thu phí khách, phí GHN, giá vốn phí dịch vụ). Như phí ship báo giá: chỉ cộng / trừ khi mọi dòng đủ giá vốn.
+ * Phí dịch vụ (`serviceRevenue`, nằm trong `feeRevenue`) chỉ tính khi Manager đã duyệt giá vốn (`serviceCost` khác null);
+ * chưa duyệt → bỏ cả phần thu lẫn chi của phí đó, gắn cờ `feeCostPending`.
  */
-export function applyOrderFees(o: OrderProfit, f: { feeRevenue: number; carrierFee: number; carrierUnknown?: boolean }) {
-  const apply = o.missingLines + o.unconfirmedLines === 0;
-  o.feeRevenue = apply ? f.feeRevenue : 0; o.carrierFee = apply ? f.carrierFee : 0; o.carrierUnknown = !!f.carrierUnknown;
-  o.net = o.gross + o.feeRevenue - o.carrierFee - o.staffSalary - o.staffBonus;
+export function applyOrderFees(o: OrderProfit, f: { feeRevenue: number; carrierFee: number; carrierUnknown?: boolean; serviceRevenue?: number; serviceCost?: number | null }) {
+  const apply = o.missingLines + o.unconfirmedLines === 0, service = Math.max(0, f.serviceRevenue ?? 0);
+  const pending = service > 0 && (f.serviceCost === null || f.serviceCost === undefined);
+  o.feeCostPending = pending; o.pendingServiceRevenue = pending ? service : 0;
+  o.feeRevenue = apply ? f.feeRevenue - (pending ? service : 0) : 0; o.carrierFee = apply ? f.carrierFee : 0; o.carrierUnknown = !!f.carrierUnknown;
+  o.serviceCost = apply && !pending && service > 0 ? Math.max(0, Math.round(f.serviceCost as number)) : 0;
+  o.net = o.gross + o.feeRevenue - o.carrierFee - o.serviceCost - o.staffSalary - o.staffBonus;
   return o;
 }
 /**
  * Lợi nhuận một đơn. Phí ship (nếu mình trả) chỉ trừ khi mọi dòng đủ giá vốn – tránh cộng chi phí vào phần doanh thu đã bị loại.
  * `onlyConfirmed`: chỉ tính dòng có giá vốn "chính xác"; dòng ước tính / backfill coi như thiếu giá vốn.
  */
-export function orderProfit(o: Omit<OrderProfit, 'revenue' | 'coveredRevenue' | 'cost' | 'printing' | 'commission' | 'shipping' | 'gross' | 'missingLines' | 'missingRevenue' | 'unconfirmedLines' | 'unconfirmedRevenue' | 'lines' | 'zeroCostLines' | 'zeroCostRevenue' | 'revenueBy' | 'feeRevenue' | 'carrierFee' | 'net' | 'carrierUnknown' | 'staffSalary' | 'staffBonus'> & { shippingCost: number },
+export function orderProfit(o: Omit<OrderProfit, 'revenue' | 'coveredRevenue' | 'cost' | 'printing' | 'commission' | 'shipping' | 'gross' | 'missingLines' | 'missingRevenue' | 'unconfirmedLines' | 'unconfirmedRevenue' | 'lines' | 'zeroCostLines' | 'zeroCostRevenue' | 'revenueBy' | 'feeRevenue' | 'carrierFee' | 'net' | 'carrierUnknown' | 'staffSalary' | 'staffBonus' | 'serviceCost' | 'feeCostPending' | 'pendingServiceRevenue'> & { shippingCost: number },
   lines: readonly LineInput[], purchase: (sku: string, line: LineInput) => { cost: number; source: CostSource } | null, onlyConfirmed = false): OrderProfit {
   const out: LineProfit[] = [];
   for (const l of lines) {
     const qty = Math.max(0, l.qty - (l.returnedQty ?? 0)), ratio = l.qty > 0 ? qty / l.qty : 0;
     const revenue = Math.max(0, l.revenue - (l.returnedRevenue ?? 0));
-    // Snapshot lúc bán trước; không có thì tính lại (luôn gắn nhãn backfill – không coi là chính xác).
-    const q = Number.isFinite(l.quoteCost) && (l.quoteCost as number) >= 0 ? { cost: l.quoteCost as number, source: 'quote' as const } : null;
-    const live = q ?? (l.sku ? purchase(l.sku, l) : null);
-    const found = l.snapshot ? { cost: l.snapshot.unitCost, source: l.snapshot.source as CostSource, confidence: l.snapshot.confidence }
-      : live ? { ...live, confidence: 'backfill' as const } : null;
+    // Thứ tự: Manager điều chỉnh tay → BÁO GIÁ (chuẩn của đơn CRM) → snapshot lúc bán → tính lại từ giá nhập (nhãn backfill).
+    const snap = l.snapshot ? { cost: l.snapshot.unitCost, source: l.snapshot.source as CostSource, confidence: l.snapshot.confidence } : null;
+    const q = Number.isFinite(l.quoteCost) && (l.quoteCost as number) >= 0 ? { cost: l.quoteCost as number, source: 'quote' as const, confidence: l.quoteConfidence ?? 'estimate' } : null;
+    const live = !snap && !q && l.sku ? purchase(l.sku, l) : null;
+    const found = (snap?.source === 'manual' ? snap : null) ?? q ?? snap ?? (live ? { ...live, confidence: 'backfill' as const } : null);
     const c = found && (!onlyConfirmed || found.confidence === 'confirmed') ? found : null;
     const pending = found && !c ? { unitCost: found.cost, source: found.source, confidence: found.confidence } : null;
     const printing = Math.round((l.printingCost ?? 0) * ratio), commission = Math.round((l.commission ?? 0) * ratio);
@@ -112,7 +120,8 @@ export function orderProfit(o: Omit<OrderProfit, 'revenue' | 'coveredRevenue' | 
   const gross = coveredRevenue - cost - printing - commission - shipping;
   const zero = covered.filter(l => l.unitCost === 0 && l.revenue > 0);
   return { ...head, revenue: sum(out, 'revenue'), coveredRevenue, cost, printing, commission, shipping, gross, missingLines, missingRevenue, unconfirmedLines: pendingLines.length, unconfirmedRevenue, lines: out,
-    zeroCostLines: zero.length, zeroCostRevenue: sum(zero, 'revenue'), revenueBy, feeRevenue: 0, carrierFee: 0, net: gross, carrierUnknown: false, staffSalary: 0, staffBonus: 0 };
+    zeroCostLines: zero.length, zeroCostRevenue: sum(zero, 'revenue'), revenueBy, feeRevenue: 0, carrierFee: 0, net: gross, carrierUnknown: false, staffSalary: 0, staffBonus: 0,
+    serviceCost: 0, feeCostPending: false, pendingServiceRevenue: 0 };
 }
 
 export interface ProfitRow {
@@ -124,10 +133,11 @@ export interface ProfitRow {
   /** Đơn / doanh thu có dòng giá vốn = 0. */ zeroCostOrders: number; zeroCostRevenue: number;
   feeRevenue: number; carrierFee: number; net: number; netMargin: number | null; carrierUnknownOrders: number;
   staffSalary: number; staffBonus: number;
+  /** Giá vốn phí dịch vụ POS đã duyệt; đơn / phí dịch vụ chờ Manager duyệt giá vốn. */ serviceCost: number; feeCostPendingOrders: number; feeCostPendingRevenue: number;
 }
 export function emptyRow(key: string, label: string): ProfitRow {
   return { key, label, orders: 0, revenue: 0, coveredRevenue: 0, cost: 0, direct: 0, gross: 0, margin: null, missingOrders: 0, missingRevenue: 0, unconfirmedOrders: 0, unconfirmedRevenue: 0, revenueBy: { confirmed: 0, estimate: 0, backfill: 0, missing: 0 }, zeroCostOrders: 0, zeroCostRevenue: 0,
-    feeRevenue: 0, carrierFee: 0, net: 0, netMargin: null, carrierUnknownOrders: 0, staffSalary: 0, staffBonus: 0 };
+    feeRevenue: 0, carrierFee: 0, net: 0, netMargin: null, carrierUnknownOrders: 0, staffSalary: 0, staffBonus: 0, serviceCost: 0, feeCostPendingOrders: 0, feeCostPendingRevenue: 0 };
 }
 export function addOrder(r: ProfitRow, o: OrderProfit) {
   r.orders++; r.revenue += o.revenue; r.coveredRevenue += o.coveredRevenue; r.cost += o.cost; r.direct += o.printing + o.commission + o.shipping; r.gross += o.gross;
@@ -136,7 +146,8 @@ export function addOrder(r: ProfitRow, o: OrderProfit) {
   if (o.zeroCostLines) { r.zeroCostOrders++; r.zeroCostRevenue += o.zeroCostRevenue; }
   for (const k of ['confirmed', 'estimate', 'backfill', 'missing'] as const) r.revenueBy[k] += o.revenueBy[k];
   r.feeRevenue += o.feeRevenue; r.carrierFee += o.carrierFee; r.net += o.net; if (o.carrierUnknown) r.carrierUnknownOrders++;
-  r.staffSalary += o.staffSalary; r.staffBonus += o.staffBonus;
+  r.staffSalary += o.staffSalary; r.staffBonus += o.staffBonus; r.serviceCost += o.serviceCost;
+  if (o.feeCostPending) { r.feeCostPendingOrders++; r.feeCostPendingRevenue += o.pendingServiceRevenue; }
   r.margin = r.coveredRevenue > 0 ? r.gross / r.coveredRevenue : null;
   r.netMargin = r.coveredRevenue + r.feeRevenue > 0 ? r.net / (r.coveredRevenue + r.feeRevenue) : null;
   return r;

@@ -63,7 +63,7 @@ test('API cannot bypass missing costs, stale review or mismatched lines; delegat
  const now=new Date().toISOString();
  await f.db.insert(deliveries).values({id:'cost-shipping-delivery',orderId:o.id,deliveryNo:'GH-COST',status:'planned',plannedDate:'2026-11-20',shippingFee:30000,createdBy:'mgr',createdAt:now,updatedAt:now});
  const actual=ok(await f.call('/profit/orders/'+o.id,f.mgr));
- assert.equal(actual.shipping,30000,'actual fee replaces declared cost, never double counts');
+ assert.equal(actual.shipping,25000,'quote is the standard: declared shipping on the quote wins over the delivery fee, never double counts');
  const existing=(await f.db.select().from(salesOrders).where(eq(salesOrders.id,o.id)))[0]!;
  await f.db.insert(salesOrders).values({...existing,id:'no-cost-source',orderNo:'NO-COST-SOURCE',quoteId:null,status:'draft'});
  await f.db.insert(salesOrderLines).values({...line,id:'no-source-line',orderId:'no-cost-source'});

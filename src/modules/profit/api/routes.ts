@@ -5,6 +5,7 @@
  * Chỉ đọc. Đơn tính như công nợ / doanh số: bỏ đơn huỷ; đơn nháp chỉ tính khi HĐKT đã ký.
  */
 import { compactProfitOverview } from './profit-overview.ts';
+import { feeCostOrders, saveFeeCost } from './fee-costs.ts';
 import { and, asc, eq, gte, inArray, isNotNull, isNull, lt, lte, ne } from 'drizzle-orm';
 import { AppError } from '../../../core/errors.ts';
 import { json, readJson, type Router } from '../../../core/http/router.ts';
@@ -26,7 +27,7 @@ import { adjustLineCost } from '../../sales/api/line-costs.ts';
 import { salesLineCostHistory } from '../../sales/line-cost-schema.ts';
 import { LINE_COST_CONFIDENCE_LABEL, pickLineCost, quoteLineCost } from '../../sales/domain/line-cost.ts';
 import type { LineCostFallbackOf, SkuFallbackCosts } from '../../../core/contracts/line-cost-fallback.ts';
-import { cashEntryClasses } from '../schema.ts';
+import { cashEntryClasses, posServiceFeeCosts } from '../schema.ts';
 import { posFeeFacts } from '../domain/pos-fees.ts';
 import { allocate, comparePeriod, fullMonths, isMonthEnd, vnDay } from '../domain/allocation.ts';
 import type { StaffCost, StaffCostOf } from '../../../core/contracts/staff-cost.ts';
@@ -45,6 +46,22 @@ const parseDoc = (s: string | null): QuoteDoc | null => { try { const d = JSON.p
 
 function requireManager(c: Ctx) {
   if (member(c).role !== 'manager') throw new AppError(403, 'Chỉ Manager xem phân tích lợi nhuận (có giá vốn).');
+}
+
+/**
+ * Ghép dòng đơn ↔ dòng báo giá: trước hết cùng vị trí + mã + tên (như doanh số net KPI); dòng còn lại tìm dòng báo giá CÙNG mã + tên
+ * chưa dùng (đơn bị sửa, thêm / bớt dòng làm lệch thứ tự). Không thấy thì dòng đó không dùng số liệu báo giá.
+ */
+export function matchQuoteRows(rows: readonly QuoteRow[], lines: readonly { id: string; lineNo: number; sku: string; name: string }[]) {
+  const same = (r: QuoteRow, l: { sku: string; name: string }) => quoteStockSku(r) === l.sku && String(r.name || '').trim() === l.name.trim();
+  const used = new Set<number>(), out = new Map<string, QuoteRow>();
+  for (const l of lines) { const i = l.lineNo - 1, r = rows[i]; if (r && same(r, l)) { used.add(i); out.set(l.id, r); } }
+  for (const l of lines) {
+    if (out.has(l.id)) continue;
+    const j = rows.findIndex((r, k) => !used.has(k) && same(r, l));
+    if (j >= 0) { used.add(j); out.set(l.id, rows[j]!); }
+  }
+  return out;
 }
 
 /** Lợi nhuận từng đơn trong khoảng ngày đơn [from, to]. `orderIds` để lấy riêng một đơn. */
@@ -73,29 +90,31 @@ async function profitOrders(db: AnyDb, from: string, to: string, orderIds?: stri
     db.select({ orderId: posReturns.orderId, service: posReturns.approvedServiceFee, shipping: posReturns.approvedShippingFee }).from(posReturns)
       .where(and(inArray(posReturns.orderId, ids), isNotNull(posReturns.creditEffectiveAt))),
   ]);
+  const posIds = orders.filter(o => o.channel === 'pos').map(o => o.id);
+  const feeCostOf = new Map(posIds.length ? (await db.select({ orderId: posServiceFeeCosts.orderId, cost: posServiceFeeCosts.cost }).from(posServiceFeeCosts)
+    .where(inArray(posServiceFeeCosts.orderId, posIds))).map(r => [r.orderId, r.cost]) : []);
   const snapOf = new Map(snaps.map(x => [x.lineId, x]));
   const skus = [...new Set(lines.map(l => l.sku).filter(Boolean))];
-  const buys = skus.length ? await db.select({ sku: productMovements.sku, at: productMovements.occurredAt, price: productMovements.unitPrice }).from(productMovements)
+  const buys = skus.length ? await db.select({ sku: productMovements.sku, at: productMovements.occurredAt, price: productMovements.unitPrice, unit: productMovements.unit }).from(productMovements)
     .where(and(inArray(productMovements.sku, skus), eq(productMovements.kind, 'purchase'), isNotNull(productMovements.unitPrice))) : [];
-  const history = new Map<string, { at: string; price: number }[]>();
+  const history = new Map<string, { at: string; price: number; unit: string }[]>();
   // Dòng chưa có snapshot: tính lại theo cùng nguyên tắc lúc bán (báo giá → giá nhập → đơn NCC đã duyệt → công thức thương hiệu).
   const missingSkus = [...new Set(lines.filter(l => l.sku && !snapOf.has(l.id)).map(l => l.sku))];
   const fallback = fallbackOf && missingSkus.length ? await fallbackOf(db, missingSkus) : new Map<string, SkuFallbackCosts>();
-  for (const b of buys) (history.get(b.sku) ?? history.set(b.sku, []).get(b.sku)!).push({ at: b.at, price: Number(b.price) });
+  for (const b of buys) (history.get(b.sku) ?? history.set(b.sku, []).get(b.sku)!).push({ at: b.at, price: Number(b.price), unit: b.unit });
   const registerOf = new Map(shifts.map(s => [s.id, s.registerId]));
   const out: OrderProfit[] = [];
   for (const o of orders) {
     const contractStatus = contracts.find(k => k.orderId === o.id)?.status ?? null;
     if (!debtCounts(o.status, contractStatus)) continue;
     const doc = parseDoc(o.quoteData), rows = (doc?.rows ?? []).filter(r => String(r.name || '').trim() && Number(r.qty) > 0);
-    const mine = lines.filter(l => l.orderId === o.id);
+    const mine = lines.filter(l => l.orderId === o.id), rowOf = matchQuoteRows(rows, mine);
     const printRows = rows.filter(r => doc && printingInfo({ type: doc.type, rows: [r] }).enabled);
     const docPrint = doc && !printRows.some(r => Number.isFinite(r.printing?.unitPrice)) ? Math.max(0, Number(doc.printing?.totalCost) || 0) : 0;
     const printQty = printRows.reduce((n, r) => n + Number(r.qty || 0), 0);
     const inputs: LineInput[] = mine.map(l => {
-      // Dòng báo giá cùng vị trí, cùng mã + tên (như doanh số net KPI) – lệch thì không dùng số liệu báo giá cho dòng đó.
-      const r: QuoteRow | undefined = rows[l.lineNo - 1];
-      const match = !!r && quoteStockSku(r) === l.sku && String(r.name || '').trim() === l.name.trim();
+      // Dòng báo giá khớp: cùng vị trí + mã + tên; đơn bị sửa / đổi thứ tự thì tìm dòng cùng mã + tên còn lại (matchQuoteRows).
+      const r: QuoteRow | undefined = rowOf.get(l.id), match = !!r;
       const ret = returned.filter(x => x.orderLineId === l.id);
       const snap = snapOf.get(l.id);
       const base: LineInput = { id: l.id, sku: l.sku, name: l.name, qty: l.qty, revenue: l.amount, unit: l.unit,
@@ -105,11 +124,13 @@ async function profitOrders(db: AnyDb, from: string, to: string, orderIds?: stri
       const printing = printingInfo({ type: doc.type, rows: [r] }).enabled
         ? (Number.isFinite(r.printing?.unitPrice) ? Math.max(0, Number(r.printing!.unitPrice)) * l.qty : printQty > 0 ? docPrint * Number(r.qty || 0) / printQty * (l.qty / Math.max(1, Number(r.qty || 0))) : 0) : 0;
       const commission = commissionOf({ ...r, price: Math.max(0, l.unitPrice - (o.quoteType === 'HRC' ? 0 : Number(r.printFee || 0))), discount: 0, qty: l.qty });
-      const cost = quoteLineCost(r, null)?.unitCost;
-      return { ...base, quoteCost: cost, printingCost: Math.round(printing), commission };
+      const qc = quoteLineCost(r!, null);
+      return { ...base, quoteCost: qc?.unitCost, quoteConfidence: qc?.confidence, printingCost: Math.round(printing), commission };
     });
     const actualShipping=ships.filter(s=>s.orderId===o.id).reduce((n,s)=>n+Math.max(0,s.fee||0),0);
-    const shippingCost=doc?.shipping?.payer==='sender'?(actualShipping>0?actualShipping:Math.max(0,Number(doc.shipping.cost)||0)):0;
+    // Như lợi nhuận trên báo giá (quote-math `profit`): phí ship khai trên báo giá; không khai thì lấy phí giao thực tế.
+    const declared=doc?.shipping?.cost;
+    const shippingCost=doc?.shipping?.payer==='sender'?(typeof declared==='number'&&Number.isFinite(declared)?Math.max(0,declared):actualShipping):0;
     const branchId = o.channel === 'pos' && o.shiftId ? registerOf.get(o.shiftId) ?? 'pos' : CRM_BRANCH;
     const profit = orderProfit({ id: o.id, orderNo: o.orderNo, orderDate: o.orderDate, ownerId: o.ownerId, customerId: o.customerId, customerName: o.customerName, branchId, shippingCost, delivered: o.status === 'delivered', contractStatus },
       inputs, (sku, line) => { const c = pickLineCost(null, null, history.get(sku), o.orderDate, sku, fallback.get(sku), line.unit); return c ? { cost: c.unitCost, source: c.source } : null; }, onlyConfirmed);
@@ -117,7 +138,7 @@ async function profitOrders(db: AnyDb, from: string, to: string, orderIds?: stri
       const refunded = feeRefunds.filter(r => r.orderId === o.id).reduce((n, r) => n + (r.service || 0) + (r.shipping || 0), 0);
       const f = posFeeFacts(o.posSnapshot, refunded);
       let ghnShipped = false; try { ghnShipped = !!JSON.parse(o.posSnapshot || '{}')?.ghn?.orderCode; } catch { /* bill lỗi dữ liệu */ }
-      applyOrderFees(profit, { feeRevenue: f.feeRevenue, carrierFee: f.carrierFee, carrierUnknown: ghnShipped && !f.carrierKnown });
+      applyOrderFees(profit, { feeRevenue: f.feeRevenue, carrierFee: f.carrierFee, carrierUnknown: ghnShipped && !f.carrierKnown, serviceRevenue: f.serviceRevenue, serviceCost: feeCostOf.get(o.id) ?? null });
     }
     out.push(profit);
   }
@@ -230,7 +251,7 @@ export function registerProfitRoutes(router: Router<StaffEnv>, deps: { staffCost
     const requestedProductsOffset = groupOffset('productsOffset'), requestedCustomersOffset = groupOffset('customersOffset'), groupLimit = 300;
     const costs = q.get('costs') === 'confirmed' ? 'confirmed' : 'all';
     // Tính một lần cho mọi Manager (số liệu không phụ thuộc người xem), giữ 30 phút; "Cập nhật" (refresh=1) tính lại ngay.
-    const cacheParams = new URLSearchParams(q); cacheParams.delete('view'); cacheParams.delete('productsOffset'); cacheParams.delete('customersOffset'); cacheParams.set('_profitVersion', '5');
+    const cacheParams = new URLSearchParams(q); cacheParams.delete('view'); cacheParams.delete('productsOffset'); cacheParams.delete('customersOffset'); cacheParams.set('_profitVersion', '6');
     const report = await cachedReport(c.env.db, { scope: PROFIT_CACHE, viewer: 'manager', params: cacheParams, refresh: q.get('refresh') === '1' }, async () => {
     const all = await profitOrders(c.env.db, from, to, undefined, costs === 'confirmed', deps.lineCostFallbackOf), n = await names(c.env.db, all);
     const branch = q.get('branch') || '', owner = q.get('owner') || '', customer = q.get('customer') || '';
@@ -289,7 +310,7 @@ export function registerProfitRoutes(router: Router<StaffEnv>, deps: { staffCost
       orders: [...orders].sort((a, b) => b.orderDate.localeCompare(a.orderDate) || b.revenue - a.revenue).slice(0, 500)
         .map(o => ({ id: o.id, orderNo: o.orderNo, orderDate: o.orderDate, customerName: o.customerName, ownerName: n.owner(o.ownerId), branch: n.branch(o.branchId),
           revenue: o.revenue, coveredRevenue: o.coveredRevenue, cost: o.cost, direct: o.printing + o.commission + o.shipping, gross: o.gross, margin: o.coveredRevenue > 0 ? o.gross / o.coveredRevenue : null, missingLines: o.missingLines, unconfirmedLines: o.unconfirmedLines,
-          feeRevenue: o.feeRevenue, carrierFee: o.carrierFee, staffCost: o.staffSalary + o.staffBonus, net: o.net, carrierUnknown: o.carrierUnknown })),
+          feeRevenue: o.feeRevenue, carrierFee: o.carrierFee, serviceCost: o.serviceCost, feeCostPending: o.feeCostPending, staffCost: o.staffSalary + o.staffBonus, net: o.net, carrierUnknown: o.carrierUnknown })),
       ordersTotal: orders.length,
       // Doanh thu ghi theo NGÀY ĐƠN (Manager chọn 05/12/2026): đơn chưa giao xong vẫn tính vào kỳ – chỉ cảnh báo, không loại.
       undelivered: (() => {
@@ -386,6 +407,21 @@ export function registerProfitRoutes(router: Router<StaffEnv>, deps: { staffCost
     await c.env.db.insert(cashEntryClasses).values({ entryId: id, ...values }).onConflictDoUpdate({ target: cashEntryClasses.entryId, set: values });
     await dropReportCache(c.env.db, PROFIT_CACHE);
     return json({ ok: true, cls });
+  }, 'business');
+  /** Đơn POS / web có phí dịch vụ (in, khắc, gói quà) trong kỳ: giá vốn phí Manager đã duyệt hoặc còn chờ. */
+  router.get('/profit/fee-costs', async c => {
+    requireManager(c);
+    const { from, to } = range(c.url.searchParams), pendingOnly = c.url.searchParams.get('scope') === 'pending';
+    const items = await feeCostOrders(c.env.db, from, to, pendingOnly);
+    return json({ from, to, items, pending: items.filter(i => i.cost === null).length });
+  }, 'business');
+  /** Manager duyệt giá vốn phí dịch vụ của một đơn POS (chưa VAT, cả đơn; 0 = tự làm, không tốn chi phí). */
+  router.put('/profit/fee-costs/:orderId', async c => {
+    requireManager(c);
+    const b = await readJson(c.req, 4_000);
+    const r = await saveFeeCost(c.env.db, String(c.params.orderId), { cost: b.cost, note: b.note, revision: b.revision }, member(c).id);
+    await dropReportCache(c.env.db, PROFIT_CACHE);
+    return json({ ok: true, ...r });
   }, 'business');
   router.get('/profit/missing-costs', async c => {
     requireManager(c);
