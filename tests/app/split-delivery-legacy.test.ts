@@ -25,9 +25,9 @@ test('explicit source dates override stale overall estimate and are sorted befor
 });
 
 test('approval uses the first actual source trip date for stock-hold expiry, not the stale overall estimate',async()=>{
- const f=await splitDeliveryFixture({stockDate:'2026-11-20',incomingDate:'2026-11-24',overallDate:'2026-11-16'});
+ const f=await splitDeliveryFixture({stockDate:'2099-11-20',incomingDate:'2099-11-24',overallDate:'2026-11-16'});
  const {orderStockHolds}=await import('../../src/modules/sales/schema.ts');
  const {autoHoldExpiry}=await import('../../src/modules/sales/api/order-hold-store.ts');
- const holds=await f.db.select().from(orderStockHolds).where(eq(orderStockHolds.orderId,f.id));assert.ok(holds.length>0);assert.ok(holds.every(h=>h.expiresAt===autoHoldExpiry('2026-11-20')));
- assert.equal((await f.db.select().from(salesOrders).where(eq(salesOrders.id,f.id)))[0]!.expectedDeliveryDate,'2026-11-20');
+ const holds=await f.db.select().from(orderStockHolds).where(eq(orderStockHolds.orderId,f.id));assert.ok(holds.length>0);assert.ok(holds.every(h=>h.expiresAt===autoHoldExpiry('2099-11-20')));
+ assert.equal((await f.db.select().from(salesOrders).where(eq(salesOrders.id,f.id)))[0]!.expectedDeliveryDate,'2099-11-20');
 });

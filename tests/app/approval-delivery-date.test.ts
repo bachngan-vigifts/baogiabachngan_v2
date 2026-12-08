@@ -28,3 +28,32 @@ test('customer date notice is sent only after committed approval, never rollback
  const rows=await notices();assert.equal(rows.length,1);assert.match(rows[0]!.body,/15\/01\/2020/);assert.equal(JSON.parse(rows[0]!.dataJson).date,'2020-01-15');
  assert.equal((await f.call('/orders/'+f.id+'/status',f.mgr,'PUT',body)).status,409);assert.equal((await notices()).length,1);
 });
+
+test('past approval creates no expired hold; later source send preserves explicit date and retry creates no trip',async(t)=>{
+ t.mock.timers.enable({apis:['Date'],now:new Date('2026-12-08T01:30:00+07:00')});
+ const {packingSlips,orderStockHolds}=await import('../../src/modules/sales/schema.ts');
+ const {reservedBySku}=await import('../../src/modules/sales/api/pos-store.ts');
+ const {approveFixtureOrder}=await import('../helpers/approval-cost-fixture.ts');
+ for(const contract of [false,true])for(const explicit of [false,true]){
+  const f=await splitDeliveryFixture({contract,deferApproval:true});
+  const {postMoves}=await import('../../src/modules/inventory/api/ledger.ts');
+  await postMoves(f.db,'mgr',[{sku:'00123',warehouseId:'pos-wh',qty:300,kind:'receipt',refType:'supplier_receipt',refId:'extra-stock'}]);
+  // Undated incoming sources cannot create a delivery at approval.
+  await f.db.update(packingSlips).set({planSource:'incoming',plannedDeliveryDate:null}).where(eq(packingSlips.orderId,f.id));
+  await f.db.update(salesOrders).set({expectedDeliveryDate:'2026-11-30',holdMode:'capped'}).where(eq(salesOrders.id,f.id));
+  const before=await reservedBySku(f.db,['00123'],'pos-wh');
+  const result=await approveFixtureOrder(f,'/orders/'+f.id+'/status',f.mgr,'PUT',{status:'confirmed',verified:true,costWarningsReviewed:true,...(explicit?{deliveryDate:'2026-11-30'}:{})});
+  assert.equal(result.status,200,JSON.stringify(result.data));assert.equal(result.data.hold,undefined);
+  assert.equal((await f.db.select().from(orderStockHolds).where(eq(orderStockHolds.orderId,f.id))).length,0);
+  assert.deepEqual(await reservedBySku(f.db,['00123'],'pos-wh'),before);
+  assert.equal((await f.db.select().from(deliveries).where(eq(deliveries.orderId,f.id))).length,0);
+  assert.equal((await f.db.select().from(salesOrders).where(eq(salesOrders.id,f.id)))[0]!.expectedDeliveryDate,'2026-11-30');
+  await f.db.update(packingSlips).set({plannedDeliveryDate:'2026-12-10'}).where(eq(packingSlips.orderId,f.id));
+  const slips=await f.db.select().from(packingSlips).where(eq(packingSlips.orderId,f.id));
+  const sent=await f.call('/packing/'+slips[0]!.id+'/send',f.mgr,'POST',{});assert.equal(sent.status,200,JSON.stringify(sent.data));
+  const trips=await f.db.select().from(deliveries).where(eq(deliveries.orderId,f.id));assert.equal(trips.length,1);assert.equal(trips[0]!.plannedDate,'2026-12-10');
+  assert.equal((await f.db.select().from(salesOrders).where(eq(salesOrders.id,f.id)))[0]!.expectedDeliveryDate,explicit?'2026-11-30':'2026-12-10');
+  assert.equal((await f.call('/packing/'+slips[0]!.id+'/send',f.mgr,'POST',{})).status,409);
+  assert.deepEqual(await f.db.select().from(deliveries).where(eq(deliveries.orderId,f.id)),trips);
+ }
+});

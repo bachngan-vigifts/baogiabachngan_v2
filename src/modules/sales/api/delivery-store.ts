@@ -1,3 +1,4 @@
+import { auditLogs } from '../../../core/db/schema.ts';
 import { documentNumberPatterns } from '../../../core/document-number.ts';
 import { orderRecipient } from '../domain/order-notes.ts';
 import { saleFlowOf } from '../domain/pos-order-flow.ts';
@@ -86,6 +87,8 @@ export async function ensurePackingSchedule(tx: Tx, orderId: string, actorId: st
   for(const [date,group]of [...groups].sort(([a],[b])=>a.localeCompare(b))){
     const made=await createScheduledDelivery(tx,orderId,{plannedDate:date,lines:[...group.quantities].map(([orderLineId,qty])=>({orderLineId,qty})),note:'Lịch theo kế hoạch nguồn hàng: '+group.slips.join(', ')},actorId);first??=made;
   }
-  if(first&&order.expectedDeliveryDate!==first.plannedDate)await tx.update(salesOrders).set({expectedDeliveryDate:first.plannedDate}).where(eq(salesOrders.id,orderId));
+  // Only an explicit approval choice protects the overall promise; legacy estimates still follow sources.
+  const [approvedDate] = first ? await tx.select({id:auditLogs.id}).from(auditLogs).where(and(eq(auditLogs.entityType,'sales_orders'),eq(auditLogs.entityId,orderId),eq(auditLogs.action,'approval-delivery-date'))).limit(1) : [];
+  if(first&&!approvedDate&&order.expectedDeliveryDate!==first.plannedDate)await tx.update(salesOrders).set({expectedDeliveryDate:first.plannedDate}).where(eq(salesOrders.id,orderId));
   return first;
 }

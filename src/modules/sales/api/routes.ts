@@ -853,6 +853,8 @@ export function registerSalesRoutes(router: Router<StaffEnv>, options: { purchas
       // Giá vốn đã được chốt và kiểm tra trong giao dịch trước khi đổi trạng thái.
       // Ngày duyệt đơn / HĐKT: ghi một lần khi duyệt; mở lại rồi duyệt lại không đổi ngày duyệt đầu tiên.
       await tx.update(salesOrders).set({ status, warehouseId, ...(status==='confirmed'&&typeof body.deliveryDate==='string'?{expectedDeliveryDate:body.deliveryDate}:{}), ...(status === 'confirmed' ? { approvedAt: sql`coalesce(${salesOrders.approvedAt}, ${nowIso()})` } : {}), updatedAt: nowIso(), revision: sql`${salesOrders.revision} + 1` }).where(eq(salesOrders.id, order.id));
+      if (status === 'confirmed' && typeof body.deliveryDate === 'string')
+        await tx.insert(auditLogs).values({id:crypto.randomUUID(),actorId:viewer(c).id,module:'sales',action:'approval-delivery-date',entityType:'sales_orders',entityId:order.id,data:JSON.stringify({date:body.deliveryDate}),createdAt:nowIso()});
       // Duyệt không ghi sổ kho; khi huỷ chỉ hoàn các dòng trừ kiểu cũ. Phiếu xuất được đảo ở cancelDocumentChildren.
       await syncOrderStock(tx, viewer(c).id, order.id, status === 'confirmed' ? `Duyệt bán – ${order.customerName}` : `Huỷ ${order.orderNo} – hàng về lại kho bán`);
       if (status === 'confirmed') {const firstTrip=await ensurePackingSchedule(tx,order.id,viewer(c).id);if(firstTrip)order.expectedDeliveryDate=firstTrip.plannedDate;else if(typeof body.deliveryDate==='string')order.expectedDeliveryDate=body.deliveryDate;}
@@ -866,7 +868,7 @@ export function registerSalesRoutes(router: Router<StaffEnv>, options: { purchas
         const quoteUntil = quoteHolds.map(h => h.expiresAt).sort().at(-1);
         // Có ngày giao: giữ tự động tới ngày giao + 3 ngày. Không có ngày giao: chỉ giữ tiếp phần báo giá đã giữ, theo hạn của báo giá.
         const expiresAt = order.expectedDeliveryDate ? autoHoldExpiry(order.expectedDeliveryDate) : quoteUntil;
-        if (expiresAt && warehouseId)
+        if (expiresAt && expiresAt > nowIso() && warehouseId)
           held.lines = (await holdOrderStock(tx, { ...order, status: 'confirmed', warehouseId }, viewer(c).id, { source: order.expectedDeliveryDate ? 'auto' : 'manual', expiresAt,
             ...(order.expectedDeliveryDate ? {} : { limit: quoteHolds.reduce((m, h) => m.set(h.sku, (m.get(h.sku) ?? 0) + h.qty), new Map<string, number>()) }) })).lines;
       }
