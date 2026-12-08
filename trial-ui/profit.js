@@ -8,6 +8,8 @@ import { purchasePrice } from './quote-math.js';
 const GRAIN_LABEL = { day: 'Ngày', week: 'Tuần', month: 'Tháng', year: 'Năm' };
 const TABS = { series: 'Thời gian', branches: 'Chi nhánh', owners: 'Nhân viên', customers: 'Khách hàng', orders: 'Đơn hàng', products: 'Sản phẩm' };
 const vnToday = () => new Date(Date.now() + 7 * 3600_000).toISOString().slice(0, 10);
+/** Từ ngày này đơn POS / web có phí dịch vụ phải được Manager duyệt giá vốn phí (khớp FEE_APPROVAL_FROM ở máy chủ). */
+const FEE_APPROVAL_FROM = '2026-12-08';
 /** Presets select an actual reporting range, independently of chart grouping. */
 export function profitPeriod(grain, today = vnToday()) {
   if (grain === 'day') return { from: today, to: today };
@@ -132,6 +134,7 @@ export function initProfit({ api, root, toast, esc, money }) {
     root.querySelector('#pf-missing')?.addEventListener('click', () => { st.missingOnly = !st.missingOnly; st.tab = 'orders'; render(); });
     root.querySelector('#pf-fill')?.addEventListener('click', () => reviewCosts('missing'));
     root.querySelector('#pf-confirm')?.addEventListener('click', () => reviewCosts('unconfirmed'));
+    root.querySelector('#pf-fees')?.addEventListener('click', () => reviewFeeCosts(st.from, st.to));
     root.querySelectorAll('[data-cash-entry]').forEach(sel => sel.addEventListener('change', () => setCashClass(sel)));
     root.querySelectorAll('[data-tab]').forEach(b => b.onclick = () => { st.tab = b.dataset.tab; render(); });
     root.querySelector('#pf-csv').onclick = exportCsv;
@@ -151,6 +154,8 @@ export function initProfit({ api, root, toast, esc, money }) {
         <button type="button" class="btn secondary small" id="pf-fill">Nhập giá vốn cho mã thiếu</button></div>` : '',
       s.zeroCostOrders ? `<div class="pf-warn" role="status"><span>⚠ ${s.zeroCostOrders} đơn (${esc(money(s.zeroCostRevenue))} doanh thu) có dòng <b>giá vốn = 0</b> – vẫn tính vào lợi nhuận nên biên có thể cao ảo. Kiểm tra giá nhập / giá vốn các dòng này.</span></div>` : '',
       d.staff?.available && d.staff.partial && !d.staff.months.length && d.branchCosts?.company ? `<div class="pf-warn" role="status"><span>ℹ Kỳ đang xem chưa trọn tháng: <b>LN sau chi phí chưa trừ lương / thưởng</b> (bảng lương chỉ tính khi đủ tháng) nhưng đã trừ chi vặt – số này cao hơn thực tế.</span></div>` : '',
+      s.feeCostPendingOrders ? `<div class="pf-warn" role="status"><span>⚠ ${s.feeCostPendingOrders} đơn POS / web có <b>phí in · khắc · gói quà</b> (${esc(money(s.feeCostPendingRevenue))} chưa VAT) chờ Manager duyệt giá vốn phí – phần phí này chưa tính vào lợi nhuận.</span>
+        <button type="button" class="btn secondary small" id="pf-fees">Duyệt giá vốn phí</button></div>` : '',
       s.carrierUnknownOrders ? `<div class="pf-warn" role="status">⚠ ${s.carrierUnknownOrders} đơn POS có vận đơn GHN nhưng chưa có phí GHN – chưa trừ (không coi là 0).</div>` : '',
     ].join('');
   }
@@ -164,6 +169,7 @@ export function initProfit({ api, root, toast, esc, money }) {
       ['= Lợi nhuận gộp', s.gross, '', 'tot'],
       ['+ Thu phí của khách (POS)', s.feeRevenue, 'Bill POS'],
       ['− Phí GHN', -s.carrierFee, 'POS / GHN'],
+      ['− Giá vốn phí in · khắc · gói quà (POS)', -(s.serviceCost || 0), 'Manager duyệt'],
       ['− Thưởng Sale (KPI · HĐKT · doanh số)', -s.staffBonus, 'Bảng lương'],
       ['− Lương cố định + phụ cấp Sale', -s.staffSalary, 'Bảng lương'],
       ...(co ? [['− Lương Sale chưa phân bổ', -co.saleUnallocated, 'Bảng lương'], ['− Chi vặt chi nhánh', -co.petty, 'Sổ quỹ (đã phân loại)'],
@@ -204,7 +210,10 @@ export function initProfit({ api, root, toast, esc, money }) {
   }
   function rulesCard(d) {
     const t = d.staff, r = t?.reconcile;
-    const rules = [['Đơn nháp / sửa đơn trước duyệt', 'Cập nhật giá vốn theo báo giá / giá nhập mới'], ['Duyệt đơn / bán POS', 'Chốt giá vốn của dòng (snapshot)'],
+    const rules = [['Đơn CRM có báo giá', 'Lấy báo giá làm chuẩn: giá nhập, phí in, hoa hồng, ship trên báo giá (Manager điều chỉnh tay thắng)'],
+      ['Đơn POS / web', 'Giá bán − giá nhập gần nhất (cùng đơn vị, bỏ lần nhập giá 0) − phí GHN'],
+      ['Phí in · khắc · gói quà (POS)', 'Bắt buộc Manager duyệt giá vốn phí; chưa duyệt thì chưa tính phần phí'],
+      ['Đơn nháp / sửa đơn trước duyệt', 'Cập nhật giá vốn theo báo giá / giá nhập mới'], ['Duyệt đơn / bán POS', 'Chốt giá vốn của dòng (snapshot)'],
       ['Sau duyệt', 'Khoá; chỉ Manager điều chỉnh, bắt buộc lý do, lưu lịch sử'], ['Huỷ đơn', 'Giữ lịch sử, loại khỏi báo cáo'], ['Đổi / trả hàng', 'Trừ theo giá vốn của dòng gốc'],
       ['Thiếu giá vốn', 'Không tính vào lợi nhuận, không coi là 0'], ['Giá vốn ước tính / tham chiếu', 'Mặc định gồm vào lợi nhuận (có cảnh báo riêng); chọn "Giá vốn: chỉ chính xác" để tách riêng đến khi Manager xác nhận'],
       ['Giá vốn = 0', 'Vẫn tính nhưng cảnh báo (thường là nhập thiếu giá, làm biên lợi nhuận cao ảo)']];
@@ -271,6 +280,37 @@ export function initProfit({ api, root, toast, esc, money }) {
       } catch (ex) { err.textContent = ex.message; btn.disabled = false; }
     };
   }
+  /** Duyệt giá vốn phí dịch vụ đơn POS / web (in, khắc, gói quà): mỗi đơn một số, chưa VAT, cả đơn. `focus`: đơn mở từ hộp Cần duyệt. */
+  async function reviewFeeCosts(from, to, focus = '') {
+    let d; try { d = await api('/profit/fee-costs?' + new URLSearchParams({ from, to, ...(focus ? { scope: 'pending' } : {}) })); } catch (e) { toast(e.message, 'err'); return; }
+    const items = focus ? [...d.items].sort((a, b) => (b.id === focus) - (a.id === focus)) : d.items;
+    const dlg = document.createElement('dialog'); dlg.className = 'modal pf-dialog pf-fill';
+    dlg.innerHTML = `<div class="modal-head"><h2>Duyệt giá vốn phí in · khắc · gói quà</h2><button type="button" class="icon-btn" data-x aria-label="Đóng">×</button></div>
+      <div class="modal-body"><p class="small muted">${esc(dmy(from))} – ${esc(dmy(to))} · ${items.length} đơn POS / web có phí dịch vụ · ${d.pending} chờ duyệt.
+        Nhập <b>giá vốn phí (chưa VAT, cả đơn)</b> – số tiền trả thợ in / khắc, vật tư gói quà. Tự làm, không tốn chi phí thì nhập 0. Chưa duyệt thì phần phí này chưa tính vào lợi nhuận.</p>
+      ${items.length ? table(['Ngày', 'Bill', 'Chi nhánh', 'Phí khách trả', '>Thu (chưa VAT)', '>Giá vốn phí', 'Ghi chú', ''], items.map((f, i) => [esc(dmy(f.orderDate)), `<b>${esc(f.orderNo)}</b>`, esc(f.branch),
+        esc(f.services.map(x => `${x.name}${x.quantity > 1 ? ' ×' + x.quantity : ''}`).join(', ')), num(f.serviceRevenue),
+        `<input type="number" min="0" max="1000000000000" step="1" inputmode="numeric" data-fee-cost="${i}" aria-label="Giá vốn phí bill ${esc(f.orderNo)}" value="${f.cost ?? ''}" placeholder="Chưa duyệt">`,
+        `<input data-fee-note="${i}" maxlength="500" aria-label="Ghi chú bill ${esc(f.orderNo)}" value="${esc(f.note || '')}" placeholder="VD: thợ khắc A, 20k/sp">`,
+        `<button type="button" class="btn ${f.cost === null ? 'primary' : 'secondary'} small" data-fee-save="${i}">${f.cost === null ? 'Duyệt' : 'Lưu'}</button>${f.cost !== null ? `<br><small class="muted">${esc(f.approvedBy || '')}</small>` : ''}`]),
+        items.map(f => f.id === focus ? 'class="pf-focus"' : '')) : '<p class="empty">Không có đơn POS / web nào có phí dịch vụ trong kỳ.</p>'}
+      <p class="error" data-err role="alert"></p></div>
+      <div class="modal-foot"><button type="button" class="btn secondary" data-x>Đóng</button></div>`;
+    document.body.append(dlg); dlg.showModal();
+    let changed = false;
+    dlg.querySelectorAll('[data-x]').forEach(b => b.onclick = () => dlg.close());
+    dlg.addEventListener('close', () => { dlg.remove(); if (changed) load(true); });
+    dlg.querySelectorAll('[data-fee-save]').forEach(btn => btn.onclick = async () => {
+      const i = Number(btn.dataset.feeSave), f = items[i], input = dlg.querySelector(`[data-fee-cost="${i}"]`), err = dlg.querySelector('[data-err]');
+      if (input.value.trim() === '' || !(Number(input.value) >= 0)) { err.textContent = `Nhập giá vốn phí bill ${f.orderNo} (số ≥ 0, tự làm thì 0).`; input.focus(); return; }
+      btn.disabled = true; err.textContent = '';
+      try {
+        const r = await api('/profit/fee-costs/' + encodeURIComponent(f.id), 'PUT', { cost: Math.round(Number(input.value)), note: dlg.querySelector(`[data-fee-note="${i}"]`).value, revision: f.revision });
+        f.cost = r.cost; f.revision = r.revision; changed = true; btn.textContent = 'Lưu'; btn.className = 'btn secondary small'; toast(`Đã duyệt giá vốn phí bill ${f.orderNo}.`);
+      } catch (e) { err.textContent = e.message; } finally { btn.disabled = false; }
+    });
+    dlg.querySelector('.pf-focus input')?.focus();
+  }
   function groupPager(key) {
     const d = st.data, total = d[key + 'Total'] ?? d[key].length, offset = d[key + 'Offset'] || 0, size = d.groupLimit || 300;
     if (total <= size) return '';
@@ -283,7 +323,7 @@ export function initProfit({ api, root, toast, esc, money }) {
       return table(['Ngày', 'Đơn', 'Khách hàng', 'Nhân viên', '>DT thuần', '>Giá vốn', '>CP trực tiếp', '>LN gộp', '>Phí POS / GHN', '>Lương + thưởng', '>LN sau CP', 'Biên LN', ''],
         // Đơn chưa có dòng nào đủ giá vốn: hiện "—" thay vì 0 (chưa tính được, không phải lãi 0).
         list.map(o => { const none = (o.missingLines || o.unconfirmedLines) && !o.coveredRevenue, dash = v => none ? '<span class="muted" title="Chưa có giá vốn – chưa tính được">—</span>' : v; return [esc(o.orderDate.split('-').reverse().join('/')), esc(o.orderNo), esc(o.customerName), esc(o.ownerName), num(o.revenue), dash(num(o.cost)), dash(num(o.direct)),
-          dash(`<b class="${o.gross < 0 ? 'neg' : ''}">${num(o.gross)}</b>`), o.feeRevenue || o.carrierFee ? `+${num(o.feeRevenue)} / −${num(o.carrierFee)}` : '—', o.staffCost ? num(o.staffCost) : '—', dash(`<b class="${o.net < 0 ? 'neg' : ''}">${num(o.net)}</b>`), marginCell(o), `${flag(o)}${o.missingLines ? ` <span class="pill muted">${o.missingLines} dòng thiếu giá vốn</span>` : ''}${o.unconfirmedLines ? ` <span class="pill warn">${o.unconfirmedLines} dòng chưa xác nhận</span>` : ''}`]; }),
+          dash(`<b class="${o.gross < 0 ? 'neg' : ''}">${num(o.gross)}</b>`), o.feeRevenue || o.carrierFee ? `+${num(o.feeRevenue)} / −${num(o.carrierFee)}` : '—', o.staffCost ? num(o.staffCost) : '—', dash(`<b class="${o.net < 0 ? 'neg' : ''}">${num(o.net)}</b>`), marginCell(o), `${flag(o)}${o.missingLines ? ` <span class="pill muted">${o.missingLines} dòng thiếu giá vốn</span>` : ''}${o.unconfirmedLines ? ` <span class="pill warn">${o.unconfirmedLines} dòng chưa xác nhận</span>` : ''}${o.feeCostPending ? ' <span class="pill warn">Chờ duyệt phí in / khắc</span>' : ''}`]; }),
         list.map(o => `class="pf-click" data-order="${esc(o.id)}" tabindex="0"`)) + (d.ordersTotal > d.orders.length ? `<p class="muted small">Hiện ${d.orders.length}/${d.ordersTotal} đơn mới nhất – lọc theo nhân viên / chi nhánh để xem đủ.</p>` : '');
     }
     if (st.tab === 'products') return table(['Mã', 'Sản phẩm', '>SL', '>DT thuần', '>Giá vốn hàng bán', '>CP trực tiếp', '>LN gộp', 'Biên dòng', 'Độ tin cậy', ''], d.products.map(r => [esc(r.key.startsWith('(không mã)') ? '—' : r.key), esc(r.label), num(r.qty), num(r.revenue), amount(r,r.cost), amount(r,r.direct), `<b>${amount(r,r.gross)}</b>`, pct(r.margin), trust(r), `${flag(r)} ${miss(r)}`]))
@@ -368,5 +408,11 @@ export function initProfit({ api, root, toast, esc, money }) {
     const blob = new Blob(['﻿' + rows.map(r => r.map(csvCell).join(',')).join('\n')], { type: 'text/csv;charset=utf-8' });
     const a = document.createElement('a'); a.href = URL.createObjectURL(blob); a.download = `loi-nhuan-${TABS[st.tab]}-${st.from}-${st.to}.csv`; a.click(); setTimeout(() => URL.revokeObjectURL(a.href), 1000);
   }
-  return { show: load };
+  /** Mở từ hộp Cần duyệt (#/profit?feeOrder=…): mở luôn bảng duyệt giá vốn phí, đơn đó lên đầu. */
+  function show() {
+    const focus = decodeURIComponent(((globalThis.location?.hash || '').match(/[?&]feeOrder=([^&]+)/) || [])[1] || '');
+    load();
+    if (focus) reviewFeeCosts(FEE_APPROVAL_FROM, vnToday(), focus);
+  }
+  return { show };
 }

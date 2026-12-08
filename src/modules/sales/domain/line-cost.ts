@@ -25,15 +25,21 @@ export const LINE_COST_CONFIDENCE_LABEL: Record<LineCostConfidence, string> = { 
 
 export interface LineCost { unitCost: number; source: LineCostSource; confidence: LineCostConfidence; costAt: string | null }
 
-/** Giá nhập theo mã: gần nhất trước / trong ngày bán; không có thì sớm nhất sau ngày bán. */
-export function purchaseCostAt(history: readonly { at: string; price: number }[] | undefined, day: string): LineCost | null {
+/** Cùng đơn vị tính (một bên trống = không biết, coi như khớp). */
+const sameUnit = (a?: string, b?: string) => !a?.trim() || !b?.trim() || a.trim().toLowerCase() === b.trim().toLowerCase();
+/**
+ * Giá nhập theo mã: gần nhất trước / trong ngày bán; không có thì sớm nhất sau ngày bán.
+ * Chỉ lấy lần nhập CÙNG đơn vị tính với dòng bán (nhập thùng – bán cái không dùng được giá thùng)
+ * và bỏ lần nhập giá 0 (hàng tặng / CK 100%) – không phải giá vốn của hàng bán sau đó.
+ */
+export function purchaseCostAt(history: readonly { at: string; price: number; unit?: string }[] | undefined, day: string, unit?: string, keepZero = false): LineCost | null {
   if (!history?.length) return null;
   const end = Date.parse(day + 'T23:59:59.999+07:00');
   if (!Number.isFinite(end)) return null;
   let before: { at: string; price: number } | null = null, after: { at: string; price: number } | null = null;
   for (const h of history) {
     const at = Date.parse(h.at);
-    if (!Number.isFinite(h.price) || h.price < 0 || !Number.isFinite(at)) continue;
+    if (!Number.isFinite(h.price) || h.price < 0 || (h.price === 0 && !keepZero) || !Number.isFinite(at) || !sameUnit(h.unit, unit)) continue;
     if (at <= end) { if (!before || at > Date.parse(before.at)) before = h; }
     else if (!after || at < Date.parse(after.at)) after = h;
   }
@@ -55,8 +61,6 @@ export function quoteLineCost(row: QuoteRow | null, quoteUpdatedAt: string | nul
   if (v === 0 && costModeOf(row) !== 'manual' && row.purchaseDiscount !== 100) return null;
   return { unitCost: v, source: 'quote', confidence: (row as { costMode?: string }).costMode === 'manual' ? 'confirmed' : 'estimate', costAt: quoteUpdatedAt };
 }
-/** Báo giá trước, rồi giá nhập. */
-const sameUnit = (a?: string, b?: string) => !a?.trim() || !b?.trim() || a.trim().toLowerCase() === b.trim().toLowerCase();
 /** Điểm giá gần nhất trước / trong ngày bán; không có thì sớm nhất sau ngày bán. Cùng thời điểm lấy theo mã tham chiếu (ổn định). */
 function nearestPoint(points: readonly CostPoint[] | undefined, day: string, unit?: string) {
   const end = Date.parse(day + 'T23:59:59.999+07:00');
@@ -72,11 +76,11 @@ function nearestPoint(points: readonly CostPoint[] | undefined, day: string, uni
  * báo giá → giá nhập kho trước ngày bán → đơn NCC đã duyệt trước ngày bán → giá nhập kho sau ngày bán → đơn NCC sau ngày bán (backfill)
  * → công thức thương hiệu (giá tham chiếu). Không có nguồn nào → null (thiếu giá vốn, không coi là 0).
  */
-export function pickLineCost(row: QuoteRow | null, quoteUpdatedAt: string | null, history: readonly { at: string; price: number }[] | undefined, day: string, sku: string,
-  fallback?: SkuFallbackCosts | null, unit?: string): LineCost | null {
+export function pickLineCost(row: QuoteRow | null, quoteUpdatedAt: string | null, history: readonly { at: string; price: number; unit?: string }[] | undefined, day: string, sku: string,
+  fallback?: SkuFallbackCosts | null, unit?: string, keepZero = false): LineCost | null {
   const quote = quoteLineCost(row, quoteUpdatedAt);
   if (quote || !sku) return quote;
-  const receipt = purchaseCostAt(history, day);
+  const receipt = purchaseCostAt(history, day, unit, keepZero);
   if (receipt?.source === 'purchase') return receipt;
   const order = nearestPoint(fallback?.orders, day, unit);
   if (order && !order.later) return { unitCost: order.point.cost, source: 'purchase_order', confidence: 'estimate', costAt: order.point.at };

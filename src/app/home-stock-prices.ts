@@ -18,12 +18,13 @@ async function purchaseCosts(tx:AnyDb,skus:string[],now:string){
   for(const r of receipts){const unit=units.get(r.sku);if(unit?.trim()&&r.unit.trim()&&unit.trim().toLowerCase()!==r.unit.trim().toLowerCase())continue;
    history.set(r.sku,[...(history.get(r.sku)||[]),{at:r.at,price:Number(r.price)}]);}
   const day=new Date(Date.parse(now)+7*3600e3).toISOString().slice(0,10),costs=new Map<string,ReturnType<typeof pickLineCost>>();
-  for(const sku of skus)costs.set(sku,pickLineCost(null,null,history.get(sku),day,sku,null,units.get(sku)));
+  // Giá trị tồn: giữ hàng nhập giá 0 (hàng tặng) ở giá 0 – khác giá vốn dòng bán.
+  for(const sku of skus)costs.set(sku,pickLineCost(null,null,history.get(sku),day,sku,null,units.get(sku),true));
   const missing=skus.filter(sku=>!costs.get(sku));
   // Only unresolved SKUs need the heavier NCC/catalog fallback; bounded batches avoid quadratic catalog work.
   for(let offset=0;offset<missing.length;offset+=300){const batch=missing.slice(offset,offset+300),fallback=await lineCostFallbackOf(tx,batch);
    for(const sku of batch){const original=fallback.get(sku);const candidate=original?{...original,orders:original.orders.filter(p=>Date.parse(p.at)<=Date.parse(now)),catalog:original.catalog&&Date.parse(original.catalog.at)<=Date.parse(now)?original.catalog:null}:null;
-    costs.set(sku,pickLineCost(null,null,history.get(sku),day,sku,candidate,units.get(sku)));}}
+    costs.set(sku,pickLineCost(null,null,history.get(sku),day,sku,candidate,units.get(sku),true));}}
  return {costs,units};
 }
 

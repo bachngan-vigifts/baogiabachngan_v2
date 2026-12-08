@@ -20,11 +20,11 @@ import type { LineCostFallbackOf } from '../../../core/contracts/line-cost-fallb
 
 /** Lịch sử giá nhập theo mã (sổ sản phẩm, dòng "Nhập hàng"). */
 export async function purchaseHistory(db: AnyDb, skus: readonly string[]) {
-  const list = [...new Set(skus.filter(Boolean))], out = new Map<string, { at: string; price: number }[]>();
+  const list = [...new Set(skus.filter(Boolean))], out = new Map<string, { at: string; price: number; unit: string }[]>();
   if (!list.length) return out;
-  const rows = await db.select({ sku: productMovements.sku, at: productMovements.occurredAt, price: productMovements.unitPrice }).from(productMovements)
+  const rows = await db.select({ sku: productMovements.sku, at: productMovements.occurredAt, price: productMovements.unitPrice, unit: productMovements.unit }).from(productMovements)
     .where(and(inArray(productMovements.sku, list), eq(productMovements.kind, 'purchase'), isNotNull(productMovements.unitPrice)));
-  for (const r of rows) (out.get(r.sku) ?? out.set(r.sku, []).get(r.sku)!).push({ at: r.at, price: Number(r.price) });
+  for (const r of rows) (out.get(r.sku) ?? out.set(r.sku, []).get(r.sku)!).push({ at: r.at, price: Number(r.price), unit: r.unit });
   return out;
 }
 const parseRows = (s: string | null | undefined): QuoteRow[] => {
