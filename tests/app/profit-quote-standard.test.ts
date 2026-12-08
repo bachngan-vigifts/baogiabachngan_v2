@@ -52,3 +52,15 @@ test('đơn POS: phí in / khắc chỉ tính khi Manager duyệt giá vốn; ch
   const refunded = posFeeFacts(JSON.stringify({ fees }), fees.total);
   assert.equal(refunded.serviceRevenue, 0, 'hoàn toàn bộ phí → không còn phí dịch vụ');
 });
+
+test('dòng đã trả hết mà thiếu giá vốn không làm mất phí ship bên bán chịu của cả đơn', () => {
+  const lines = [{ id: 'a', sku: 'A', name: 'A', qty: 1, revenue: 100000, quoteCost: 60000 },
+    { id: 'b', sku: 'B', name: 'B', qty: 1, revenue: 50000, returnedQty: 1, returnedRevenue: 50000 }];
+  const o = orderProfit({ ...head, shippingCost: 30000 }, lines, () => null);
+  assert.equal(o.missingLines, 0); assert.equal(o.shipping, 30000);
+  assert.equal(o.gross, 10000, '100.000 − 60.000 − ship 30.000 (không phải 40.000)');
+  const partly = orderProfit({ ...head, shippingCost: 30000 }, [lines[0]!, { ...lines[1]!, returnedQty: 0, returnedRevenue: 0 }], () => null);
+  assert.equal(partly.missingLines, 1, 'dòng còn hàng mà thiếu giá vốn vẫn chặn phí ship như cũ'); assert.equal(partly.shipping, 0);
+  const pos = applyOrderFees(orderProfit({ ...head, branchId: 'reg' }, lines, () => null), { feeRevenue: 20000, carrierFee: 15000 });
+  assert.equal(pos.feeRevenue, 20000); assert.equal(pos.carrierFee, 15000, 'phí cấp đơn POS cũng không bị bỏ');
+});

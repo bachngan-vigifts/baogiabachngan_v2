@@ -101,12 +101,15 @@ export function orderProfit(o: Omit<OrderProfit, 'revenue' | 'coveredRevenue' | 
     const q = Number.isFinite(l.quoteCost) && (l.quoteCost as number) >= 0 ? { cost: l.quoteCost as number, source: 'quote' as const, confidence: l.quoteConfidence ?? 'estimate' } : null;
     const live = !snap && !q && l.sku ? purchase(l.sku, l) : null;
     const found = (snap?.source === 'manual' ? snap : null) ?? q ?? snap ?? (live ? { ...live, confidence: 'backfill' as const } : null);
-    const c = found && (!onlyConfirmed || found.confidence === 'confirmed') ? found : null;
-    const pending = found && !c ? { unitCost: found.cost, source: found.source, confidence: found.confidence } : null;
+    // Dòng đã trả hết (không còn SL, không còn doanh thu): không cần giá vốn – không được tính là "thiếu" / "chưa xác nhận",
+    // nếu không phí ship / phí cấp đơn của cả đơn bị bỏ (LN cao ảo).
+    const gone = qty <= 0 && revenue <= 0;
+    const c = gone ? null : found && (!onlyConfirmed || found.confidence === 'confirmed') ? found : null;
+    const pending = !gone && found && !c ? { unitCost: found.cost, source: found.source, confidence: found.confidence } : null;
     const printing = Math.round((l.printingCost ?? 0) * ratio), commission = Math.round((l.commission ?? 0) * ratio);
     const cost = c ? Math.round(c.cost * qty) : 0;
     out.push({ id: l.id, sku: l.sku, name: l.name, qty, revenue, unitCost: c ? c.cost : null, cost, costSource: c ? c.source : 'missing', confidence: c ? c.confidence : null, printing, commission,
-      gross: c ? revenue - cost - printing - commission : null, pending });
+      gross: c ? revenue - cost - printing - commission : gone ? -printing - commission : null, pending });
   }
   const covered = out.filter(l => l.gross !== null), notCovered = out.length - covered.length;
   const pendingLines = out.filter(l => l.pending), missingLines = notCovered - pendingLines.length;
