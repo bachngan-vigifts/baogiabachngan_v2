@@ -235,7 +235,7 @@ try {
     await dialog.locator('[data-ok]').click();
     await dialog
       .locator('[data-err]')
-      .filter({ hasText: 'Chọn ngày giao dự kiến.' })
+      .filter({ hasText: 'Chọn ngày giao dự kiến hợp lệ.' })
       .waitFor();
     assert.equal(
       ok(await f.call('/orders/' + contract.orderId, f.mgr)).order.status,
