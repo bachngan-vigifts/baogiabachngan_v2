@@ -1,3 +1,4 @@
+import {approvalDateFields,mountApprovalDate,validApprovalDate} from './approval-delivery-date.js';
 import {mountOrderPaymentQr} from './order-payment-qr.js';
 import {orderOpenHref} from './pos-saved-order.js';
 import {contractsQuery,bindContractExport} from './contract-list-export.js';
@@ -5357,16 +5358,15 @@ async function verifyAndConfirmOrder() {
     title: isContractDoc(d)?'Duyệt HĐKT':'Duyệt đơn', eyebrow: 'Kiểm tra trước khi duyệt',
     subtitle:docNo(d),layout:'page',review:orderReview,
     intro: `Kiểm tra kỹ các thông tin dưới đây với khách hàng. Đánh dấu đủ các mục mới duyệt được ${label}.`,
-    fields: `<label class="verify-field"><span>Ngày giao dự kiến</span><input type="date" name="deliveryDate" value="${esc(o.expectedDeliveryDate || '')}"></label>${whField}`,
+    fields: approvalDateFields(o.expectedDeliveryDate,esc)+whField, onMount: mountApprovalDate,
     checks: ['Thông tin khách hàng (tên công ty, MST, người nhận, số điện thoại, địa chỉ giao) chính xác',
       'Sản phẩm, số lượng, đơn giá và VAT đúng với yêu cầu của khách', 'Đã kiểm tra tồn kho / khả năng đáp ứng đủ số lượng',
       'Ngày giao dự kiến khả thi và đã thống nhất với khách', 'Điều kiện thanh toán (đặt cọc / thanh toán khi giao) đã thống nhất với khách'],
-    validate: x => !x.deliveryDate ? 'Chọn ngày giao dự kiến.' : wh?.configured && whField && !x.warehouseId ? 'Chọn kho bán.' : '', ok: isContractDoc(d) ? 'Duyệt HĐKT' : 'Duyệt đơn',
+    validate: x => !validApprovalDate(x.deliveryDate) ? 'Chọn ngày giao dự kiến hợp lệ.' : wh?.configured && whField && !x.warehouseId ? 'Chọn kho bán.' : '', ok: isContractDoc(d) ? 'Duyệt HĐKT' : 'Duyệt đơn',
   });
   if (!v) return;
   try {
-    if (v.deliveryDate !== (o.expectedDeliveryDate || '')) await api(`/orders/${encodeURIComponent(o.id)}/delivery-date`, 'PUT', { date: v.deliveryDate });
-    await api(`/orders/${encodeURIComponent(o.id)}/status`, 'PUT', { status: 'confirmed', verified: true, costWarningsReviewed: true, debtWarningAccepted,...(costQuoteRevision!=null?{costQuoteRevision}:{}), ...(v.warehouseId ? { warehouseId: v.warehouseId } : {}) });
+    await api(`/orders/${encodeURIComponent(o.id)}/status`, 'PUT', { status: 'confirmed', deliveryDate:v.deliveryDate, verified: true, costWarningsReviewed: true, debtWarningAccepted,...(costQuoteRevision!=null?{costQuoteRevision}:{}), ...(v.warehouseId ? { warehouseId: v.warehouseId } : {}) });
     toast(isContractDoc(d) ? 'Đã duyệt HĐKT. Báo giá của HĐKT đã được khoá.' : 'Đã duyệt đơn. Báo giá của đơn đã được khoá.'); openOrder(o.id);
   } catch (ex) {
     if (ex.code === 'CUSTOMER_DEBT_OVERDUE') {

@@ -804,6 +804,7 @@ export function registerSalesRoutes(router: Router<StaffEnv>, options: { purchas
   router.put('/orders/:id/status', async c => {
     const body = await readJson(c.req, 1_024), status = body.status;
     if (status !== 'cancelled' && status !== 'confirmed') throw new AppError(400, 'Chỉ đổi được sang "Đã xác nhận" hoặc "Huỷ".');
+    if(body.deliveryDate!==undefined&&(status!=='confirmed'||!isDate(body.deliveryDate)||new Date(body.deliveryDate+'T00:00:00Z').toISOString().slice(0,10)!==body.deliveryDate))throw new AppError(400,'Chọn ngày giao dự kiến hợp lệ.');
     const order = await loadOrder(c, c.params.id!);
     if (order.status !== 'draft' && viewer(c).role !== 'manager') throw new AppError(403, 'Đơn đã duyệt. Chỉ Manager được chỉnh sửa hoặc huỷ.', 'ORDER_APPROVED');
     if (status === 'cancelled' && saleFlowOf(order.posSnapshot)) throw new AppError(409,'Đơn cọc/trả trước: dùng Huỷ/hoàn tại POS để xử lý tiền và hàng.');
@@ -849,10 +850,12 @@ export function registerSalesRoutes(router: Router<StaffEnv>, options: { purchas
       }
       // Giá vốn đã được chốt và kiểm tra trong giao dịch trước khi đổi trạng thái.
       // Ngày duyệt đơn / HĐKT: ghi một lần khi duyệt; mở lại rồi duyệt lại không đổi ngày duyệt đầu tiên.
-      await tx.update(salesOrders).set({ status, warehouseId, ...(status === 'confirmed' ? { approvedAt: sql`coalesce(${salesOrders.approvedAt}, ${nowIso()})` } : {}), updatedAt: nowIso(), revision: sql`${salesOrders.revision} + 1` }).where(eq(salesOrders.id, order.id));
+      await tx.update(salesOrders).set({ status, warehouseId, ...(status==='confirmed'&&typeof body.deliveryDate==='string'?{expectedDeliveryDate:body.deliveryDate}:{}), ...(status === 'confirmed' ? { approvedAt: sql`coalesce(${salesOrders.approvedAt}, ${nowIso()})` } : {}), updatedAt: nowIso(), revision: sql`${salesOrders.revision} + 1` }).where(eq(salesOrders.id, order.id));
       // Duyệt không ghi sổ kho; khi huỷ chỉ hoàn các dòng trừ kiểu cũ. Phiếu xuất được đảo ở cancelDocumentChildren.
       await syncOrderStock(tx, viewer(c).id, order.id, status === 'confirmed' ? `Duyệt bán – ${order.customerName}` : `Huỷ ${order.orderNo} – hàng về lại kho bán`);
-      if (status === 'confirmed') {const firstTrip=await ensurePackingSchedule(tx,order.id,viewer(c).id);if(firstTrip)order.expectedDeliveryDate=firstTrip.plannedDate;}
+      if (status === 'confirmed') {const firstTrip=await ensurePackingSchedule(tx,order.id,viewer(c).id);if(firstTrip)order.expectedDeliveryDate=firstTrip.plannedDate;else if(typeof body.deliveryDate==='string')order.expectedDeliveryDate=body.deliveryDate;}
+      // Explicit approval date is the overall promise; source trip dates and their stock-hold timing remain unchanged.
+      if(status==='confirmed'&&typeof body.deliveryDate==='string')await tx.update(salesOrders).set({expectedDeliveryDate:body.deliveryDate}).where(eq(salesOrders.id,order.id));
       // Giữ hàng tự động lúc duyệt: chỉ khi có ngày giao dự kiến, tối đa có thể bán, hạn ngày giao + 3 ngày (order-hold-store.ts).
       if (status === 'confirmed' && order.channel === 'crm' && order.holdMode === 'capped') {
         // Phần giữ của báo giá gốc chuyển sang đơn: đóng trước rồi mới tính có thể bán (không đếm hai lần).
