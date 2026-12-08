@@ -71,11 +71,11 @@ const browser = await chromium.launch({
   args: ['--no-sandbox'],
 });
 try {
-  for (const width of [390, 1280]) {
+  for (const kind of ['contract','order']) for (const width of [390, 1280]) {
     const q = ok(
       await f.call('/quotes', f.mgr, 'POST', {
         type: 'HRC',
-        quoteNo: 'APPROVAL-PAGE-' + width,
+        quoteNo: 'APPROVAL-PAGE-' + kind + '-' + width,
         customer: 'CÔNG TY CỔ PHẦN ĐỐI CHIẾU HỢP ĐỒNG',
         customerTaxCode: '1501147816',
         contact: 'Chị Nhi',
@@ -98,7 +98,7 @@ try {
     );
     ok(await f.call(`/quotes/${q.id}/approve`, f.mgr, 'POST', { revision: 1 }));
     const contract = ok(
-      await f.call('/contracts', f.mgr, 'POST', {
+      await f.call(kind==='contract'?'/contracts':'/orders', f.mgr, 'POST', {
         quoteId: q.id,
         legalEntity: 'BN',
         warehouseId: 'pos-wh',
@@ -106,6 +106,7 @@ try {
       }),
       201,
     );
+    if(kind==='order'){contract.orderId=contract.id;contract.contractNo=ok(await f.call('/orders/'+contract.id,f.mgr)).order.orderNo;}
     const context = await browser.newContext({
       viewport: { width, height: 940 },
     });
@@ -132,7 +133,7 @@ try {
       errors = [];
     page.setDefaultTimeout(15000);
     page.on('pageerror', (e) => errors.push(e.message));
-    await page.goto(origin + '/#/contracts/' + contract.orderId);
+    await page.goto(origin + '/#/'+(kind==='contract'?'contracts':'orders')+'/' + contract.orderId);
     await page.locator('#order-confirm').waitFor({ state: 'attached' });
     async function openReview() {
       if (width <= 850)
@@ -149,7 +150,7 @@ try {
         await check.check();
       await costs.locator('[data-ok]').click();
       const dialog = page.getByRole('dialog', {
-        name: 'Duyệt HĐKT',
+        name: kind==='contract'?'Duyệt HĐKT':'Duyệt đơn',
         exact: true,
       });
       await dialog.waitFor();
@@ -242,7 +243,7 @@ try {
     await dialog.locator('[data-ok]').click();
     await dialog
       .locator('[data-err]')
-      .filter({ hasText: 'Chọn ngày giao dự kiến.' })
+      .filter({ hasText: 'Chọn ngày giao dự kiến hợp lệ.' })
       .waitFor();
     assert.equal(
       ok(await f.call('/orders/' + contract.orderId, f.mgr)).order.status,
@@ -288,7 +289,7 @@ try {
     assert.deepEqual(errors, []);
     console.log(
       JSON.stringify({
-        width,
+        kind,width,
         productRows: 24,
         fullPage: true,
         footerVisible: true,
