@@ -823,6 +823,7 @@ export function registerSalesRoutes(router: Router<StaffEnv>, options: { purchas
     // Duyệt chỉ giữ hàng, chưa trừ tồn (đơn CRM): người duyệt chọn / đổi kho được (trong kho người phụ trách được bán); đã bật phân kho bán thì bắt buộc có kho.
     let warehouseId = order.warehouseId;
     let ghnDeliveryIds: string[] = [];
+    let approvalDateChanged = false;
     const held: { lines?: Awaited<ReturnType<typeof holdOrderStock>>['lines'] } = {};
     if (status === 'confirmed' && order.channel === 'crm') {
       if (body.warehouseId !== undefined && body.warehouseId !== order.warehouseId) warehouseId = await pickSaleWarehouse(c.env.db, order.ownerId, viewer(c), body.warehouseId);
@@ -833,8 +834,9 @@ export function registerSalesRoutes(router: Router<StaffEnv>, options: { purchas
       // Duyệt có thể giữ hàng tự động: khoá giữ hàng trước khoá đơn (cùng thứ tự với xác nhận xuất kho / POS).
       if (status === 'confirmed' && order.channel === 'crm') await lockHolds(tx);
       // Khoá đơn rồi kiểm lại trong giao dịch: phiếu thu / chuyến giao vừa ghi cùng lúc không lọt qua khi huỷ.
-      const [locked] = await tx.select({ status: salesOrders.status, warehouseId:salesOrders.warehouseId,submissionReview:salesOrders.submissionReview }).from(salesOrders).where(eq(salesOrders.id, order.id)).for('update');
+      const [locked] = await tx.select({ status: salesOrders.status, expectedDeliveryDate:salesOrders.expectedDeliveryDate, warehouseId:salesOrders.warehouseId,submissionReview:salesOrders.submissionReview }).from(salesOrders).where(eq(salesOrders.id, order.id)).for('update');
       if (locked?.status !== order.status) throw new AppError(409, 'Đơn hàng / HĐKT vừa thay đổi. Tải lại trang.', 'ORDER_CHANGED');
+      approvalDateChanged = status==='confirmed' && typeof body.deliveryDate==='string' && body.deliveryDate!==locked.expectedDeliveryDate;
       if (status === 'cancelled') await assertCanCancelDocument(tx,order.id);
       if (status === 'confirmed') {
         if (warehouseId !== locked.warehouseId && (await tx.select({id:packingSlips.id}).from(packingSlips).where(and(eq(packingSlips.orderId,order.id),ne(packingSlips.status,'cancelled'))).limit(1)).length) throw new AppError(409,'Huỷ các phiếu kế hoạch nguồn hàng rồi lập lại trước khi đổi kho bán.','STOCK_PLAN_IN_USE');
@@ -892,6 +894,7 @@ export function registerSalesRoutes(router: Router<StaffEnv>, options: { purchas
     else await removeMovements(c.env.db, `sale:${order.id}:`);
     // Đơn khách đặt từ trang khách hàng: báo cho khách.
     const [by] = await c.env.db.select({ role: employees.role }).from(employees).where(eq(employees.id, order.createdBy)).limit(1);
+    if(approvalDateChanged && by?.role==='customer')await notify(c.env,{eventType:'order_delivery_date',targetMemberId:order.createdBy,actorId:viewer(c).id,title:'Đổi ngày giao dự kiến',body:`${docRef(order.id,order.orderNo,(await contractNosOf(c.env.db,[order.id])).get(order.id)).Label}: giao dự kiến ${String(body.deliveryDate).split('-').reverse().join('/')}`,url:'/customer.html#orders',data:{orderId:order.id,date:body.deliveryDate}});
     // Người phụ trách / người lập đơn (nhân viên) nhận thông báo đơn đã duyệt / bị huỷ.
     const ref = docRef(order.id, order.orderNo, (await contractNosOf(c.env.db, [order.id])).get(order.id)), what = ref.kind === 'contract' ? 'HĐKT' : 'Đơn hàng';
     await notifyMany(c.env, [order.ownerId, by?.role === 'customer' ? null : order.createdBy], { eventType: status === 'confirmed' ? 'order_approved' : 'order_cancelled',
