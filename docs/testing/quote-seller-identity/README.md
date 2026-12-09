@@ -1,6 +1,6 @@
 # #988 candidate: legal identity in new quote PDF exports
 
-Review follow-up base: 166431c699a19c086eabea10491b5897c68f5ff2.
+Separator follow-up base: 4e07a0f273ac40fbbb89dfc07d08578041300ca7.
 
 Existing business mapping retained: VIGIFTS → VG, B2B (including Sale) → BN.
 `quote-seller-identity.js` is the shared identity source for notes and PDF headers.
@@ -56,3 +56,12 @@ leaves a known account of the other entity, all UI print/export actions require
 review before proceeding. Stored custom/legacy numbers survive reload unchanged.
 This conservative behavior needs no schema/provenance migration. In nhanh now
 uses the same legal identity source and preflight as PDF, including Sale.
+
+## Payment-label separators
+
+Inline owner labels after a comma, semicolon or pipe are recognized only within
+a line starting with `Số tài khoản:`; standalone owner labels also remain checked.
+Tests cover each separator and newline, allow matching owners, and ignore customer
+prose containing an owner label or company name. Chromium fixtures now save a
+valid comma-separated account/owner, approve and reopen it, then click In nhanh
+and PDF download; they repeat with a foreign owner and verify both are blocked.

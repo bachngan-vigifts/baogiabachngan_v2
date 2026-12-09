@@ -24,7 +24,7 @@ try{for(const width of [390,1280])for(const [type,template] of [['VIGIFTS',''],[
  await context.addInitScript(({token,user})=>{localStorage.setItem('bn-v2-session',token);localStorage.setItem('bn-v2-session-profile',JSON.stringify({session:token,user}));},{token,user});
  const page=await context.newPage(),errors=[];page.on('pageerror',e=>errors.push(e.message));await page.goto(origin+'/#/quotes/'+q.data.id);await page.locator('#line-list tr').first().waitFor();
  const owner=type==='VIGIFTS'?'CÔNG TY TNHH SẢN XUẤT THƯƠNG MẠI QUẢNG CÁO VIGIFTS':'CÔNG TY TNHH SẢN XUẤT THƯƠNG MẠI BÁCH NGÂN';
- const notes='Chủ tài khoản: '+owner+'\nSố tài khoản: 123456 tại ngân hàng riêng\nGhi chú riêng của khách';
+ const notes='Số tài khoản: 123456, Chủ tài khoản: '+owner+'\nGhi chú riêng của khách';
  await page.locator('#quote-form [name=notes]').fill(notes);
  const response=page.waitForResponse(r=>r.url().includes('/api/staff/quotes/'+q.data.id)&&r.request().method()==='PUT');await page.keyboard.press('Control+s');assert.equal((await response).status(),200);
  const saved=(await f.call('/quotes/'+q.data.id,f.mgr)).data;if(saved.approvalStatus!=='approved'){const approved=await f.call('/quotes/'+q.data.id+'/approve',f.mgr,'POST',{revision:saved.revision});assert.equal(approved.status,200,JSON.stringify(approved.data));}
@@ -39,7 +39,7 @@ try{for(const width of [390,1280])for(const [type,template] of [['VIGIFTS',''],[
  const download=page.waitForEvent('download');await clickExport(template==='sale'?'#pdf-quote-sale':'#pdf-quote');const file=await download;assert.ok((await file.suggestedFilename()).endsWith('.pdf'));
  const pdfTask=getDocument({data:new Uint8Array(await readFile(await file.path())),useSystemFonts:false,useWasm:false});try{const pdf=await pdfTask.promise;const text=(await(await pdf.getPage(1)).getTextContent()).items.map(x=>x.str||'').join(' ');assert.ok(text.includes(owner));assert.ok(text.includes(type==='VIGIFTS'?'1801291722':'1801686576'));}finally{await pdfTask.destroy();}
  // Stored custom/legacy exact-template bank numbers must survive reload and block actual buttons.
- for(const bad of ['Chủ tài khoản: CÔNG TY KHÁC', 'Số tài khoản: '+(type==='VIGIFTS'?'579268 tại Ngân hàng TMCP Á Châu - Chi Nhánh Cần Thơ':'159063909 tại Ngân Hàng TMCP Á Châu, CN Cần Thơ.')]){
+ for(const bad of ['Số tài khoản: 123456, Chủ tài khoản: '+(type==='VIGIFTS'?'CÔNG TY TNHH SẢN XUẤT THƯƠNG MẠI BÁCH NGÂN':'CÔNG TY TNHH SẢN XUẤT THƯƠNG MẠI QUẢNG CÁO VIGIFTS'),'Chủ tài khoản: CÔNG TY KHÁC', 'Số tài khoản: '+(type==='VIGIFTS'?'579268 tại Ngân hàng TMCP Á Châu - Chi Nhánh Cần Thơ':'159063909 tại Ngân Hàng TMCP Á Châu, CN Cần Thơ.')]){
   const stored=(await f.call('/quotes/'+q.data.id,f.mgr)).data;
   const update=await f.call('/quotes/'+q.data.id,f.mgr,'PUT',{revision:stored.revision,data:{...stored.data,notes:bad}});assert.equal(update.status,200);
   const current=(await f.call('/quotes/'+q.data.id,f.mgr)).data;if(current.approvalStatus!=='approved')assert.equal((await f.call('/quotes/'+q.data.id+'/approve',f.mgr,'POST',{revision:current.revision})).status,200);

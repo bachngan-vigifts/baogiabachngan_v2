@@ -43,3 +43,15 @@ test('unknown provenance always preserves account numbers including exact templa
   context.QuoteSellerIdentity.assertPaymentOwner({type,notes:'Khách hàng hỏi về '+bank});
  }
 });
+
+test('labelled payment owner separators reject foreign owners without scanning customer prose',()=>{
+ const policy=context.QuoteSellerIdentity,vg=policy.sellerFor('VIGIFTS').name,bn=policy.sellerFor('B2B').name;
+ for(const separator of [',',';','|','\n']){
+  const prefix='Số tài khoản: 123456'+separator+' ';
+  assert.throws(()=>policy.assertPaymentOwner({type:'VIGIFTS',notes:prefix+'Chủ tài khoản: '+bn}),/chủ tài khoản/);
+  policy.assertPaymentOwner({type:'VIGIFTS',notes:prefix+'Chủ tài khoản: '+vg});
+  assert.throws(()=>policy.assertPaymentOwner({type:'VIGIFTS',notes:'Số tài khoản: 579268'+separator+' Chủ tài khoản: '+vg}),/số tài khoản/);
+  if(separator!=='\n')policy.assertPaymentOwner({type:'VIGIFTS',notes:'Ghi chú khách hàng: giao cho khách'+separator+' Chủ tài khoản: '+bn});
+ }
+ policy.assertPaymentOwner({type:'VIGIFTS',notes:'Khách hàng: '+bn+'\nSố tài khoản: 123456, tham chiếu khách hàng '+bn});
+});
