@@ -8,12 +8,21 @@ const vnToday = () => new Date(Date.now() + 7 * 3600_000).toISOString().slice(0,
 const addDays = (d, n) => { const x = new Date(d + 'T00:00:00Z'); x.setUTCDate(x.getUTCDate() + n); return x.toISOString().slice(0, 10); };
 const ddmm = d => d ? d.slice(8, 10) + '/' + d.slice(5, 7) : '—';
 const key = s => s.kind + ':' + s.refId;
+const fold = v => String(v || '').normalize('NFD').replace(/[\u0300-\u036f]/g, '').replace(/đ/gi, 'd').toLowerCase();
+/** Nơi lấy hàng: NCC (đơn mua / lấy hàng trước) hoặc xưởng in. Giao khách thì không có. */
+const sourceOf = s => s.kind === 'delivery' ? '' : s.title;
 const fmtKg = w => w == null ? '' : (Math.round(w * 10) / 10).toLocaleString('vi-VN') + ' kg';
 
 export function initDeliveryTrips({ api, root, toast, esc, money }) {
-  const st = { from: vnToday(), to: addDays(vnToday(), 2), data: null, picked: new Set(), busy: false };
+  const st = { from: vnToday(), to: addDays(vnToday(), 2), data: null, picked: new Set(), busy: false, f: { area: '', kind: '', source: '', q: '' } };
   root.innerHTML = `<div class="page-head"><div><h1>Xếp xe giao / lấy hàng</h1><p class="muted">Chuyến xe thuê đối tác. Gom điểm cùng khu vực, cửa sổ ngày giao nhau để thuê ít chuyến nhất. Giao khách được dời sớm tối đa 2 ngày, không dời trễ.</p></div></div>
-    <div class="trips-range"><label class="trips-date"><span>Từ ngày</span><input type="date" data-from></label><label class="trips-date"><span>Đến ngày</span><input type="date" data-to></label><button type="button" class="btn secondary" data-reload>Xem</button></div>
+    <div class="trips-range"><label class="trips-date"><span>Từ ngày</span><input type="date" data-from></label><label class="trips-date"><span>Đến ngày</span><input type="date" data-to></label><button type="button" class="btn secondary" data-reload>Xem</button>
+      <span class="trips-sep" aria-hidden="true"></span>
+      <label class="trips-date"><span>Khu vực</span><select data-f="area"><option value="">Tất cả khu vực</option></select></label>
+      <label class="trips-date"><span>Loại việc</span><select data-f="kind"><option value="">Tất cả</option>${Object.entries(KIND).map(([k, v]) => `<option value="${k}">${v}</option>`).join('')}</select></label>
+      <label class="trips-date"><span>NCC / xưởng</span><select data-f="source"><option value="">Tất cả</option></select></label>
+      <label class="trips-date trips-q"><span>Tìm địa chỉ / khách / mã</span><input type="search" data-f="q" placeholder="vd: Gò Vấp, Lý Thường Kiệt, DH-…"></label>
+      <button type="button" class="btn ghost small" data-clear hidden>Bỏ lọc</button></div>
     <div data-suggest></div>
     <div class="trips-board"><section class="card"><div class="row between wrap"><h2>Chưa xếp xe <span class="muted" data-free-count></span></h2><button type="button" class="btn primary" data-new disabled>Lập chuyến từ điểm đã chọn</button></div><div data-free></div></section>
     <section class="card"><h2>Chuyến trong ngày đã chọn</h2><div data-trips></div></section></div>`;
@@ -23,16 +32,29 @@ export function initDeliveryTrips({ api, root, toast, esc, money }) {
   const stopLine = (s, extra = '') => `<div class="trip-stop"><div class="trip-stop-head"><span class="trip-kind">${esc(KIND[s.kind])}</span><b>${esc(s.docNo)}</b>${s.orderNo ? `<span class="muted">${esc(s.orderNo)}</span>` : ''}<span class="trip-date">Hẹn ${ddmm(s.date)}</span>${s.window ? `<span class="muted">chạy được ${ddmm(s.window.from)}–${ddmm(s.window.to)}</span>` : ''}</div>
     <div class="trip-stop-who">${esc(s.title)}${s.phone ? ' · ' + esc(s.phone) : ''}</div><div class="muted trip-stop-addr">${esc(s.address || '—')}${s.weight != null ? ' · ' + fmtKg(s.weight) : ''}</div>${extra}</div>`;
 
+  /** Danh sách chọn Khu vực / NCC lấy theo dữ liệu đang xem; giữ lựa chọn cũ nếu còn. */
+  function fillOptions(stops) {
+    const opts = (sel, values, all) => { const cur = st.f[sel.dataset.f]; sel.innerHTML = `<option value="">${all}</option>` + values.map(v => `<option value="${esc(v)}">${esc(v)}</option>`).join('');
+      if (cur && !values.includes(cur)) st.f[sel.dataset.f] = ''; sel.value = st.f[sel.dataset.f]; };
+    const uniq = a => [...new Set(a.filter(Boolean))].sort((x, y) => x.localeCompare(y, 'vi'));
+    opts($('[data-f="area"]'), uniq(stops.map(s => s.area.label)), 'Tất cả khu vực');
+    opts($('[data-f="source"]'), uniq(stops.map(sourceOf)), 'Tất cả');
+  }
   function render() {
     const d = st.data; if (!d) return;
-    const free = d.stops, groups = new Map();
+    fillOptions(d.stops);
+    const f = st.f, q = fold(f.q).trim(), free = d.stops.filter(s => (!f.area || s.area.label === f.area) && (!f.kind || s.kind === f.kind) && (!f.source || sourceOf(s) === f.source)
+      && (!q || fold([s.address, s.title, s.docNo, s.orderNo, s.phone, s.area.label, s.area.wardName].join(' ')).includes(q))), groups = new Map();
     for (const s of free) { const g = s.area.label; groups.set(g, [...(groups.get(g) || []), s]); }
-    $('[data-free-count]').textContent = `(${free.length})`;
+    const filtered = free.length !== d.stops.length;
+    $('[data-free-count]').textContent = filtered ? `(${free.length}/${d.stops.length} theo bộ lọc)` : `(${free.length})`;
+    $('[data-clear]').hidden = !(f.area || f.kind || f.source || f.q);
     $('[data-free]').innerHTML = free.length ? [...groups].sort((a, b) => b[1].length - a[1].length).map(([label, list]) => `<details open class="trip-area"><summary><b>${esc(label)}</b> · ${list.length} điểm</summary>
       ${list.sort((a, b) => a.date.localeCompare(b.date)).map(s => `<label class="trip-pick">${`<input type="checkbox" data-pick="${esc(key(s))}"${st.picked.has(key(s)) ? ' checked' : ''}>`}${stopLine(s)}</label>`).join('')}</details>`).join('')
-      : '<p class="muted">Không còn điểm nào chưa xếp trong khoảng ngày này.</p>';
+      : `<p class="muted">${filtered ? 'Không có điểm nào khớp bộ lọc.' : 'Không còn điểm nào chưa xếp trong khoảng ngày này.'}</p>`;
     $('[data-new]').disabled = !st.picked.size;
-    $('[data-suggest]').innerHTML = d.suggestions.length ? `<section class="card trips-suggest"><h2>Gợi ý gom chuyến</h2>${d.suggestions.map((g, i) => `<div class="row between wrap"><span><b>${ddmm(g.date)}</b> · ${esc(g.areaLabel)} · ${g.stops.length} điểm</span><button type="button" class="btn secondary small" data-use="${i}">Lập chuyến này</button></div>`).join('')}</section>` : '';
+    const shown = new Set(free.map(key)), sug = d.suggestions.map((g, i) => [g, i]).filter(([g]) => !filtered || g.stops.some(x => shown.has(key(x))));
+    $('[data-suggest]').innerHTML = sug.length ? `<section class="card trips-suggest"><h2>Gợi ý gom chuyến</h2>${sug.map(([g, i]) => `<div class="row between wrap"><span><b>${ddmm(g.date)}</b> · ${esc(g.areaLabel)} · ${g.stops.length} điểm</span><button type="button" class="btn secondary small" data-use="${i}">Lập chuyến này</button></div>`).join('')}</section>` : '';
     $('[data-trips]').innerHTML = d.trips.length ? d.trips.map(t => `<article class="trip-card"><div class="trip-card-head"><div class="trip-title"><b>${esc(t.tripNo)}</b><span>${ddmm(t.planDate)}</span><span>${esc(t.partner)}${t.vehicle ? ' · ' + esc(t.vehicle) : ''}</span><b class="trip-cost">${money(t.cost)}</b>${t.status === 'done' ? '<span class="pill ok">Đã chạy</span>' : ''}</div>
       <div class="trip-actions">${t.status === 'planned' ? `<button type="button" class="btn secondary small" data-add="${esc(t.id)}"${st.picked.size ? '' : ' disabled'}>Thêm điểm đã chọn</button><button type="button" class="btn secondary small" data-edit="${esc(t.id)}">Sửa</button>` : ''}
       <button type="button" class="btn secondary small" data-print="${esc(t.id)}">In lệnh chuyến</button>${t.status === 'planned' ? `<button type="button" class="btn secondary small" data-done="${esc(t.id)}">Đã chạy xong</button><button type="button" class="btn danger-outline small" data-cancel="${esc(t.id)}">Huỷ chuyến</button>` : ''}</div></div>
@@ -104,7 +126,9 @@ export function initDeliveryTrips({ api, root, toast, esc, money }) {
     frame.srcdoc = html; document.body.append(frame); setTimeout(() => frame.remove(), 300000);
   }
 
+  root.addEventListener('input', e => { const k = e.target.dataset?.f; if (k !== 'q') return; st.f.q = e.target.value; render(); });
   root.addEventListener('change', e => {
+    const fk = e.target.dataset?.f; if (fk && fk !== 'q') { st.f[fk] = e.target.value; return render(); }
     const k = e.target.dataset?.pick; if (k === undefined) return;
     if (e.target.checked) st.picked.add(k); else st.picked.delete(k);
     $('[data-new]').disabled = !st.picked.size; root.querySelectorAll('[data-add]').forEach(b => { b.disabled = !st.picked.size; });
@@ -113,6 +137,7 @@ export function initDeliveryTrips({ api, root, toast, esc, money }) {
     const b = e.target.closest('button'); if (!b || !st.data) { if (b?.dataset.reload !== undefined) load(); return; }
     const trip = id => st.data.trips.find(t => t.id === id);
     if (b.dataset.reload !== undefined) return load();
+    if (b.dataset.clear !== undefined) { st.f = { area: '', kind: '', source: '', q: '' }; $('[data-f="q"]').value = ''; $('[data-f="kind"]').value = ''; return render(); }
     if (b.dataset.new !== undefined) return tripDialog(null, stopsOf([...st.picked]));
     if (b.dataset.use) { const g = st.data.suggestions[Number(b.dataset.use)]; return tripDialog(null, stopsOf(g.stops.map(key)), g.date); }
     if (b.dataset.edit) return tripDialog(trip(b.dataset.edit), trip(b.dataset.edit).stops);

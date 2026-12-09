@@ -3228,3 +3228,7 @@ body:has(.reminder-launcher:not([hidden])) .main::after{content:'';display:block
 .trip-dialog .trip-note { display: block; margin-top: 12px; }
 .trip-dialog h3 { margin: 16px 0 4px; }
 @media (max-width: 640px) { .trip-dialog .form-grid.cols-2 { grid-template-columns: minmax(0, 1fr); } .trips-date input { width: 150px; } }
+.trips-range select { min-width: 160px; max-width: 240px; }
+.trips-q input { width: 320px; max-width: 100%; }
+.trips-sep { width: 1px; align-self: stretch; background: var(--line, #e5e7eb); }
+@media (max-width: 640px) { .trips-sep { display: none; } .trips-range select, .trips-q, .trips-q input { width: 100%; max-width: none; } .trips-q { flex: 1 1 100%; } }
