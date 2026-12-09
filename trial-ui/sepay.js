@@ -308,7 +308,7 @@ export function initSepay({ api, root, go, canOpenOrders = () => true }) {
           const diff = current.amount - o.outstanding;
           const label = diff === 0 ? "Khớp số tiền" : (diff > 0 ? "Nhận dư " : "Nhận thiếu ") + money(Math.abs(diff));
           return `<li><button type="button" data-choose="${esc(o.id)}"><b>${esc(o.contractNo || o.orderNo)}</b><span>${esc(o.customerName)} · Còn phải thu ${esc(money(o.outstanding))}</span><span>${esc(label)}</span></button></li>`;
-        }).join("") + '</ul>' : '<p>Không có công nợ khớp hoặc lệch dưới 10.000 ₫.</p>') +
+        }).join("") + '</ul>' : page.scopeUnknown ? '<p>Chưa xác định được duy nhất pháp nhân và cửa hàng nhận tiền. Anh/chị có thể tìm chứng từ bên dưới.</p>' : '<p>Không có công nợ khớp hoặc lệch dưới 10.000 ₫.</p>') +
         (offset ? `<button type="button" data-debt-offset="${offset-page.limit}">← Trước</button>` : '') +
         (page.hasMore ? `<button type="button" data-debt-offset="${offset+page.limit}">Sau →</button>` : '');
     } catch (e) {

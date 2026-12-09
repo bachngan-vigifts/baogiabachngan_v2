@@ -2,6 +2,7 @@ import { registerSepayWebRefunds, webRefundSchemaReady } from './sepay-web-refun
 import {sepayPosReceiptSources} from '../domain/sepay-pos-receipt.ts';
 import {sepayReferenceCandidates,sepayInvoiceCandidates} from '../../integrations/domain/sepay-payment.ts';
 import {assertSepayReconcileAccess,assertSepayReconcileTarget,sepayWebOrderScope,sepayWebOrderScopeInfo} from './sepay-reconcile-access.ts';
+import {posStoreScopeFor} from './pos-access.ts';
 import {orderScopeFor} from './routes.ts';
 import {detailedSepay,allocationAmount,hasDetailedSepay,allocationNeedsReview} from './sepay-allocation-store.ts';
 import {sepayPaymentAllocations as allocationLines,sepayAllocationBatches as allocationBatches} from '../sepay-allocation-schema.ts';
@@ -13,7 +14,7 @@ import {previewNearbySepay} from './sepay-proximity-store.ts';
 import { customers } from '../../customers/schema.ts';
 import {WEB_PAYMENT_BLOCKED_STATUSES} from '../domain/web-order-outcome.ts';
 import {isLockWebQrPayment} from './sepay-web-store.ts';
-import {webStoreOrders as web,posRegisters as webRegisters,posRegisters} from '../pos-schema.ts';
+import {webStoreOrders as web,posRegisters as webRegisters,posRegisters,posShifts} from '../pos-schema.ts';
 import {webOrderPayment} from '../domain/web-order-payment.ts';
 import {webDocumentStatus} from './web-order-documents.ts';
 import {
@@ -342,12 +343,26 @@ export function registerSepayPageRoutes(router: Router<StaffEnv>): void {
         eligibility === 'cancelled' ? eq(sql`${status}`,'cancelled') : undefined;
       const suggestionId = p.get('suggestFor');
       let received: number | undefined;
+      let store: {id:string; warehouseId:string; contractEntity:'BN'|'VG'; uniqueWarehouse:boolean} | undefined;
       if (suggestionId !== null) {
-        const [incoming] = await c.env.db.select({amount:bank.amount}).from(bank).where(and(
+        const [incoming] = await c.env.db.select({amount:bank.amount,account:bank.accountNumber}).from(bank).where(and(
           eq(bank.id,suggestionId),eq(bank.transferType,'in'),inArray(bank.status,['review','unmatched']),
           sql`not (${detailedSepay(bank.id)})`,bankStoreScope(member(c))
         )).limit(1);
         if (!incoming) throw new AppError(404,'Không có khoản thu đang chờ đối soát.');
+        const account = incoming.account.replace(/\s+/g,'');
+        const registers = await c.env.db.select({id:posRegisters.id,warehouseId:posRegisters.warehouseId,
+          accountNumber:posRegisters.bankAccount,accountName:posRegisters.bankAccountName,active:posRegisters.active}).from(posRegisters);
+        const matches = registers.filter(r => account && r.accountNumber.replace(/\s+/g,'') === account);
+        const register = matches[0];
+        const entity = sepayEntityMap(registers).get(account);
+        if (matches.length !== 1 || !register?.active || (entity !== 'bach-ngan' && entity !== 'vigifts'))
+          return json({orders:[],hasMore:false,offset,limit,scopeUnknown:true});
+        const employeeStore = await posStoreScopeFor(c.env.db,member(c));
+        if (employeeStore && !employeeStore.scope.registers.includes(register.id))
+          return json({orders:[],hasMore:false,offset,limit,scopeUnknown:true});
+        store = {id:register.id,warehouseId:register.warehouseId,contractEntity:entity==='bach-ngan'?'BN':'VG',
+          uniqueWarehouse:registers.filter(r => r.warehouseId === register.warehouseId).length === 1};
         received = incoming.amount;
       }
       const readPage = (start:number,size:number) => c.env.db.select({
@@ -360,6 +375,11 @@ export function registerSepayPageRoutes(router: Router<StaffEnv>): void {
         .leftJoin(customers,eq(customers.id,sql`coalesce(${contracts.customerId},${orders.customerId})`))
         .where(and(
           orderScopeFor(member(c)),
+          store ? or(
+            and(eq(orders.channel,'crm'),eq(contracts.legalEntity,store.contractEntity),
+              store.uniqueWarehouse ? eq(orders.warehouseId,store.warehouseId) : sql`false`),
+            and(eq(orders.channel,'pos'),isNull(contracts.id),sql`exists(select 1 from ${posShifts} where ${posShifts.id}=${orders.shiftId} and ${posShifts.registerId}=${store.id})`)
+          ) : undefined,
           narrative&&!q?or(refMatch(orders.orderNo),refMatch(contracts.contractNo),refMatch(orders.quoteNo),refMatch(orders.sapoOrderCode),refMatch(orders.invoiceNo,invoices)):undefined,
           source === 'web' ? sql`false` : source === 'pos' ? eq(orders.channel,'pos') :
           source === 'crm' ? and(eq(orders.channel,'crm'),isNull(contracts.id)) :
@@ -379,7 +399,7 @@ export function registerSepayPageRoutes(router: Router<StaffEnv>): void {
           orderDate:web.orderedAt,selectable:sql<boolean>`coalesce(${webEligible},false)`,
           searchRank:(searchRank([web.orderNo,web.crmOrderNo],web.customerName,q) || sql`0`).as('search_rank'),
         }).from(web).where(and(
-          sepayWebOrderScope(member(c)),
+          sepayWebOrderScope(member(c)),store ? eq(web.registerId,store.id) : undefined,
           narrative&&!q?or(refMatch(web.orderNo),refMatch(web.crmOrderNo)):undefined,
           ['all','web'].includes(source) ? inArray(web.source,['lock','minhlong']) : sql`false`,
           statusFilter(webStatus,webEligible),received === undefined ? and(gte(web.total,min),lte(web.total,max)) :

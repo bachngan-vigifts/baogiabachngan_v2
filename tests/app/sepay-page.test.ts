@@ -590,11 +590,18 @@ test('SePay searches invoice numbers and suggests references from payment narrat
 test("Gợi ý SePay theo số còn phải thu, gồm hai phía dưới 10.000 đồng", async () => {
   const f = await setupSepay();
   const incoming = await f.incoming("Chuyển khoản kiểm thử", 20130120);
-  const exact = await f.order("TEST-EXACT", {total:21130120});
+  const contract = async (no:string,total:number,entity:'BN'|'VG'='BN',warehouseId:string|null='pos-wh') => {
+    const o = await f.order(no,{total,warehouseId});
+    await f.db.insert(salesContracts).values({id:crypto.randomUUID(),orderId:o.id,contractNo:no,legalEntity:entity,status:'signed',createdBy:'mgr',createdAt:f.stamp,updatedAt:f.stamp});
+    return o;
+  };
+  await contract('TEST-OTHER-ENTITY',20130120,'VG');
+  await contract('TEST-UNKNOWN-STORE',20130120,'BN',null);
+  const exact = await contract("TEST-EXACT",21130120);
   await f.db.insert(customerPayments).values({id:crypto.randomUUID(),orderId:exact.id,
     amount:1000000,method:"transfer",paidAt:"2026-11-08",createdAt:f.stamp,createdBy:"emp"});
   for (const delta of [-10000,-9999,9999,10000])
-    await f.order("TEST-"+delta,{total:20130120+delta});
+    await contract("TEST-"+delta,20130120+delta);
   const url = "/sepay/orders?suggestFor="+incoming.id+"&eligibility=eligible";
   assert.equal((await f.call(url,f.accountant)).status,403);
   const res = await f.call(url,f.mgr);
