@@ -12,16 +12,16 @@ const fmtKg = w => w == null ? '' : (Math.round(w * 10) / 10).toLocaleString('vi
 
 export function initDeliveryTrips({ api, root, toast, esc, money }) {
   const st = { from: vnToday(), to: addDays(vnToday(), 2), data: null, picked: new Set(), busy: false };
-  root.innerHTML = `<div class="page-head"><div><h1>Xếp xe giao / lấy hàng</h1><p class="muted">Chuyến xe thuê đối tác. Gom điểm cùng khu vực, cửa sổ ngày giao nhau để thuê ít chuyến nhất. Giao khách được dời sớm tối đa 2 ngày, không dời trễ.</p></div>
-    <div class="row gap wrap trips-range"><label>Từ <input type="date" data-from></label><label>Đến <input type="date" data-to></label><button type="button" class="btn secondary" data-reload>Tải lại</button></div></div>
+  root.innerHTML = `<div class="page-head"><div><h1>Xếp xe giao / lấy hàng</h1><p class="muted">Chuyến xe thuê đối tác. Gom điểm cùng khu vực, cửa sổ ngày giao nhau để thuê ít chuyến nhất. Giao khách được dời sớm tối đa 2 ngày, không dời trễ.</p></div></div>
+    <div class="trips-range"><label class="trips-date"><span>Từ ngày</span><input type="date" data-from></label><label class="trips-date"><span>Đến ngày</span><input type="date" data-to></label><button type="button" class="btn secondary" data-reload>Xem</button></div>
     <div data-suggest></div>
     <div class="trips-board"><section class="card"><div class="row between wrap"><h2>Chưa xếp xe <span class="muted" data-free-count></span></h2><button type="button" class="btn primary" data-new disabled>Lập chuyến từ điểm đã chọn</button></div><div data-free></div></section>
     <section class="card"><h2>Chuyến trong ngày đã chọn</h2><div data-trips></div></section></div>`;
   const $ = s => root.querySelector(s);
   $('[data-from]').value = st.from; $('[data-to]').value = st.to;
 
-  const stopLine = (s, extra = '') => `<div class="trip-stop"><div><b>${esc(KIND[s.kind])}</b> · ${esc(s.docNo)}${s.orderNo ? ' · ' + esc(s.orderNo) : ''} · hẹn <b>${ddmm(s.date)}</b>${s.window ? ` <span class="muted">(chạy được ${ddmm(s.window.from)}–${ddmm(s.window.to)})</span>` : ''}</div>
-    <div>${esc(s.title)}${s.phone ? ' · ' + esc(s.phone) : ''}</div><div class="muted">${esc(s.address || '—')}${s.weight != null ? ' · ' + fmtKg(s.weight) : ''}</div>${extra}</div>`;
+  const stopLine = (s, extra = '') => `<div class="trip-stop"><div class="trip-stop-head"><span class="trip-kind">${esc(KIND[s.kind])}</span><b>${esc(s.docNo)}</b>${s.orderNo ? `<span class="muted">${esc(s.orderNo)}</span>` : ''}<span class="trip-date">Hẹn ${ddmm(s.date)}</span>${s.window ? `<span class="muted">chạy được ${ddmm(s.window.from)}–${ddmm(s.window.to)}</span>` : ''}</div>
+    <div class="trip-stop-who">${esc(s.title)}${s.phone ? ' · ' + esc(s.phone) : ''}</div><div class="muted trip-stop-addr">${esc(s.address || '—')}${s.weight != null ? ' · ' + fmtKg(s.weight) : ''}</div>${extra}</div>`;
 
   function render() {
     const d = st.data; if (!d) return;
@@ -33,8 +33,8 @@ export function initDeliveryTrips({ api, root, toast, esc, money }) {
       : '<p class="muted">Không còn điểm nào chưa xếp trong khoảng ngày này.</p>';
     $('[data-new]').disabled = !st.picked.size;
     $('[data-suggest]').innerHTML = d.suggestions.length ? `<section class="card trips-suggest"><h2>Gợi ý gom chuyến</h2>${d.suggestions.map((g, i) => `<div class="row between wrap"><span><b>${ddmm(g.date)}</b> · ${esc(g.areaLabel)} · ${g.stops.length} điểm</span><button type="button" class="btn secondary small" data-use="${i}">Lập chuyến này</button></div>`).join('')}</section>` : '';
-    $('[data-trips]').innerHTML = d.trips.length ? d.trips.map(t => `<article class="trip-card"><div class="row between wrap"><div><b>${esc(t.tripNo)}</b> · ${ddmm(t.planDate)} · ${esc(t.partner)}${t.vehicle ? ' · ' + esc(t.vehicle) : ''} · <b>${money(t.cost)}</b>${t.status === 'done' ? ' · <span class="pill ok">Đã chạy</span>' : ''}</div>
-      <div class="row gap wrap">${t.status === 'planned' ? `<button type="button" class="btn secondary small" data-add="${esc(t.id)}"${st.picked.size ? '' : ' disabled'}>Thêm điểm đã chọn</button><button type="button" class="btn secondary small" data-edit="${esc(t.id)}">Sửa</button>` : ''}
+    $('[data-trips]').innerHTML = d.trips.length ? d.trips.map(t => `<article class="trip-card"><div class="trip-card-head"><div class="trip-title"><b>${esc(t.tripNo)}</b><span>${ddmm(t.planDate)}</span><span>${esc(t.partner)}${t.vehicle ? ' · ' + esc(t.vehicle) : ''}</span><b class="trip-cost">${money(t.cost)}</b>${t.status === 'done' ? '<span class="pill ok">Đã chạy</span>' : ''}</div>
+      <div class="trip-actions">${t.status === 'planned' ? `<button type="button" class="btn secondary small" data-add="${esc(t.id)}"${st.picked.size ? '' : ' disabled'}>Thêm điểm đã chọn</button><button type="button" class="btn secondary small" data-edit="${esc(t.id)}">Sửa</button>` : ''}
       <button type="button" class="btn secondary small" data-print="${esc(t.id)}">In lệnh chuyến</button>${t.status === 'planned' ? `<button type="button" class="btn secondary small" data-done="${esc(t.id)}">Đã chạy xong</button><button type="button" class="btn danger-outline small" data-cancel="${esc(t.id)}">Huỷ chuyến</button>` : ''}</div></div>
       ${t.driverName || t.driverPhone ? `<div class="muted">Tài xế: ${esc(t.driverName)} ${esc(t.driverPhone)}</div>` : ''}
       <ol>${t.stops.map(s => `<li>${stopLine(s, `<div class="muted">Phần tiền chuyến: ${money(s.costShare)}${s.moved ? ' · <b class="warn">Ngày giao đã bị đổi ngoài bảng xếp xe – kiểm lại</b>' : ''}${s.open ? '' : ' · đã xong / đã đóng'}</div>`)}</li>`).join('')}</ol></article>`).join('')
