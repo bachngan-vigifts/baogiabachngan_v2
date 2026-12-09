@@ -426,7 +426,8 @@ export function registerSepayPageRoutes(router: Router<StaffEnv>): void {
         let best: Awaited<ReturnType<typeof enrich>> = [];
         for (let start = 0; ; start += 250) {
           const batch = await readPage(start,250);
-          const candidates = await enrich(batch.filter(row => row.selectable));
+          const candidates = await enrich(batch.filter(row => row.selectable &&
+            (row.kind === 'web' || debtCounts(row.status,row.contractStatus))));
           best.push(...candidates.filter(row => row.outstanding !== null && row.outstanding > 0 &&
             Math.abs(row.outstanding - amount) < 10000));
           best.sort((a,b) => Math.abs(a.outstanding! - amount) - Math.abs(b.outstanding! - amount) || a.id.localeCompare(b.id));

@@ -4,7 +4,7 @@ import {createServer} from 'node:http';
 import {readFile} from 'node:fs/promises';
 import {fileURLToPath} from 'node:url';
 import {setupSepay} from '../../tests/helpers/sepay-fixture.ts';
-import {salesContracts} from '../../src/modules/sales/schema.ts';
+import {customerPayments,salesContracts} from '../../src/modules/sales/schema.ts';
 import {posRegisters} from '../../src/modules/sales/pos-schema.ts';
 import {warehouses} from '../../src/modules/catalog/schema.ts';
 import {employees,positionPermissions} from '../../src/modules/staff/schema.ts';
@@ -32,9 +32,11 @@ try {
  await f.db.insert(posRegisters).values({...reg,id:'scope-other',warehouseId:'scope-ml',name:'Minh Long',bankAccount:'654321'});
  await f.db.update(employees).set({positionId:'sales-ml'}).where(eq(employees.id,'emp'));
  await f.db.insert(positionPermissions).values(['page.sepay','sepay.reconcile-incoming'].map(permission=>({positionId:'sales-ml',permission}))).onConflictDoNothing();
- for(const [no,legalEntity,warehouseId] of [['SAME','BN','pos-wh'],['FOREIGN','VG','pos-wh'],['OTHER','BN','scope-ml'],['MISSING','BN',null]]){
-   const o=await f.order(no,{warehouseId});
-   await f.db.insert(salesContracts).values({id:crypto.randomUUID(),orderId:o.id,contractNo:no,legalEntity,status:'signed',createdAt:f.stamp,updatedAt:f.stamp,createdBy:'mgr'});
+ for(const [no,legalEntity,warehouseId] of [['SAME','BN','pos-wh'],['FOREIGN','VG','pos-wh'],['OTHER','BN','scope-ml'],['MISSING','BN',null],['ADVANCE','BN','pos-wh'],['CANCELLED','BN','pos-wh']]){
+   const status = no==='CANCELLED' ? 'cancelled' : ['SAME','ADVANCE'].includes(no) ? 'draft' : 'confirmed';
+   const o=await f.order(no,{warehouseId,status,total:no==='SAME'?160000:100000});
+   if(no==='SAME') await f.db.insert(customerPayments).values({id:crypto.randomUUID(),orderId:o.id,amount:60000,method:'transfer',paidAt:f.stamp,createdBy:'mgr',createdAt:f.stamp});
+   await f.db.insert(salesContracts).values({id:crypto.randomUUID(),orderId:o.id,contractNo:no,legalEntity,status:no==='ADVANCE'?'draft':'signed',createdAt:f.stamp,updatedAt:f.stamp,createdBy:'mgr'});
  }
  await f.incoming('Tien kiem thu',100000,{transactionDate:day+' 10:00:00'});
  for(const width of [1440,390]){
@@ -57,8 +59,8 @@ try {
        await panel.getByText(/Chưa xác định/).waitFor();
        assert.equal(await panel.locator('[data-choose]').count(),0);
      }
-     await p.locator('[name=orderQuery]').fill('FOREIGN');
-     await p.locator('[data-order-results]').getByText('FOREIGN',{exact:true}).first().waitFor();
+     await p.locator('[name=orderQuery]').fill('ADVANCE');
+     await p.locator('[data-order-results]').locator('button[data-choose]').filter({hasText:'ADVANCE'}).waitFor();
      await ctx.close();console.log(width,scenario,'ok');
    }
  }
