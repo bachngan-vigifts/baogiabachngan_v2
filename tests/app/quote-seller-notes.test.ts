@@ -8,7 +8,7 @@ const fix=context.fix;
 const bn='- Đơn vị bán hàng: CÔNG TY TNHH SẢN XUẤT THƯƠNG MẠI BÁCH NGÂN\n- Mã số thuế: 1801686576\n- Số tài khoản: 579268 tại Ngân hàng TMCP Á Châu - Chi Nhánh Cần Thơ';
 test('VIGIFTS repairs stale generated BN identity without resetting negotiated notes; Sale returns to BN',()=>{
  const custom='Giao ngày 18/12/2026\n- Thanh toán: 50% đã thoả thuận\nGhi chú riêng của khách';
- const vg=fix(bn+'\n'+custom,'VIGIFTS');assert.match(vg,/QUẢNG CÁO VIGIFTS/);assert.match(vg,/1801291722/);assert.match(vg,/159063909/);assert.ok(vg.endsWith(custom));assert.doesNotMatch(vg,/1801686576|579268/);
+ const vg=fix(bn+'\n'+custom,'VIGIFTS');assert.match(vg,/QUẢNG CÁO VIGIFTS/);assert.match(vg,/1801291722/);assert.match(vg,/579268/);assert.ok(vg.endsWith(custom));assert.doesNotMatch(vg,/1801686576/);
  for(const type of ['SALE','B2B','HRC']){const back=fix(vg,type);assert.match(back,/BÁCH NGÂN/);assert.match(back,/1801686576/);assert.match(back,/579268/);assert.ok(back.endsWith(custom));}
  assert.equal(fix(vg,'VIGIFTS'),vg);
 });
@@ -21,9 +21,9 @@ test('actual setType repairs saved and switched quotes, including Sale, without 
  const app=readFileSync('trial-ui/app.js','utf8');const fn=app.slice(app.indexOf('function setType('),app.indexOf("$('#type-seg').addEventListener"));
  for(const choice of ['VIGIFTS','SALE'])for(const dirty of [true,false]){
   const note={value:choice==='VIGIFTS'?bn+'\nRiêng khách':fix(bn,'VIGIFTS')+'\nRiêng khách'};
-  const c:any={quoteSellerNotes:fix,editor:{id:'existing',type:'B2B',base:{},rows:[]},editorQuoteChoice:()=> 'B2B',isSaleEditor:()=>false,field:(name:string)=>name==='notes'?note:{value:''},notesWithDeliveryDate:(s:string)=>s,defaultNotes:()=> 'default',syncDeliveryNotes(){},qf:{classList:{toggle(){}}},$$:()=>[],$:()=>({textContent:''}),markDirty(){},renderLines(){}};
+  const c:any={quoteSellerNotes:fix,editor:{id:'existing',type:'B2B',base:{},rows:[]},editorQuoteChoice:()=> 'B2B',isSaleEditor:()=>false,field:(name:string)=>name==='notes'?note:{value:''},notesWithDeliveryDate:(s:string)=>s,defaultNotes:()=>note.value,syncDeliveryNotes(){},qf:{classList:{toggle(){}}},$$:()=>[],$:()=>({textContent:''}),markDirty(){},renderLines(){}};
   runInNewContext(fn+';setType('+JSON.stringify(choice)+','+dirty+');',c);
-  assert.match(note.value,choice==='VIGIFTS'?/1801291722/:/1801686576/);assert.ok(note.value.endsWith('Riêng khách'));
+  assert.match(note.value,choice==='VIGIFTS'?/1801291722/:/1801686576/);assert.ok(note.value.endsWith('Riêng khách'));assert.match(note.value,/579268/,'matching old default is not provenance for replacing bank number');
  }
 });
 
@@ -31,4 +31,15 @@ test('manual payment owner is never rewritten to silently authorize another enti
  const manual='Tài khoản: CÔNG TY TNHH SẢN XUẤT THƯƠNG MẠI BÁCH NGÂN\nSố tài khoản: 123456 tại ngân hàng riêng';
  assert.equal(fix(manual,'VIGIFTS'),manual);
  for(const notes of [manual,'Chủ tài khoản: CÔNG TY KHÁC','Số tài khoản: 123456; Chủ tài khoản: CÔNG TY KHÁC'])assert.throws(()=>context.QuoteSellerIdentity.assertPaymentOwner({type:'VIGIFTS',notes}),/chủ tài khoản/);
+});
+
+test('unknown provenance always preserves account numbers including exact template values',()=>{
+ for(const type of ['B2B','VIGIFTS'])for(const bank of ['579268 tại Ngân hàng TMCP Á Châu - Chi Nhánh Cần Thơ','159063909 tại Ngân Hàng TMCP Á Châu, CN Cần Thơ.']){
+  const notes='Ghi chú riêng\n- Số tài khoản: '+bank;
+  assert.equal(fix(notes,type),notes);assert.equal(fix(JSON.parse(JSON.stringify(notes)),type),notes);
+  const wrong=type==='B2B'?bank.startsWith('159'):bank.startsWith('579');
+  if(wrong)assert.throws(()=>context.QuoteSellerIdentity.assertPaymentOwner({type,notes}),(error:any)=>{assert.match(error.message,/số tài khoản/);assert.doesNotMatch(error.message,/579268|159063909/);return true;});
+  else context.QuoteSellerIdentity.assertPaymentOwner({type,notes});
+  context.QuoteSellerIdentity.assertPaymentOwner({type,notes:'Khách hàng hỏi về '+bank});
+ }
 });

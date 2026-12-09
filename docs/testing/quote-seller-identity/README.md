@@ -1,6 +1,6 @@
 # #988 candidate: legal identity in new quote PDF exports
 
-Base: fc362066493a5c4832e0c48ccc5fa4d7a4ebf54b.
+Review follow-up base: 166431c699a19c086eabea10491b5897c68f5ff2.
 
 Existing business mapping retained: VIGIFTS → VG, B2B (including Sale) → BN.
 `quote-seller-identity.js` is the shared identity source for notes and PDF headers.
@@ -40,6 +40,19 @@ Fixtures use PGlite and local Chromium at 390/1280 px, save/reopen VIGIFTS, Sale
 and B2B, retain manual bank notes and invoke the PDF entry point. PDF unit tests
 extract real generated PDF text, verify legal names/tax IDs, pagination, private
 field exclusion, totals, and reject conflicting owner fields and canvas fallback.
-Browser fixture invokes the PDF API directly, not the approved-quote download
-button or real email delivery. No production documents, bank accounts or receipts
+Browser fixture clicks the real In nhanh and PDF download buttons after save/reload,
+checks the printed DOM and downloaded PDF text, and checks both buttons reject
+conflicting owners/known foreign account numbers. Only window.print is intercepted
+to count print attempts; application click handlers and PDF generation are real.
+No OS print dialog or real email delivery is tested. No production documents, bank accounts or receipts
 are modified. Previously issued files are not opened or rewritten.
+
+## Provenance follow-up
+
+A bank number matching a default is not proof it was generated. This candidate
+never replaces any existing account-number line, including on a fresh template
+switch. New default notes still originate from the selected template. If switching
+leaves a known account of the other entity, all UI print/export actions require
+review before proceeding. Stored custom/legacy numbers survive reload unchanged.
+This conservative behavior needs no schema/provenance migration. In nhanh now
+uses the same legal identity source and preflight as PDF, including Sale.

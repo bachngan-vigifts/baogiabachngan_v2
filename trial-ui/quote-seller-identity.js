@@ -16,9 +16,11 @@ const sellers = {
    const legacy=/^\s*[-–•+]?\s*Tài khoản\s*:\s*((?:CÔNG TY|CONG TY).+?)\s*$/i.exec(line);
    const inline=/^\s*[-–•+]?\s*Số tài khoản\s*:.*?[;|]\s*(?:Chủ tài khoản|Tên chủ tài khoản|Tên tài khoản|Người thụ hưởng)\s*:\s*(.+?)\s*$/i.exec(line);
    const identity=/^\s*[-–•+]?\s*(Đơn vị bán hàng|Mã số thuế)\s*:\s*(.+?)\s*$/i.exec(line);
-   if(identity&&!(identity[1].toLowerCase()==='mã số thuế'?normalized(identity[2])===expected.tax:aliases(expected).includes(normalized(identity[2]))))throw Error('Chưa thể xuất PDF: thông tin pháp nhân trong ghi chú chưa khớp mẫu báo giá. Mở lại và kiểm tra ghi chú trước khi xuất.');
+   if(identity&&!(identity[1].toLowerCase()==='mã số thuế'?normalized(identity[2])===expected.tax:aliases(expected).includes(normalized(identity[2]))))throw Error('Chưa thể in/xuất báo giá: thông tin pháp nhân trong ghi chú chưa khớp mẫu báo giá. Mở lại và kiểm tra ghi chú trước khi xuất.');
+   const account=/^\s*[-–•+]?\s*(?:Số tài khoản|STK|Tài khoản)\s*:\s*([0-9][0-9 .-]*)(?=\s|$|[;|])/i.exec(line);
+   if(account){const number=account[1].replace(/\D/g,'');const other=Object.values(sellers).find(s=>s!==expected&&s.bank.split(' ')[0]===number);if(other)throw Error('Chưa thể in/xuất báo giá: số tài khoản trong ghi chú thuộc pháp nhân khác. Đối chiếu lại tài khoản nhận tiền; hệ thống giữ nguyên số đã nhập.');}
    const owner=(explicit||legacy||inline)?.[1];
-   if(owner&&!aliases(expected).includes(normalized(owner)))throw Error('Chưa thể xuất PDF: chủ tài khoản trong thông tin thanh toán chưa khớp pháp nhân báo giá. Kiểm tra lại thông tin hoặc cấu hình tài khoản dùng chung đã được xác minh; hệ thống không tự thay tài khoản.');
+   if(owner&&!aliases(expected).includes(normalized(owner)))throw Error('Chưa thể in/xuất báo giá: chủ tài khoản trong thông tin thanh toán chưa khớp pháp nhân báo giá. Kiểm tra lại thông tin hoặc cấu hình tài khoản dùng chung đã được xác minh; hệ thống không tự thay tài khoản.');
   }
  }
  return {sellers,sellerFor,assertPaymentOwner};
