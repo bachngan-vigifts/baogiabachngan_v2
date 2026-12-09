@@ -1,0 +1,28 @@
+import test from 'node:test';
+import assert from 'node:assert/strict';
+import {readFileSync} from 'node:fs';
+import {runInNewContext} from 'node:vm';
+const helper=readFileSync('trial-ui/quote-seller-notes.js','utf8').replace('export function','function');
+const context:any={};runInNewContext(helper+';globalThis.fix=quoteSellerNotes;',context);
+const fix=context.fix;
+const bn='- Đơn vị bán hàng: CÔNG TY TNHH SẢN XUẤT THƯƠNG MẠI BÁCH NGÂN\n- Mã số thuế: 1801686576\n- Số tài khoản: 579268 tại Ngân hàng TMCP Á Châu - Chi Nhánh Cần Thơ';
+test('VIGIFTS repairs stale generated BN identity without resetting negotiated notes; Sale returns to BN',()=>{
+ const custom='Giao ngày 18/12/2026\n- Thanh toán: 50% đã thoả thuận\nGhi chú riêng của khách';
+ const vg=fix(bn+'\n'+custom,'VIGIFTS');assert.match(vg,/QUẢNG CÁO VIGIFTS/);assert.match(vg,/1801291722/);assert.match(vg,/159063909/);assert.ok(vg.endsWith(custom));assert.doesNotMatch(vg,/1801686576|579268/);
+ for(const type of ['SALE','B2B','HRC']){const back=fix(vg,type);assert.match(back,/BÁCH NGÂN/);assert.match(back,/1801686576/);assert.match(back,/579268/);assert.ok(back.endsWith(custom));}
+ assert.equal(fix(vg,'VIGIFTS'),vg);
+});
+test('preserves custom accounts and identity text, adds missing tax only to recognized generated seller',()=>{
+ const old='Tài khoản: CÔNG TY TNHH SẢN XUẤT THƯƠNG MẠI QUẢNG CÁO VIGIFTS.\nSố tài khoản: 123456 tại ngân hàng riêng';
+ const result=fix(old,'VIGIFTS');assert.match(result,/1801291722/);assert.match(result,/123456 tại ngân hàng riêng/);
+ const custom='- Đơn vị bán hàng: Đơn vị khác\n- Mã số thuế: 123\nGhi chú VIGIFTS';assert.equal(fix(custom,'B2B'),custom);
+});
+test('actual setType repairs saved and switched quotes, including Sale, without replacing other notes',()=>{
+ const app=readFileSync('trial-ui/app.js','utf8');const fn=app.slice(app.indexOf('function setType('),app.indexOf("$('#type-seg').addEventListener"));
+ for(const choice of ['VIGIFTS','SALE'])for(const dirty of [true,false]){
+  const note={value:choice==='VIGIFTS'?bn+'\nRiêng khách':fix(bn,'VIGIFTS')+'\nRiêng khách'};
+  const c:any={quoteSellerNotes:fix,editor:{id:'existing',type:'B2B',base:{},rows:[]},editorQuoteChoice:()=> 'B2B',isSaleEditor:()=>false,field:(name:string)=>name==='notes'?note:{value:''},notesWithDeliveryDate:(s:string)=>s,defaultNotes:()=> 'default',syncDeliveryNotes(){},qf:{classList:{toggle(){}}},$$:()=>[],$:()=>({textContent:''}),markDirty(){},renderLines(){}};
+  runInNewContext(fn+';setType('+JSON.stringify(choice)+','+dirty+');',c);
+  assert.match(note.value,choice==='VIGIFTS'?/1801291722/:/1801686576/);assert.ok(note.value.endsWith('Riêng khách'));
+ }
+});
