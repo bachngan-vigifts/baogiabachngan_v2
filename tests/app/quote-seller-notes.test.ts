@@ -2,8 +2,8 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import {readFileSync} from 'node:fs';
 import {runInNewContext} from 'node:vm';
-const helper=readFileSync('trial-ui/quote-seller-notes.js','utf8').replace('export function','function');
-const context:any={};runInNewContext(helper+';globalThis.fix=quoteSellerNotes;',context);
+const helper=readFileSync('trial-ui/quote-seller-notes.js','utf8').replace(/^import .*;\n/gm,'').replace('export function','function');
+const context:any={};runInNewContext(readFileSync('trial-ui/quote-seller-identity.js','utf8')+helper+';globalThis.fix=quoteSellerNotes;',context);
 const fix=context.fix;
 const bn='- Đơn vị bán hàng: CÔNG TY TNHH SẢN XUẤT THƯƠNG MẠI BÁCH NGÂN\n- Mã số thuế: 1801686576\n- Số tài khoản: 579268 tại Ngân hàng TMCP Á Châu - Chi Nhánh Cần Thơ';
 test('VIGIFTS repairs stale generated BN identity without resetting negotiated notes; Sale returns to BN',()=>{
@@ -25,4 +25,10 @@ test('actual setType repairs saved and switched quotes, including Sale, without 
   runInNewContext(fn+';setType('+JSON.stringify(choice)+','+dirty+');',c);
   assert.match(note.value,choice==='VIGIFTS'?/1801291722/:/1801686576/);assert.ok(note.value.endsWith('Riêng khách'));
  }
+});
+
+test('manual payment owner is never rewritten to silently authorize another entity',()=>{
+ const manual='Tài khoản: CÔNG TY TNHH SẢN XUẤT THƯƠNG MẠI BÁCH NGÂN\nSố tài khoản: 123456 tại ngân hàng riêng';
+ assert.equal(fix(manual,'VIGIFTS'),manual);
+ for(const notes of [manual,'Chủ tài khoản: CÔNG TY KHÁC','Số tài khoản: 123456; Chủ tài khoản: CÔNG TY KHÁC'])assert.throws(()=>context.QuoteSellerIdentity.assertPaymentOwner({type:'VIGIFTS',notes}),/chủ tài khoản/);
 });

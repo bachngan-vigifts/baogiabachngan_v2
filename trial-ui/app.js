@@ -2524,7 +2524,7 @@ async function duplicateFromList(id) {
 // Thư viện PDF + font Times New Roman (~3,6 MB) chỉ tải khi bấm tải PDF.
 // scriptAsset(): đánh dấu để bước triển khai gắn số phiên bản (scripts/stamp-ui-version.ts) – bản mới không dùng lại script cũ trong cache.
 const scriptAsset = src => src;
-const PDF_SCRIPTS = [scriptAsset('pdf-lib.min.js'), scriptAsset('fontkit.umd.min.js'), scriptAsset('hrc-pdf.js'), scriptAsset('editable-pdf.js')];
+const PDF_SCRIPTS = [scriptAsset('pdf-lib.min.js'), scriptAsset('fontkit.umd.min.js'), scriptAsset('quote-seller-identity.js'), scriptAsset('hrc-pdf.js'), scriptAsset('editable-pdf.js')];
 let pdfReady = null;
 function loadPdfTools() {
   if (pdfReady) return pdfReady;
@@ -2574,6 +2574,7 @@ function loadTemplateFonts() {
  * trình duyệt – ảnh hiển thị như in nhanh nên luôn có, kể cả ảnh chỉ xem được khi đăng nhập web cũ.
  */
 async function printQuoteTemplate(state) {
+  globalThis.QuoteSellerIdentity.assertPaymentOwner(state);
   await Promise.all([loadPdfTools(), loadTemplateFonts()]);
   const images = await Promise.all(state.rows.map(r => loadDisplayImage(r.image)));
   const banner = await loadCanvasImage(state.type === 'VIGIFTS' ? 'vigifts-letterhead.png' : 'hrc-letterhead.jpg');
@@ -2592,6 +2593,7 @@ async function downloadQuotePdf(hideDiscount) {
   if (tab) tab.document.body.innerHTML = '<p style="font:16px Arial;padding:24px">Đang tạo file PDF, vui lòng chờ…</p>';
   pdfBusy = true; toast('Đang tạo file PDF…');
   try {
+    globalThis.QuoteSellerIdentity.assertPaymentOwner(d);
     await loadPdfTools();
     const state = { ...d, ...(d.type === 'HRC' ? { hideHrcDiscountColumn: !!hideDiscount } : {}), ...(d.type === 'B2B' ? { hideB2bDiscountColumn: !!hideDiscount } : {}) };
     const images = await loadQuoteImages(d.rows);
@@ -6099,13 +6101,12 @@ async function downloadSaleQuote(format) {
   try{
     const exportId=editor.id, exportRevision=editor.revision, fresh=await api('/quotes/'+encodeURIComponent(exportId));
     if(fresh.revision!==exportRevision||fresh.approvalStatus!=='approved'||editor.id!==exportId||editor.dirty)throw Error('Báo giá đã thay đổi. Mở lại và kiểm tra trước khi xuất.');
-    data=fresh.data;const problem=saleDesignProblem(data);if(problem)throw Error(problem);
+    data=fresh.data;if(format==='pdf')globalThis.QuoteSellerIdentity.assertPaymentOwner(data);const problem=saleDesignProblem(data);if(problem)throw Error(problem);
     const skus=[...new Set(data.rows.map(r=>r.sku).filter(Boolean))];
     const suggestions=await fetchSaleSuggestions(api,skus);
     const prices=new Map(suggestions.map(p=>[p.sku,p.average]));data={...data,rows:data.rows.map(r=>({...r,suggestedAverage:prices.get(r.sku)??null}))};
     if(format==='pdf')await loadPdfTools();
     const module=await import('./sale-quote-export.js'),options={images:module.canvasExportImages(await loadQuoteImages(data.rows))};
-    if(format==='pdf'){const banner=await loadCanvasImage('vigifts-letterhead.png');if(!banner)throw Error('Chưa tải được tiêu đề Vigifts. Tải lại trang rồi xuất PDF Sale.');options.banner=module.canvasExportImages([banner])[0];}
     if(editor.id!==exportId||editor.revision!==exportRevision||editor.dirty)throw Error('Báo giá đang được sửa. Lưu và kiểm tra lại trước khi xuất.');
     const bytes=await (format==='pdf'?module.salePdfBytes(data,options):module.saleExcelBytes(data,options));
     const mime=format==='pdf'?'application/pdf':'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet';
