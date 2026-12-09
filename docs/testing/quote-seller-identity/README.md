@@ -1,6 +1,6 @@
 # #988 candidate: legal identity in new quote PDF exports
 
-Separator follow-up base: 4e07a0f273ac40fbbb89dfc07d08578041300ca7.
+Alias-parser follow-up base: 271ff16f7b5fe7b166ac322a51c352ecfcae50f3.
 
 Existing business mapping retained: VIGIFTS → VG, B2B (including Sale) → BN.
 `quote-seller-identity.js` is the shared identity source for notes and PDF headers.
@@ -60,8 +60,21 @@ uses the same legal identity source and preflight as PDF, including Sale.
 ## Payment-label separators
 
 Inline owner labels after a comma, semicolon or pipe are recognized only within
-a line starting with `Số tài khoản:`; standalone owner labels also remain checked.
+a line starting with a supported payment label (`Số tài khoản`, `STK`,
+`Tài khoản`, or an owner label); customer prose is never scanned.
 Tests cover each separator and newline, allow matching owners, and ignore customer
 prose containing an owner label or company name. Chromium fixtures now save a
 valid comma-separated account/owner, approve and reopen it, then click In nhanh
 and PDF download; they repeat with a foreign owner and verify both are blocked.
+
+## Shared alias parser
+
+One account-label list and one owner-label list drive both field boundaries and
+field classification. Each supported account alias therefore receives the same
+owner checks; multiple labelled fields on a payment line are all validated.
+`tests/helpers/quote-payment-cases.mjs` supplies the same 3 × 4 alias/separator
+cases to unit tests and Chromium. Unit tests also cover all four owner labels.
+Run the real-click matrix with `PAYMENT_ALIAS_MATRIX=1` and the existing browser
+command above: 12 cases at each viewport, save/approve/reopen, successful print
+and PDF for matching owners plus irrelevant customer prose, then blocked print
+and PDF for foreign owners, with original account text preserved.

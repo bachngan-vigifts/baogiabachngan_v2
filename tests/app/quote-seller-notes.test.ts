@@ -1,4 +1,6 @@
 import test from 'node:test';
+// @ts-ignore shared browser fixture
+import {paymentCases} from '../helpers/quote-payment-cases.mjs';
 import assert from 'node:assert/strict';
 import {readFileSync} from 'node:fs';
 import {runInNewContext} from 'node:vm';
@@ -54,4 +56,14 @@ test('labelled payment owner separators reject foreign owners without scanning c
   if(separator!=='\n')policy.assertPaymentOwner({type:'VIGIFTS',notes:'Ghi chú khách hàng: giao cho khách'+separator+' Chủ tài khoản: '+bn});
  }
  policy.assertPaymentOwner({type:'VIGIFTS',notes:'Khách hàng: '+bn+'\nSố tài khoản: 123456, tham chiếu khách hàng '+bn});
+});
+
+test('all payment account aliases use the same owner parser and separator matrix',()=>{
+ const policy=context.QuoteSellerIdentity,vg=policy.sellerFor('VIGIFTS').name,bn=policy.sellerFor('B2B').name;
+ for(const sample of paymentCases)for(const label of ['Chủ tài khoản','Tên chủ tài khoản','Tên tài khoản','Người thụ hưởng']){
+  const notes=(owner:string)=>sample.notes(owner).replace('Chủ tài khoản',label);
+  assert.throws(()=>policy.assertPaymentOwner({type:'VIGIFTS',notes:notes(bn)}),/chủ tài khoản/);
+  policy.assertPaymentOwner({type:'VIGIFTS',notes:notes(vg)+'\n'+sample.customer(bn)});
+  assert.throws(()=>policy.assertPaymentOwner({type:'VIGIFTS',notes:notes(vg).replace('123456','579268')}),/số tài khoản/);
+ }
 });
