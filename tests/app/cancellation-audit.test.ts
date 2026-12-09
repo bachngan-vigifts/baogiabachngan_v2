@@ -76,7 +76,7 @@ test('GHN không giao tiếp khi COD đang thu hồi; không mở lại đơn đ
  f.env.ghnFetch=(async()=>Response.json({data:{status:'delivered'}})) as typeof fetch;
  const result=await syncPosLockGhn(f.env);assert.equal(result.ok,false);assert.match(result.errors[0]!.message,/thu hồi/);
  assert.equal((await f.db.select().from(salesOrderLines))[0]!.deliveredQty,0);
- ok(await f.call('/deliveries/'+d!.id+'/status',f.mgr,'PUT',{status:'delivered'}),409);
+ ok(await f.call('/deliveries/'+d!.id+'/status',f.mgr,'PUT',{status:'delivered',carrier:'Xe công ty',shippingFee:50000}),409);
  ok(await f.call('/pos/returns/'+r.id+'/approve',f.mgr,'POST',{}));
  const {customerPayments}=await import('../../src/modules/sales/schema.ts');assert.equal((await f.db.select().from(customerPayments)).length,0);
  // A historical cancellation may have left the delivery open; sync must never revive its order.

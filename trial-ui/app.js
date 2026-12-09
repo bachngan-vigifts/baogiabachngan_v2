@@ -130,6 +130,7 @@ import { initMemberDetail } from './member-detail.js';
 import { initPayroll } from './payroll.js';
 import {openSelfRevenueTargets} from './revenue-target-requests.js';
 import { initMoneyInputs } from './money-input.js';
+import { areaChip, pickAddressArea } from './address-area.js';
 import { quoteStockSku, manualLineDescription, manualLineNote, totals, after, profit, commissionOf, discounted, normalize, netPrice, defaultCostDiscount, purchasePrice, costModeOf, parsePurchaseCost, applyPurchaseCost, syncPurchaseCost, printingInfo, customerDiscount, printingWorkshops as DEFAULT_WORKSHOPS, brandDiscountKey } from './quote-math.js';
 // Ô số tiền tự có dấu chấm ngăn cách khi gõ (money-input.js); code vẫn đọc số chưa định dạng từ ô gốc.
 initMoneyInputs();
@@ -321,9 +322,14 @@ function reasonBox({ title, text = '', placeholder = '', ok = 'Gửi' }) {
  * Hộp chụp ảnh xác nhận (đã giao hàng, hàng NCC bị hỏng…): 0–3 ảnh nén JPEG. `min` = số ảnh bắt buộc.
  * Trả mảng data URL, hoặc null khi bấm Huỷ.
  */
-function photoBox({ title, text = '', min = 1, max = 3, ok = 'Lưu' }) {
+/** `cost` (xác nhận "Đã giao", trừ GHN): bắt buộc ai chở + chi phí thực tế; kết quả trả về mảng ảnh kèm `.cost = {carrier, shippingFee}`. */
+function photoBox({ title, text = '', min = 1, max = 3, ok = 'Lưu', cost = null }) {
   const dlg = document.createElement('dialog'); dlg.className = 'modal narrow photo-box';
   dlg.innerHTML = `<div class="modal-head"><h2></h2></div><div class="modal-body"><p class="muted"></p>
+    ${cost ? `<div class="form-grid ship-cost"><label>Ai chở *<input name="carrier" list="ship-cost-carriers" maxlength="200" autocomplete="off" placeholder="Xe công ty, Lalamove, chành…"></label>
+      <label>Chi phí chuyến (đ) *<input name="fee" inputmode="numeric" autocomplete="off" placeholder="VD 150.000"></label>
+      <datalist id="ship-cost-carriers"><option value="Xe công ty"><option value="Lalamove"><option value="Khách tự lấy"></datalist>
+      <p class="small muted">Chi phí thực tế của chuyến (xe công ty: xăng + công tài xế ước tính). Chỉ "Khách tự lấy" được để 0 đ. Để trống nếu đã nhập lúc lên lịch.</p></div>` : ''}
     <label class="btn secondary big-btn pick-photo">📷 Chụp / chọn ảnh<input type="file" accept="image/*" capture="environment" multiple hidden></label>
     <div class="pack-photos"></div><p class="small muted photo-box-hint"></p></div>
     <div class="modal-foot"><button type="button" class="btn secondary" data-act="no">Huỷ</button><button type="button" class="btn primary" data-act="ok"></button></div>`;
@@ -345,9 +351,22 @@ function photoBox({ title, text = '', min = 1, max = 3, ok = 'Lưu' }) {
     draw();
   });
   box.addEventListener('click', e => { const b = e.target.closest('[data-i]'); if (b) { photos.splice(Number(b.dataset.i), 1); draw(); } });
+  const carrierInput = dlg.querySelector('[name=carrier]'), feeInput = dlg.querySelector('[name=fee]');
+  if (cost) {
+    carrierInput.value = cost.carrier || ''; feeInput.value = cost.fee > 0 ? Number(cost.fee).toLocaleString('vi-VN') : '';
+    api('/shipping-carriers').then(r => { const list = dlg.querySelector('datalist'); for (const c of r.carriers || []) list.append(Object.assign(document.createElement('option'), { value: c.name })); }).catch(() => {});
+  }
   return new Promise(resolve => {
     const done = v => { dlg.close(); dlg.remove(); resolve(v); };
-    okBtn.onclick = () => done([...photos]); dlg.querySelector('[data-act=no]').onclick = () => done(null);
+    okBtn.onclick = () => {
+      if (!cost) return done([...photos]);
+      const carrier = carrierInput.value.trim(), fee = Number(feeInput.value.replace(/[^\d]/g, '')), pickup = /kh[aá]ch.*l[aấ]y|t[uự] l[aấ]y/i.test(carrier);
+      if (!carrier) { toast('Nhập ai chở chuyến này.', 'err'); carrierInput.focus(); return; }
+      // Để trống: máy chủ giữ chi phí đã nhập lúc lên lịch (nếu có), chưa có thì báo bắt buộc nhập.
+      if (feeInput.value.trim() !== '' && !(fee > 0 || pickup && fee === 0)) { toast(pickup ? 'Nhập chi phí (0 nếu khách tự lấy).' : 'Chi phí chuyến giao phải lớn hơn 0.', 'err'); feeInput.focus(); return; }
+      done(Object.assign([...photos], { cost: { carrier, ...(feeInput.value.trim() === '' ? {} : { shippingFee: fee }) } }));
+    };
+    dlg.querySelector('[data-act=no]').onclick = () => done(null);
     dlg.oncancel = e => { e.preventDefault(); done(null); };
     dlg.showModal();
   });
@@ -4011,7 +4030,7 @@ async function loadDeliveries() {
     fillList('deliveries', rows.map(x => `<tr class="ff-row ff-${deliveryTone(x)}">
       <td><b>${fmtDate(x.plannedDate)}</b><small>${esc(x.timeSlot)}</small></td><td>${esc(x.deliveryNo)}<small>${esc(ghnTrackingText(x) || x.carrier)}</small></td>
       <td>${esc(x.customerName)}<small>${isWarehouse() ? esc(x.contractNo ? 'HĐKT ' + x.contractNo : x.orderNo) : docLink(x.orderId, x.orderNo, x.contractNo)}${x.ownerName ? ' · ' + esc(x.ownerName) : ''}</small><small class="delivery-product-labels">${(x.products||[]).map(p=>esc(`${p.name} (${p.sku}) · ${fmtNum(p.qty)} ${p.unit}`)).join('<br>')}</small></td>
-      <td>${deliveryReceiver(x)}<small>${esc(x.address || x.customerAddress || '')}</small></td>
+      <td>${deliveryReceiver(x)}<small>${esc(x.address || x.customerAddress || '')}</small>${areaChip(x.addressArea, x.address || x.customerAddress || '', esc)}</td>
       <td>${pill(DELIVERY_STATUS, x.status)}${deliveryConfirmation(x)}${deliveryPhotos(x)}</td>
       <td>${x.invoiceNo?.trim() ? esc(x.invoiceNo) : x.invoiceStatus === 'requested' ? '<span class="pill warn">Chờ xuất</span>' : '<span class="muted">Chưa xuất</span>'}</td><td class="actions-col">${deliveryButtons(x)}${deliverySlipButtons(x)}</td></tr>`),
       'Không có chuyến giao nào trong khoảng ngày này.');
@@ -4040,7 +4059,7 @@ function deliveryReceiver(x) {
 }
 // Kho: nút "Đã giao" to, không có "Huỷ" (chỉ nhân viên phụ trách / Manager huỷ chuyến – máy chủ cũng chặn).
 const deliveryButtons = x => x.canConfirm!==false&&['planned', 'in_transit'].includes(x.status)
-  ? `${x.status === 'planned' ? `<button class="btn ghost small" data-ship="${esc(x.id)}" data-to="in_transit">Đang giao</button>` : ''}<button class="btn ${isWarehouse() ? 'primary ship-done' : 'secondary small'}" data-ship="${esc(x.id)}" data-to="delivered">${isWarehouse() ? '✅ Đã giao' : 'Đã giao'}</button>${isWarehouse()||x.canCancel===false ? '' : `<button class="btn ghost small" data-ship="${esc(x.id)}" data-to="cancelled">Huỷ</button>`}` : '';
+  ? `${x.status === 'planned' ? `<button class="btn ghost small" data-ship="${esc(x.id)}" data-to="in_transit">Đang giao</button>` : ''}<button class="btn ${isWarehouse() ? 'primary ship-done' : 'secondary small'}" data-ship="${esc(x.id)}" data-to="delivered" data-carrier="${esc(x.carrier||'')}" data-fee="${Number(x.shippingFee)||0}" data-ghn="${x.trackingCode&&/ghn|giao h[aà]ng nhanh/i.test(x.carrier||'')?'1':''}">${isWarehouse() ? '✅ Đã giao' : 'Đã giao'}</button>${isWarehouse()||x.canCancel===false ? '' : `<button class="btn ghost small" data-ship="${esc(x.id)}" data-to="cancelled">Huỷ</button>`}` : '';
 const deliveryConfirmation=x=>x.confirmedBy&&x.confirmedAt?`<small class="ship-confirmation">Xác nhận ${esc(DELIVERY_STATUS[x.confirmedStatus]?.[0]||'giao hàng')} · ${esc(x.confirmedByName||x.confirmedBy)} · ${esc(new Date(x.confirmedAt).toLocaleString('vi-VN',{timeZone:'Asia/Ho_Chi_Minh'}))}</small>`:'';
 /** Ảnh xác nhận đã giao (hàng đã giao / biên bản ký nhận) – bấm để xem lớn. */
 const deliveryPhotos = x => x.photos?.length ? `<span class="ship-photos">${x.photos.map((u, i) => `<a href="${esc(u)}" target="_blank" rel="noopener"><img src="${esc(u)}" alt="Ảnh giao hàng ${i + 1}" loading="lazy"></a>`).join('')}</span>` : '';
@@ -4334,19 +4353,27 @@ document.addEventListener('click', e => {
   const tr = e.target.closest('tr[data-href]'); if (!tr || e.target.closest('a, button')) return;
   go(tr.dataset.href);
 });
+// Nhãn phường / xã của địa chỉ giao: bấm để chọn hoặc sửa (áp cho mọi chuyến cùng địa chỉ).
+document.addEventListener('click', async e => {
+  const b = e.target.closest('[data-area-address]'); if (!b) return;
+  e.preventDefault();
+  try { const saved = await pickAddressArea({ api, esc, toast }, b.dataset.areaAddress); if (saved) { toast('Đã lưu phường / xã: ' + saved.ward.name); loadDeliveries(); } } catch (ex) { toast(ex.message, 'err'); }
+});
 // Đổi trạng thái chuyến giao (trang Lịch giao và trang đơn).
 document.addEventListener('click', async e => {
   const b = e.target.closest('[data-ship]'); if (!b) return;
   const to = b.dataset.to, label = DELIVERY_STATUS[to][0];
   // "Đã giao": chụp ảnh hàng đã giao hoặc biên bản ký nhận (kho bắt buộc 1 ảnh, người khác tuỳ chọn).
-  let photos = [];
+  let photos = [], extra = {};
   if (to === 'delivered') {
     photos = await photoBox({ title: 'Xác nhận đã giao', ok: 'Đã giao', min: isWarehouse() ? 1 : 0,
+      cost: b.dataset.ghn ? null : { carrier: b.dataset.carrier || '', fee: Number(b.dataset.fee) || 0 },
       text: 'Chụp ảnh hàng đã giao hoặc biên bản có chữ ký người nhận (1–3 ảnh). Số lượng đã giao sẽ cộng vào đơn và không đổi lại được.' });
     if (!photos) return;
+    extra = photos.cost || {};
   } else if (to === 'cancelled' && !await confirmBox('Huỷ chuyến giao này?', { title: label, ok: label, danger: true })) return;
   b.disabled = true;
-  try { const r = await api(`/deliveries/${encodeURIComponent(b.dataset.ship)}/status`, 'PUT', { status: to, ...(photos.length ? { photos } : {}) }); toast('Đã cập nhật: ' + label + ghnCancelNote(r), r?.ghnCancel?.errors?.length ? 'err' : undefined); if (!$('#view-order').hidden) openOrder(sales.order.id); else loadDeliveries(); }
+  try { const r = await api(`/deliveries/${encodeURIComponent(b.dataset.ship)}/status`, 'PUT', { status: to, ...extra, ...(photos.length ? { photos } : {}) }); toast('Đã cập nhật: ' + label + ghnCancelNote(r), r?.ghnCancel?.errors?.length ? 'err' : undefined); if (!$('#view-order').hidden) openOrder(sales.order.id); else loadDeliveries(); }
   catch (ex) { toast(ex.message, 'err'); b.disabled = false; }
 });
 

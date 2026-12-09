@@ -170,6 +170,8 @@ test("receive for redelivery keeps debt, paid amounts and invoices; reopens pack
     (
       await f.call("/deliveries/" + ship.id + "/status", f.mgr, "PUT", {
         status: "delivered",
+        carrier: "Xe công ty",
+        shippingFee: 50000,
       })
     ).status,
     409,
@@ -189,6 +191,8 @@ test("receive for redelivery keeps debt, paid amounts and invoices; reopens pack
   f.ok(
     await f.call("/deliveries/" + ship.id + "/status", f.mgr, "PUT", {
       status: "delivered",
+      carrier: "Xe công ty",
+      shippingFee: 50000,
     }),
   );
   d = await f.detail();
@@ -357,6 +361,8 @@ test("historical pre-opening receipt does not consume future issue proof or rele
     (
       await f.call("/deliveries/" + ship.id + "/status", f.mgr, "PUT", {
         status: "delivered",
+        carrier: "Xe công ty",
+        shippingFee: 50000,
       })
     ).status,
     409,
@@ -385,6 +391,8 @@ test("historical pre-opening receipt does not consume future issue proof or rele
   f.ok(
     await f.call("/deliveries/" + ship.id + "/status", f.mgr, "PUT", {
       status: "delivered",
+      carrier: "Xe công ty",
+      shippingFee: 50000,
     }),
   );
 });

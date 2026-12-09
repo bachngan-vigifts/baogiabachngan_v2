@@ -280,6 +280,8 @@ test('ship pending chặn đóng gói/giao; nhận đủ COD0, packing rồi gia
   ok(
     await f.call('/deliveries/' + d!.id + '/status', f.mgr, 'PUT', {
       status: 'delivered',
+      carrier: "Xe công ty",
+      shippingFee: 50000,
     }),
     409,
   );
@@ -316,6 +318,8 @@ test('ship pending chặn đóng gói/giao; nhận đủ COD0, packing rồi gia
   ok(
     await f.call('/deliveries/' + d!.id + '/status', f.mgr, 'PUT', {
       status: 'delivered',
+      carrier: "Xe công ty",
+      shippingFee: 50000,
     }),
   );
   assert.equal((await f.db.select().from(stockBalances))[0]!.qty, 8);
@@ -551,6 +555,8 @@ test('bank thực nhận sau hết hạn thiếu hàng vẫn ghi đúng tiền, 
   ok(
     await f.call('/deliveries/' + d!.id + '/status', f.mgr, 'PUT', {
       status: 'delivered',
+      carrier: "Xe công ty",
+      shippingFee: 50000,
     }),
     409,
   );
@@ -563,6 +569,8 @@ test('bank thực nhận sau hết hạn thiếu hàng vẫn ghi đúng tiền, 
   ok(
     await f.call('/deliveries/' + d!.id + '/status', f.mgr, 'PUT', {
       status: 'delivered',
+      carrier: "Xe công ty",
+      shippingFee: 50000,
     }),
   );
   assert.equal((await f.db.select().from(stockBalances))[0]!.qty, 0);
@@ -627,6 +635,8 @@ test('đã đóng gói phải trả hàng: duyệt dừng giao nhưng chỉ nh�
   ok(
     await f.call('/deliveries/' + d!.id + '/status', f.mgr, 'PUT', {
       status: 'delivered',
+      carrier: "Xe công ty",
+      shippingFee: 50000,
     }),
     409,
   );
@@ -939,6 +949,8 @@ test('ship trả trước xuất khi bàn giao vận chuyển, giao xong không 
   ok(
     await f.call('/deliveries/' + d!.id + '/status', f.mgr, 'PUT', {
       status: 'delivered',
+      carrier: "Xe công ty",
+      shippingFee: 50000,
     }),
   );
   assert.equal((await f.db.select().from(stockBalances))[0]!.qty, 8);

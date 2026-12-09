@@ -151,7 +151,7 @@ test('đơn đến hạn giao → việc cho NV phụ trách; bấm "Yêu cầu 
   const g2pack = await call('/tasks/packing', emp, 'POST', { deliveryId: g.data.id });
   assert.equal(g2pack.status, 201, 're-request sau khi kho đã xong');
   await confirmWarehouseSupply(db,call,mgr,o.data.id);
-  await call('/deliveries/' + g.data.id + '/status', emp, 'PUT', { status: 'delivered', deliveredOn: today });
+  await call('/deliveries/' + g.data.id + '/status', emp, 'PUT', { status: 'delivered', carrier: 'Xe công ty', shippingFee: 50000, deliveredOn: today });
   mine = (await call('/tasks?refresh=1&view=all&status=all', mgr)).data.tasks;
   assert.equal(mine.find((t: any) => t.id === pack.data.id).status, 'done');
   assert.equal(mine.find((t: any) => t.title.startsWith('Đến hạn giao')).status, 'done');

@@ -3192,3 +3192,7 @@ body:has(.reminder-launcher:not([hidden])) .main::after{content:'';display:block
 .approval-shared-sources small { display:block; overflow-wrap:anywhere; }
 .order-payment-qr-dialog{width:min(440px,calc(100vw - 32px));max-height:90dvh;overflow:auto;padding:20px;border:1px solid var(--line);border-radius:12px;text-align:center;overflow-wrap:anywhere}
 .order-payment-qr-dialog::backdrop{background:#0006}
+/* Nhãn phường / xã của địa chỉ giao (Lịch giao) – bấm để chọn / sửa. */
+.area-chip { display: inline-block; margin-top: 4px; padding: 2px 10px; font-size: var(--text-small); min-height: 0; }
+.area-chip.warn { border-color: var(--warn, #b45309); color: var(--warn, #b45309); }
+.address-area-picker select[size] { width: 100%; }

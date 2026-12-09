@@ -17,13 +17,13 @@ test('ghi lịch sử lỗi → "Đã giao" rollback toàn bộ (chuyến, số 
  // Giả lập ghi lịch sử thất bại: chặn ghi bảng lịch sử sản phẩm.
  await f.db.execute(sql`create or replace function block_history() returns trigger language plpgsql as $$ begin raise exception 'history down'; end $$`);
  await f.db.execute(sql`create trigger block_history before insert on product_movements for each row execute function block_history()`);
- const failed=await f.call(`/deliveries/${f.trip.id}/status`,c.emp,'PUT',{status:'delivered'});
+ const failed=await f.call(`/deliveries/${f.trip.id}/status`,c.emp,'PUT',{status:'delivered',carrier:'Xe công ty',shippingFee:50000});
  assert.ok(failed.status>=500,JSON.stringify(failed.data));
  assert.equal((await f.db.select().from(deliveries).where(eq(deliveries.id,f.trip.id)))[0]!.status,'in_transit','chuyến chưa thành đã giao');
  assert.ok((await f.db.select().from(salesOrderLines).where(eq(salesOrderLines.orderId,f.order.id))).every(l=>l.deliveredQty===0),'số đã giao không đổi');
  assert.equal((await f.db.select().from(stockMoves)).length,moves);
  await f.db.execute(sql`drop trigger block_history on product_movements`);
- ok(await f.call(`/deliveries/${f.trip.id}/status`,c.emp,'PUT',{status:'delivered'}));
+ ok(await f.call(`/deliveries/${f.trip.id}/status`,c.emp,'PUT',{status:'delivered',carrier:'Xe công ty',shippingFee:50000}));
  const hist=(await f.db.select().from(productMovements)).filter(m=>m.kind==='delivery');
  assert.deepEqual(hist.map(h=>h.qty).sort(),[2,3],'mỗi dòng đơn một dòng lịch sử giao');
 });

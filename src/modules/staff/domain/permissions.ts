@@ -113,6 +113,7 @@ export function routePermission(method: string, path: string, query: URLSearchPa
   if (is(/^\/(orders|order-quote-candidates|payments)(\/|$)/)) return ['page.orders', 'page.contracts', 'page.receivables'];
   if (is(/^\/contracts(\/|$)/)) return ['page.contracts', 'page.orders'];
   if (is(/^\/deliveries(\/|$)/)) return ['page.deliveries', 'page.orders', 'page.contracts'];
+  if (is(/^\/address-areas(\/|$)/)) return ['page.deliveries', 'page.orders', 'page.contracts']; // chuẩn hoá địa chỉ giao
   if (is(/^\/receivables(\/|$)/)) return ['page.receivables'];
   if (is(/^\/cash(\/|$)/)) return ['page.cash', 'pos.sell'];
   if (is(/^\/cashbook(\/|$)/)) return ['page.cashbook'];
