@@ -333,6 +333,12 @@ export async function openContractDocs({ detail, api, toast, onSaved }) {
     if (!canEdit) return;
     return action(e.currentTarget,'Đang lưu chỉnh sửa…',async()=>{
       const selectedDetails = currentDetails();
+      if(Number(k.data?.details?.documentQualityVersion)!==1&&selectedDetails.documentQualityVersion===1){
+        // Validate all three outputs without saving or discarding any draft edits.
+        await loadBuilder();quoteRowsPromise=null;await ensureQuoteRows();
+        const q=legacyQuote(detail,quoteRows,edits,clauseState,selectedDetails);
+        await globalThis.ContractDocument.buildPack({quote:q,contractNumber:k.contractNo,details:selectedDetails,templateFiles:await templatesFor(q,k.data?.templateSnapshot,await contractSources())});
+      }
       const saved = await api('/contracts/' + encodeURIComponent(k.id), 'PUT', {
         revision: k.revision, syncQuoteTerms: !!detail.order.quoteId, quoteRevision: k.quoteRevision,
         deliveryTime: selectedDetails.deliveryTime, signedDate: selectedDetails.signedDate,

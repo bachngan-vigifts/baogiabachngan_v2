@@ -1277,6 +1277,23 @@ export function registerSalesRoutes(router: Router<StaffEnv>, options: { purchas
         const requestedVersion=hasVersion?incomingDetails.documentQualityVersion:previousVersion;
         if(requestedVersion!==0&&requestedVersion!==1)throw new AppError(400,'Phiên bản trình bày hồ sơ không hợp lệ.');
         if(requestedVersion!==previousVersion&&me.role!=='manager')throw new AppError(403,'Chỉ Manager được đổi phiên bản trình bày hồ sơ.','CONTRACT_DOCUMENT_VERSION_FORBIDDEN');
+        if(previousVersion===0&&requestedVersion===1){
+          // Check the current persisted source under the same transaction/lock as the upgrade.
+          // The browser separately builds DOCX: this guard verifies data, not Word rendering.
+          const sourceId=contract.quoteId??found.order.quoteId;
+          if(sourceId){
+            const [source]=await tx.select({data:quotations.data}).from(quotations).where(eq(quotations.id,sourceId)).limit(1).for('update');
+            if(!source)throw new AppError(409,'Không tìm thấy báo giá nguồn để kiểm tra phiên bản hồ sơ.');
+            const rows=(JSON.parse(source.data).rows||[]).filter((r:any)=>String(r.name||'').trim()&&Number(r.qty)>0);
+            const lines=await tx.select().from(salesOrderLines).where(eq(salesOrderLines.orderId,found.order.id));
+            const norm=(v:unknown)=>String(v||'').trim();
+            for(const line of lines){
+              const matches=rows.filter((r:any)=>norm(r.name)===norm(line.name)&&norm(r.unit)===norm(line.unit)&&(!line.sku||norm(r.sku||r.code)===norm(line.sku)));
+              const descriptions=new Set(matches.map((r:any)=>JSON.stringify([r.bundleContents||'',r.printDescription||'',r.packagingDescription||''])));
+              if(descriptions.size>1)throw new AppError(409,'Chưa thể chuyển phiên bản: các dòng báo giá trùng sản phẩm có mô tả khác nhau; cần đối chiếu trước khi lưu.','CONTRACT_DOCUMENT_AMBIGUOUS');
+            }
+          }
+        }
         data.details={...incomingDetails,documentQualityVersion:requestedVersion};
         if(data.edits!==undefined){
           if(!data.edits||typeof data.edits!=='object'||Array.isArray(data.edits)||Object.keys(data.edits).some(k=>!['HDKT','TAM_UNG','BBNT'].includes(k)))throw new AppError(400,'Loại hồ sơ chỉnh sửa không hợp lệ.');

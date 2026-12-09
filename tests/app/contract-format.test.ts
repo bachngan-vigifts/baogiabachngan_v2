@@ -44,3 +44,22 @@ test('only Manager changes document version; employees retain draft editing and 
  const employee=await f.call('/orders/liq-order',f.emp),manager=await f.call('/orders/liq-order',f.mgr);
  assert.equal(employee.data.contract.canChangeDocumentVersion,false);assert.equal(manager.data.contract.canChangeDocumentVersion,true);
 });
+
+test('Manager upgrade validates persisted duplicate descriptions atomically; failed upgrade keeps legacy data and draft edits',async()=>{
+ const {quotations}=await import('../../src/modules/quotes/schema.ts');
+ const f=await setupLiquidation(),url='/contracts/liq-contract';
+ const rows=[{name:'Dịch vụ hoàn tất',unit:'',qty:1,printDescription:'In logo thứ nhất'},{name:'Dịch vụ hoàn tất',unit:'',qty:1,printDescription:'In logo thứ hai'}];
+ await f.db.insert(quotations).values({id:'upgrade-source',creatorId:'emp',quoteNo:'BG_UPGRADE',quoteType:'B2B',customer:'Khách thử',data:JSON.stringify({rows}),createdAt:f.stamp,updatedAt:f.stamp});
+ await f.db.update(salesOrders).set({status:'draft',quoteId:'upgrade-source'}).where(eq(salesOrders.id,'liq-order'));
+ await f.db.update(salesContracts).set({status:'draft',quoteId:'upgrade-source',data:JSON.stringify({details:{documentQualityVersion:0,representativeTitle:'Chỉnh sửa cũ phải giữ'}})}).where(eq(salesContracts.id,'liq-contract'));
+ const read=async()=>(await f.db.select().from(salesContracts).where(eq(salesContracts.id,'liq-contract')))[0]!;
+ const before=await read();
+ const denied=await f.call(url,f.mgr,'PUT',{revision:before.revision,details:{details:{documentQualityVersion:1,representativeTitle:'Không được ghi'},rows:[]}});
+ assert.equal(denied.status,409);assert.match(JSON.stringify(denied.data),/trùng sản phẩm/);assert.deepEqual(await read(),before);
+ assert.equal((await f.call(url,f.emp,'PUT',{revision:before.revision,details:{details:{documentQualityVersion:0,representativeTitle:'Sale vẫn sửa nháp'}}})).status,200);
+ await f.db.update(quotations).set({data:JSON.stringify({rows:[rows[0],rows[0]]})}).where(eq(quotations.id,'upgrade-source'));
+ const valid=await f.call(url,f.mgr,'PUT',{revision:(await read()).revision,details:{details:{documentQualityVersion:1,representativeTitle:'Bản mới hợp lệ'}}});
+ assert.equal(valid.status,200,JSON.stringify(valid.data));assert.equal(JSON.parse((await read()).data).details.documentQualityVersion,1);
+ assert.equal((await f.call(url,f.emp,'PUT',{revision:(await read()).revision,details:{details:{representativeTitle:'Sale sửa bản mới'}}})).status,200);
+ assert.equal(JSON.parse((await read()).data).details.documentQualityVersion,1);
+});
