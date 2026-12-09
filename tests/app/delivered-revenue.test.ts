@@ -1,13 +1,14 @@
 import {contractTest as test,assert} from '../TEST_TEMPLATE.ts';
 import {setup} from '../helpers/pos-fixture.ts';
 import {eq} from 'drizzle-orm';
-import {posRegisters,posShifts} from '../../src/modules/sales/pos-schema.ts';
+import {posRegisters,posShifts,webStoreOrders} from '../../src/modules/sales/pos-schema.ts';
+import {deliveredRevenueOverrides} from '../../src/modules/hr/delivered-revenue-schema.ts';
 import {salesOrders,salesOrderLines,deliveries,deliveryLines} from '../../src/modules/sales/schema.ts';
 import {posReturns} from '../../src/modules/sales/return-schema.ts';
 import {quotations} from '../../src/modules/quotes/schema.ts';
 import {employees} from '../../src/modules/staff/schema.ts';
 import {hrSalaryProfiles,hrPayrollSettings} from '../../src/modules/hr/schema.ts';
-import {deliveredRevenue,deliveredShare,vietnamDay,deliveredFromMonth} from '../../src/app/delivered-revenue.ts';
+import {deliveredRevenue,deliveredShare,vietnamDay,deliveredFromMonth,webGoodsNet} from '../../src/app/delivered-revenue.ts';
 
 // Dữ liệu giả hoàn toàn (PGlite). Mốc mặc định: đơn từ tháng 12/2026 tính theo ngày giao thành công.
 const now='2026-12-01T01:00:00Z';
@@ -91,7 +92,7 @@ test('Overview shows the delivered-date comparison next to current numbers, scop
  const f=await seed();await f.crm('ov');await f.ship('ov','l-ov',10,'delivered','2026-12-05');
  await f.order('ov-counter',{channel:'pos',shiftId:f.shift.id,status:'delivered',orderDate:'2026-12-04',subtotal:10_000_000,total:10_800_000});
  const store=await f.call('/dashboard/store?month=2026-12',f.mgr);assert.equal(store.status,200,JSON.stringify(store.data));
- const lock=store.data.stores.find((s:any)=>s.key==='lock');assert.deepEqual(lock.delivered,{revenue:10_000_000,crm:0,pos:10_000_000,from:'2026-12'});
+ const lock=store.data.stores.find((s:any)=>s.key==='lock');assert.deepEqual(lock.delivered,{revenue:10_000_000,crm:0,pos:10_000_000,web:0,from:'2026-12'});
  const kpi=await f.call('/dashboard/kpi?from=2026-12&to=2026-12&month=2026-12',f.emp);assert.equal(kpi.status,200,JSON.stringify(kpi.data));
  const own=(kpi.data.members??kpi.data.rows??[]).find((m:any)=>m.id==='emp');assert.ok(own,JSON.stringify(kpi.data).slice(0,300));
  assert.deepEqual(own.delivered,{amount:95_000_000,pending:0,issues:0,from:'2026-12'});
@@ -125,4 +126,63 @@ test('loophole: delivered POS orders without a successful trip and cancelled ord
  assert.ok(d.issues.some((i:any)=>i.orderId==='pos-failed'),JSON.stringify(d.issues));
  assert.ok(d.issues.some((i:any)=>i.orderId==='cancel-after'&&/huỷ/.test(i.reason)),JSON.stringify(d.issues));
  assert.ok(!d.events.some((e:any)=>e.orderId==='cancel-after'),'a cancelled order earns nothing until goods are returned or the order is reopened');
+});
+
+// Bản 2 (09/12/2026): đơn web ghi nhận ngày hoàn tất; Manager chuyển tháng có lý do, huỷ được, giữ lịch sử.
+const webOrder=async(f:Awaited<ReturnType<typeof seed>>,id:string,extra:Record<string,unknown>={})=>f.db.insert(webStoreOrders).values({id,source:'lock',externalId:id,orderNo:'W-'+id,registerId:f.registerId,status:'processing',total:1_110_000,
+ lines:JSON.stringify([{sku:'00123',name:'Hộp',quantity:2,subtotal:1_080_000,total:1_080_000,totalTax:0}]),financialSnapshot:JSON.stringify({shippingTotal:30_000}),orderedAt:'2026-12-03T02:00:00Z',updatedAt:now,...extra});
+
+test('web goods value: VAT-inclusive web price is converted to ex-VAT by the register rate; edited CRM carts with a tax rate use their own subtotal',()=>{
+ const raw={lines:JSON.stringify([{sku:'A',name:'A',quantity:1,total:1_080_000,totalTax:0}]),financialSnapshot:'{}',crmEditSnapshot:'{}'};
+ assert.equal(webGoodsNet(raw,8),1_000_000);
+ const edited={...raw,crmEditSnapshot:JSON.stringify({revision:1,cart:{lines:[{sku:'A',qty:1,unitPrice:1_080_000,taxRate:8}],orderDiscount:80_000,shippingFee:30_000,feeAmount:0}})};
+ assert.equal(webGoodsNet(edited,8),925_926,'order discount reduces goods value, shipping is not revenue');
+ assert.equal(webGoodsNet({...raw,lines:'not json'},8),null);
+});
+
+test('web order: completion date is stamped by the database on every path and counted for the store of its register, ex-VAT, without shipping',async()=>{
+ const f=await seed();
+ await webOrder(f,'w1');
+ let [row]=await f.db.select().from(webStoreOrders).where(eq(webStoreOrders.id,'w1'));assert.equal(row!.deliveredAt,null);
+ await f.db.update(webStoreOrders).set({status:'completed',ghnStatus:'delivered'}).where(eq(webStoreOrders.id,'w1'));
+ [row]=await f.db.select().from(webStoreOrders).where(eq(webStoreOrders.id,'w1'));
+ assert.ok(row!.deliveredAt&&row!.deliveredAtSource==='status','trigger stamps the first completion');
+ await f.db.update(webStoreOrders).set({deliveredAt:'2026-12-05T03:00:00Z'}).where(eq(webStoreOrders.id,'w1'));
+ await f.db.update(webStoreOrders).set({status:'completed',updatedAt:'2026-12-20T00:00:00Z'}).where(eq(webStoreOrders.id,'w1'));
+ [row]=await f.db.select().from(webStoreOrders).where(eq(webStoreOrders.id,'w1'));assert.equal(row!.deliveredAt,'2026-12-05T03:00:00Z','later updates never move the first completion date');
+ await webOrder(f,'w-old',{status:'completed',deliveredAt:'2026-12-08T03:00:00Z',deliveredAtSource:'backfill'});
+ await webOrder(f,'w-refunded',{status:'refunded',deliveredAt:'2026-12-06T03:00:00Z',deliveredAtSource:'status'});
+ await webOrder(f,'w-waiting');
+ await webOrder(f,'w-nov',{orderedAt:'2026-11-28T02:00:00Z',status:'completed',deliveredAt:'2026-12-02T03:00:00Z',deliveredAtSource:'status'});
+ const d=await report(f);
+ assert.deepEqual(d.events.filter((e:any)=>e.channel==='web').map((e:any)=>[e.orderId,e.date,e.amount,e.group,!!e.estimated]),[['w1','2026-12-05',1_000_000,'lock',false],['w-old','2026-12-08',1_000_000,'lock',true]]);
+ assert.equal(d.stores.lock.web,2_000_000);assert.equal(d.stores.lock.delivered,2_000_000);assert.equal(d.stores.bn.web,0);
+ assert.ok(d.issues.some((i:any)=>i.orderId==='w-refunded'&&/huỷ \/ hoàn/.test(i.reason)),JSON.stringify(d.issues));
+ assert.ok(d.issues.some((i:any)=>/1 đơn web .*ước tính/.test(i.reason)),JSON.stringify(d.issues));
+ assert.ok(!d.members.some((m:any)=>m.delivered>0),'web orders count for the store, not for a Sale');
+});
+
+test('manager override: moves one recognition to another month with a reason, validated by the server, voidable, history kept',async()=>{
+ const f=await seed();await f.crm('mv');const trip=await f.ship('mv','l-mv',10,'delivered','2026-12-05');
+ const body={month:'2026-12',kind:'delivery',refId:trip,targetMonth:'2027-01',reason:'Khách ký nhận đầu tháng 1'};
+ assert.equal((await f.call('/hr/delivered-revenue/overrides',f.emp,'POST',body)).status,403);
+ assert.equal((await f.call('/hr/delivered-revenue/overrides',f.mgr,'POST',{...body,reason:'  '})).status,400);
+ assert.equal((await f.call('/hr/delivered-revenue/overrides',f.mgr,'POST',{...body,targetMonth:'2026-11'})).status,400,'never before the cutover month');
+ assert.equal((await f.call('/hr/delivered-revenue/overrides',f.mgr,'POST',{...body,targetMonth:'2026-12'})).status,400);
+ assert.equal((await f.call('/hr/delivered-revenue/overrides',f.mgr,'POST',{...body,refId:'nope'})).status,404);
+ const made=await f.call('/hr/delivered-revenue/overrides',f.mgr,'POST',body);assert.equal(made.status,201,JSON.stringify(made.data));
+ const dec=await report(f);assert.ok(!dec.events.some((e:any)=>e.orderId==='mv'));assert.equal(dec.members.find((m:any)=>m.id==='emp')?.delivered??0,0);
+ assert.equal(dec.overrides.length,1);assert.equal(dec.overrides[0].targetMonth,'2027-01');
+ const jan=await report(f,'2027-01');const moved=jan.events.find((e:any)=>e.orderId==='mv');
+ assert.deepEqual([moved.date,moved.originalDate,moved.amount,moved.override.reason],['2027-01-01','2026-12-05',95_000_000,'Khách ký nhận đầu tháng 1']);
+ assert.equal((await f.call('/hr/delivered-revenue/overrides',f.mgr,'POST',{...body,month:'2027-01',targetMonth:'2027-02'})).status,409,'void the old move first');
+ assert.equal((await f.call(`/hr/delivered-revenue/overrides/${made.data.id}/void`,f.mgr,'POST',{reason:''})).status,400);
+ assert.equal((await f.call(`/hr/delivered-revenue/overrides/${made.data.id}/void`,f.mgr,'POST',{reason:'Nhập nhầm'})).status,200);
+ assert.equal((await f.call(`/hr/delivered-revenue/overrides/${made.data.id}/void`,f.mgr,'POST',{reason:'Lần hai'})).status,404);
+ const back=await report(f);assert.deepEqual(back.events.filter((e:any)=>e.orderId==='mv').map((e:any)=>[e.date,e.amount]),[['2026-12-05',95_000_000]]);
+ const rows=await f.db.select().from(deliveredRevenueOverrides);assert.equal(rows.length,1);assert.equal(rows[0]!.voidReason,'Nhập nhầm');
+ assert.equal(back.overrides[0].voidReason,'Nhập nhầm');
+ // Đơn tháng 12 không được chuyển về trước tháng của đơn.
+ await f.crm('jan',10,{orderDate:'2027-01-03'});const t2=await f.ship('jan','l-jan',10,'delivered','2027-01-04');
+ assert.equal((await f.call('/hr/delivered-revenue/overrides',f.mgr,'POST',{month:'2027-01',kind:'delivery',refId:t2,targetMonth:'2026-12',reason:'x'})).status,400);
 });

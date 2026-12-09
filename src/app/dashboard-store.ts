@@ -54,7 +54,7 @@ export const dashboardStoreOf: DashboardStoreOf = async (db, month) => {
     const rate = storeBonusRate(params, t.revenue, facts.target);
     stores.push({ key, registerId: t.registerId, name: reg.name, target: facts.target, revenue: t.revenue, crm: t.crm, pos: t.pos, issues: t.issues,
       bonusMode: facts.bonusMode, tiers, rate, bonusFund:bonus.fund,totalWeight:bonus.totalWeight, members:members.map(m=>{const s=bonus.shares.find(s=>s.id===m.id);return {...m,bonusWeight:s?.weight??0,bonusAmount:s?.amount??0};}),
-      delivered: delivered.active && delivered.stores ? { revenue: delivered.stores[key].delivered, crm: delivered.stores[key].crm, pos: delivered.stores[key].pos, from: delivered.fromMonth! } : null });
+      delivered: delivered.active && delivered.stores ? { revenue: delivered.stores[key].delivered, crm: delivered.stores[key].crm, pos: delivered.stores[key].pos, web: delivered.stores[key].web, from: delivered.fromMonth! } : null });
   }
   return { month, policyMonth: facts.policyMonth, stores };
 };

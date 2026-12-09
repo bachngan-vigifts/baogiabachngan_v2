@@ -451,6 +451,8 @@ test('POS: COD chưa thu không vào két, được kết ca; thu ca sau chỉ g
     (
       await call('/deliveries/' + delivery.id + '/status', mgr, 'PUT', {
         status: 'delivered',
+        carrier: "Xe công ty",
+        shippingFee: 50000,
       })
     ).status,
     200,
@@ -570,7 +572,7 @@ test('POS: COD đóng gói rồi giao chỉ trừ kho một lần; chuyển kho�
   });
   assert.equal(packed.status, 200, JSON.stringify(packed.data));
   assert.equal((await db.select().from(stockBalances))[0]!.qty, 8);
-  const done = await call('/deliveries/' + delivery.id + '/status', mgr, 'PUT', { status: 'delivered' });
+  const done = await call('/deliveries/' + delivery.id + '/status', mgr, 'PUT', { status: 'delivered', carrier: 'Xe công ty', shippingFee: 50000 });
   assert.equal(done.status, 200, JSON.stringify(done.data));
   assert.equal((await db.select().from(stockBalances))[0]!.qty, 8);
   const collected = await call('/pos/cod/' + delivery.id + '/collect', emp, 'POST', {

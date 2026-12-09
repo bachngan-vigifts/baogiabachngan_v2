@@ -56,9 +56,9 @@ test('giao hàng: đi đúng thứ tự trạng thái; giao xong báo người p
   // Đơn CRM nháp nay được ghi thu trước khi duyệt (bdd00c8) – kiểm ở tests/app/crm-early-receipts.test.ts.
   assert.equal((await approveFixtureOrder(s,`/orders/${orderId}/status`,s.mgr,'PUT',{ status: 'confirmed', verified: true, costWarningsReviewed: true })).status, 200);
   await s.db.insert(deliveries).values({ id: 'dl1', deliveryNo: 'GH1', orderId, plannedDate: '2026-10-20', status: 'failed', createdBy: 'emp', createdAt: now, updatedAt: now });
-  assert.equal((await s.call('/deliveries/dl1/status', s.mgr, 'PUT', { status: 'delivered' })).data.code, 'DELIVERY_STATUS_FLOW', 'thất bại → phải lên lịch lại trước');
+  assert.equal((await s.call('/deliveries/dl1/status', s.mgr, 'PUT', { status: 'delivered', carrier: 'Xe công ty', shippingFee: 50000 })).data.code, 'DELIVERY_STATUS_FLOW', 'thất bại → phải lên lịch lại trước');
   assert.equal((await s.call('/deliveries/dl1/status', s.mgr, 'PUT', { status: 'planned' })).status, 200);
-  assert.equal((await s.call('/deliveries/dl1/status', s.mgr, 'PUT', { status: 'delivered' })).status, 200);
+  assert.equal((await s.call('/deliveries/dl1/status', s.mgr, 'PUT', { status: 'delivered', carrier: 'Xe công ty', shippingFee: 50000 })).status, 200);
   assert.equal((await s.call('/deliveries/dl1/status', s.mgr, 'PUT', { status: 'cancelled' })).status, 409, 'đã giao không huỷ');
   assert.ok((await notes(s, s.emp)).some(x => x.eventType === 'delivery_done'), 'người phụ trách biết đã giao');
   const audit = (await s.call(`/audit?entityType=orders&entityId=${orderId}&related=1`, s.mgr)).data.entries as { action: string; entityId: string }[];

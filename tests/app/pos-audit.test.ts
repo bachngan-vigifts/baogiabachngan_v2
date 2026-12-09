@@ -33,7 +33,7 @@ test('việc tự sinh: COD đã giao ≥ 2 ngày chưa thu; tự hoàn thành k
   const f = await setup(), s = await f.open();
   ok(await f.call('/pos/checkout', f.emp, 'POST', f.cart(s.id, { fulfillmentMode: 'cod', delivery })), 201);
   const [ship] = await f.db.select().from(deliveries);
-  ok(await f.call('/deliveries/' + ship!.id + '/status', f.mgr, 'PUT', { status: 'delivered' }));
+  ok(await f.call('/deliveries/' + ship!.id + '/status', f.mgr, 'PUT', { status: 'delivered', carrier: 'Xe công ty', shippingFee: 50000 }));
   assert.equal((await RULES.posCodUncollected!(f.db, '')).length, 0, 'vừa giao: chưa nhắc');
   await f.db.update(deliveries).set({ deliveredAt: daysAgo(3) }).where(eq(deliveries.id, ship!.id));
   const due = await RULES.posCodUncollected!(f.db, '');

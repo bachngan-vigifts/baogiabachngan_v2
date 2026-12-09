@@ -180,7 +180,8 @@ const NODES: Record<string, (x: Ctx) => Promise<FlowNode | null>> = {
       metrics: [{ key: 'late', label: 'Trễ lịch giao', value: late, tone: late ? 'danger' : '' }, { key: 'today', label: 'Giao hôm nay', value: dueToday, tone: dueToday ? 'warn' : '' }, { key: 'moving', label: 'Đang trên đường', value: moving }],
       items: rows.map(r => ({ id: r.id, title: r.customer, sub: [r.no, ddmm(r.date), r.slot].filter(Boolean).join(' · '),
         badge: r.status === 'in_transit' ? 'Đang giao' : r.date < today ? 'Trễ' : 'Hôm nay', tone: r.date < today ? 'danger' as const : 'warn' as const, hash: '#/deliveries',
-        actions: r.status === 'planned' ? ['ship-start', 'ship-done'] : ['ship-done'] })),
+        // "Đã giao" cần nhập ai chở + chi phí: mở trang Lịch giao, không xác nhận nhanh từ đây.
+        actions: r.status === 'planned' ? ['ship-start'] : [] })),
     };
   },
 

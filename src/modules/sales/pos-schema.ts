@@ -178,6 +178,9 @@ export const webStoreOrders = pgTable('web_store_orders', {
   stockStatus: text('stock_status', { enum: ['none', 'issued', 'returned', 'blocked', 'legacy'] }).notNull().default('none'),
   stockNote: text('stock_note').notNull().default(''),
   stockUpdatedAt: text('stock_updated_at'),
+  /** Lần đầu chuyển "completed" (trigger migration 20261209090000); 'backfill' = ước tính theo updated_at cho đơn cũ. */
+  deliveredAt: text('delivered_at'),
+  deliveredAtSource: text('delivered_at_source', { enum: ['', 'status', 'backfill'] }).notNull().default(''),
 }, t => [
   uniqueIndex('uq_web_store_order').on(t.source, t.externalId),
   index('idx_web_store_orders_register').on(t.registerId, t.updatedAt),
