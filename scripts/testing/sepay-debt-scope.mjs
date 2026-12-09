@@ -5,7 +5,7 @@ import {readFile} from 'node:fs/promises';
 import {fileURLToPath} from 'node:url';
 import {setupSepay} from '../../tests/helpers/sepay-fixture.ts';
 import {customerPayments,salesContracts} from '../../src/modules/sales/schema.ts';
-import {posRegisters} from '../../src/modules/sales/pos-schema.ts';
+import {posRegisters,webStoreOrders} from '../../src/modules/sales/pos-schema.ts';
 import {warehouses} from '../../src/modules/catalog/schema.ts';
 import {employees,positionPermissions} from '../../src/modules/staff/schema.ts';
 import {eq} from 'drizzle-orm';
@@ -38,6 +38,25 @@ try {
    if(no==='SAME') await f.db.insert(customerPayments).values({id:crypto.randomUUID(),orderId:o.id,amount:60000,method:'transfer',paidAt:f.stamp,createdBy:'mgr',createdAt:f.stamp});
    await f.db.insert(salesContracts).values({id:crypto.randomUUID(),orderId:o.id,contractNo:no,legalEntity,status:no==='ADVANCE'?'draft':'signed',createdAt:f.stamp,updatedAt:f.stamp,createdBy:'mgr'});
  }
+ const shift=await f.open(f.mgr);
+ for(const status of ['draft','cancelled','confirmed'])
+   await f.order('POS-'+status,{channel:'pos',status,shiftId:shift.id});
+ const unpaid=JSON.stringify({version:1,coupons:[],fees:[],shipping:[],payment:{paidAt:null}});
+ const seedWeb=async(no,extra={})=>{
+   await f.db.insert(webStoreOrders).values({id:no,source:'lock',externalId:no,orderNo:no,registerId:f.registerId,
+     status:'processing',total:100000,currency:'VND',orderedAt:f.stamp,updatedAt:f.stamp,financialSnapshot:unpaid,...extra});
+ };
+ await seedWeb('WEB-OK');
+ await seedWeb('WEB-USD',{currency:'USD'});
+ await seedWeb('WEB-NO-CODE',{orderNo:''});
+ await seedWeb('WEB-NO-SOURCE-ID',{externalId:''});
+ await seedWeb('WEB-NO-EVIDENCE',{financialSnapshot:''});
+ await seedWeb('WEB-OTHER-STORE',{registerId:'scope-other'});
+ for(const status of ['cancelled','failed','refunded','trash','lnl-returning','lnl-returned'])
+   await seedWeb('WEB-'+status,{status:'wc-'+status,ghnStatus:'delivered'});
+ await seedWeb('WEB-GHN-RETURN',{ghnStatus:'returned'});
+ await seedWeb('WEB-GHN-LOST',{ghnStatus:'lost'});
+ for(const delta of [-10000,-9999,9999,10000]) await seedWeb('WEB-DIFF-'+delta,{total:100000+delta});
  await f.incoming('Tien kiem thu',100000,{transactionDate:day+' 10:00:00'});
  for(const width of [1440,390]){
    for(const scenario of ['unique','shared','unknown','narrow']){
@@ -54,10 +73,16 @@ try {
      const panel=p.locator('[data-debt-results]');
      if(scenario==='unique'){
        await panel.locator('[data-choose]').first().waitFor();
-       assert.deepEqual(await panel.locator('button b').allTextContents(),['SAME']);
+       const labels=await panel.locator('button b').allTextContents();
+       assert.deepEqual(labels.slice(0,3).sort(),['POS-confirmed','SAME','WEB-OK']);
+       assert.deepEqual(labels.slice(3).sort(),['WEB-DIFF--9999','WEB-DIFF-9999']);
      }else{
        await panel.getByText(/Chưa xác định/).waitFor();
        assert.equal(await panel.locator('[data-choose]').count(),0);
+     }
+     if(scenario==='unique'){
+       await p.locator('[name=orderQuery]').fill('WEB-USD');
+       await p.locator('[data-order-results]').getByText('WEB-USD',{exact:true}).waitFor();
      }
      await p.locator('[name=orderQuery]').fill('ADVANCE');
      await p.locator('[data-order-results]').locator('button[data-choose]').filter({hasText:'ADVANCE'}).waitFor();

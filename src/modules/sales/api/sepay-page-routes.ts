@@ -12,7 +12,7 @@ import {sepayManualAccountApproved} from './sepay-manual-account.ts';
 import {webSepayPaidAt,validWebSepay} from './web-sepay-evidence.ts';
 import {previewNearbySepay} from './sepay-proximity-store.ts';
 import { customers } from '../../customers/schema.ts';
-import {WEB_PAYMENT_BLOCKED_STATUSES} from '../domain/web-order-outcome.ts';
+import {webOrderPaymentBlocked} from '../domain/web-order-outcome.ts';
 import {isLockWebQrPayment} from './sepay-web-store.ts';
 import {webStoreOrders as web,posRegisters as webRegisters,posRegisters,posShifts} from '../pos-schema.ts';
 import {webOrderPayment} from '../domain/web-order-payment.ts';
@@ -412,7 +412,10 @@ export function registerSepayPageRoutes(router: Router<StaffEnv>): void {
         const debts=await netReceivables(c.env.db,page.filter(r=>r.kind!=='web').map(r=>r.id),day);
         const webIds=page.filter(r=>r.kind==='web').map(r=>r.id.slice(4));
         const webRows=webIds.length?await c.env.db.select({o:web,evidence:webSepayPaidAt()}).from(web).where(inArray(web.id,webIds)):[];
-        const webDebts=new Map(webRows.map(({o,evidence})=>[o.id,webOrderPayment(o,evidence)]));
+        const eligibleWebRows = received === undefined ? webRows : webRows.filter(({o}) =>
+          o.currency === 'VND' && !webOrderPaymentBlocked(o.status,o.ghnStatus) &&
+          o.externalId.trim() && (o.crmOrderNo.trim() || o.orderNo.trim()));
+        const webDebts=new Map(eligibleWebRows.map(({o,evidence})=>[o.id,webOrderPayment(o,evidence)]));
         const posIds=page.filter(r=>r.kind==='pos'&&r.selectable).map(r=>r.id);
         const unlinked=p.get('includeUnlinked')==='1'&&posIds.length?await c.env.db.select({orderId:payments.orderId}).from(payments).where(and(inArray(payments.orderId,posIds),eq(payments.method,'transfer'),isNull(payments.voidedAt),inArray(payments.paymentSource,sepayPosReceiptSources),sql`not exists(select 1 from ${bank} b where b.payment_id=${payments.id})`,sql`not exists(select 1 from ${allocationLines} a where a.payment_id=${payments.id} and a.voided_at is null)`)):[];
         return page.map(({searchRank: _rank,...row})=>{
