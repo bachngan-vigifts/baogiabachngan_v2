@@ -971,6 +971,7 @@ export function initPurchases({ api, root, toast, confirmBox, money, go, today, 
     const v = current, approve = mode === 'approve';
     const d = frame(approve ? 'Manager duyệt đơn' : 'Lịch trả NCC', v.ticketNumber, back), f = el('form', 'sup-form'), err = errorBox();
     const price = new Map();
+    let pricesLoading=approve;
     const internal = input('text', v.internalNo || '', { maxLength: 100, required: requiresSupplierOrderNumber(v.supplier?.name) });
     if (approve && internal.required) f.append(field('Số đơn phía NCC Minh Long *', internal), el('p', 'muted small', 'Bắt buộc khi duyệt; vẫn có thể lưu giá nhập trước khi có số đơn NCC.'));
     if (approve) {
@@ -979,6 +980,8 @@ export function initPurchases({ api, root, toast, confirmBox, money, go, today, 
       t.append(el('thead'), tb); t.tHead.append(th);
       for (const l of v.lines) {
         const p = input('number', l.price ?? '', { min: '0', step: 'any', required: true, className: 'pur-money' }), dc = input('number', l.purchaseDiscount ?? 0, { min: '0', max: '100', step: 'any', className: 'pur-qty' }), tx = input('number', l.taxRate ?? 8, { min: '0', max: '100', step: 'any', className: 'pur-qty' });
+        p.dataset.priceBasis=v.purchasePriceBases?.[l.id]||'manual';
+        p.addEventListener('input',()=>{if(p.value!==''&&p.validity.valid)p.dataset.priceBasis='manual';});
         price.set(l.id, { l, p, dc, tx, fallbackCost:v.purchaseCostFallbacks?.[l.sku] });
         [p,dc,tx].forEach(i=>i.addEventListener('input',()=>{i.dataset.manual='1';}));
         const tr = el('tr'), nm = el('td'); nm.append(el('b', '', l.sku), el('small', 'sup-sub', l.name));
@@ -988,7 +991,7 @@ export function initPurchases({ api, root, toast, confirmBox, money, go, today, 
       }
       const tw = el('div', 'table-wrap'); tw.append(t); f.append(tw);
       const hint = el('p', 'muted small'); f.append(hint);
-      prefillCosts(price, hint).then(() => recalc());
+      prefillCosts(price, hint).then(() => recalc()).finally(()=>{pricesLoading=false;});
     }
     const totalEl = el('p', 'pur-total');
     const total = () => approve ? [...price.values()].reduce((s, { l, p, dc, tx }) => { const line = Number(p.value || 0) * (100 - Number(dc.value || 0)) / 100 * l.quantity; return s + line + line * Number(tx.value || 0) / 100; }, 0) : (v.totals?.total || 0);
@@ -1022,11 +1025,12 @@ export function initPurchases({ api, root, toast, confirmBox, money, go, today, 
       const sl = el('label', 'pur-choice'); sl.append(sendNow, el('span', '', ' Gửi email đơn (kèm PDF) cho NCC ngay sau khi duyệt')); r.append(sl); f.append(r);
     }
     const ok = el('button', 'btn primary', approve ? 'Duyệt đơn' : 'Lưu lịch trả'); ok.type = 'submit';
-    const priceLines = () => [...price.values()].map(({ l, p, dc, tx }) => ({ lineId: l.id, price: p.value === '' ? null : Number(p.value), purchaseDiscount: Number(dc.value || 0), taxRate: Number(tx.value || 0) }));
+    const priceLines = () => [...price.values()].map(({ l, p, dc, tx }) => ({ lineId: l.id, price: p.value === '' ? null : Number(p.value), priceBasis:p.dataset.priceBasis||'manual', purchaseDiscount: Number(dc.value || 0), taxRate: Number(tx.value || 0) }));
+    const priceProblem=()=>pricesLoading?'Đang kiểm tra nguồn giá, vui lòng chờ rồi lưu hoặc duyệt.':[...price.values()].some(({p,dc})=>p.dataset.priceBasis==='purchase-net'&&Number(dc.value)!==0)?'Giá nhập gợi ý đã trừ CK. Nhập giá trước CK trước khi lưu hoặc duyệt.':'';
     // "Lưu giá nhập": lưu giá / CK / VAT đang nhập mà chưa duyệt (đơn vẫn là nháp), ở lại form để duyệt sau.
     let revision = v.revision;
     const savePrices = approve ? btn('Lưu giá nhập', 'btn secondary', async () => {
-      err.textContent = ''; savePrices.disabled = true;
+      err.textContent = priceProblem(); if(err.textContent)return; savePrices.disabled = true;
       try {
         const r = await api(`/purchase-orders/${encodeURIComponent(v.id)}/prices`, 'POST', { revision, lines: priceLines() });
         if (!f.isConnected) return;
@@ -1044,6 +1048,7 @@ export function initPurchases({ api, root, toast, confirmBox, money, go, today, 
       if (!approve) return run(ok, err, () => api(`/purchase-orders/${encodeURIComponent(v.id)}/schedules`, 'PUT', { payment }), 'Đã lưu lịch trả.');
       const problem = supplierOrderNumberProblem(v.supplier?.name, internal.value, true);
       if (problem) { err.textContent = problem; internal.focus(); return; }
+      err.textContent=priceProblem();if(err.textContent)return;
       const lines = priceLines();
       const mail = !!sendNow?.checked;
       run(ok, err, async () => {
@@ -1099,6 +1104,7 @@ export function initPurchases({ api, root, toast, confirmBox, money, go, today, 
           if (l.purchaseDiscount == null && !dc.dataset?.manual && !Number(dc.value)) dc.value = String(disc ?? 0);
           if (disc === null) missing.push(`${l.sku} (chưa có quy tắc CK mua vào – nhập CK tay)`);
         } else if (Number.isFinite(fallbackCost) && fallbackCost >= 0) {
+          if(p.dataset)p.dataset.priceBasis='purchase-net';
           if (Number(dc.value) !== 0 || (l.purchaseDiscount != null && Number(l.purchaseDiscount) !== 0)) {
             missing.push(`${l.sku}: giá nhập đã trừ CK, CK hiện tại khác 0% – nhập giá trước CK tay`); continue;
           }

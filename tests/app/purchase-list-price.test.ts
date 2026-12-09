@@ -27,9 +27,17 @@ test('manager receives latest purchase fallback; staff cannot see it; manual pri
   await f.db.insert(productMovements).values({id:'unproven',refKey:'sapo-import-no-receipt',sku:'031106000',unit:'Cái',kind:'purchase',qty:1,unitPrice:100,occurredAt:'2026-12-03',recordedAt:'2026-12-03'});
   assert.deepEqual((await f.call('/purchase-orders/a1',f.cookies.mgr)).data.purchaseCostFallbacks,{});
   await f.db.delete(productMovements).where(eq(productMovements.id,'unproven'));
-  const lines=[{lineId:'line-a1',price:900000,purchaseDiscount:10,taxRate:8}];
-  const saved=await f.call('/purchase-orders/a1/prices',f.cookies.mgr,'POST',{revision:detail.data.revision,lines});assert.equal(saved.status,200,JSON.stringify(saved.data));
-  const reopened=await f.call('/purchase-orders/a1',f.cookies.mgr);assert.equal(reopened.data.lines[0].price,900000);assert.equal(reopened.data.lines[0].purchaseDiscount,10);
+  const netRows=[{lineId:'line-a1',price:420000,purchaseDiscount:0,taxRate:8,priceBasis:'purchase-net'}];
+  const netSaved=await f.call('/purchase-orders/a1/prices',f.cookies.mgr,'POST',{revision:detail.data.revision,lines:netRows});assert.equal(netSaved.status,200);
+  const netReopen=await f.call('/purchase-orders/a1',f.cookies.mgr);assert.equal(netReopen.data.purchasePriceBases['line-a1'],'purchase-net');
+  for(const endpoint of ['prices','approve'])for(const priceBasis of [undefined,'purchase-net']){
+   const bad=await f.call('/purchase-orders/a1/'+endpoint,f.cookies.mgr,'POST',{revision:netReopen.data.revision,lines:[{lineId:'line-a1',price:420000,purchaseDiscount:10,taxRate:8,priceBasis}]});
+   assert.equal(bad.status,400,JSON.stringify(bad.data));
+  }
+  const unchanged=await f.call('/purchase-orders/a1',f.cookies.mgr);assert.equal(unchanged.data.revision,netReopen.data.revision);assert.equal(unchanged.data.lines[0].purchaseDiscount,0);
+  const lines=[{lineId:'line-a1',price:900000,purchaseDiscount:10,taxRate:8,priceBasis:'manual'}];
+  const saved=await f.call('/purchase-orders/a1/prices',f.cookies.mgr,'POST',{revision:netReopen.data.revision,lines});assert.equal(saved.status,200,JSON.stringify(saved.data));
+  const reopened=await f.call('/purchase-orders/a1',f.cookies.mgr);assert.equal(reopened.data.lines[0].price,900000);assert.equal(reopened.data.lines[0].purchaseDiscount,10);assert.equal(reopened.data.purchasePriceBases['line-a1'],'manual');
   const approved=await f.call('/purchase-orders/a1/approve',f.cookies.mgr,'POST',{revision:reopened.data.revision,lines});assert.equal(approved.status,200,JSON.stringify(approved.data));
   assert.equal(approved.data.totals.total,874800);
 

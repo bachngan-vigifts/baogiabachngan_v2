@@ -1,3 +1,4 @@
+import {purchasePriceBases,recordPriceBases} from './purchase-price-basis.ts';
 import { purchasePriceFallbacks } from './purchase-price-fallback.ts';
 import {assertPurchaseProducts} from './purchase-product-scope.ts';
 import {registerPurchaseAmendRoutes} from './purchase-amend.ts';
@@ -113,7 +114,8 @@ async function viewOf(c: Ctx, id: string) {
   const v = (await loadPurchase(c.env.db, me(c), id, today())).view;
   const urls = await photoUrls(c.env.db, c.env.files, 'supplier_receipt', v.receipts.map(r => r.id));
   const costs = me(c).role === 'manager' ? await purchasePriceFallbacks(c.env.db, v.lines.filter(l => l.price == null)) : new Map<string,number>();
-  return { ...v, ...(me(c).role === 'manager' ? {purchaseCostFallbacks:Object.fromEntries(costs)} : {}), canReturn:v.canReturn&&!c.env.supplierReturnsDisabled,canRefund:v.canRefund&&!c.env.supplierReturnsDisabled, receipts: v.receipts.map(r => ({ ...r, photos: urls.get(r.id) ?? [] })) };
+  const bases=me(c).role==='manager'?await purchasePriceBases(c.env.db,id):new Map();
+  return { ...v, ...(me(c).role === 'manager' ? {purchasePriceBases:Object.fromEntries(v.lines.filter(l=>bases.get(l.id)?.price===l.price).map(l=>[l.id,bases.get(l.id)?.basis])),purchaseCostFallbacks:Object.fromEntries(costs)} : {}), canReturn:v.canReturn&&!c.env.supplierReturnsDisabled,canRefund:v.canRefund&&!c.env.supplierReturnsDisabled, receipts: v.receipts.map(r => ({ ...r, photos: urls.get(r.id) ?? [] })) };
 }
 const receiptViewOf=async(c:Ctx,id:string)=>{if(!isWarehouseStaff(me(c)))return viewOf(c,id);await receivingContext(c.env.db,me(c),id,today());await syncIncomingStock(c.env.db).catch(()=>{});return receivingContext(c.env.db,me(c),id,today());};
 /** Dấu nội dung yêu cầu nhận hàng (không gồm ảnh: gửi lại có thể nén ảnh khác). */
@@ -534,6 +536,7 @@ export function registerPurchaseRoutes(router: Router<StaffEnv>) {
         if (!(taxRate >= 0 && taxRate <= 100) || !(discount >= 0 && discount <= 100)) fail(400, `Thuế / chiết khấu của ${l.sku} không hợp lệ.`);
         return { id: l.id, price, taxRate, purchaseDiscount: discount };
       });
+      await recordPriceBases(tx,id,m.id,p.raw.order.revision+1,rows,input);
       for (const r of rows) await tx.update(incomingShipmentLines).set({ price: r.price, taxRate: r.taxRate, purchaseDiscount: r.purchaseDiscount }).where(eq(incomingShipmentLines.id, r.id));
       const total = computeOrderTotals({ rows: p.raw.lines.map(l => ({ ...l, ...rows.find(r => r.id === l.id)! })), depositRate: null, paidAmount: 0 }).total;
       const schedules = buildSchedules(total, (body.payment ?? {}) as Parameters<typeof buildSchedules>[1]);
@@ -580,6 +583,7 @@ export function registerPurchaseRoutes(router: Router<StaffEnv>) {
         return { id: l.id, price, taxRate, purchaseDiscount: discount };
       });
       if (!rows.length) fail(400, 'Chưa có dòng giá nào để lưu.');
+      await recordPriceBases(tx,id,m.id,p.raw.order.revision+1,rows,input);
       for (const r of rows) await tx.update(incomingShipmentLines).set({ price: r.price, taxRate: r.taxRate, purchaseDiscount: r.purchaseDiscount }).where(eq(incomingShipmentLines.id, r.id));
       await bump(tx, id, m.id);
       await event(tx, id, m.id, 'prices', `Lưu giá nhập ${rows.filter(r => r.price !== null).length}/${rows.length} dòng (chưa duyệt)`, { rows });

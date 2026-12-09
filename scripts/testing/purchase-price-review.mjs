@@ -37,7 +37,7 @@ const origin='http://127.0.0.1:'+server.address().port;
 const browser=await chromium.launch({executablePath:'/usr/bin/chromium',args:['--no-sandbox']});
 const dir=process.env.PURCHASE_PRICE_SCREENSHOT_DIR||'/workspace/artifacts/purchase-price-prefill';await mkdir(dir,{recursive:true});
 try{
-  for(const width of [1280,430])for(const scenario of ['rounded','fallback','unit-mismatch','print-fee','saved-ck','unknown-vat']){
+  for(const width of [1280,430])for(const scenario of ['rounded','fallback','unit-mismatch','print-fee','saved-ck','unknown-vat','late-ck']){
     const noList=!['rounded','unknown-vat'].includes(scenario);
     await f.db.delete(productPrices).where(eq(productPrices.sku,'LINK-DEMO'));
     if(!noList)await f.db.insert(productPrices).values({sku:'LINK-DEMO',policyId:'demo-vat',price:799000});
@@ -53,15 +53,38 @@ try{
       localStorage.setItem('bn-price-policy','demo-retail');
     },{token:f.cookies.mgr.split('=')[1],user});
     const page=await context.newPage(),errors=[];page.on('pageerror',e=>errors.push(e.message));
+    let releaseCatalog;
+    if(scenario==='late-ck')await page.route('**/api/staff/products?skus=*',async r=>{await new Promise(resolve=>{releaseCatalog=resolve;});await r.continue();});
     await page.goto(origin+'/#/purchases/a1');
     const approve=page.getByRole('button',{name:'Duyệt giá',exact:true,includeHidden:true});await approve.waitFor({state:'attached'});
     if(!await approve.isVisible())await approve.evaluate(n=>n.closest('[popover]')?.showPopover());await approve.click();
     const dialog=page.locator('.pur-drawer').filter({hasText:'Manager duyệt đơn'});
+    if(scenario==='late-ck'){await dialog.locator('tbody input').nth(1).fill('10');const n=writes.length;await dialog.getByRole('button',{name:'Lưu giá nhập',exact:true}).click();await dialog.getByText('Đang kiểm tra nguồn giá, vui lòng chờ rồi lưu hoặc duyệt.',{exact:true}).waitFor();assert.equal(writes.length,n);while(!releaseCatalog)await new Promise(r=>setTimeout(r,10));releaseCatalog();}
     await dialog.getByText(/Mặc định giá niêm yết chưa VAT/).waitFor();
     assert.equal(await dialog.locator('input.pur-money').inputValue(),expected);
     const fields=dialog.locator('tbody input');
-    assert.equal(await fields.nth(1).inputValue(),scenario==='saved-ck'?'58':'0');assert.equal(await fields.nth(2).inputValue(),'8');
+    assert.equal(await fields.nth(1).inputValue(),scenario==='saved-ck'?'58':scenario==='late-ck'?'10':'0');assert.equal(await fields.nth(2).inputValue(),'8');
     await dialog.getByText(/Giá mua là đơn giá trước CK/).waitFor();
+    const assertBlocked=async()=>{
+      const n=writes.length;
+      await dialog.getByRole('button',{name:'Lưu giá nhập',exact:true}).click();
+      await dialog.getByText('Giá nhập gợi ý đã trừ CK. Nhập giá trước CK trước khi lưu hoặc duyệt.',{exact:true}).waitFor();
+      await dialog.getByRole('button',{name:'Duyệt đơn',exact:true}).click();
+      assert.equal(writes.length,n);
+    };
+    if(['fallback','saved-ck','late-ck'].includes(scenario)){
+      if(scenario==='fallback')await fields.nth(1).fill('10');
+      await assertBlocked();
+    }
+    if(scenario==='fallback'){
+      await fields.nth(1).fill('0');assert.equal(await fields.nth(0).inputValue(),'420000');
+      const zeroSaved=page.waitForResponse(r=>r.url().endsWith('/prices')&&r.request().method()==='POST');
+      await dialog.getByRole('button',{name:'Lưu giá nhập',exact:true}).click();assert.equal((await zeroSaved).status(),200);
+      await page.reload();await approve.waitFor({state:'attached'});
+      if(!await approve.isVisible())await approve.evaluate(n=>n.closest('[popover]')?.showPopover());await approve.click();
+      await fields.nth(1).fill('10');await assertBlocked();
+      await fields.nth(1).fill('0');assert.equal(await fields.nth(0).inputValue(),'420000');
+    }
     const manualPrice=scenario==='rounded'?739815:900000, manualCk=scenario==='rounded'?58:10;
     const expectedTotal=scenario==='rounded'?335580.084:874800;
     await fields.nth(0).fill(String(manualPrice));await fields.nth(1).fill(String(manualCk));
@@ -79,5 +102,5 @@ try{
     const final=await f.call('/purchase-orders/a1',f.cookies.mgr);assert.equal(final.data.totals.total,expectedTotal);
     assert.deepEqual(errors,[]);await context.close();console.log(JSON.stringify({width,scenario,expected,manualSaveReopenApprove:true,total:expectedTotal}));
   }
-  assert.equal(writes.length,24);
+  assert.equal(writes.length,30);
 }finally{await browser.close();server.close();await f.client.close();}
