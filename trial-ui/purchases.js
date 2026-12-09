@@ -1092,19 +1092,25 @@ export function initPurchases({ api, root, toast, confirmBox, money, go, today, 
         const tax = prod?.taxable ? (Number.isFinite(prod.taxIn) ? prod.taxIn : Number.isFinite(prod.taxOut) ? prod.taxOut : 8) : 0;
         if (policy) {
           const included = /VAT/i.test(policy.name) || prod.taxBasis === 'Giá đã bao gồm thuế';
-          p.value = String(Math.round(netPrice(raw, prod.taxable ? (prod.taxOut ?? 0) : 0, included)));
-          if (!dc.dataset?.manual && !Number(dc.value)) dc.value = String(disc ?? 0);
+          if (included && (!Number.isFinite(prod.taxOut) || prod.taxOut < 0 || prod.taxOut > 100)) {
+            missing.push(`${l.sku}: chưa xác định VAT trong giá niêm yết – nhập giá chưa VAT tay`); continue;
+          }
+          p.value = String(Math.round(netPrice(raw, prod.taxable ? prod.taxOut : 0, included)));
+          if (l.purchaseDiscount == null && !dc.dataset?.manual && !Number(dc.value)) dc.value = String(disc ?? 0);
           if (disc === null) missing.push(`${l.sku} (chưa có quy tắc CK mua vào – nhập CK tay)`);
         } else if (Number.isFinite(fallbackCost) && fallbackCost >= 0) {
+          if (Number(dc.value) !== 0 || (l.purchaseDiscount != null && Number(l.purchaseDiscount) !== 0)) {
+            missing.push(`${l.sku}: giá nhập đã trừ CK, CK hiện tại khác 0% – nhập giá trước CK tay`); continue;
+          }
           p.value = String(fallbackCost);
-          if (!dc.dataset?.manual) dc.value = '0';
+          if (l.purchaseDiscount == null && !dc.dataset?.manual) dc.value = '0';
           missing.push(`${l.sku}: dùng giá nhập gần nhất, CK mặc định 0%`);
         } else {
-          missing.push(`${l.sku} (chưa có giá niêm yết hoặc giá nhập – nhập tay)`); continue;
+          missing.push(`${l.sku} (chưa có giá niêm yết hoặc chưa xác minh được giá nhập thuần cùng ĐVT – nhập tay)`); continue;
         }
         if (l.taxRate == null && !tx.dataset?.manual && prod) tx.value = String(tax);
       }
-      hint.textContent = 'Mặc định giá niêm yết chưa VAT từ Giá bán lẻ; thiếu thì dùng Giá lẻ +VAT quy về chưa VAT, sau đó giá nhập gần nhất (CK 0%). Có thể sửa giá và CK trực tiếp. Giá mua là đơn giá trước CK, chưa VAT; giá sau CK = Giá mua × (1 − CK/100).'
+      hint.textContent = 'Mặc định giá niêm yết chưa VAT từ Giá bán lẻ; thiếu thì dùng Giá lẻ +VAT quy về chưa VAT, sau đó giá nhập thuần cùng ĐVT đã xác minh (CK 0%). Có thể sửa giá và CK trực tiếp. Giá mua là đơn giá trước CK, chưa VAT; giá sau CK = Giá mua × (1 − CK/100).'
         + (missing.length ? ` ${missing.join('; ')}.` : '');
     } catch { hint.textContent = 'Không lấy được giá niêm yết – nhập giá mua tay.'; }
   }

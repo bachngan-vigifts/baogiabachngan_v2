@@ -61,3 +61,25 @@ test('failed catalogue request leaves fields editable and explains manual entry'
   const row=line();const result=await fill([row],[],undefined,true);
   assert.equal(row.p.value,'');assert.match(result.hint,/Không lấy được giá niêm yết/);
 });
+
+test('saved zero and nonzero discounts are preserved; discounted fallback cannot take another discount',async()=>{
+ for(const discount of [0,58]){
+  const row=line({l:{sku:'LINK-1',price:null,taxRate:null,purchaseDiscount:discount},dc:{value:String(discount)}});
+  await fill([row],[product()]);assert.equal(row.dc.value,String(discount));
+  const fallback=line({l:{sku:'LINK-1',price:null,purchaseDiscount:discount},dc:{value:String(discount)},fallbackCost:420000});
+  const result=await fill([fallback],[product({prices:[]})]);assert.equal(fallback.p.value,discount?'':'420000');assert.equal(fallback.dc.value,String(discount));
+  if(discount)assert.match(result.hint,/giá nhập đã trừ CK/);
+ }
+});
+test('inclusive list price requires known sales VAT, never infers it from purchase VAT',async()=>{
+ for(const taxable of [true,false])for(const taxOut of [null,undefined,NaN]){
+  const row=line();const result=await fill([row],[product({taxable,taxOut,taxIn:8,prices:[{policyId:'vat',price:799000}]})]);
+  assert.equal(row.p.value,'');assert.match(result.hint,/chưa xác định VAT/);
+ }
+ const row=line();await fill([row],[product({prices:[{policyId:'vat',price:799000}]})]);assert.equal(row.p.value,'739815');
+});
+test('edited fields including cleared price are not filled by late suggestions',async()=>{
+ const row=line({p:{value:'',dataset:{manual:'1'}},dc:{value:'7',dataset:{manual:'1'}},tx:{value:'5',dataset:{manual:'1'}}});
+ await fill([row],[product()]);assert.deepEqual([row.p.value,row.dc.value,row.tx.value],['','7','5']);
+ const fallback=line({dc:{value:'7',dataset:{manual:'1'}},fallbackCost:420000});await fill([fallback],[product({prices:[]})]);assert.equal(fallback.p.value,'');assert.equal(fallback.dc.value,'7');
+});
