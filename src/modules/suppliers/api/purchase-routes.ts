@@ -1,3 +1,4 @@
+import { latestCosts } from '../../inventory/api/adjustment-routes.ts';
 import {assertPurchaseProducts} from './purchase-product-scope.ts';
 import {registerPurchaseAmendRoutes} from './purchase-amend.ts';
 import type {PurchaseLineInput} from '../../../core/contracts/purchase-amend.ts';
@@ -111,7 +112,8 @@ async function viewOf(c: Ctx, id: string) {
   await syncIncomingStock(c.env.db).catch(() => {});
   const v = (await loadPurchase(c.env.db, me(c), id, today())).view;
   const urls = await photoUrls(c.env.db, c.env.files, 'supplier_receipt', v.receipts.map(r => r.id));
-  return { ...v, canReturn:v.canReturn&&!c.env.supplierReturnsDisabled,canRefund:v.canRefund&&!c.env.supplierReturnsDisabled, receipts: v.receipts.map(r => ({ ...r, photos: urls.get(r.id) ?? [] })) };
+  const costs = me(c).role === 'manager' ? await latestCosts(c.env.db, v.lines.filter(l => l.price == null).map(l => l.sku)) : new Map<string,number>();
+  return { ...v, ...(me(c).role === 'manager' ? {purchaseCostFallbacks:Object.fromEntries(costs)} : {}), canReturn:v.canReturn&&!c.env.supplierReturnsDisabled,canRefund:v.canRefund&&!c.env.supplierReturnsDisabled, receipts: v.receipts.map(r => ({ ...r, photos: urls.get(r.id) ?? [] })) };
 }
 const receiptViewOf=async(c:Ctx,id:string)=>{if(!isWarehouseStaff(me(c)))return viewOf(c,id);await receivingContext(c.env.db,me(c),id,today());await syncIncomingStock(c.env.db).catch(()=>{});return receivingContext(c.env.db,me(c),id,today());};
 /** Dấu nội dung yêu cầu nhận hàng (không gồm ảnh: gửi lại có thể nén ảnh khác). */

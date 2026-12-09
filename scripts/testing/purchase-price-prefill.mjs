@@ -1,4 +1,4 @@
-// Local CRM + PGlite, synthetic records only. Never approves or saves an order.
+// Local CRM + PGlite only; browser writes are intercepted for payload assertions.
 import assert from 'node:assert/strict';
 import {createServer} from 'node:http';
 import {readFile,mkdir} from 'node:fs/promises';
@@ -50,10 +50,15 @@ try{
     const fields=dialog.locator('tbody input');
     assert.equal(await fields.nth(1).inputValue(),'15');assert.equal(await fields.nth(2).inputValue(),'8');
     await dialog.getByText(/Giá mua là đơn giá trước CK/).waitFor();
+    await fields.nth(0).fill('900000');await fields.nth(1).fill('10');
+    const saved=page.waitForRequest(r=>r.url().endsWith('/prices')&&r.method()==='POST');
+    await dialog.getByRole('button',{name:'Lưu giá nhập',exact:true}).click();
+    const payload=(await saved).postDataJSON();assert.equal(payload.lines[0].price,900000);assert.equal(payload.lines[0].purchaseDiscount,10);
+    await dialog.getByText('Read-only browser check',{exact:true}).waitFor();
     const footer=dialog.getByRole('button',{name:'Lưu giá nhập',exact:true});await footer.scrollIntoViewIfNeeded();
     const box=await footer.boundingBox();assert(box&&box.x>=0&&box.x+box.width<=width&&box.y+box.height<=900);
     await page.screenshot({path:dir+'/purchase-price-'+width+'.png'});
     assert.deepEqual(errors,[]);await context.close();console.log(JSON.stringify({width,price:1000000,discount:15,tax:8,footerVisible:true}));
   }
-  assert.deepEqual(writes,[]);
+  assert.deepEqual(writes,['/api/staff/purchase-orders/a1/prices','/api/staff/purchase-orders/a1/prices']);
 }finally{await browser.close();server.close();await f.client.close();}

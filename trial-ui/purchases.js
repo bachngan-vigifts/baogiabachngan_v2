@@ -975,11 +975,12 @@ export function initPurchases({ api, root, toast, confirmBox, money, go, today, 
     if (approve && internal.required) f.append(field('Số đơn phía NCC Minh Long *', internal), el('p', 'muted small', 'Bắt buộc khi duyệt; vẫn có thể lưu giá nhập trước khi có số đơn NCC.'));
     if (approve) {
       const t = el('table', 'data-table pur-lines'), tb = el('tbody'), th = el('tr');
-      for (const h of ['Mã / tên', 'SL', 'Giá mua *', 'CK %', 'VAT %']) th.append(el('th', '', h));
+      for (const h of ['Mã / tên', 'SL', 'Giá trước CK (chưa VAT) *', 'CK %', 'VAT %']) th.append(el('th', '', h));
       t.append(el('thead'), tb); t.tHead.append(th);
       for (const l of v.lines) {
         const p = input('number', l.price ?? '', { min: '0', step: 'any', required: true, className: 'pur-money' }), dc = input('number', l.purchaseDiscount ?? 0, { min: '0', max: '100', step: 'any', className: 'pur-qty' }), tx = input('number', l.taxRate ?? 8, { min: '0', max: '100', step: 'any', className: 'pur-qty' });
-        price.set(l.id, { l, p, dc, tx });
+        price.set(l.id, { l, p, dc, tx, fallbackCost:v.purchaseCostFallbacks?.[l.sku] });
+        [p,dc,tx].forEach(i=>i.addEventListener('input',()=>{i.dataset.manual='1';}));
         const tr = el('tr'), nm = el('td'); nm.append(el('b', '', l.sku), el('small', 'sup-sub', l.name));
         const cells = [p, dc, tx].map(i => { const td = el('td'); td.append(i); return td; });
         tr.append(nm, el('td', 'num', num(l.quantity)), ...cells); tb.append(tr);
@@ -1066,7 +1067,7 @@ export function initPurchases({ api, root, toast, confirmBox, money, go, today, 
 
   /**
    * Gợi ý giá cho dòng chưa có giá – cùng quy tắc "Cập nhật CK mua vào" ở báo giá:
-   * Giá mua = giá niêm yết (bảng giá đang chọn ở trang báo giá, quy về chưa thuế) và CK % theo thương hiệu
+   * Giá mua = giá niêm yết (Giá bán lẻ, quy về chưa thuế; thiếu thì dùng giá nhập gần nhất) và CK % theo thương hiệu
    * (Healthy Cook 15, Lys 19, Lock&Lock 58, Minh Long 25) → giá nhập = giá niêm yết × (1 − CK). Manager vẫn sửa được trước khi duyệt.
    */
   async function prefillCosts(price, hint) {
@@ -1077,22 +1078,34 @@ export function initPurchases({ api, root, toast, confirmBox, money, go, today, 
       const { defaultCostDiscount, netPrice } = await import('./quote-math.js');
       const skus = [...new Set(empty.map(x => x.l.sku).filter(Boolean))];
       const { products = [], policies = [] } = await api('/products?skus=' + encodeURIComponent(skus.join(',')));
-      let pref = ''; try { pref = localStorage.getItem('bn-price-policy') || ''; } catch { /* bỏ qua */ }
-      const policy = policies.find(p => p.id === pref) || policies[0];
+      const key = p => p.name.normalize('NFD').replace(/[\u0300-\u036f]/g,'').toLowerCase().replace(/[^a-z0-9]/g,'');
+      const retail = policies.find(p=>/^gia(ban)?le$/.test(key(p)));
+      const retailVat = policies.find(p=>/^gia(ban)?levat$/.test(key(p)));
       const bySku = new Map(products.map(p => [String(p.sku), p])), missing = [];
-      for (const { l, p, dc, tx } of empty) {
+      for (const { l, p, dc, tx, fallbackCost } of empty) {
+        if (p.value !== '' || p.dataset?.manual) continue;
         const prod = bySku.get(String(l.sku));
-        const raw = prod?.prices?.find(x => x.policyId === policy?.id)?.price, disc = defaultCostDiscount(prod || l);
-        const reason = !prod ? 'không tìm thấy sản phẩm' : !Number.isFinite(raw) ? 'chưa có giá ở bảng giá đang chọn' : disc === null ? 'chưa có quy tắc CK mua vào' : '';
-        if (reason) { missing.push(`${l.sku} (${reason})`); continue; }
-        const tax = prod.taxable ? (Number.isFinite(prod.taxIn) ? prod.taxIn : Number.isFinite(prod.taxOut) ? prod.taxOut : 8) : 0;
-        const included = /VAT/i.test(policy?.name || '') || prod.taxBasis === 'Giá đã bao gồm thuế';
-        if (p.value === '') p.value = String(Math.round(netPrice(raw, prod.taxable ? (prod.taxOut ?? 0) : 0, included)));
-        if (!Number(dc.value)) dc.value = String(disc);
-        if (l.taxRate == null) tx.value = String(tax);
+        const value = policy => prod?.prices?.find(x=>x.policyId===policy?.id)?.price;
+        const valid = n => Number.isFinite(n) && n > 0;
+        const policy = valid(value(retail)) ? retail : valid(value(retailVat)) ? retailVat : null;
+        const raw = value(policy), disc = defaultCostDiscount(prod || l);
+        const tax = prod?.taxable ? (Number.isFinite(prod.taxIn) ? prod.taxIn : Number.isFinite(prod.taxOut) ? prod.taxOut : 8) : 0;
+        if (policy) {
+          const included = /VAT/i.test(policy.name) || prod.taxBasis === 'Giá đã bao gồm thuế';
+          p.value = String(Math.round(netPrice(raw, prod.taxable ? (prod.taxOut ?? 0) : 0, included)));
+          if (!dc.dataset?.manual && !Number(dc.value)) dc.value = String(disc ?? 0);
+          if (disc === null) missing.push(`${l.sku} (chưa có quy tắc CK mua vào – nhập CK tay)`);
+        } else if (Number.isFinite(fallbackCost) && fallbackCost >= 0) {
+          p.value = String(fallbackCost);
+          if (!dc.dataset?.manual) dc.value = '0';
+          missing.push(`${l.sku}: dùng giá nhập gần nhất, CK mặc định 0%`);
+        } else {
+          missing.push(`${l.sku} (chưa có giá niêm yết hoặc giá nhập – nhập tay)`); continue;
+        }
+        if (l.taxRate == null && !tx.dataset?.manual && prod) tx.value = String(tax);
       }
-      hint.textContent = `Gợi ý từ giá niêm yết${policy ? ` (${policy.name})` : ''} + CK mua vào theo thương hiệu. Giá mua là đơn giá trước CK, chưa VAT; giá sau CK = Giá mua × (1 − CK/100). Kiểm tra lại rồi bấm Duyệt.`
-        + (missing.length ? ` Chưa xác định được: ${missing.join(', ')} – nhập tay.` : '');
+      hint.textContent = 'Mặc định giá niêm yết chưa VAT từ Giá bán lẻ; thiếu thì dùng Giá lẻ +VAT quy về chưa VAT, sau đó giá nhập gần nhất (CK 0%). Có thể sửa giá và CK trực tiếp. Giá mua là đơn giá trước CK, chưa VAT; giá sau CK = Giá mua × (1 − CK/100).'
+        + (missing.length ? ` ${missing.join('; ')}.` : '');
     } catch { hint.textContent = 'Không lấy được giá niêm yết – nhập giá mua tay.'; }
   }
 

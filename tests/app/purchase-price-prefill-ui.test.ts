@@ -30,8 +30,8 @@ test('linked Healthycook and existing Healthy Cook share the established 15% rul
   assert.equal(defaultCostDiscount({brand:'Minh Long',name:'Nồi Healthycook'}),15,'specific range wins over manufacturer');
 });
 test('VAT-inclusive reference is converted once; non-taxable reference stays unchanged',async()=>{
-  const row=line();await fill([row],[product()],'vat');assert.equal(row.p.value,'1000000');
-  const untaxed=line();await fill([untaxed],[product({taxable:false})],'vat');
+  const row=line();await fill([row],[product({prices:[{policyId:'vat',price:1080000}]})],'vat');assert.equal(row.p.value,'1000000');
+  const untaxed=line();await fill([untaxed],[product({taxable:false,prices:[{policyId:'vat',price:1080000}]})],'vat');
   assert.equal(untaxed.p.value,'1080000');assert.equal(untaxed.tx.value,'0');
 });
 test('saved purchase prices and discounts are not overwritten with catalogue suggestions',async()=>{
@@ -43,15 +43,19 @@ test('unsaved manual price and nonzero discount survive an in-flight catalogue r
   const row=line({p:{value:'900000'},dc:{value:'5'}});await fill([row],[product()]);
   assert.deepEqual([row.p.value,row.dc.value],['900000','5']);
 });
-test('missing product, selected-policy price, and purchase rule report distinct reasons without guessing prices',async()=>{
-  for(const [products,reason] of [
-    [[],/không tìm thấy sản phẩm/],
-    [[product({prices:[]})],/chưa có giá ở bảng giá đang chọn/],
-    [[product({brand:'Unknown'})],/chưa có quy tắc CK mua vào/],
-  ] as const){
-    const row=line();const result=await fill([row],[...products]);
-    assert.equal(row.p.value,'');assert.match(result.hint,reason);assert.match(result.hint,/LINK-1/);
+test('missing list price falls back to purchase cost without brand discount; missing both stays blank',async()=>{
+  for(const prices of [[],[{policyId:'retail',price:0}]]){
+    const row=line({fallbackCost:420000});await fill([row],[product({brand:'Lock&Lock',prices})]);
+    assert.equal(row.p.value,'420000');assert.equal(row.dc.value,'0');
   }
+  const row=line();await fill([row],[]);assert.equal(row.p.value,'');
+});
+test('retail default ignores remembered quote policy and wins over purchase cost',async()=>{
+ const row=line({fallbackCost:400000});await fill([row],[product()],'vat');assert.equal(row.p.value,'1000000');
+});
+test('manual zero discount and tax survive delayed suggestions',async()=>{
+ const row=line({dc:{value:'0',dataset:{manual:'1'}},tx:{value:'0',dataset:{manual:'1'}}});
+ await fill([row],[product()]);assert.equal(row.dc.value,'0');assert.equal(row.tx.value,'0');
 });
 test('failed catalogue request leaves fields editable and explains manual entry',async()=>{
   const row=line();const result=await fill([row],[],undefined,true);
