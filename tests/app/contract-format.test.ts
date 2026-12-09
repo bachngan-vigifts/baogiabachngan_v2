@@ -2,7 +2,7 @@ import {test} from 'node:test';
 import assert from 'node:assert/strict';
 import {cleanWordEdits} from '../../src/modules/quotes/domain/quotation-schema.ts';
 import {setupLiquidation} from '../helpers/liquidation-fixture.ts';
-import {salesContracts} from '../../src/modules/sales/schema.ts';
+import {salesContracts,salesOrders} from '../../src/modules/sales/schema.ts';
 import {eq} from 'drizzle-orm';
 const edit={index:2,hash:'a'.repeat(64),text:'Nội dung thử',align:'both',lineSpacing:1.5,indent:720,list:'bullet',runs:[{text:'Nội dung ',bold:true,fontFamily:'Arial',fontSize:14,color:'b91c1c'},{text:'thử',italic:true,underline:true,strike:false}]} as const;
 test('structured Word formatting round-trips without accepting HTML/CSS or inconsistent text',()=>{
@@ -21,4 +21,26 @@ test('Manager saves formatted contract edits with revision checks; approved-cont
  const [after]=await f.db.select().from(salesContracts).where(eq(salesContracts.id,'liq-contract'));const data=JSON.parse(after!.data);
  assert.equal(data.details.issuePlace,'Cần Thơ');assert.equal(data.details.handoverYear,2026);assert.equal(data.edits.HDKT[0].runs[0].bold,true);assert.equal(data.edits.HDKT[0].runs[0].color,'B91C1C');assert.equal(after!.value,before!.value);assert.equal(after!.depositAmount,before!.depositAmount);
  assert.equal((await f.call(url,f.mgr,'PUT',body)).status,409);
+});
+
+test('only Manager changes document version; employees retain draft editing and omitted versions cannot downgrade',async()=>{
+ const f=await setupLiquidation();
+ await f.db.update(salesOrders).set({status:'draft'}).where(eq(salesOrders.id,'liq-order'));
+ await f.db.update(salesContracts).set({status:'draft',data:JSON.stringify({details:{representativeTitle:'Cũ'},edits:{}})}).where(eq(salesContracts.id,'liq-contract'));
+ const url='/contracts/liq-contract';
+ const read=async()=>(await f.db.select().from(salesContracts).where(eq(salesContracts.id,'liq-contract')))[0]!;
+ const save=async(cookie:string,details:unknown)=>f.call(url,cookie,'PUT',{revision:(await read()).revision,details});
+ assert.equal((await save(f.emp,{details:{representativeTitle:'Nhân viên sửa nháp',documentQualityVersion:0}})).status,200);
+ const before=await read();
+ const denied=await save(f.emp,{details:{representativeTitle:'Không được lưu',documentQualityVersion:1}});
+ assert.equal(denied.status,403);assert.match(JSON.stringify(denied.data),/Chỉ Manager/);assert.deepEqual(await read(),before);
+ assert.equal((await save(f.mgr,{details:{documentQualityVersion:1}})).status,200);
+ for(const payload of [{details:{representativeTitle:'Sửa bình thường',documentQualityVersion:1}},{details:{representativeTitle:'Client cũ'}},{edits:{HDKT:[]}},null]){
+  assert.equal((await save(f.emp,payload)).status,200);assert.equal(JSON.parse((await read()).data).details.documentQualityVersion,1);
+ }
+ assert.equal((await save(f.emp,{details:{documentQualityVersion:0}})).status,403);
+ assert.equal((await save(f.emp,{details:{documentQualityVersion:null}})).status,400);
+ assert.equal((await save(f.mgr,{details:{documentQualityVersion:0}})).status,200);
+ const employee=await f.call('/orders/liq-order',f.emp),manager=await f.call('/orders/liq-order',f.mgr);
+ assert.equal(employee.data.contract.canChangeDocumentVersion,false);assert.equal(manager.data.contract.canChangeDocumentVersion,true);
 });

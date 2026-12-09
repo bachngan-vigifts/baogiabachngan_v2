@@ -49,3 +49,11 @@ test('legacy documents require explicit opt-in; source bytes and legacy unit-pri
  const options={quote:quote('bach-ngan'),details:{...details,documentQualityVersion:0},contractNumber:'LEGACY',templateBytes:readFileSync(new URL('mau-hop-dong-bach-ngan-hdkt.docx',ui))};
  const output=xmlOf(await g.ContractDocument.build(options));assert.match(text(output),/91\/2015\/QH11/);assert.doesNotMatch(text(output),/36\/2005\/QH11/);assert.match(text(output),/1\.110\.000,00/);
 });
+
+test('legacy mapping retains duplicate descriptions by position; only the selected corrected version rejects ambiguity',async()=>{
+ const {legacyQuote}=await import('../../trial-ui/contract-ui.js' as string);
+ const rows=[{sku:'A',name:'Trùng',unit:'Bộ',qty:1,printDescription:'Logo thứ nhất'},{sku:'A',name:'Trùng',unit:'Bộ',qty:1,printDescription:'Logo thứ hai'}];
+ const detail={order:{quoteType:'B2B'},contract:{data:{}},lines:rows};
+ for(const version of [undefined,0,'0'])assert.deepEqual(legacyQuote(detail,rows,{},null,{documentQualityVersion:version}).items.map((i:any)=>i.print_description),['Logo thứ nhất','Logo thứ hai']);
+ assert.throws(()=>legacyQuote(detail,rows,{},null,{documentQualityVersion:1}),/đối chiếu/);
+});

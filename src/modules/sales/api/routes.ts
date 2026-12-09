@@ -650,7 +650,7 @@ export function registerSalesRoutes(router: Router<StaffEnv>, options: { purchas
         canIssueInvoice: canIssueInvoice(viewer(c)), canCreateSapo: !order.sapoOrderId && (canSalesCreateSapo(viewer(c), order) || editable), canEdit: editable, canCancel:cancellable,
         // Đơn Sapo đã đẩy (mã đang giữ chỗ "pending:…" khi đang đẩy thì chưa tính).
         sapoOrderCode: order.sapoOrderId ? order.sapoOrderCode : null,
-        sapoOrderUrl: order.sapoOrderId ? `${(c.env.sapoAdminBase || DEFAULT_SAPO_BASE).replace(/\/+$/, '')}/orders/${encodeURIComponent(order.sapoOrderId)}` : '' }, lines:displayedLines, contract: contract[0] ? { ...contract[0], canManageTemplates: viewer(c).role === 'manager', canEditFinancial: viewer(c).role === 'manager', canEdit: editable, canCancel:cancellable, data: JSON.parse(contract[0].data) } : null,
+        sapoOrderUrl: order.sapoOrderId ? `${(c.env.sapoAdminBase || DEFAULT_SAPO_BASE).replace(/\/+$/, '')}/orders/${encodeURIComponent(order.sapoOrderId)}` : '' }, lines:displayedLines, contract: contract[0] ? { ...contract[0], canManageTemplates: viewer(c).role === 'manager', canChangeDocumentVersion: viewer(c).role === 'manager', canEditFinancial: viewer(c).role === 'manager', canEdit: editable, canCancel:cancellable, data: JSON.parse(contract[0].data) } : null,
       deliveries: ships.map(s => ({ ...s,...confirmations.get(s.id),canConfirm:canConfirmDelivery(viewer(c),order),canCancel:!isWarehouseMember(viewer(c))&&canConfirmDelivery(viewer(c),order),lines: shipLines.filter(l => l.deliveryId === s.id), photos: shipPhotos.get(s.id) ?? [] })),
       // Phiếu đã huỷ vẫn trả về (hiện gạch ngang + lý do) nhưng không tính vào đã thu.
       schedules, payments: payments.map(p => ({ ...p, voidedByName: p.voidedBy ? person(p.voidedBy)?.name ?? '' : '' })),
@@ -1269,6 +1269,15 @@ export function registerSalesRoutes(router: Router<StaffEnv>, options: { purchas
       if (body.deliveryAddress !== undefined) set.deliveryAddress = text(body.deliveryAddress, 2000);
       if (body.details !== undefined) {
         const data=body.details&&typeof body.details==='object'&&!Array.isArray(body.details)?{...body.details as Record<string,unknown>}:{};
+        // A normal draft edit must not upgrade (or implicitly downgrade) the document.
+        const previousDetails=JSON.parse(contract.data).details;
+        const previousVersion=Number(previousDetails?.documentQualityVersion)===1?1:0;
+        const incomingDetails=data.details&&typeof data.details==='object'&&!Array.isArray(data.details)?data.details as Record<string,unknown>:{};
+        const hasVersion=Object.hasOwn(incomingDetails,'documentQualityVersion');
+        const requestedVersion=hasVersion?incomingDetails.documentQualityVersion:previousVersion;
+        if(requestedVersion!==0&&requestedVersion!==1)throw new AppError(400,'Phiên bản trình bày hồ sơ không hợp lệ.');
+        if(requestedVersion!==previousVersion&&me.role!=='manager')throw new AppError(403,'Chỉ Manager được đổi phiên bản trình bày hồ sơ.','CONTRACT_DOCUMENT_VERSION_FORBIDDEN');
+        data.details={...incomingDetails,documentQualityVersion:requestedVersion};
         if(data.edits!==undefined){
           if(!data.edits||typeof data.edits!=='object'||Array.isArray(data.edits)||Object.keys(data.edits).some(k=>!['HDKT','TAM_UNG','BBNT'].includes(k)))throw new AppError(400,'Loại hồ sơ chỉnh sửa không hợp lệ.');
           data.edits=Object.fromEntries(Object.entries(data.edits).map(([key,value])=>[key,cleanWordEdits(value)]));

@@ -78,7 +78,7 @@ export function contractProductDescription(line, rows=[]) {
 }
 
 /** Đổi đơn + HĐKT (+ dòng báo giá để lấy Bộ gồm / In ấn / Đóng gói) sang dạng báo giá mà bộ dựng của web cũ dùng. */
-function legacyQuote(detail, quoteRows, edits, clauseState) {
+export function legacyQuote(detail, quoteRows, edits, clauseState, details=contractDetails(detail)) {
   const o = detail.order, k = detail.contract;
   const rows = (quoteRows || []).filter(r => String(r.name || '').trim() && Number(r.qty) > 0);
   return {
@@ -87,8 +87,8 @@ function legacyQuote(detail, quoteRows, edits, clauseState) {
     contract_print_clause: clauseState,
     subtotal: o.subtotal, vat_amount: o.tax, total: o.total, delivery_address:o.address,
     customer: { name: o.customerName, address: o.address, tax_code: o.taxCode, contact_name: o.contact, customer_code: o.customerCode },
-    items: detail.lines.map(l => ({ name: l.name, unit: l.unit, quantity: l.qty, price_after_discount: l.unitPrice, line_total: l.amount, tax_percent: l.taxRate,
-      ...contractProductDescription(l,rows) })),
+    items: detail.lines.map((l,i) => ({ name: l.name, unit: l.unit, quantity: l.qty, price_after_discount: l.unitPrice, line_total: l.amount, tax_percent: l.taxRate,
+      ...(Number(details.documentQualityVersion)===1?contractProductDescription(l,rows):{bundle_contents:rows[i]?.bundleContents||'',print_description:rows[i]?.printDescription||'',packaging_description:rows[i]?.packagingDescription||''}) })),
     contract_word_edits: edits.HDKT || [], contract_document_edits: { TAM_UNG: edits.TAM_UNG || [], BBNT: edits.BBNT || [] },
   };
 }
@@ -178,7 +178,7 @@ export async function openContractDocs({ detail, api, toast, onSaved }) {
   const ensureQuoteRows = () => quoteRowsPromise ||= (detail.order.quoteId ? api('/quotes/' + encodeURIComponent(detail.order.quoteId)).catch(e=>{quoteRowsPromise=null;throw Error('Chưa tải được báo giá nguồn để xác định điều khoản có in/không in. '+e.message);}) : Promise.resolve(null)).then(result => { quoteRows = result?.data?.rows || []; });
   for (const el of dlg.querySelectorAll('[data-d]')) {
     el.value = details[el.dataset.d] ?? '';
-    if (!canEdit || (['depositRate', 'paymentDays'].includes(el.dataset.d) && !canEditFinancial)) { el.readOnly = true; if (el.tagName === 'SELECT') el.disabled = true; el.title = 'Theo HĐKT đã lập (khớp kỳ công nợ)'; continue; }
+    if (!canEdit || (['depositRate', 'paymentDays'].includes(el.dataset.d) && !canEditFinancial) || (el.dataset.d==='documentQualityVersion'&&k.canChangeDocumentVersion!==true)) { el.readOnly = true; if (el.tagName === 'SELECT') el.disabled = true; el.title = el.dataset.d==='documentQualityVersion'?'Chỉ Manager được đổi phiên bản trình bày hồ sơ.':'Theo HĐKT đã lập (khớp kỳ công nợ)'; continue; }
     const changed = () => { details[el.dataset.d] = el.value; markDirty(); };
     el.addEventListener('input', changed);
     el.addEventListener('change', changed);
@@ -189,7 +189,7 @@ export async function openContractDocs({ detail, api, toast, onSaved }) {
   dlg.querySelectorAll('[data-x]').forEach(b => b.addEventListener('click', close)); dlg.addEventListener('cancel', e => { e.preventDefault(); close(); });
 
   const currentDetails = () => {const d=canEdit?readContractForm(dlg,details):cleanDetails(details);return {...d,deliveryProvince:customerProvince(/^theo th[oỏ][aả] thu[aậ]n/i.test(d.deliveryAddress||'')?detail.order.address:d.deliveryAddress||detail.order.address)?.name||''};};
-  const quote = () => legacyQuote(detail, quoteRows, edits, clauseState);
+  const quote = () => legacyQuote(detail, quoteRows, edits, clauseState,currentDetails());
   async function prepareDoc(type){
     if(templateMode){
       const templates=await templatesFor(quote(),null,master.source?{[current]:master.source}:{});
