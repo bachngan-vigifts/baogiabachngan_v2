@@ -272,9 +272,10 @@ export function initSepay({ api, root, go, canOpenOrders = () => true }) {
         ? !res.capabilities.webRefundSchemaReady ? '<p>Chưa có cấu trúc dữ liệu đối soát hoàn web.</p>' : '<section data-refund-panel><button class="btn secondary" type="button">Đối soát khoản hoàn</button><div data-refund-body aria-live="polite"></div></section>' : ''}
       <div data-notice aria-live="polite"></div>
       ${data?.capabilities.canConfirm&&r.transferType==='in'&&(r.detailed||['review','unmatched'].includes(r.status))?`<a class="btn navy" href="#/sepay?allocation=${encodeURIComponent(r.id)}">Đối soát chi tiết · nhiều đơn</a>`:''}
-      ${!data?.capabilities.canConfirm ? '<p class="sp-readonly">Tài khoản được cấp quyền SePay được xem và tải giao dịch. Cần quyền Đối soát khoản thu SePay để chọn đơn và xác nhận ghi thu.</p>' : !res.capabilities.canConfirm ? `<p class="sp-readonly">${esc(res.blockReason || "Giao dịch đã được xử lý; không tạo thêm phiếu thu.")}</p>` : `${!res.accountApproved ? '<p class="sp-warning">Tài khoản nhận chưa được duyệt ghi thu. Vẫn có thể tìm, chọn đơn/HĐKT và xem công nợ; cần duyệt tài khoản trước khi xác nhận thanh toán.</p>' : ""}<section class="sp-match"><h3>Chọn đơn / HĐKT</h3><p class="muted small">Chọn đúng đơn POS/web/CRM hoặc HĐKT. POS gắn phiếu chuyển khoản đã có; đơn web dùng chứng từ ngân hàng, không tạo phiếu thu CRM trùng.</p><form class="sp-order-filters" data-order-search><label class="sp-order-query">Tìm số đơn / HĐKT / hóa đơn hoặc khách hàng<input name="orderQuery" maxlength="120" placeholder="Số đơn, HĐKT, hóa đơn, khách hàng, điện thoại…"></label><details class="sp-order-more"><summary>Bộ lọc</summary><div class="sp-order-filter-fields"><label><input type="checkbox" name="includeSettled" value="1"> Hiện đơn đã thanh toán để gắn phiếu thu có sẵn</label><label>Loại đơn<select name="source"><option value="all">Tất cả</option><option value="pos">Đơn POS</option><option value="web">Đơn website</option><option value="crm">Đơn CRM</option><option value="contract">HĐKT</option></select></label><label>Ngày đơn từ<input type="date" name="from"></label><label>Đến ngày<input type="date" name="to"></label><label>Trạng thái<select name="eligibility"><option value="active">Chưa hủy (gồm bản nháp)</option><option value="eligible">Có thể chọn đối soát</option><option value="draft">Bản nháp chưa duyệt/ký</option><option value="cancelled">Đã hủy</option><option value="all">Tất cả</option></select></label><label>Giá trị đơn từ (₫)<input type="number" name="min" min="0" max="1000000000000" step="1"></label><label>Đến (₫)<input type="number" name="max" min="0" max="1000000000000" step="1"></label><button class="btn secondary" type="submit">Lọc / tìm đơn</button><button class="btn secondary" type="button" data-clear-orders>Bỏ bộ lọc</button></div></details></form><div data-order-results aria-live="polite"></div><div data-preview tabindex="-1" role="region" aria-label="Gán khoản thu" aria-live="polite"></div></section>`}
+      ${!data?.capabilities.canConfirm ? '<p class="sp-readonly">Tài khoản được cấp quyền SePay được xem và tải giao dịch. Cần quyền Đối soát khoản thu SePay để chọn đơn và xác nhận ghi thu.</p>' : !res.capabilities.canConfirm ? `<p class="sp-readonly">${esc(res.blockReason || "Giao dịch đã được xử lý; không tạo thêm phiếu thu.")}</p>` : `${!res.accountApproved ? '<p class="sp-warning">Tài khoản nhận chưa được duyệt ghi thu. Vẫn có thể tìm, chọn đơn/HĐKT và xem công nợ; cần duyệt tài khoản trước khi xác nhận thanh toán.</p>' : ""}<section class="sp-match"><h3>Chọn đơn / HĐKT</h3><p class="muted small">Chọn đúng đơn POS/web/CRM hoặc HĐKT. POS gắn phiếu chuyển khoản đã có; đơn web dùng chứng từ ngân hàng, không tạo phiếu thu CRM trùng.</p><div data-debt-results aria-live="polite"></div><form class="sp-order-filters" data-order-search><label class="sp-order-query">Tìm số đơn / HĐKT / hóa đơn hoặc khách hàng<input name="orderQuery" maxlength="120" placeholder="Số đơn, HĐKT, hóa đơn, khách hàng, điện thoại…"></label><details class="sp-order-more"><summary>Bộ lọc</summary><div class="sp-order-filter-fields"><label><input type="checkbox" name="includeSettled" value="1"> Hiện đơn đã thanh toán để gắn phiếu thu có sẵn</label><label>Loại đơn<select name="source"><option value="all">Tất cả</option><option value="pos">Đơn POS</option><option value="web">Đơn website</option><option value="crm">Đơn CRM</option><option value="contract">HĐKT</option></select></label><label>Ngày đơn từ<input type="date" name="from"></label><label>Đến ngày<input type="date" name="to"></label><label>Trạng thái<select name="eligibility"><option value="active">Chưa hủy (gồm bản nháp)</option><option value="eligible">Có thể chọn đối soát</option><option value="draft">Bản nháp chưa duyệt/ký</option><option value="cancelled">Đã hủy</option><option value="all">Tất cả</option></select></label><label>Giá trị đơn từ (₫)<input type="number" name="min" min="0" max="1000000000000" step="1"></label><label>Đến (₫)<input type="number" name="max" min="0" max="1000000000000" step="1"></label><button class="btn secondary" type="submit">Lọc / tìm đơn</button><button class="btn secondary" type="button" data-clear-orders>Bỏ bộ lọc</button></div></details></form><div data-order-results aria-live="polite"></div><div data-preview tabindex="-1" role="region" aria-label="Gán khoản thu" aria-live="polite"></div></section>`}
       ${res.history.length ? `<details class="sp-history"><summary>Nhật ký xử lý (${res.history.length})</summary>${res.history.map((h) => `<article><b>${esc(h.actorName || "Hệ thống")}</b> · ${esc(stamp(h.createdAt))}<p>${esc(h.reason || "Kiểm tra lại giao dịch")}</p></article>`).join("")}</details>` : ""}`;
       if ($("[data-refund-panel]")) mountWebRefund($("[data-refund-panel]"),r,{api,esc,money,stamp});
+      if ($("[data-debt-results]")) void suggestDebts();
       if ($("[data-order-search]"))
         await searchOrders($("[data-order-search]"));
       if (!valid(own, d)) return;
@@ -294,6 +295,24 @@ export function initSepay({ api, root, go, canOpenOrders = () => true }) {
       if (valid(own, d))
         $("[data-detail]").innerHTML =
           `${back}<h2>Đối soát giao dịch</h2><p role="alert" class="sp-error">${esc(e.message)}</p>`;
+    }
+  }
+  async function suggestDebts(offset = 0) {
+    const panel = $("[data-debt-results]"), current = event;
+    panel.textContent = "Đang dò công nợ theo số tiền nhận…";
+    try {
+      const page = await api("/sepay/orders?" + new URLSearchParams({suggestFor:current.id, eligibility:"eligible", offset:String(offset)}));
+      if (!panel.isConnected || event !== current) return;
+      panel.innerHTML = '<h4>Gợi ý theo số còn phải thu</h4>' + (page.orders.length
+        ? '<ul class="sp-order-results">' + page.orders.map(o => {
+          const diff = current.amount - o.outstanding;
+          const label = diff === 0 ? "Khớp số tiền" : (diff > 0 ? "Nhận dư " : "Nhận thiếu ") + money(Math.abs(diff));
+          return `<li><button type="button" data-choose="${esc(o.id)}"><b>${esc(o.contractNo || o.orderNo)}</b><span>${esc(o.customerName)} · Còn phải thu ${esc(money(o.outstanding))}</span><span>${esc(label)}</span></button></li>`;
+        }).join("") + '</ul>' : '<p>Không có công nợ khớp hoặc lệch dưới 10.000 ₫.</p>') +
+        (offset ? `<button type="button" data-debt-offset="${offset-page.limit}">← Trước</button>` : '') +
+        (page.hasMore ? `<button type="button" data-debt-offset="${offset+page.limit}">Sau →</button>` : '');
+    } catch (e) {
+      if (panel.isConnected && event === current) panel.textContent = "Chưa tải được gợi ý công nợ. " + e.message;
     }
   }
   async function searchOrders(form, offset = 0) {
@@ -497,6 +516,7 @@ export function initSepay({ api, root, go, canOpenOrders = () => true }) {
     if (b.hasAttribute("data-clear"))
       navigate(new URLSearchParams({...sepayDefaults(),entity:params.get("entity")||"bach-ngan"}));
     if (b.hasAttribute("data-clear-orders")) { const form = $("[data-order-search]"); form.reset(); form.dataset.suggestions="off"; searchOrders(form); }
+    if (b.hasAttribute("data-debt-offset")) void suggestDebts(Number(b.dataset.debtOffset));
     if (b.hasAttribute("data-order-offset")) searchOrders($("[data-order-search]"),Number(b.dataset.orderOffset));
     if (b.dataset.open) openDetail(b.dataset.open);
     if (b.dataset.choose) chooseOrder(b.dataset.choose);

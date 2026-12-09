@@ -586,3 +586,21 @@ test('SePay searches invoice numbers and suggests references from payment narrat
  const suggestions=await f.call('/sepay/orders?reference='+encodeURIComponent('thanh toán hóa đơn số 000123'),f.mgr);assert.equal(suggestions.status,200);assert.equal(suggestions.data.orders.length,2);
  const order=await f.call('/sepay/orders?reference='+encodeURIComponent('thanh toan don DH-REF-A'),f.mgr);assert.equal(order.data.orders.length,1);assert.equal(order.data.orders[0].id,a.id);
 });
+
+test("Gợi ý SePay theo số còn phải thu, gồm hai phía dưới 10.000 đồng", async () => {
+  const f = await setupSepay();
+  const incoming = await f.incoming("Chuyển khoản kiểm thử", 20130120);
+  const exact = await f.order("TEST-EXACT", {total:21130120});
+  await f.db.insert(customerPayments).values({id:crypto.randomUUID(),orderId:exact.id,
+    amount:1000000,method:"transfer",paidAt:"2026-11-08",createdAt:f.stamp,createdBy:"emp"});
+  for (const delta of [-10000,-9999,9999,10000])
+    await f.order("TEST-"+delta,{total:20130120+delta});
+  const url = "/sepay/orders?suggestFor="+incoming.id+"&eligibility=eligible";
+  assert.equal((await f.call(url,f.accountant)).status,403);
+  const res = await f.call(url,f.mgr);
+  assert.equal(res.status,200);
+  const page = res.data;
+  assert.deepEqual(page.orders.map((r:{outstanding:number})=>r.outstanding).sort((a:number,b:number)=>a-b),
+    [20120121,20130120,20140119]);
+  assert.equal(page.orders[0].id,exact.id);
+});

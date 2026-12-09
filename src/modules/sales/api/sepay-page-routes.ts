@@ -51,6 +51,7 @@ import {
   salesOrders as orders,
   salesContracts as contracts,
   customerPayments as payments,
+  paymentSchedules,
 } from "../schema.ts";
 import {
   canViewSepay,
@@ -339,7 +340,17 @@ export function registerSepayPageRoutes(router: Router<StaffEnv>): void {
         eligibility === 'active' ? ne(sql`${status}`,'cancelled') : eligibility === 'eligible' ? canSelect :
         eligibility === 'draft' ? eq(sql`${status}`,'draft') :
         eligibility === 'cancelled' ? eq(sql`${status}`,'cancelled') : undefined;
-      const rows = await c.env.db.select({
+      const suggestionId = p.get('suggestFor');
+      let received: number | undefined;
+      if (suggestionId !== null) {
+        const [incoming] = await c.env.db.select({amount:bank.amount}).from(bank).where(and(
+          eq(bank.id,suggestionId),eq(bank.transferType,'in'),inArray(bank.status,['review','unmatched']),
+          sql`not (${detailedSepay(bank.id)})`,bankStoreScope(member(c))
+        )).limit(1);
+        if (!incoming) throw new AppError(404,'Không có khoản thu đang chờ đối soát.');
+        received = incoming.amount;
+      }
+      const readPage = (start:number,size:number) => c.env.db.select({
         id:orders.id, orderNo:orders.orderNo, contractNo:contracts.contractNo, invoiceNo:orders.invoiceNo, customerName:name, total:orders.total,
         status:sql<string>`${orders.status}`.as('status'), createdAt:orders.createdAt,
         kind:sql<string>`case when ${orders.channel}='pos' then 'pos' when ${contracts.id} is not null then 'contract' else 'crm' end`.as('kind'),
@@ -354,7 +365,8 @@ export function registerSepayPageRoutes(router: Router<StaffEnv>): void {
           source === 'crm' ? and(eq(orders.channel,'crm'),isNull(contracts.id)) :
           source === 'contract' ? and(eq(orders.channel,'crm'),sql`${contracts.id} is not null`) :
           source === 'crm-all' ? eq(orders.channel,'crm') : inArray(orders.channel,['crm','pos']),
-          statusFilter(orders.status,eligible),gte(orders.total,min),lte(orders.total,max),
+          statusFilter(orders.status,eligible),received === undefined ? and(gte(orders.total,min),lte(orders.total,max)) :
+            and(eligible,sql`(select sum(${paymentSchedules.amount}) from ${paymentSchedules} where ${paymentSchedules.orderId}=${orders.id}) > ${received - 10000}`),
           fromDay ? or(and(eq(orders.channel,'crm'),gte(orders.orderDate,fromDay)),and(eq(orders.channel,'pos'),gte(orders.createdAt,from!))) : undefined,
           crmEnd ? or(and(eq(orders.channel,'crm'),lt(orders.orderDate,crmEnd)),and(eq(orders.channel,'pos'),lt(orders.createdAt,to!))) : undefined,
           q ? matchAllWords(foldSql(orders.orderNo,contracts.contractNo,orders.invoiceNo,orders.quoteNo,orders.customerName,orders.phone,
@@ -370,23 +382,41 @@ export function registerSepayPageRoutes(router: Router<StaffEnv>): void {
           sepayWebOrderScope(member(c)),
           narrative&&!q?or(refMatch(web.orderNo),refMatch(web.crmOrderNo)):undefined,
           ['all','web'].includes(source) ? inArray(web.source,['lock','minhlong']) : sql`false`,
-          statusFilter(webStatus,webEligible),gte(web.total,min),lte(web.total,max),
+          statusFilter(webStatus,webEligible),received === undefined ? and(gte(web.total,min),lte(web.total,max)) :
+            and(webEligible,sql`${web.total} > ${received - 10000}`),
           from ? gte(web.orderedAt,from) : undefined,to ? lt(web.orderedAt,to) : undefined,
           q ? matchAllWords(foldSql(web.orderNo,web.crmOrderNo,web.customerName,web.phone),q) : undefined,
         )))
-        .orderBy(asc(sql`search_rank`),desc(sql`created_at`),desc(sql`id`)).limit(limit+1).offset(offset);
-      const page=rows.slice(0,limit);
-      const debts=await netReceivables(c.env.db,page.filter(r=>r.kind!=='web').map(r=>r.id),day);
-      const webIds=page.filter(r=>r.kind==='web').map(r=>r.id.slice(4));
-      const webRows=webIds.length?await c.env.db.select({o:web,evidence:webSepayPaidAt()}).from(web).where(inArray(web.id,webIds)):[];
-      const webDebts=new Map(webRows.map(({o,evidence})=>[o.id,webOrderPayment(o,evidence)]));
-      const posIds=page.filter(r=>r.kind==='pos'&&r.selectable).map(r=>r.id);
-      const unlinked=p.get('includeUnlinked')==='1'&&posIds.length?await c.env.db.select({orderId:payments.orderId}).from(payments).where(and(inArray(payments.orderId,posIds),eq(payments.method,'transfer'),isNull(payments.voidedAt),inArray(payments.paymentSource,sepayPosReceiptSources),sql`not exists(select 1 from ${bank} b where b.payment_id=${payments.id})`,sql`not exists(select 1 from ${allocationLines} a where a.payment_id=${payments.id} and a.voided_at is null)`)):[];
-      const found=page.map(({searchRank: _rank,...row})=>{
-        const debt=row.kind==='web'?webDebts.get(row.id.slice(4)):debts.get(row.id);
-        const outstanding=debt ? ('balance' in debt?debt.balance:debt.outstanding) : null;
-        return {...row,paid:debt?.paid??null,outstanding,...(unlinked.some(p=>p.orderId===row.id)?{unlinkedTransfer:true}:{})};
-      });
+        .orderBy(asc(sql`search_rank`),desc(sql`created_at`),desc(sql`id`)).limit(size).offset(start);
+      const enrich = async (page:Awaited<ReturnType<typeof readPage>>) => {
+        const debts=await netReceivables(c.env.db,page.filter(r=>r.kind!=='web').map(r=>r.id),day);
+        const webIds=page.filter(r=>r.kind==='web').map(r=>r.id.slice(4));
+        const webRows=webIds.length?await c.env.db.select({o:web,evidence:webSepayPaidAt()}).from(web).where(inArray(web.id,webIds)):[];
+        const webDebts=new Map(webRows.map(({o,evidence})=>[o.id,webOrderPayment(o,evidence)]));
+        const posIds=page.filter(r=>r.kind==='pos'&&r.selectable).map(r=>r.id);
+        const unlinked=p.get('includeUnlinked')==='1'&&posIds.length?await c.env.db.select({orderId:payments.orderId}).from(payments).where(and(inArray(payments.orderId,posIds),eq(payments.method,'transfer'),isNull(payments.voidedAt),inArray(payments.paymentSource,sepayPosReceiptSources),sql`not exists(select 1 from ${bank} b where b.payment_id=${payments.id})`,sql`not exists(select 1 from ${allocationLines} a where a.payment_id=${payments.id} and a.voided_at is null)`)):[];
+        return page.map(({searchRank: _rank,...row})=>{
+          const debt=row.kind==='web'?webDebts.get(row.id.slice(4)):debts.get(row.id);
+          const outstanding=debt ? ('balance' in debt?debt.balance:debt.outstanding) : null;
+          return {...row,paid:debt?.paid??null,outstanding,...(unlinked.some(p=>p.orderId===row.id)?{unlinkedTransfer:true}:{})};
+        });
+      };
+      if (received !== undefined) {
+        const amount = received;
+        let best: Awaited<ReturnType<typeof enrich>> = [];
+        for (let start = 0; ; start += 250) {
+          const batch = await readPage(start,250);
+          const candidates = await enrich(batch.filter(row => row.selectable));
+          best.push(...candidates.filter(row => row.outstanding !== null && row.outstanding > 0 &&
+            Math.abs(row.outstanding - amount) < 10000));
+          best.sort((a,b) => Math.abs(a.outstanding! - amount) - Math.abs(b.outstanding! - amount) || a.id.localeCompare(b.id));
+          best = best.slice(0,offset + limit + 1);
+          if (batch.length < 250) break;
+        }
+        return json({orders:best.slice(offset,offset+limit),hasMore:best.length>offset+limit,offset,limit});
+      }
+      const rows = await readPage(offset,limit+1);
+      const found = await enrich(rows.slice(0,limit));
       return json({orders:p.get('unsettled')==='1'?found.filter(r=>r.outstanding===null||r.outstanding>0||r.unlinkedTransfer):found,hasMore:rows.length>limit,offset,limit,...sepayWebOrderScopeInfo(member(c))});
     },
     "business",
