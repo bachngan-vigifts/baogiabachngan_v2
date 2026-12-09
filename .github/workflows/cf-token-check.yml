@@ -1,0 +1,26 @@
+# CHỈ ĐỌC: kiểm tra token Cloudflare trong GitHub secrets (không in token). Chạy khi .github/cf-token-check.run đổi.
+name: Kiểm tra token Cloudflare
+on:
+  push:
+    branches: [probe/cpanel-readonly]
+    paths: ['.github/cf-token-check.run']
+permissions:
+  contents: read
+jobs:
+  run:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    env:
+      CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN }}
+      CF_API_TOKEN: ${{ secrets.CF_API_TOKEN }}
+      CLOUDFLARE_TOKEN: ${{ secrets.CLOUDFLARE_TOKEN }}
+      CLOUDFLARE_ZONE_TOKEN: ${{ secrets.CLOUDFLARE_ZONE_TOKEN }}
+      CF_TOKEN: ${{ secrets.CF_TOKEN }}
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+      - run: |
+          [ -f .github/cf-token-check.run ] || exit 0
+          node scripts/diagnose/cf-token-check.mjs
