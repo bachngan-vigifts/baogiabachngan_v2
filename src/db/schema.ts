@@ -23,6 +23,7 @@ export * from '../modules/chat/schema.ts';
 export * from '../modules/ai-chat/schema.ts';
 export * from '../modules/hr/schema.ts';
 export * from '../modules/hr/revenue-target-schema.ts';
+export * from '../modules/hr/delivered-revenue-schema.ts';
 export * from '../modules/hr/revenue-target-request-schema.ts';
 export * from '../modules/hr/adms-schema.ts';
 export * from '../modules/care/schema.ts';

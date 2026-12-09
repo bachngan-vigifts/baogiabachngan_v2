@@ -379,7 +379,7 @@ export function initDashboard({ api, root, isManager, canOpenQuotes = () => fals
       tile('Quỹ thưởng cửa hàng', money(st.bonusFund ?? Math.round(st.revenue * st.rate)), `${rateText(st.rate)} × doanh số thực tế · Quỹ chung`),
       tile('Mốc tiếp theo', nextTier ? `+${compact(nextTier.at - st.revenue)}` : 'Đã đạt hết', nextTier ? `${nextTier.strict ? 'Vượt' : 'Đạt'} ${money(nextTier.at)} → thưởng ${rateText(nextTier.rate)}` : 'Đã đạt mốc cao nhất'),
       ...(forecast != null ? [tile('Dự báo cuối tháng', compact(forecast), `Theo nhịp ${day}/${days} ngày · ${kpiPercent(st.target ? forecast / st.target : 0)} chỉ tiêu`)] : []),
-      ...(st.delivered ? [tile('Theo ngày giao (đối chiếu)', compact(st.delivered.revenue), `${money(st.delivered.revenue)} · CRM ${compact(st.delivered.crm)} + POS ${compact(st.delivered.pos)} · chưa áp vào thưởng`)] : []));
+      ...(st.delivered ? [tile('Theo ngày giao (đối chiếu)', compact(st.delivered.revenue), `${money(st.delivered.revenue)} · CRM ${compact(st.delivered.crm)} + POS ${compact(st.delivered.pos)} + Web ${compact(st.delivered.web||0)} · chưa áp vào thưởng`)] : []));
     // Thanh tiến độ: vạch tại từng mốc thưởng; thang tới max(mốc cao nhất × 1,1, DS).
     const top = Math.max(st.target, ...st.tiers.map(t => t.at), st.revenue) * 1.1 || 1;
     const bar = node('div', null, 'dash-store-bar'), fill = node('i', null, reached.length ? 'is-on' : '');

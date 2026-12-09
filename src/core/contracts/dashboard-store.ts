@@ -21,7 +21,7 @@ export interface DashboardStore {
   bonusFund:number; totalWeight:number;
   members: DashboardStoreMember[];
   /** Đối chiếu DS theo ngày giao thành công (chưa áp vào thưởng); null khi tháng chưa áp dụng. */
-  delivered?: { revenue: number; crm: number; pos: number; from: string } | null;
+  delivered?: { revenue: number; crm: number; pos: number; web: number; from: string } | null;
 }
 export interface DashboardStoreBoard { month: string; policyMonth: string; stores: DashboardStore[] }
 /** App lắp từ HR + bán hàng: cùng công thức thưởng DS cửa hàng của bảng lương; dashboard không import HR. */

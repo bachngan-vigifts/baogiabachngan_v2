@@ -21,13 +21,19 @@ Anh Thái chốt ngày 01/12/2026. Bản hiện tại (PR 1) **chạy song song 
   - Đơn POS / CRM đã giao nhưng không có chuyến giao thành công, và đơn đã huỷ nhưng có hàng đã giao: không ghi nhận, liệt kê ở mục cần kiểm tra để xử lý (lập phiếu trả hoặc kiểm tra lại đơn).
 - **Đã duyệt, chờ giao:** phần giá trị đơn CRM sau mốc chưa có chuyến giao thành công nào.
 
-## Chưa có trong PR 1
-- **Đơn web (tính cho NVBH):** CRM chưa lưu ngày giao thành công của đơn web, chỉ lưu trạng thái GHN hiện tại. PR 2 thêm cột ngày giao (migration, chạy sau `DUYỆT MIGRATION`).
-- **Manager ghi nhận tay:** PR 2 thêm bảng ghi nhận có lý do và lịch sử (migration).
-- **Áp vào phiếu lương / quỹ cửa hàng:** PR 3, sau khi Anh Thái đối chiếu số tháng 12/2026.
+## Bản 2 (09/12/2026, migration `20261209090000_delivered_revenue_web_overrides.sql`)
+- **Đơn web (tính cho NVBH theo quầy):** ngày ghi nhận = lần đầu đơn chuyển "Hoàn tất" (`web_store_orders.delivered_at`). Trigger trong DB ghi ngày này cho mọi đường cập nhật (webhook GHN, kiểm GHN định kỳ, cầu nối web Lock, cửa hàng bấm hoàn tất); cập nhật sau không đổi ngày đầu tiên.
+  - Giá trị = tiền hàng chưa VAT (giỏ CRM đã sửa nếu có, không thì dòng hàng web); giảm giá cả đơn chia vào dòng; không gồm phí ship, phí khác. Dòng không tách thuế (web bán giá đã gồm VAT) quy về chưa VAT theo thuế suất của quầy.
+  - Đơn hoàn tất trước migration: lấy ngày cập nhật cuối làm ngày **ước tính** và báo ở mục cần kiểm tra; nếu sai tháng, Manager chuyển tháng cho đơn đó.
+  - Đơn đã hoàn tất rồi bị huỷ / hoàn tiền: không ghi nhận, báo để kiểm tra. Hoàn tiền một phần (SePay) chưa trừ ở bản này.
+  - Đơn web chỉ tính cho cửa hàng, không tính cho Sale. Cột "Cách cũ" của cửa hàng chưa gồm web.
+- **Manager chuyển tháng:** chuyển một lần ghi nhận (chuyến giao, bán tại quầy, phiếu trả, đơn web) sang tháng khác; bắt buộc lý do. Máy chủ tự tìm lần ghi nhận, không nhận ngày hay số tiền từ trình duyệt. Không chuyển về trước tháng bắt đầu hoặc trước tháng của đơn. Mỗi lần ghi nhận chỉ có một lần chuyển còn hiệu lực; huỷ thì giữ dòng, ghi người huỷ và lý do (lịch sử đầy đủ, có nhật ký).
+
+## Chưa có
+- **Áp vào phiếu lương / quỹ cửa hàng:** PR 3, sau khi Anh Thái đối chiếu số tháng 12/2026. Khi đó cần chặn chuyển tháng vào / ra khỏi tháng đã chốt lương.
 
 ## Xem số
-Lương tháng → **Đối chiếu DS theo ngày giao** (chỉ Manager): cửa hàng ML / Lock và từng Sale, cách cũ so với theo ngày giao, phần chờ giao, danh sách từng lần ghi nhận. API `GET /api/staff/hr/delivered-revenue/:month`, chỉ đọc.
+Lương tháng → **Đối chiếu DS theo ngày giao** (chỉ Manager): cửa hàng ML / Lock và từng Sale, cách cũ so với theo ngày giao, phần chờ giao, danh sách từng lần ghi nhận. API `GET /api/staff/hr/delivered-revenue/:month`; chuyển tháng `POST /api/staff/hr/delivered-revenue/overrides`, huỷ `POST …/overrides/:id/void` (chỉ Manager).
 
 ## Kiểm tra
-`tests/app/delivered-revenue.test.ts`: mốc chuyển đổi, giao nhiều chuyến qua hai tháng, ranh giới 23:30 / 00:30 giờ Việt Nam, giao thất bại, đơn huỷ, chờ giao, POS tại quầy, POS COD, hàng trả, Sale Admin giữ cách cũ, chỉ Manager, tắt bằng tham số, không ghi dữ liệu. Chỉ dữ liệu giả (PGlite).
+`tests/app/delivered-revenue.test.ts`: mốc chuyển đổi, giao nhiều chuyến qua hai tháng, ranh giới 23:30 / 00:30 giờ Việt Nam, giao thất bại, đơn huỷ, chờ giao, POS tại quầy, POS COD, hàng trả, Sale Admin giữ cách cũ, chỉ Manager, tắt bằng tham số, không ghi dữ liệu; đơn web (trigger ngày hoàn tất, chưa VAT, ước tính, hoàn tiền), chuyển tháng (quyền, lý do, kiểm tháng, huỷ, lịch sử). Chỉ dữ liệu giả (PGlite).
