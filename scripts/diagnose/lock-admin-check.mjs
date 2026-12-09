@@ -1,5 +1,5 @@
 // CHẨN ĐOÁN CHỈ ĐỌC: trang quản trị có mở được không (không đăng nhập). Ghi chuỗi chuyển hướng, mã trạng thái, header cache, đoạn đầu nội dung lỗi.
-const SITE = 'https://locknlockonline.com', UA = 'Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 Chrome/130 Safari/537.36';
+const SITE = process.env.SITE || 'https://locknlockonline.com', UA = 'Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 Chrome/130 Safari/537.36';
 for (const path of ['/wp-admin/', '/wp-admin/index.php', '/wp-login.php', '/wp-admin/admin-ajax.php', '/wp-admin/plugins.php', '/wp-login.php?action=lostpassword']) {
   let url = SITE + path; const chain = [];
   for (let i = 0; i < 8; i++) {

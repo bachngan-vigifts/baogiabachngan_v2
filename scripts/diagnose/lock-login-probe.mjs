@@ -1,7 +1,7 @@
 // KIỂM TRA luồng đăng nhập (không dùng tài khoản thật): mở wp-login.php, gửi tên đăng nhập KHÔNG TỒN TẠI, mong nhận thông báo lỗi sai tài khoản (nghĩa là máy chủ xử lý đăng nhập bình thường, không quay vòng).
 // Cũng kiểm tra cookie thử (wordpress_test_cookie) được đặt. 3 lượt.
 import { chromium } from 'playwright';
-const SITE = 'https://locknlockonline.com';
+const SITE = process.env.SITE || 'https://locknlockonline.com';
 const b = await chromium.launch();
 for (let r = 1; r <= 3; r++) {
   const ctx = await b.newContext(); const p = await ctx.newPage();
