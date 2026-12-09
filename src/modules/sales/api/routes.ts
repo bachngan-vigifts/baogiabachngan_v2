@@ -1197,11 +1197,13 @@ export function registerSalesRoutes(router: Router<StaffEnv>, options: { purchas
           const [taken] = await tx.select({ id: salesContracts.id }).from(salesContracts).where(eq(salesContracts.contractNo, customNo)).limit(1);
           if (taken) throw new AppError(409, `Số HĐKT ${customNo} đã dùng cho HĐKT khác. Vui lòng đổi số.`, 'CONTRACT_NO_EXISTS');
         }
+        const documentData: Record<string, unknown> = body.details && typeof body.details === 'object' && !Array.isArray(body.details) ? body.details as Record<string, unknown> : {};
+        const documentDetails = documentData.details && typeof documentData.details === 'object' && !Array.isArray(documentData.details) ? documentData.details : {};
         await tx.insert(salesContracts).values({
           id, contractNo, orderId: oid, quoteId: quote.id, customerId: order!.customerId, legalEntity: entity, status: 'draft', signedDate: null,
           value: order!.total, depositRate, depositAmount: Math.round(order!.total * depositRate / 100), paymentDays,
           paymentMethod: text(body.paymentMethod, 1000), deliveryAddress: text(body.deliveryAddress, 2000) || sourceTerms.deliveryAddress || order!.address,
-          data: JSON.stringify({...(body.details && typeof body.details === 'object' && !Array.isArray(body.details) ? body.details : {}),templateSnapshot:await contractTemplateSnapshot(tx,entity)}), createdBy: me.id, createdAt: now, updatedAt: now,
+          data: JSON.stringify({...documentData,details:{...documentDetails,documentQualityVersion:1,handoverYear:vietnamDate().iso.slice(0,4)},templateSnapshot:await contractTemplateSnapshot(tx,entity)}), createdBy: me.id, createdAt: now, updatedAt: now,
         });
         // Kỳ phải thu theo HĐKT (cọc + phần còn lại) thay cho kỳ "thanh toán khi giao" mặc định.
         await tx.delete(paymentSchedules).where(eq(paymentSchedules.orderId, oid));

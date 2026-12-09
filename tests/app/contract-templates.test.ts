@@ -51,7 +51,7 @@ test('new contracts snapshot shared template; old contracts and snapshots surviv
   const k=await f.call('/contracts',f.emp,'POST',{quoteId:q.data.id,legalEntity:'BN',pushSapo:false,details:{templateSnapshot:{revision:999,edits:[edit]}}});assert.equal(k.status,201,JSON.stringify(k.data));
   const [record]=await f.db.select().from(salesContracts).where(eq(salesContracts.id,k.data.id));return record!;
  };
- const old=await make(1);assert.equal(JSON.parse(old.data).templateSnapshot.revision,0);
+ const old=await make(1);assert.equal(JSON.parse(old.data).details.documentQualityVersion,1);assert.match(JSON.parse(old.data).details.handoverYear,/^\d{4}$/);assert.equal(JSON.parse(old.data).templateSnapshot.revision,0);
  assert.equal((await f.call(url,f.mgr,'PUT',payload())).status,200);
  const newer=await make(2);assert.equal(JSON.parse(newer.data).templateSnapshot.revision,1);assert.equal(JSON.parse(newer.data).templateSnapshot.edits[0].text,edit.text);
  assert.equal((await f.call(url,f.mgr,'PUT',{...payload(1),edits:[]})).status,200);

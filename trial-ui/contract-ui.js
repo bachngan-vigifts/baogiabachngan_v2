@@ -19,7 +19,7 @@ const script = (src, refresh = false) => {
   });
   loaded.set(src, task); return task;
 };
-const builderReady = () => globalThis.ContractDocument?.printingClauseVersion===1 && globalThis.ContractWordEdit?.formatVersion===1 && typeof globalThis.fflate?.unzipSync === 'function'
+const builderReady = () => globalThis.ContractDocument?.outputQualityVersion===1 && globalThis.ContractDocument?.printingClauseVersion===1 && globalThis.ContractWordEdit?.formatVersion===1 && typeof globalThis.fflate?.unzipSync === 'function'
   && ['prepare', 'apply'].every(k => typeof globalThis.ContractWordEdit?.[k] === 'function')
   && ['prepareDocument', 'build', 'buildPack', 'templatesFor', 'formatProductTable'].every(k => typeof globalThis.ContractDocument?.[k] === 'function');
 let builderTask;
@@ -35,8 +35,8 @@ const loadBuilder = () => builderTask ||= (async () => {
 const loadPreview = async () => { await script('jszip.min.js'); await script('docx-preview.min.js'); };
 
 export const DOCS = [['HDKT', 'Hợp đồng kinh tế'], ['TAM_UNG', 'Đề nghị tạm ứng'], ['BBNT', 'Biên bản bàn giao & nghiệm thu']];
-const FIELDS = [['representativeHonorific', 'Danh xưng người đại diện bên A', 'honorific'], ['representativeName', 'Người đại diện bên A'], ['representativeTitle', 'Chức vụ'], ['signedDate', 'Ngày ký', 'date'], ['depositRate', 'Tỷ lệ tạm ứng / đặt cọc (%)', 'number'],
-  ['paymentDays', 'Số ngày thanh toán phần còn lại', 'number'], ['deliveryTime', 'Thời gian giao hàng', 'area'], ['deliveryAddress', 'Địa điểm giao hàng', 'area'], ['paymentMethod', 'Phương thức thanh toán', 'area']];
+const FIELDS = [['documentQualityVersion', 'Phiên bản trình bày hồ sơ', 'quality'], ['representativeHonorific', 'Danh xưng người đại diện bên A', 'honorific'], ['representativeName', 'Người đại diện bên A'], ['representativeTitle', 'Chức vụ'], ['signedDate', 'Ngày ký', 'date'], ['depositRate', 'Tỷ lệ tạm ứng / đặt cọc (%)', 'number'],
+  ['issuePlace', 'Nơi lập đề nghị tạm ứng'], ['handoverYear', 'Năm lập biên bản bàn giao (lưu cùng hồ sơ)', 'number'], ['paymentDays', 'Số ngày thanh toán phần còn lại', 'number'], ['deliveryTime', 'Thời gian giao hàng', 'area'], ['deliveryAddress', 'Địa điểm giao hàng', 'area'], ['paymentMethod', 'Phương thức thanh toán', 'area']];
 
 const dmy = iso => iso ? String(iso).slice(0, 10).split('-').reverse().join('/') : '';
 const todayIso = () => { const d = new Date(); return new Date(d.getTime() - d.getTimezoneOffset() * 60000).toISOString().slice(0, 10); };
@@ -56,6 +56,7 @@ export function contractDetails(detail) {
   return representativeDetails({
     representativeName: o.contact || '', representativeTitle: '', depositRate: k?.depositRate ?? 0, paymentDays: k?.paymentDays ?? 0,
     deliveryTime: o.expectedDeliveryDate ? 'Giao hàng ngày ' + dmy(o.expectedDeliveryDate) : 'Theo thỏa thuận của hai bên.', deliveryAddress: k?.deliveryAddress || o.address || '',
+    documentQualityVersion:0, issuePlace:'Cần Thơ', handoverYear:new Intl.DateTimeFormat('en',{year:'numeric',timeZone:'Asia/Ho_Chi_Minh'}).format(new Date()),
     paymentMethod: k?.paymentMethod || 'Chuyển khoản.', ...saved,
     // Báo giá nguồn ưu tiên; HĐKT là giá trị dự phòng cho hồ sơ cũ không có điều khoản nguồn.
     depositRate: k?.depositRate ?? 0, paymentDays: k?.paymentDays ?? 0,
@@ -66,6 +67,16 @@ export function contractDetails(detail) {
 
 export const contractPrinting = (detail,rows=[]) => typeof detail.submissionReview?.printing==='boolean'?detail.submissionReview.printing:printingInfo({type:detail.order.quoteType,rows}).enabled;
 
+// Descriptions must follow product identity, never the current array position.
+export function contractProductDescription(line, rows=[]) {
+  const norm=v=>String(v||'').trim();
+  const matches=rows.filter(r=>norm(r.name)===norm(line.name)&&norm(r.unit)===norm(line.unit)&&(!line.sku||norm(r.sku||r.code)===norm(line.sku)));
+  const values=matches.map(r=>({bundle_contents:r.bundleContents||'',print_description:r.printDescription||'',packaging_description:r.packagingDescription||''}));
+  const distinct=[...new Set(values.map(v=>JSON.stringify(v)))];
+  if(distinct.length>1)throw Error('Chưa xác định được mô tả cho dòng '+line.name+'. Các dòng báo giá trùng sản phẩm có mô tả khác nhau; cần đối chiếu trước khi xuất hồ sơ.');
+  return values[0]||{};
+}
+
 /** Đổi đơn + HĐKT (+ dòng báo giá để lấy Bộ gồm / In ấn / Đóng gói) sang dạng báo giá mà bộ dựng của web cũ dùng. */
 function legacyQuote(detail, quoteRows, edits, clauseState) {
   const o = detail.order, k = detail.contract;
@@ -74,10 +85,10 @@ function legacyQuote(detail, quoteRows, edits, clauseState) {
     quote_type: k?.legalEntity === 'VG' ? 'VIGIFTS' : o.quoteType === 'VIGIFTS' ? 'B2B' : o.quoteType, quote_number: o.quoteNo, quote_date: k?.signedDate || todayIso(), notes: '',
     printing_enabled: contractPrinting(detail,quoteRows||[]),
     contract_print_clause: clauseState,
-    subtotal: o.subtotal, vat_amount: o.tax, total: o.total,
+    subtotal: o.subtotal, vat_amount: o.tax, total: o.total, delivery_address:o.address,
     customer: { name: o.customerName, address: o.address, tax_code: o.taxCode, contact_name: o.contact, customer_code: o.customerCode },
-    items: detail.lines.map((l, i) => ({ name: l.name, unit: l.unit, quantity: l.qty, price_after_discount: l.unitPrice, line_total: l.amount, tax_percent: l.taxRate,
-      bundle_contents: rows[i]?.bundleContents || '', print_description: rows[i]?.printDescription || '', packaging_description: rows[i]?.packagingDescription || '' })),
+    items: detail.lines.map(l => ({ name: l.name, unit: l.unit, quantity: l.qty, price_after_discount: l.unitPrice, line_total: l.amount, tax_percent: l.taxRate,
+      ...contractProductDescription(l,rows) })),
     contract_word_edits: edits.HDKT || [], contract_document_edits: { TAM_UNG: edits.TAM_UNG || [], BBNT: edits.BBNT || [] },
   };
 }
@@ -121,7 +132,7 @@ async function templatesFor(quote, snapshot, sources = {}) {
 const saveBlob = (bytes, name, type) => {
   const a = document.createElement('a'); a.href = URL.createObjectURL(new Blob([bytes], { type })); a.download = name; document.body.append(a); a.click(); a.remove(); setTimeout(() => URL.revokeObjectURL(a.href), 4000);
 };
-const cleanDetails = d => representativeDetails({ ...d, depositRate: Number(d.depositRate), paymentDays: Number(d.paymentDays) });
+const cleanDetails = d => representativeDetails({ ...d, documentQualityVersion:Number(d.documentQualityVersion)===1?1:0, depositRate: Number(d.depositRate), paymentDays: Number(d.paymentDays) });
 
 // Đọc lại giá trị thật khi thao tác: select/autofill có thể chỉ phát change, không phát input.
 function readContractForm(form, details) {
@@ -141,7 +152,7 @@ export async function openContractDocs({ detail, api, toast, onSaved }) {
   dlg.innerHTML = `<div class="modal-head"><div><span class="eyebrow">HĐKT ${esc(k.contractNo)}</span><h2>${canEdit ? 'Xem, chỉnh sửa và tải hồ sơ HĐKT' : 'Xem và tải hồ sơ HĐKT'}</h2></div><button type="button" class="icon-btn" data-x aria-label="Đóng">×</button></div>
     <div class="modal-body cd-body">
       <aside class="cd-form"><h3>Thông tin điền mẫu</h3>
-        ${FIELDS.map(([f, label, type]) => `<label><span>${label}</span>${type === 'honorific' ? `<select data-d="${f}"><option value="">Chọn danh xưng</option><option value="Ông">Ông</option><option value="Bà">Bà</option></select>` : type === 'area' ? `<textarea rows="2" data-d="${f}"></textarea>` : `<input data-d="${f}" type="${type || 'text'}" ${type === 'number' ? 'min="0"' : ''}>`}</label>`).join('')}
+        ${FIELDS.map(([f, label, type]) => `<label><span>${label}</span>${type === 'quality' ? `<select data-d="${f}"><option value="0">Giữ bản cũ</option><option value="1">Áp dụng bản chuẩn hóa 12/2026</option></select>` : type === 'honorific' ? `<select data-d="${f}"><option value="">Chọn danh xưng</option><option value="Ông">Ông</option><option value="Bà">Bà</option></select>` : type === 'area' ? `<textarea rows="2" data-d="${f}"></textarea>` : `<input data-d="${f}" type="${type || 'text'}" ${type === 'number' ? 'min="0"' : ''}>`}</label>`).join('')}
         <button type="button" class="btn secondary small" data-refresh>Cập nhật bản xem</button></aside>
       <section class="cd-preview"><div class="cd-tabs chips" role="tablist">${DOCS.map(([t, label], i) => `<button type="button" class="chip" role="tab" data-doc="${t}" aria-selected="${i === 0}">${label}</button>`).join('')}</div>
         <p class="muted small" data-printing hidden></p><p class="muted small" data-status role="status" aria-live="polite">Đang dựng bản xem…</p>
@@ -177,7 +188,7 @@ export async function openContractDocs({ detail, api, toast, onSaved }) {
   const close = () => { if(busy)return; if ((dirty||templateDirty) && !confirm('Đóng mà không lưu các chỉnh sửa?')) return; disposeFormat?.(); dlg.close(); dlg.remove(); };
   dlg.querySelectorAll('[data-x]').forEach(b => b.addEventListener('click', close)); dlg.addEventListener('cancel', e => { e.preventDefault(); close(); });
 
-  const currentDetails = () => {const d=canEdit?readContractForm(dlg,details):cleanDetails(details);return {...d,deliveryProvince:customerProvince(d.deliveryAddress)?.name||''};};
+  const currentDetails = () => {const d=canEdit?readContractForm(dlg,details):cleanDetails(details);return {...d,deliveryProvince:customerProvince(/^theo th[oỏ][aả] thu[aậ]n/i.test(d.deliveryAddress||'')?detail.order.address:d.deliveryAddress||detail.order.address)?.name||''};};
   const quote = () => legacyQuote(detail, quoteRows, edits, clauseState);
   async function prepareDoc(type){
     if(templateMode){
@@ -199,7 +210,7 @@ export async function openContractDocs({ detail, api, toast, onSaved }) {
   async function buildDoc(type){
     const {base,edits:normalized}=await prepareDoc(type);
     const bytes=await globalThis.ContractWordEdit.apply(base,normalized);
-    return globalThis.ContractDocument.formatProductTable(bytes,templateMode?[]:quote().items);
+    return templateMode?globalThis.ContractDocument.formatProductTable(bytes,[]):globalThis.ContractDocument.finishDocument(bytes,{quote:quote(),details:currentDetails(),documentType:type,edits:normalized});
   }
   function lockUi(on,button,label){
     busy=on;dlg.setAttribute('aria-busy',String(on));$d('.cd-body').inert=on;
@@ -229,7 +240,7 @@ export async function openContractDocs({ detail, api, toast, onSaved }) {
       if(templateMode)master.edits=normalized;else edits[type]=normalized;
       const frame = $d('.cd-frame'), doc = frame.contentDocument;
       doc.open(); doc.write('<!doctype html><html lang="vi"><head><meta charset="utf-8"><style>body{margin:0;background:#edf0f5}.docx-wrapper{padding:16px!important}[data-word-index]{outline:1px dashed transparent;outline-offset:3px;cursor:text}[data-word-index]:hover{outline-color:#9db8e0}[data-word-index]:focus{outline-color:#2459a9;background:#f3f7fd}[data-word-index].edited{background:#fff8e6}body{counter-reset:bn-editor}[data-list="none"]::before{content:none!important}.cd-list-bullet::before{content:"• "!important;white-space:pre}.cd-list-decimal{counter-increment:bn-editor}.cd-list-decimal::before{content:counter(bn-editor) ". "!important;white-space:pre}@media print{[data-word-index].edited,[data-word-index]:focus{background:transparent!important;outline:none!important}@page{size:A4;margin:0}body{background:#fff}.docx-wrapper{padding:0!important;background:#fff!important;zoom:1!important}section.docx{box-shadow:none!important;margin:0!important;break-after:page}section.docx:last-child{break-after:auto}}</style></head><body><main></main></body></html>'); doc.close();
-      const preview=await globalThis.ContractDocument.formatProductTable(prepared.preview,templateMode?[]:quote().items);
+      const preview=await (templateMode?globalThis.ContractDocument.formatProductTable(prepared.preview,[]):globalThis.ContractDocument.finishDocument(prepared.preview,{quote:quote(),details:currentDetails(),documentType:type,edits:normalized}));
       if(seq!==renderSeq)return;
       await globalThis.docx.renderAsync(preview, doc.querySelector('main'), undefined, { inWrapper: true, hideWrapperOnPrint: true, breakPages: true, ignoreLastRenderedPageBreak: false, renderAltChunks: false, useBase64URL: true });
       if (seq !== renderSeq) return;

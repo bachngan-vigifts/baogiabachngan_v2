@@ -14,11 +14,11 @@ test('structured Word formatting round-trips without accepting HTML/CSS or incon
 });
 test('Manager saves formatted contract edits with revision checks; approved-contract employee and malformed updates stay blocked',async()=>{
  const f=await setupLiquidation();const [before]=await f.db.select().from(salesContracts).where(eq(salesContracts.id,'liq-contract'));
- const url='/contracts/liq-contract',body={revision:before!.revision,details:{details:{representativeTitle:'Giám đốc'},edits:{HDKT:[edit],TAM_UNG:[],BBNT:[]}}};
+ const url='/contracts/liq-contract',body={revision:before!.revision,details:{details:{representativeTitle:'Giám đốc',issuePlace:'Cần Thơ',handoverYear:2026},edits:{HDKT:[edit],TAM_UNG:[],BBNT:[]}}};
  assert.equal((await f.call(url,f.emp,'PUT',body)).status,403);
  assert.equal((await f.call(url,f.mgr,'PUT',{...body,details:{edits:{HDKT:[{...edit,runs:[{text:'Không khớp'}]}]}}})).status,400);
  const saved=await f.call(url,f.mgr,'PUT',body);assert.equal(saved.status,200,JSON.stringify(saved.data));
  const [after]=await f.db.select().from(salesContracts).where(eq(salesContracts.id,'liq-contract'));const data=JSON.parse(after!.data);
- assert.equal(data.edits.HDKT[0].runs[0].bold,true);assert.equal(data.edits.HDKT[0].runs[0].color,'B91C1C');assert.equal(after!.value,before!.value);assert.equal(after!.depositAmount,before!.depositAmount);
+ assert.equal(data.details.issuePlace,'Cần Thơ');assert.equal(data.details.handoverYear,2026);assert.equal(data.edits.HDKT[0].runs[0].bold,true);assert.equal(data.edits.HDKT[0].runs[0].color,'B91C1C');assert.equal(after!.value,before!.value);assert.equal(after!.depositAmount,before!.depositAmount);
  assert.equal((await f.call(url,f.mgr,'PUT',body)).status,409);
 });
