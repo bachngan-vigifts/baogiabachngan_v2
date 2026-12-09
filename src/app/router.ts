@@ -35,6 +35,7 @@ import {activityQuotes} from '../modules/quotes/api/activity-quotes.ts';
 import {teamPayrollRevenues} from './team-payroll-revenues.ts';
 import {registerTeamPayrollSources} from './team-payroll-source-routes.ts';
 import {registerDeliveredRevenueRoutes} from './delivered-revenue-routes.ts';
+import { registerDeliveryTripRoutes } from './delivery-trips-routes.ts';
 import {crmFactsOf} from './sales-payroll-facts.ts';
 import {dashboardKpiDetailOf} from './dashboard-kpi-detail.ts';
 import {dashboardKpiOf} from './dashboard-kpi.ts';
@@ -232,6 +233,7 @@ export function createAppRouter() {
   registerSynctimeAttendance(router,readSynctimeInbox);
   registerStaffHubRoutes(router,{crmFactsOf,teamRevenueOf:teamPayrollRevenues,warehouseBonusOf,storeManagerPayrollOf,weeklyReportOf:weeklyPointsFor});
   registerTeamPayrollSources(router);
+  registerDeliveryTripRoutes(router); // xếp xe thuê đối tác (quyền deliveries.plan)
   registerDeliveredRevenueRoutes(router); // đối chiếu DS theo ngày giao thành công (chỉ đọc, Manager)
   registerFeedbackRoutes(router); // góp ý phát triển phần mềm (mọi nhân viên)
   registerProfitRoutes(router, { staffCostOf, lineCostFallbackOf }); // phân tích lợi nhuận (chỉ Manager); chi phí nhân sự từ bảng lương; giá vốn bổ sung từ đơn NCC / công thức thương hiệu

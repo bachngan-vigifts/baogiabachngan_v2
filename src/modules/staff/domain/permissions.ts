@@ -24,6 +24,7 @@ export const PERMISSIONS: readonly PermissionDef[] = [
   { key: 'page.product-custody', group: 'Trang được vào', label: 'Hàng bảo hành & mượn mẫu', hint: 'Manager xem mọi phiếu; nhân viên theo người tạo / phụ trách. Không tự ghi tồn kho.', defaults: ALL },
   { key: 'page.order-products', group: 'Trang được vào', label: 'Sản phẩm theo đơn', hint: 'Mở trang Sản phẩm theo đơn; cấp riêng với quyền Đơn đặt hàng.', defaults: OFFICE },
   { key: 'page.deliveries', group: 'Trang được vào', label: 'Lịch giao hàng', hint: 'Mở lịch, danh sách và sản phẩm theo chuyến giao hàng.', defaults: ALL },
+  { key: 'deliveries.plan', group: 'Kho', label: 'Xếp xe – lập chuyến xe thuê, gom điểm giao / lấy hàng', hint: 'Trang Xếp xe. Dời chuyến giao sớm hơn tối đa 2 ngày và báo nhân viên phụ trách đơn.', defaults: ['sale-admin'] },
   { key: 'page.receivables', group: 'Trang được vào', label: 'Công nợ', defaults: OFFICE },
   { key: 'page.customers', group: 'Trang được vào', label: 'Khách hàng', hint: 'Danh bạ, hồ sơ khách. Tắt vẫn chọn được khách khi lập báo giá / đơn.', defaults: OFFICE },
   { key: 'page.care', group: 'Trang được vào', label: 'Giao dịch & chăm sóc', defaults: SALES_KT },
@@ -114,6 +115,7 @@ export function routePermission(method: string, path: string, query: URLSearchPa
   if (is(/^\/contracts(\/|$)/)) return ['page.contracts', 'page.orders'];
   if (is(/^\/deliveries(\/|$)/)) return ['page.deliveries', 'page.orders', 'page.contracts'];
   if (is(/^\/address-areas(\/|$)/)) return ['page.deliveries', 'page.orders', 'page.contracts']; // chuẩn hoá địa chỉ giao
+  if (is(/^\/delivery-trips(\/|$)/)) return ['deliveries.plan']; // xếp xe thuê
   if (is(/^\/receivables(\/|$)/)) return ['page.receivables'];
   if (is(/^\/cash(\/|$)/)) return ['page.cash', 'pos.sell'];
   if (is(/^\/cashbook(\/|$)/)) return ['page.cashbook'];

@@ -17,6 +17,7 @@ export * from '../modules/work/schema.ts';
 export * from '../modules/notifications/schema.ts';
 export * from '../modules/integrations/schema.ts';
 export * from '../modules/sales/schema.ts';
+export * from '../modules/sales/trip-schema.ts';
 export * from '../modules/sales/sepay-allocation-schema.ts';
 export * from '../modules/portal/schema.ts';
 export * from '../modules/tasks/schema.ts';
