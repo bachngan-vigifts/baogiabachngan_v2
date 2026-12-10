@@ -1,4 +1,5 @@
-import { and, desc, eq, like } from 'drizzle-orm';
+import { and, asc, desc, eq, like } from 'drizzle-orm';
+import { warehouses } from '../modules/catalog/schema.ts';
 import type { AnyDb } from '../core/db/client.ts';
 import { AppError } from '../core/errors.ts';
 import { json, readJson, type Router } from '../core/http/router.ts';
@@ -9,7 +10,8 @@ import { deliveries } from '../modules/sales/schema.ts';
 import { deliveryTrips, deliveryTripStops } from '../modules/sales/trip-schema.ts';
 import { addDays, daysBetween, inWindow, isDate, splitTripCost, STOP_KINDS, stopWindow, type StopKind } from '../modules/sales/domain/delivery-trips.ts';
 import { loadStops, TRIP_WINDOW_DAYS, tripBoard, type TripStop } from './delivery-trips.ts';
-import { geocode, LALAMOVE_MAX_STOPS, lalamoveQuote, lalamoveServices, type LalamoveService } from '../modules/sales/api/lalamove.ts';
+import { lalamoveQuote, suggestAddress } from '../modules/sales/api/lalamove.ts';
+import { hasActiveBooking, lalamoveRequest, servicesOf } from './delivery-trip-booking.ts';
 
 type Ctx = Parameters<Parameters<Router<StaffEnv>['get']>[1]>[0];
 const me = (c: Ctx) => (c.state.session as SessionState).member;
@@ -102,7 +104,6 @@ async function nextTripNo(db: AnyDb, date: string) {
   return prefix + String((last ? Number(last.no.slice(prefix.length)) || 0 : 0) + 1).padStart(2, '0');
 }
 
-let serviceCache: { env: string; at: number; list: LalamoveService[] } | null = null;
 const vnToday = () => new Date(Date.now() + 7 * 3_600_000).toISOString().slice(0, 10);
 
 /** Xếp xe thuê đối tác (quyền `deliveries.plan`, kiểm ở auth-routes theo đường dẫn). */
@@ -119,45 +120,53 @@ export function registerDeliveryTripRoutes(router: Router<StaffEnv>) {
     return json({ ...await tripBoard(c.env.db, { from, to }, window), window });
   }, 'business');
 
+  /** Địa chỉ các kho (đang dùng) để chọn nhanh điểm xuất phát / điểm về. */
+  router.get('/delivery-trips/places', async c => {
+    const rows = await c.env.db.select({ id: warehouses.id, name: warehouses.name, address: warehouses.address }).from(warehouses)
+      .where(and(eq(warehouses.active, true), eq(warehouses.kind, 'stock'))).orderBy(asc(warehouses.sortOrder), asc(warehouses.name));
+    return json({ places: rows });
+  }, 'business');
+
+  /** Nhập / sửa địa chỉ kho: `{ places: [{ id, address }] }`. Chỉ đổi cột địa chỉ, có ghi nhật ký. */
+  router.put('/delivery-trips/places', async c => {
+    const b = await readJson(c.req, 40_000), m = me(c);
+    const list = (Array.isArray(b.places) ? b.places as Record<string, unknown>[] : []).slice(0, 100);
+    const ok = new Map((await c.env.db.select({ id: warehouses.id, address: warehouses.address }).from(warehouses)
+      .where(and(eq(warehouses.active, true), eq(warehouses.kind, 'stock')))).map(w => [w.id, w.address]));
+    const changes: { id: string; from: string; to: string }[] = [];
+    for (const p of list) {
+      const id = String(p.id ?? ''), address = text(p.address, 300, 'Địa chỉ kho').replace(/\s+/g, ' ');
+      if (!ok.has(id)) throw new AppError(400, 'Kho không hợp lệ.');
+      if (ok.get(id) !== address) changes.push({ id, from: ok.get(id)!, to: address });
+    }
+    if (changes.length) {
+      await c.env.db.transaction(async tx => { for (const x of changes) await tx.update(warehouses).set({ address: x.to }).where(eq(warehouses.id, x.id)); });
+      await writeAudit(c.env.db, { actorId: m.id, module: 'sales', action: 'warehouse.address', entityType: 'warehouse', entityId: changes.map(x => x.id).join(',').slice(0, 200), data: { changes } });
+    }
+    return json({ changed: changes.length });
+  }, 'business');
+
   /** Lalamove: đã cấu hình chưa + loại xe (đệm 1 giờ). Không bao giờ trả key ra ngoài. */
   router.get('/delivery-trips/lalamove', async c => {
     const cfg = c.env.lalamove;
     if (!cfg?.apiKey || !cfg.apiSecret) return json({ enabled: false, env: '', services: [] });
-    if (!serviceCache || serviceCache.env !== cfg.env || serviceCache.at < Date.now() - 3_600_000) serviceCache = { env: cfg.env, at: Date.now(), list: await lalamoveServices(cfg) };
-    return json({ enabled: true, env: cfg.env, services: serviceCache.list });
+    return json({ enabled: true, env: cfg.env, services: await servicesOf(cfg) });
+  }, 'business');
+
+  /** Gợi ý địa chỉ khi gõ ở ô điểm xuất phát / điểm về (kèm toạ độ). */
+  router.get('/delivery-trips/address-suggest', async c => {
+    const q = (c.url.searchParams.get('q') || '').slice(0, 200);
+    return json({ suggestions: await suggestAddress(c.env.lalamove ?? {}, q) });
   }, 'business');
 
   /** Báo giá Lalamove cho danh sách điểm theo thứ tự chạy (chưa đặt xe). `start` / `end`: điểm xuất phát / điểm về (vd kho), tuỳ chọn. */
   router.post('/delivery-trips/lalamove/quote', async c => {
-    const cfg = c.env.lalamove;
-    if (!cfg?.apiKey || !cfg.apiSecret) throw new AppError(409, 'Chưa cấu hình Lalamove (LALAMOVE_API_KEY / LALAMOVE_API_SECRET).');
     const b = await readJson(c.req, 20_000);
-    const serviceType = text(b.serviceType, 40, 'Loại xe'), start = text(b.start, 300, 'Điểm xuất phát'), end = text(b.end, 300, 'Điểm về');
-    if (!/^[A-Z0-9_]+$/.test(serviceType)) throw new AppError(400, 'Chọn loại xe Lalamove.');
     const refs = Array.isArray(b.stops) ? b.stops.map((x: Record<string, unknown>) => ({ kind: String(x?.kind) as StopKind, refId: String(x?.refId ?? '') })) : [];
-    if (!refs.length || refs.some((r: { kind: StopKind; refId: string }) => !STOP_KINDS.includes(r.kind) || !r.refId || r.refId.length > 100)) throw new AppError(400, 'Điểm dừng không hợp lệ.');
-    if (refs.length + (start ? 1 : 0) + (end ? 1 : 0) > LALAMOVE_MAX_STOPS) throw new AppError(400, `Lalamove nhận tối đa ${LALAMOVE_MAX_STOPS} điểm một chuyến (tính cả điểm xuất phát / điểm về).`);
-    const byKind: Partial<Record<StopKind, string[]>> = {};
-    for (const r of refs) (byKind[r.kind] ??= []).push(r.refId);
-    const found = new Map((await loadStops(c.env.db, { refs: byKind })).map(s => [`${s.kind}:${s.refId}`, s]));
-    const points: { address: string; area?: TripStop['area'] }[] = [];
-    if (start) points.push({ address: start });
-    for (const r of refs) {
-      const s = found.get(`${r.kind}:${r.refId}`);
-      if (!s) throw new AppError(404, 'Có chứng từ trong chuyến không còn tồn tại. Tải lại bảng.');
-      if (!s.address.trim()) throw new AppError(400, `${s.docNo} chưa có địa chỉ.`);
-      points.push({ address: s.address, area: s.area });
-    }
-    if (end) points.push({ address: end });
-    const stops = [];
-    for (const p of points) {
-      const g = await geocode(cfg, p.address, p.area);
-      if (!g) throw new AppError(422, `Không tìm được vị trí trên bản đồ cho địa chỉ: ${p.address}. Sửa địa chỉ cho rõ (số nhà, đường, phường, tỉnh) rồi thử lại.`);
-      stops.push({ address: p.address, lat: g.lat, lng: g.lng, precision: g.precision });
-    }
-    const planDate = isDate(b.planDate) ? String(b.planDate) : '';
-    const scheduleAt = planDate && planDate > vnToday() ? new Date(planDate + 'T08:00:00+07:00').toISOString() : undefined;
-    return json(await lalamoveQuote(cfg, { serviceType, scheduleAt, stops }));
+    const r = await lalamoveRequest(c.env, b, refs);
+    const q = await lalamoveQuote(r.cfg, { serviceType: r.serviceType, specialRequests: r.specialRequests, scheduleAt: r.scheduleAt, optimize: r.optimize, stops: r.points });
+    const { quotationId: _q, quoteStops: _s, ...pub } = q;
+    return json({ ...pub, stops: r.points.map(p => ({ address: p.address, lat: p.lat, lng: p.lng, precision: p.precision })), vehicle: r.vehicleLabel, scheduleAt: r.scheduleAt ?? '' });
   }, 'business');
 
   router.post('/delivery-trips', async c => {
@@ -187,6 +196,7 @@ export function registerDeliveryTripRoutes(router: Router<StaffEnv>) {
       if (!trip) throw new AppError(404, 'Không tìm thấy chuyến.');
       if (trip.status !== 'planned') throw new AppError(409, 'Chuyến đã xong hoặc đã huỷ – không sửa được.');
       if (trip.revision !== revision) throw new AppError(409, 'Chuyến vừa được người khác sửa. Tải lại bảng.');
+      if (await hasActiveBooking(tx as unknown as AnyDb, id)) throw new AppError(409, 'Chuyến đang có đơn Lalamove chạy – huỷ đơn Lalamove trước khi sửa điểm dừng.');
       const old = await tx.select().from(deliveryTripStops).where(eq(deliveryTripStops.tripId, id));
       await tx.update(deliveryTrips).set({ planDate: t.planDate, partner: t.partner, vehicle: t.vehicle, driverName: t.driverName, driverPhone: t.driverPhone, cost: t.cost, note: t.note, updatedBy: m.id, updatedAt: new Date().toISOString(), revision: trip.revision + 1 }).where(eq(deliveryTrips.id, id));
       return { tripNo: trip.tripNo, moved: await writeStops(tx, id, t, old) };
@@ -206,6 +216,7 @@ export function registerDeliveryTripRoutes(router: Router<StaffEnv>) {
       const [trip] = await tx.select().from(deliveryTrips).where(eq(deliveryTrips.id, id)).for('update');
       if (!trip) throw new AppError(404, 'Không tìm thấy chuyến.');
       if (trip.status !== 'planned') throw new AppError(409, 'Chuyến đã xong hoặc đã huỷ.');
+      if (status === 'cancelled' && await hasActiveBooking(tx as unknown as AnyDb, id)) throw new AppError(409, 'Chuyến đang có đơn Lalamove chạy – huỷ đơn Lalamove trước.');
       if (status === 'cancelled') {
         const old = await tx.select().from(deliveryTripStops).where(eq(deliveryTripStops.tripId, id));
         const now = new Date().toISOString();

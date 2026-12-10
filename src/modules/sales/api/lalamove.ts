@@ -7,9 +7,12 @@ import { AppError } from '../../../core/errors.ts';
  * Địa chỉ → toạ độ: OpenStreetMap Nominatim (miễn phí, ≤ 1 yêu cầu/giây), có bộ nhớ đệm trong tiến trình.
  */
 export interface LalamoveConfig { apiKey: string; apiSecret: string; env: 'sandbox' | 'production'; fetch?: typeof fetch; geoFetch?: typeof fetch; sleep?: (ms: number) => Promise<void> }
-export interface LalamoveService { key: string; description: string; load: string }
+export interface LalamoveSpecial { name: string; label: string; description: string; parent: string; max: number }
+/** `description` đã Việt hoá; `raw` = mô tả gốc của Lalamove (để đối chiếu). */
+export interface LalamoveService { key: string; name: string; description: string; raw: string; load: string; specials: LalamoveSpecial[] }
 export interface GeoPoint { lat: string; lng: string; precision: 'exact' | 'street' | 'area'; label: string }
 export interface LalamoveQuote {
+  quotationId: string; quoteStops: { stopId: string; lat: string; lng: string; address: string }[];
   env: string; serviceType: string; total: number; currency: string; distanceKm: number | null; expiresAt: string;
   breakdown: Record<string, number>; stops: { address: string; lat: string; lng: string; precision: GeoPoint['precision'] }[];
 }
@@ -23,7 +26,7 @@ export async function lalamoveSignature(secret: string, ms: number, method: stri
   return hex(await crypto.subtle.sign('HMAC', key, new TextEncoder().encode(`${ms}\r\n${method}\r\n${path}\r\n\r\n${body}`)));
 }
 
-async function call(c: LalamoveConfig, method: 'GET' | 'POST', path: string, data?: unknown): Promise<unknown> {
+async function call(c: LalamoveConfig, method: 'GET' | 'POST' | 'DELETE' | 'PATCH', path: string, data?: unknown): Promise<unknown> {
   const body = data === undefined ? '' : JSON.stringify({ data }), ms = Date.now();
   const headers: Record<string, string> = {
     Accept: 'application/json', 'Content-Type': 'application/json; charset=UTF-8', Market: 'VN', 'Request-ID': crypto.randomUUID(),
@@ -48,16 +51,72 @@ async function call(c: LalamoveConfig, method: 'GET' | 'POST', path: string, dat
 const str = (v: unknown) => (v == null ? '' : String(v)).trim();
 const num = (v: unknown) => { const n = Number(v); return Number.isFinite(n) ? n : 0; };
 
+const kgOf = (load: Record<string, unknown>) => { const v = num(load.value); return /tấn|ton/i.test(str(load.unit)) ? v * 1000 : v; };
+const tons = (kg: number) => kg >= 1000 ? `${kg / 1000} tấn`.replace('.', ',') : `${kg} kg`;
+
+/** Tên xe tiếng Việt theo mã + tải trọng. */
+export function vehicleName(key: string, kg: number): string {
+  const k = key.toUpperCase();
+  if (/MOTOR|BIKE/.test(k)) return 'Xe máy';
+  if (/PICKUP/.test(k)) return 'Xe bán tải' + (kg ? ' ' + tons(kg) : '');
+  if (/VAN/.test(k)) return 'Xe van' + (kg ? ' ' + tons(kg) : '');
+  if (/TRUCK|LORRY/.test(k)) return 'Xe tải' + (kg ? ' ' + tons(kg) : '');
+  return key;
+}
+
+/** Việt hoá mô tả loại xe của Lalamove (các cụm hay gặp ở thị trường VN); cụm lạ giữ nguyên. */
+export function viDescription(text: string): string {
+  return text.split('|').map(part => {
+    let t = part.trim();
+    t = t.replace(/banned hours\s*([\dHh]+\s*-\s*[\dHh]+)\s*[&,]\s*([\dHh]+\s*-\s*[\dHh]+)/i, (_, a: string, b: string) => `cấm giờ ${a.replace(/\s+/g, '').replace(/H/gi, 'h')}, ${b.replace(/\s+/g, '').replace(/H/gi, 'h')}`);
+    t = t.replace(/available at all hours/i, 'chạy mọi giờ');
+    t = t.replace(/cargo max\s*([\d.,]+)\s*kg\s*&\s*([\d.,]+)\s*CBM/i, (_, kg: string, m3: string) => `chở tối đa ${kg} kg, ${m3.replace('.', ',')} m³`);
+    t = t.replace(/^max\s*([\d.,]+)\s*CBM$/i, (_, m3: string) => `tối đa ${m3.replace('.', ',')} m³`);
+    t = t.replace(/van\s*([\d.,]+)\s*(kg|t)\s*can take (?:this )?order/i, (_, n: string, u: string) => `xe van ${u.toLowerCase() === 't' ? n + ' tấn' : n + ' kg'} cũng có thể nhận đơn`);
+    t = t.replace(/deliver small goods valued up to\s*([\d.,]+)\s*million\s*VND/i, (_, n: string) => `hàng nhỏ, giá trị tối đa ${n} triệu đ`);
+    return t;
+  }).filter(Boolean).join(' · ');
+}
+
+/** Việt hoá dịch vụ thêm (special request) theo mã; mã lạ dùng mô tả gốc. */
+export function specialLabel(name: string, description: string): string {
+  const k = name.toUpperCase(), d = description.toLowerCase();
+  const both = /ROUND|2WAY|TWO_?WAY|BOTH/.test(k) || /round|2.?way|two.?way|both/.test(d);
+  const one = /1WAY|ONE_?WAY|SINGLE/.test(k) || /1.?way|one.?way/.test(d);
+  if (/PRIORITY|EXPRESS|URGENT|INSTANT/.test(k)) return 'Giao hoả tốc';
+  if (/SAVER|ECONOMY|POOL|SAVING/.test(k)) return 'Giao tiết kiệm';
+  if (/STANDARD|REGULAR|NORMAL/.test(k)) return 'Giao bình thường';
+  if (/LOAD|PORTER|MOVER|CARRY|HELPER|HANDLING/.test(k) || /loading|unloading|porter|mover|carry/.test(d))
+    return both ? 'Bốc xếp 2 chiều (lấy + giao)' : one ? 'Bốc xếp 1 chiều' : 'Bốc xếp hàng';
+  if (/RETURN|ROUND_?TRIP/.test(k)) return 'Quay về điểm đầu (khứ hồi)';
+  if (/RACK|BAGA|CARRIER_?BOX|TOP_?BOX|BOX/.test(k) || /rack|box/.test(d)) return 'Xe có baga / thùng chở hàng';
+  if (/INSURANCE/.test(k)) return 'Bảo hiểm hàng hoá';
+  if (/TAIL|LIFT/.test(k)) return 'Xe có bửng nâng';
+  if (/DOOR/.test(k)) return 'Giao tận cửa';
+  if (/PURCHASE|BUY/.test(k)) return 'Mua hộ';
+  if (/COD|CASH/.test(k)) return 'Thu hộ tiền';
+  if (/COLD|FROZEN|CHILL/.test(k)) return 'Hàng lạnh';
+  if (/PET/.test(k)) return 'Chở thú cưng';
+  return description || name;
+}
+
 /** Loại xe Lalamove ở TP.HCM (mã thành phố có "SGN"), không có thì thành phố đầu tiên của thị trường VN. */
 export async function lalamoveServices(c: LalamoveConfig): Promise<LalamoveService[]> {
   const cities = await call(c, 'GET', '/v3/cities');
   const list = Array.isArray(cities) ? cities as Record<string, unknown>[] : [];
   const city = list.find(x => /SGN|HCM/i.test(str(x.locode) + ' ' + str(x.name))) ?? list[0];
   const services = Array.isArray(city?.services) ? city.services as Record<string, unknown>[] : [];
-  return services.map(s => {
-    const load = s.load && typeof s.load === 'object' ? s.load as Record<string, unknown> : {};
-    return { key: str(s.key), description: str(s.description), load: load.value ? `${str(load.value)} ${str(load.unit)}` : '' };
+  const out = services.map(s => {
+    const load = s.load && typeof s.load === 'object' ? s.load as Record<string, unknown> : {}, kg = kgOf(load), raw = str(s.description);
+    const specials = (Array.isArray(s.specialRequests) ? s.specialRequests as Record<string, unknown>[] : []).map(r => ({
+      name: str(r.name), description: str(r.description), parent: str(r.parent_type ?? r.parentType),
+      max: Math.max(0, num(r.max_selection ?? r.maxSelection)), label: specialLabel(str(r.name), str(r.description)),
+    })).filter(r => /^[A-Z0-9_]+$/i.test(r.name));
+    return { key: str(s.key), name: vehicleName(str(s.key), kg), description: viDescription(raw), raw, load: kg ? tons(kg) : '', specials };
   }).filter(s => s.key);
+  // Hai loại trùng tên + mô tả: ghi kèm mã để phân biệt.
+  for (const s of out) if (out.some(o => o !== s && o.name === s.name && o.description === s.description)) s.description += ` (${s.key})`;
+  return out;
 }
 
 const geoCache = new Map<string, GeoPoint | null>();
@@ -96,12 +155,53 @@ export async function geocode(c: LalamoveConfig, address: string, area?: { wardN
   return out;
 }
 
+export interface AddressSuggestion { label: string; lat: string; lng: string }
+const suggestCache = new Map<string, AddressSuggestion[]>();
+/**
+ * Gợi ý địa chỉ khi gõ (API Lalamove không có chức năng này): Photon – tìm kiếm bản đồ OpenStreetMap dành cho gõ-tới-đâu-gợi-ý-tới-đó,
+ * giới hạn trong Việt Nam, ưu tiên quanh TP.HCM. Trả kèm toạ độ để báo giá không phải tìm lại.
+ */
+export async function suggestAddress(c: Pick<LalamoveConfig, 'geoFetch'>, q: string): Promise<AddressSuggestion[]> {
+  const key = q.replace(/\s+/g, ' ').trim().toLowerCase();
+  if (key.length < 3) return [];
+  if (suggestCache.has(key)) return suggestCache.get(key)!;
+  const url = 'https://photon.komoot.io/api/?' + new URLSearchParams({ q: key, limit: '6', lat: '10.80', lon: '106.70', bbox: '102.1,8.4,109.5,23.4' });
+  let out: AddressSuggestion[] = [];
+  try {
+    const res = await (c.geoFetch ?? fetch)(url, { headers: { 'User-Agent': 'BachNgan-CRM/1.0 (delivery trip planning)', Accept: 'application/json' }, signal: typeof AbortSignal.timeout === 'function' ? AbortSignal.timeout(8_000) : undefined });
+    if (res.ok) {
+      const body = await res.json() as { features?: { geometry?: { coordinates?: number[] }; properties?: Record<string, unknown> }[] };
+      const seen = new Set<string>();
+      for (const f of body.features ?? []) {
+        const p = f.properties ?? {}, [lng, lat] = f.geometry?.coordinates ?? [];
+        if (str(p.countrycode).toUpperCase() !== 'VN' && !/việt nam|vietnam/i.test(str(p.country))) continue;
+        if (!Number.isFinite(lat) || !Number.isFinite(lng)) continue;
+        const street = [str(p.housenumber), str(p.street)].filter(Boolean).join(' ');
+        const parts = [str(p.name), street, str(p.locality), str(p.district), str(p.city), str(p.county), str(p.state)].filter(Boolean);
+        const label = parts.filter((x, i) => parts.indexOf(x) === i).join(', ');
+        if (!label || seen.has(label)) continue;
+        seen.add(label); out.push({ label, lat: String(lat), lng: String(lng) });
+      }
+    }
+  } catch { out = []; }
+  suggestCache.set(key, out);
+  if (suggestCache.size > 500) suggestCache.delete(suggestCache.keys().next().value!);
+  return out;
+}
+
+/** Toạ độ người dùng đã chọn từ gợi ý: chỉ nhận số hợp lệ nằm trong khung Việt Nam. */
+export function pickedPoint(v: unknown): { lat: string; lng: string } | null {
+  if (!v || typeof v !== 'object') return null;
+  const o = v as Record<string, unknown>, lat = Number(o.lat), lng = Number(o.lng);
+  return Number.isFinite(lat) && Number.isFinite(lng) && lat >= 8 && lat <= 24 && lng >= 102 && lng <= 110 ? { lat: String(lat), lng: String(lng) } : null;
+}
+
 /** Báo giá một chuyến nhiều điểm theo đúng thứ tự (điểm đầu = nơi xe nhận hàng). */
-export async function lalamoveQuote(c: LalamoveConfig, input: { serviceType: string; scheduleAt?: string; stops: { address: string; lat: string; lng: string; precision: GeoPoint['precision'] }[] }): Promise<LalamoveQuote> {
+export async function lalamoveQuote(c: LalamoveConfig, input: { serviceType: string; specialRequests?: string[]; scheduleAt?: string; optimize?: boolean; stops: { address: string; lat: string; lng: string; precision: GeoPoint['precision'] }[] }): Promise<LalamoveQuote> {
   if (input.stops.length < 2) throw new AppError(400, 'Cần ít nhất 2 điểm (điểm lấy hàng và điểm giao).');
   if (input.stops.length > LALAMOVE_MAX_STOPS) throw new AppError(400, `Lalamove nhận tối đa ${LALAMOVE_MAX_STOPS} điểm một chuyến.`);
   const payload = (language: string) => ({
-    serviceType: input.serviceType, specialRequests: [], language, isRouteOptimized: false,
+    serviceType: input.serviceType, specialRequests: input.specialRequests ?? [], language, isRouteOptimized: !!input.optimize,
     ...(input.scheduleAt ? { scheduleAt: input.scheduleAt } : {}),
     stops: input.stops.map(s => ({ coordinates: { lat: s.lat, lng: s.lng }, address: s.address.slice(0, 500) })),
   });
@@ -117,8 +217,67 @@ export async function lalamoveQuote(c: LalamoveConfig, input: { serviceType: str
   const breakdown: Record<string, number> = {};
   for (const [k, v] of Object.entries(pb)) if (k !== 'currency' && k !== 'total' && num(v)) breakdown[k] = num(v);
   const meters = dist ? num(dist.value) * (str(dist.unit).toLowerCase() === 'km' ? 1000 : 1) : 0;
+  const quoteStops = (Array.isArray(d.stops) ? d.stops as Record<string, unknown>[] : []).map(x => {
+    const co = x.coordinates && typeof x.coordinates === 'object' ? x.coordinates as Record<string, unknown> : {};
+    return { stopId: str(x.stopId ?? x.id), lat: str(co.lat), lng: str(co.lng), address: str(x.address) };
+  });
   return {
+    quotationId: str(d.quotationId ?? d.id), quoteStops,
     env: c.env, serviceType: str(d.serviceType) || input.serviceType, total: Math.round(num(pb.total)), currency: str(pb.currency) || 'VND',
     distanceKm: meters ? Math.round(meters / 100) / 10 : null, expiresAt: str(d.expiresAt), breakdown, stops: input.stops,
   };
+}
+
+/** Trạng thái đơn Lalamove → tiếng Việt; `active` = đơn còn đang chạy. */
+export const ORDER_STATUS: Record<string, { label: string; active: boolean }> = {
+  ASSIGNING_DRIVER: { label: 'Đang tìm tài xế', active: true },
+  ON_GOING: { label: 'Tài xế đang đến lấy hàng', active: true },
+  PICKED_UP: { label: 'Đã lấy hàng – đang giao', active: true },
+  COMPLETED: { label: 'Đã giao xong', active: false },
+  CANCELED: { label: 'Đã huỷ', active: false },
+  REJECTED: { label: 'Bị từ chối', active: false },
+  EXPIRED: { label: 'Hết hạn – không có tài xế nhận', active: false },
+};
+export const orderActive = (status: string) => ORDER_STATUS[status]?.active ?? true;
+
+/** Số điện thoại VN → dạng quốc tế +84… (Lalamove yêu cầu). Trả '' nếu không hợp lệ. */
+export function intlPhone(v: string): string {
+  const d = v.replace(/[^\d+]/g, '');
+  const n = d.startsWith('+84') ? d.slice(3) : d.startsWith('84') && d.length >= 11 ? d.slice(2) : d.startsWith('0') ? d.slice(1) : d.startsWith('+') ? '' : d;
+  return /^[1-9]\d{8,9}$/.test(n) ? '+84' + n : '';
+}
+
+export interface LalamoveOrder {
+  orderId: string; status: string; shareLink: string; driverId: string; total: number; priorityFee: number; distanceM: number | null;
+}
+function readOrder(data: unknown): LalamoveOrder {
+  const d = data && typeof data === 'object' ? data as Record<string, unknown> : {};
+  const pb = d.priceBreakdown && typeof d.priceBreakdown === 'object' ? d.priceBreakdown as Record<string, unknown> : {};
+  const dist = d.distance && typeof d.distance === 'object' ? d.distance as Record<string, unknown> : null;
+  const meters = dist ? num(dist.value) * (str(dist.unit).toLowerCase() === 'km' ? 1000 : 1) : 0;
+  return { orderId: str(d.orderId ?? d.id), status: str(d.status), shareLink: str(d.shareLink), driverId: str(d.driverId),
+    total: Math.round(num(pb.total)), priorityFee: Math.round(num(pb.priorityFee)), distanceM: meters ? Math.round(meters) : null };
+}
+
+/** Đặt xe từ báo giá (báo giá hết hạn sau vài phút – luôn báo giá lại ngay trước khi đặt). */
+export async function lalamovePlaceOrder(c: LalamoveConfig, input: {
+  quotationId: string; sender: { stopId: string; name: string; phone: string };
+  recipients: { stopId: string; name: string; phone: string; remarks: string }[]; pod: boolean; sms: boolean; metadata: Record<string, string>;
+}): Promise<LalamoveOrder> {
+  const o = readOrder(await call(c, 'POST', '/v3/orders', {
+    quotationId: input.quotationId, sender: input.sender, recipients: input.recipients,
+    isPODEnabled: input.pod, isRecipientSMSEnabled: input.sms, metadata: input.metadata,
+  }));
+  if (!o.orderId) throw new AppError(502, 'Lalamove không trả mã đơn. Kiểm tra trên trang Lalamove trước khi đặt lại.', 'LALAMOVE_FAILED');
+  return o;
+}
+export async function lalamoveGetOrder(c: LalamoveConfig, orderId: string) { return readOrder(await call(c, 'GET', `/v3/orders/${encodeURIComponent(orderId)}`)); }
+export async function lalamoveGetDriver(c: LalamoveConfig, orderId: string, driverId: string) {
+  const d = await call(c, 'GET', `/v3/orders/${encodeURIComponent(orderId)}/drivers/${encodeURIComponent(driverId)}`) as Record<string, unknown> | undefined ?? {};
+  const contact = d.contact && typeof d.contact === 'object' ? d.contact as Record<string, unknown> : {};
+  return { name: str(d.name ?? contact.name), phone: str(d.phone ?? contact.phone), plate: str(d.plateNumber) };
+}
+export async function lalamoveCancel(c: LalamoveConfig, orderId: string) { await call(c, 'DELETE', `/v3/orders/${encodeURIComponent(orderId)}`); }
+export async function lalamoveAddTip(c: LalamoveConfig, orderId: string, amount: number) {
+  await call(c, 'POST', `/v3/orders/${encodeURIComponent(orderId)}/priority-fee`, { priorityFee: String(amount) });
 }

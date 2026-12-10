@@ -6,6 +6,7 @@ import { deliveries, packingSlips, salesOrders } from '../modules/sales/schema.t
 import { deliveryTrips, deliveryTripStops } from '../modules/sales/trip-schema.ts';
 import { isGhnTracked } from '../modules/sales/domain/ghn-status.ts';
 import { addDays, splitTripCost, stopWindow, suggestTrips, type StopKind, type TripSuggestion } from '../modules/sales/domain/delivery-trips.ts';
+import { latestBookings } from './delivery-trip-booking.ts';
 import { incomingShipmentLines, incomingShipments, suppliers } from '../modules/suppliers/schema.ts';
 import { warehouses } from '../modules/catalog/schema.ts';
 import { purchaseEarlyRequestAllocations, purchaseEarlyRequestLines, purchaseEarlyRequests } from '../modules/suppliers/early-request-schema.ts';
@@ -26,6 +27,8 @@ type Range = { from: string; to: string };
 
 /** Minh Long: NCC gắn nhãn Sale Admin "minhlong" hoặc tên có "minh long". */
 const isMinhLong = (s: { name: string; saleAdminBrand: string | null }) => s.saleAdminBrand === 'minhlong' || /\bminh\s*long\b/.test(fold(s.name));
+/** Tên kho kèm địa chỉ (nếu đã nhập) – để tài xế biết chở về / lấy ở đâu. Kho không tồn tại → null. */
+const whLabel = sql<string | null>`${warehouses.name} || case when ${warehouses.address} <> '' then ' – ' || ${warehouses.address} else '' end`;
 const chunks = <T>(a: readonly T[], n = 500) => Array.from({ length: Math.ceil(a.length / n) }, (_, i) => a.slice(i * n, i * n + n));
 
 /**
@@ -59,7 +62,7 @@ export async function loadStops(db: AnyDb, q: { range?: Range; refs?: Refs }): P
     const cond = q.refs ? [inArray(packingSlips.id, ids('workshop_slip'))]
       : [eq(packingSlips.shipTo, 'workshop'), ne(packingSlips.status, 'cancelled'), notInArray(salesOrders.status, ['cancelled', 'delivered', 'draft']), between(date, q.range!.from, addDays(q.range!.to, 2))];
     const SOURCE: Record<string, string> = { warehouse: 'Kho', store: 'Cửa hàng', supplier: 'NCC', agent: 'Đại lý', other: 'Nơi khác' };
-    for (const r of await db.select({ s: packingSlips, orderNo: salesOrders.orderNo, ownerId: salesOrders.ownerId, orderStatus: salesOrders.status, date, wh: warehouses.name })
+    for (const r of await db.select({ s: packingSlips, orderNo: salesOrders.orderNo, ownerId: salesOrders.ownerId, orderStatus: salesOrders.status, date, wh: whLabel })
       .from(packingSlips).innerJoin(salesOrders, eq(salesOrders.id, packingSlips.orderId)).leftJoin(warehouses, eq(warehouses.id, packingSlips.stockWarehouseId)).where(and(...cond)))
       out.push({ kind: 'workshop_slip', refId: r.s.id, date: r.date, docNo: r.s.slipNo, title: r.s.shipName || 'Xưởng in', address: r.s.shipAddress, phone: r.s.shipPhone,
         weight: r.s.totalWeight, orderId: r.s.orderId, orderNo: r.orderNo, ownerId: r.ownerId, open: r.s.status !== 'cancelled' && !['cancelled', 'delivered'].includes(r.orderStatus), currentDate: r.date, carrier: r.s.carrierName, shippingFee: 0,
@@ -69,7 +72,7 @@ export async function loadStops(db: AnyDb, q: { range?: Range; refs?: Refs }): P
     const cond = q.refs ? [inArray(incomingShipments.id, ids('supplier_order'))]
       : [eq(incomingShipments.source, 'supplier-order'), eq(incomingShipments.approvalStatus, 'approved'), isNull(incomingShipments.cancelledAt), isNull(incomingShipments.receivedAt),
         between(incomingShipments.arrivalDate, addDays(q.range!.from, -1), addDays(q.range!.to, 1))];
-    for (const r of await db.select({ s: incomingShipments, wh: warehouses.name, sup: { name: suppliers.name, saleAdminBrand: suppliers.saleAdminBrand, address: suppliers.address, phone: suppliers.phone } })
+    for (const r of await db.select({ s: incomingShipments, wh: whLabel, sup: { name: suppliers.name, saleAdminBrand: suppliers.saleAdminBrand, address: suppliers.address, phone: suppliers.phone } })
       .from(incomingShipments).innerJoin(suppliers, eq(suppliers.id, incomingShipments.supplierId)).leftJoin(warehouses, eq(warehouses.id, incomingShipments.receivingWarehouseId)).where(and(...cond))) {
       if (!q.refs && !isMinhLong(r.sup)) continue;
       out.push({ kind: 'supplier_order', refId: r.s.id, date: r.s.arrivalDate ?? '', docNo: r.s.ticketNumber, title: r.sup.name, address: r.sup.address, phone: r.sup.phone,
@@ -84,7 +87,7 @@ export async function loadStops(db: AnyDb, q: { range?: Range; refs?: Refs }): P
     const sup = new Map<string, { name: string; saleAdminBrand: string | null; address: string; phone: string }>();
     const dest = new Map<string, Set<string>>();
     for (const part of chunks(reqs.map(r => r.id))) for (const a of await db.selectDistinct({ requestId: purchaseEarlyRequestLines.requestId, name: suppliers.name, saleAdminBrand: suppliers.saleAdminBrand, address: suppliers.address, phone: suppliers.phone,
-      wh: sql<string>`coalesce(${warehouses.name}, ${incomingShipments.warehouse}, '')` })
+      wh: sql<string>`coalesce(${whLabel}, ${incomingShipments.warehouse}, '')` })
       .from(purchaseEarlyRequestAllocations).innerJoin(suppliers, eq(suppliers.id, purchaseEarlyRequestAllocations.supplierId))
       .innerJoin(purchaseEarlyRequestLines, eq(purchaseEarlyRequestLines.id, purchaseEarlyRequestAllocations.requestLineId))
       .leftJoin(incomingShipmentLines, eq(incomingShipmentLines.id, purchaseEarlyRequestAllocations.purchaseLineId))
@@ -129,16 +132,18 @@ export async function tripBoard(db: AnyDb, range: Range, window?: Range) {
   const free = candidates.filter(s => !taken.has(`${s.kind}:${s.refId}`) && (!window || (s.date >= window.from && s.date <= window.to)));
   const suggestions: TripSuggestion[] = suggestTrips(free.map(s => ({ kind: s.kind, refId: s.refId, date: s.date, areaKey: s.area.key, areaLabel: s.area.label })))
     .filter(g => g.date >= range.from && g.date <= range.to);
+  const bookings = await latestBookings(db, trips.map(t => t.id));
   return {
     range,
     stops: free,
     trips: trips.map(t => {
+      const booking = bookings.get(t.id) ?? null;
       const stops = tripStops.filter(s => s.tripId === t.id).map(s => {
         const doc = byRef.get(`${s.kind}:${s.refId}`), promised = s.promisedDate || doc?.date || '';
         return doc ? { ...doc, date: promised, window: stopWindow(s.kind, promised), seq: s.seq } : null;
       }).filter(s => s !== null);
       const shares = splitTripCost(t.cost, stops.map(s => s.weight));
-      return { ...t, stops: stops.map((s, i) => ({ ...s, costShare: shares[i], moved: s.kind === 'delivery' && s.open && s.currentDate !== t.planDate })) };
+      return { ...t, booking, stops: stops.map((s, i) => ({ ...s, costShare: shares[i], moved: s.kind === 'delivery' && s.open && s.currentDate !== t.planDate })) };
     }),
     suggestions,
   };

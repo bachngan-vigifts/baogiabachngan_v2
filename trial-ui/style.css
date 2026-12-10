@@ -3238,3 +3238,15 @@ body:has(.reminder-launcher:not([hidden])) .main::after{content:'';display:block
 .trip-llm-act { display: flex; align-items: flex-end; }
 .trip-llm-out:not(:empty) { margin-top: 10px; }
 .trip-llm-price { font-size: 1.05rem; margin-bottom: 6px; }
+.trip-places { display: grid; gap: 10px; }
+.trip-places label { display: grid; gap: 4px; font-weight: 600; }
+.trip-places input { font-weight: 400; }
+.trip-llm-specials { margin: 10px 0 0; padding: 8px 10px; border: 1px dashed var(--line, #d8dee9); border-radius: 8px; }
+.trip-llm-specials legend { font-weight: 600; padding: 0 4px; }
+.trip-llm-specials [data-llm-sp] { display: flex; flex-wrap: wrap; gap: 6px 18px; }
+.trip-llm-sp { display: inline-flex; align-items: center; gap: 6px; font-weight: 400; }
+.trip-booking { margin: 8px 0; padding: 10px 12px; border-radius: 10px; background: var(--surface-2, #f4f7fb); border: 1px solid var(--line, #d8dee9); display: grid; gap: 6px; }
+.trip-booking .warn { color: var(--warn, #9a6700); }
+.trip-llm-opts { display: grid; gap: 4px; margin: 8px 0; }
+.trip-llm-opts label { display: flex; gap: 8px; align-items: center; font-weight: 400; }
+.trip-llm .err { color: var(--danger, #b42318); }
