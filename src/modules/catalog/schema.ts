@@ -39,6 +39,8 @@ export const warehouses = pgTable('warehouses', {
   stockPrivate: boolean('stock_private').notNull().default(false),
   /** Tên kho bên Sapo nếu khác tên CRM (kho đổi tên / nhiều kho CRM dùng chung một kho Sapo). Rỗng = trùng `name`. */
   sapoLocation: text('sapo_location').notNull().default(''),
+  /** Địa chỉ kho (xếp xe: điểm xuất phát / chở về, báo giá Lalamove). Rỗng = chưa nhập. */
+  address: text('address').notNull().default(''),
 }, t => [uniqueIndex('idx_warehouses_name').on(t.name), enumCheck('chk_warehouses_kind', t.kind, ['stock', 'supplier', 'incoming'])]).enableRLS();
 
 /** Chính sách giá (cột giá trong Sapo: giá bán lẻ, giá sỉ, ...). */
