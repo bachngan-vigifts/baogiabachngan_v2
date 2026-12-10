@@ -12,6 +12,7 @@ export interface LalamoveSpecial { name: string; label: string; description: str
 export interface LalamoveService { key: string; name: string; description: string; raw: string; load: string; specials: LalamoveSpecial[] }
 export interface GeoPoint { lat: string; lng: string; precision: 'exact' | 'street' | 'area'; label: string }
 export interface LalamoveQuote {
+  quotationId: string; quoteStops: { stopId: string; lat: string; lng: string; address: string }[];
   env: string; serviceType: string; total: number; currency: string; distanceKm: number | null; expiresAt: string;
   breakdown: Record<string, number>; stops: { address: string; lat: string; lng: string; precision: GeoPoint['precision'] }[];
 }
@@ -25,7 +26,7 @@ export async function lalamoveSignature(secret: string, ms: number, method: stri
   return hex(await crypto.subtle.sign('HMAC', key, new TextEncoder().encode(`${ms}\r\n${method}\r\n${path}\r\n\r\n${body}`)));
 }
 
-async function call(c: LalamoveConfig, method: 'GET' | 'POST', path: string, data?: unknown): Promise<unknown> {
+async function call(c: LalamoveConfig, method: 'GET' | 'POST' | 'DELETE' | 'PATCH', path: string, data?: unknown): Promise<unknown> {
   const body = data === undefined ? '' : JSON.stringify({ data }), ms = Date.now();
   const headers: Record<string, string> = {
     Accept: 'application/json', 'Content-Type': 'application/json; charset=UTF-8', Market: 'VN', 'Request-ID': crypto.randomUUID(),
@@ -196,11 +197,11 @@ export function pickedPoint(v: unknown): { lat: string; lng: string } | null {
 }
 
 /** Báo giá một chuyến nhiều điểm theo đúng thứ tự (điểm đầu = nơi xe nhận hàng). */
-export async function lalamoveQuote(c: LalamoveConfig, input: { serviceType: string; specialRequests?: string[]; scheduleAt?: string; stops: { address: string; lat: string; lng: string; precision: GeoPoint['precision'] }[] }): Promise<LalamoveQuote> {
+export async function lalamoveQuote(c: LalamoveConfig, input: { serviceType: string; specialRequests?: string[]; scheduleAt?: string; optimize?: boolean; stops: { address: string; lat: string; lng: string; precision: GeoPoint['precision'] }[] }): Promise<LalamoveQuote> {
   if (input.stops.length < 2) throw new AppError(400, 'Cần ít nhất 2 điểm (điểm lấy hàng và điểm giao).');
   if (input.stops.length > LALAMOVE_MAX_STOPS) throw new AppError(400, `Lalamove nhận tối đa ${LALAMOVE_MAX_STOPS} điểm một chuyến.`);
   const payload = (language: string) => ({
-    serviceType: input.serviceType, specialRequests: input.specialRequests ?? [], language, isRouteOptimized: false,
+    serviceType: input.serviceType, specialRequests: input.specialRequests ?? [], language, isRouteOptimized: !!input.optimize,
     ...(input.scheduleAt ? { scheduleAt: input.scheduleAt } : {}),
     stops: input.stops.map(s => ({ coordinates: { lat: s.lat, lng: s.lng }, address: s.address.slice(0, 500) })),
   });
@@ -216,8 +217,67 @@ export async function lalamoveQuote(c: LalamoveConfig, input: { serviceType: str
   const breakdown: Record<string, number> = {};
   for (const [k, v] of Object.entries(pb)) if (k !== 'currency' && k !== 'total' && num(v)) breakdown[k] = num(v);
   const meters = dist ? num(dist.value) * (str(dist.unit).toLowerCase() === 'km' ? 1000 : 1) : 0;
+  const quoteStops = (Array.isArray(d.stops) ? d.stops as Record<string, unknown>[] : []).map(x => {
+    const co = x.coordinates && typeof x.coordinates === 'object' ? x.coordinates as Record<string, unknown> : {};
+    return { stopId: str(x.stopId ?? x.id), lat: str(co.lat), lng: str(co.lng), address: str(x.address) };
+  });
   return {
+    quotationId: str(d.quotationId ?? d.id), quoteStops,
     env: c.env, serviceType: str(d.serviceType) || input.serviceType, total: Math.round(num(pb.total)), currency: str(pb.currency) || 'VND',
     distanceKm: meters ? Math.round(meters / 100) / 10 : null, expiresAt: str(d.expiresAt), breakdown, stops: input.stops,
   };
+}
+
+/** Trạng thái đơn Lalamove → tiếng Việt; `active` = đơn còn đang chạy. */
+export const ORDER_STATUS: Record<string, { label: string; active: boolean }> = {
+  ASSIGNING_DRIVER: { label: 'Đang tìm tài xế', active: true },
+  ON_GOING: { label: 'Tài xế đang đến lấy hàng', active: true },
+  PICKED_UP: { label: 'Đã lấy hàng – đang giao', active: true },
+  COMPLETED: { label: 'Đã giao xong', active: false },
+  CANCELED: { label: 'Đã huỷ', active: false },
+  REJECTED: { label: 'Bị từ chối', active: false },
+  EXPIRED: { label: 'Hết hạn – không có tài xế nhận', active: false },
+};
+export const orderActive = (status: string) => ORDER_STATUS[status]?.active ?? true;
+
+/** Số điện thoại VN → dạng quốc tế +84… (Lalamove yêu cầu). Trả '' nếu không hợp lệ. */
+export function intlPhone(v: string): string {
+  const d = v.replace(/[^\d+]/g, '');
+  const n = d.startsWith('+84') ? d.slice(3) : d.startsWith('84') && d.length >= 11 ? d.slice(2) : d.startsWith('0') ? d.slice(1) : d.startsWith('+') ? '' : d;
+  return /^[1-9]\d{8,9}$/.test(n) ? '+84' + n : '';
+}
+
+export interface LalamoveOrder {
+  orderId: string; status: string; shareLink: string; driverId: string; total: number; priorityFee: number; distanceM: number | null;
+}
+function readOrder(data: unknown): LalamoveOrder {
+  const d = data && typeof data === 'object' ? data as Record<string, unknown> : {};
+  const pb = d.priceBreakdown && typeof d.priceBreakdown === 'object' ? d.priceBreakdown as Record<string, unknown> : {};
+  const dist = d.distance && typeof d.distance === 'object' ? d.distance as Record<string, unknown> : null;
+  const meters = dist ? num(dist.value) * (str(dist.unit).toLowerCase() === 'km' ? 1000 : 1) : 0;
+  return { orderId: str(d.orderId ?? d.id), status: str(d.status), shareLink: str(d.shareLink), driverId: str(d.driverId),
+    total: Math.round(num(pb.total)), priorityFee: Math.round(num(pb.priorityFee)), distanceM: meters ? Math.round(meters) : null };
+}
+
+/** Đặt xe từ báo giá (báo giá hết hạn sau vài phút – luôn báo giá lại ngay trước khi đặt). */
+export async function lalamovePlaceOrder(c: LalamoveConfig, input: {
+  quotationId: string; sender: { stopId: string; name: string; phone: string };
+  recipients: { stopId: string; name: string; phone: string; remarks: string }[]; pod: boolean; sms: boolean; metadata: Record<string, string>;
+}): Promise<LalamoveOrder> {
+  const o = readOrder(await call(c, 'POST', '/v3/orders', {
+    quotationId: input.quotationId, sender: input.sender, recipients: input.recipients,
+    isPODEnabled: input.pod, isRecipientSMSEnabled: input.sms, metadata: input.metadata,
+  }));
+  if (!o.orderId) throw new AppError(502, 'Lalamove không trả mã đơn. Kiểm tra trên trang Lalamove trước khi đặt lại.', 'LALAMOVE_FAILED');
+  return o;
+}
+export async function lalamoveGetOrder(c: LalamoveConfig, orderId: string) { return readOrder(await call(c, 'GET', `/v3/orders/${encodeURIComponent(orderId)}`)); }
+export async function lalamoveGetDriver(c: LalamoveConfig, orderId: string, driverId: string) {
+  const d = await call(c, 'GET', `/v3/orders/${encodeURIComponent(orderId)}/drivers/${encodeURIComponent(driverId)}`) as Record<string, unknown> | undefined ?? {};
+  const contact = d.contact && typeof d.contact === 'object' ? d.contact as Record<string, unknown> : {};
+  return { name: str(d.name ?? contact.name), phone: str(d.phone ?? contact.phone), plate: str(d.plateNumber) };
+}
+export async function lalamoveCancel(c: LalamoveConfig, orderId: string) { await call(c, 'DELETE', `/v3/orders/${encodeURIComponent(orderId)}`); }
+export async function lalamoveAddTip(c: LalamoveConfig, orderId: string, amount: number) {
+  await call(c, 'POST', `/v3/orders/${encodeURIComponent(orderId)}/priority-fee`, { priorityFee: String(amount) });
 }

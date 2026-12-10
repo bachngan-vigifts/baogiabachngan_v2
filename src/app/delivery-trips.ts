@@ -6,6 +6,7 @@ import { deliveries, packingSlips, salesOrders } from '../modules/sales/schema.t
 import { deliveryTrips, deliveryTripStops } from '../modules/sales/trip-schema.ts';
 import { isGhnTracked } from '../modules/sales/domain/ghn-status.ts';
 import { addDays, splitTripCost, stopWindow, suggestTrips, type StopKind, type TripSuggestion } from '../modules/sales/domain/delivery-trips.ts';
+import { latestBookings } from './delivery-trip-booking.ts';
 import { incomingShipmentLines, incomingShipments, suppliers } from '../modules/suppliers/schema.ts';
 import { warehouses } from '../modules/catalog/schema.ts';
 import { purchaseEarlyRequestAllocations, purchaseEarlyRequestLines, purchaseEarlyRequests } from '../modules/suppliers/early-request-schema.ts';
@@ -131,16 +132,18 @@ export async function tripBoard(db: AnyDb, range: Range, window?: Range) {
   const free = candidates.filter(s => !taken.has(`${s.kind}:${s.refId}`) && (!window || (s.date >= window.from && s.date <= window.to)));
   const suggestions: TripSuggestion[] = suggestTrips(free.map(s => ({ kind: s.kind, refId: s.refId, date: s.date, areaKey: s.area.key, areaLabel: s.area.label })))
     .filter(g => g.date >= range.from && g.date <= range.to);
+  const bookings = await latestBookings(db, trips.map(t => t.id));
   return {
     range,
     stops: free,
     trips: trips.map(t => {
+      const booking = bookings.get(t.id) ?? null;
       const stops = tripStops.filter(s => s.tripId === t.id).map(s => {
         const doc = byRef.get(`${s.kind}:${s.refId}`), promised = s.promisedDate || doc?.date || '';
         return doc ? { ...doc, date: promised, window: stopWindow(s.kind, promised), seq: s.seq } : null;
       }).filter(s => s !== null);
       const shares = splitTripCost(t.cost, stops.map(s => s.weight));
-      return { ...t, stops: stops.map((s, i) => ({ ...s, costShare: shares[i], moved: s.kind === 'delivery' && s.open && s.currentDate !== t.planDate })) };
+      return { ...t, booking, stops: stops.map((s, i) => ({ ...s, costShare: shares[i], moved: s.kind === 'delivery' && s.open && s.currentDate !== t.planDate })) };
     }),
     suggestions,
   };
