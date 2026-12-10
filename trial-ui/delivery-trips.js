@@ -80,6 +80,10 @@ export function initDeliveryTrips({ api, root, toast, esc, money }) {
       <label>Loại xe / biển số <input name="vehicle" maxlength="120"></label><label>Tiền thuê chuyến (đ) <input name="cost" inputmode="numeric" required></label>
       <label>Tài xế <input name="driverName" maxlength="120"></label><label>SĐT tài xế <input name="driverPhone" maxlength="30" inputmode="tel"></label></div>
       <label class="trip-note">Ghi chú <textarea name="note" rows="2" maxlength="1000"></textarea></label>
+      <section class="trip-llm" data-llm hidden><h3>Báo giá Lalamove <span class="muted" data-llm-env></span></h3>
+      <div class="form-grid cols-2"><label>Điểm xuất phát (kho / nơi lấy hàng) <input name="llmStart" maxlength="300" placeholder="Bỏ trống nếu điểm đầu là nơi lấy hàng"></label><label>Điểm về cuối (tuỳ chọn) <input name="llmEnd" maxlength="300" placeholder="vd địa chỉ kho nhận hàng NCC"></label>
+      <label>Loại xe <select name="llmService"></select></label><div class="trip-llm-act"><button type="button" class="btn secondary" data-llm-quote>Lấy giá Lalamove</button></div></div>
+      <div data-llm-out class="trip-llm-out" aria-live="polite"></div></section>
       <h3>Thứ tự điểm dừng</h3><ol data-list></ol><p class="muted">Tiền chuyến chia theo cân nặng nếu mọi điểm đều có cân, không thì chia đều; phần của điểm giao khách được ghi vào phí giao.</p></div>
       <div class="modal-foot"><button type="button" class="btn secondary" data-close>Đóng</button><button class="btn primary" value="save">${trip ? 'Lưu chuyến' : 'Lập chuyến'}</button></div></form>`;
     document.body.append(dlg);
@@ -87,16 +91,43 @@ export function initDeliveryTrips({ api, root, toast, esc, money }) {
     f.planDate.value = date; f.partner.value = trip?.partner || ''; f.vehicle.value = trip?.vehicle || ''; f.cost.value = trip ? String(trip.cost) : '';
     f.driverName.value = trip?.driverName || ''; f.driverPhone.value = trip?.driverPhone || ''; f.note.value = trip?.note || '';
     api('/shipping-carriers').then(r => { const dl = dlg.querySelector('datalist'); for (const c of r.carriers || []) dl.append(Object.assign(document.createElement('option'), { value: c.name })); }).catch(() => {});
+    let quote = null;
+    try { f.llmStart.value = localStorage.getItem('trips.llmStart') || ''; f.llmEnd.value = localStorage.getItem('trips.llmEnd') || ''; } catch { /* trình duyệt chặn lưu */ }
+    api('/delivery-trips/lalamove').then(r => {
+      if (!r.enabled || !r.services.length) return;
+      dlg.querySelector('[data-llm]').hidden = false;
+      dlg.querySelector('[data-llm-env]').textContent = r.env === 'sandbox' ? '(thử nghiệm – giá mẫu, chưa đặt xe)' : '';
+      f.llmService.innerHTML = r.services.map(x => `<option value="${esc(x.key)}">${esc(x.description || x.key)}${x.load ? ' · ' + esc(x.load) : ''}</option>`).join('');
+      try { const last = localStorage.getItem('trips.llmService'); if (last && r.services.some(x => x.key === last)) f.llmService.value = last; } catch { /* bỏ qua */ }
+    }).catch(() => {});
+    const PREC = { exact: '', street: ' (gần đúng theo tên đường)', area: ' (gần đúng theo phường)' };
+    async function getQuote(btn) {
+      if (!list.length) return toast('Chuyến chưa có điểm nào.', 'err');
+      const out = dlg.querySelector('[data-llm-out]'); btn.disabled = true; out.textContent = 'Đang tìm vị trí trên bản đồ và hỏi giá Lalamove… (khoảng 1 giây mỗi điểm)';
+      try {
+        try { localStorage.setItem('trips.llmStart', f.llmStart.value); localStorage.setItem('trips.llmEnd', f.llmEnd.value); localStorage.setItem('trips.llmService', f.llmService.value); } catch { /* bỏ qua */ }
+        quote = await api('/delivery-trips/lalamove/quote', 'POST', { serviceType: f.llmService.value, start: f.llmStart.value, end: f.llmEnd.value, planDate: f.planDate.value, stops: list.map(s => ({ kind: s.kind, refId: s.refId })) });
+        const rough = quote.stops.filter(s => s.precision !== 'exact');
+        out.innerHTML = `<div class="trip-llm-price"><b>${money(quote.total)}</b>${quote.distanceKm != null ? ` · ${quote.distanceKm} km` : ''} · ${esc(f.llmService.selectedOptions[0]?.textContent || quote.serviceType)}</div>
+          ${rough.length ? `<p class="muted">Vị trí gần đúng: ${rough.map(s => esc(s.address) + PREC[s.precision]).join('; ')}. Giá thật có thể lệch.</p>` : ''}
+          ${quote.env === 'sandbox' ? '<p class="muted">Đang dùng key thử nghiệm (sandbox): giá chỉ để kiểm tra kết nối, chưa phải giá thật.</p>' : ''}
+          <button type="button" class="btn secondary small" data-llm-use>Dùng giá này cho chuyến</button>`;
+      } catch (err) { quote = null; out.textContent = err.message; }
+      finally { btn.disabled = false; }
+    }
     const draw = () => { dlg.querySelector('[data-list]').innerHTML = list.map((s, i) => `<li>${stopLine(s)}<div class="row gap"><button type="button" class="btn secondary small" data-up="${i}"${i ? '' : ' disabled'} aria-label="Lên trước">↑</button><button type="button" class="btn secondary small" data-down="${i}"${i < list.length - 1 ? '' : ' disabled'} aria-label="Xuống sau">↓</button><button type="button" class="btn danger-outline small" data-drop="${i}">Bỏ khỏi chuyến</button></div></li>`).join(''); };
     draw();
     dlg.addEventListener('click', e => {
       const b = e.target.closest('button'); if (!b) return;
       if (b.dataset.close !== undefined) { dlg.close(); dlg.remove(); return; }
+      if (b.dataset.llmQuote !== undefined) return getQuote(b);
+      if (b.dataset.llmUse !== undefined && quote) { f.partner.value = 'Lalamove'; f.vehicle.value = f.llmService.selectedOptions[0]?.textContent || quote.serviceType; f.cost.value = String(quote.total); toast('Đã điền đối tác, loại xe và tiền thuê từ Lalamove'); return; }
       const i = Number(b.dataset.up ?? b.dataset.down ?? b.dataset.drop);
       if (b.dataset.up) [list[i - 1], list[i]] = [list[i], list[i - 1]];
       else if (b.dataset.down) [list[i + 1], list[i]] = [list[i], list[i + 1]];
       else if (b.dataset.drop) list.splice(i, 1);
       else return;
+      quote = null; const o = dlg.querySelector('[data-llm-out]'); if (o.textContent) o.textContent = 'Đã đổi điểm dừng – bấm lấy giá lại.';
       draw();
     });
     f.addEventListener('submit', async e => {

@@ -9,6 +9,7 @@ import { deliveries } from '../modules/sales/schema.ts';
 import { deliveryTrips, deliveryTripStops } from '../modules/sales/trip-schema.ts';
 import { daysBetween, inWindow, isDate, splitTripCost, STOP_KINDS, stopWindow, type StopKind } from '../modules/sales/domain/delivery-trips.ts';
 import { loadStops, tripBoard, type TripStop } from './delivery-trips.ts';
+import { geocode, LALAMOVE_MAX_STOPS, lalamoveQuote, lalamoveServices, type LalamoveService } from '../modules/sales/api/lalamove.ts';
 
 type Ctx = Parameters<Parameters<Router<StaffEnv>['get']>[1]>[0];
 const me = (c: Ctx) => (c.state.session as SessionState).member;
@@ -101,6 +102,9 @@ async function nextTripNo(db: AnyDb, date: string) {
   return prefix + String((last ? Number(last.no.slice(prefix.length)) || 0 : 0) + 1).padStart(2, '0');
 }
 
+let serviceCache: { env: string; at: number; list: LalamoveService[] } | null = null;
+const vnToday = () => new Date(Date.now() + 7 * 3_600_000).toISOString().slice(0, 10);
+
 /** Xếp xe thuê đối tác (quyền `deliveries.plan`, kiểm ở auth-routes theo đường dẫn). */
 export function registerDeliveryTripRoutes(router: Router<StaffEnv>) {
   router.get('/delivery-trips', async c => {
@@ -108,6 +112,47 @@ export function registerDeliveryTripRoutes(router: Router<StaffEnv>) {
     const from = c.url.searchParams.get('from') || today, to = c.url.searchParams.get('to') || from;
     if (!isDate(from) || !isDate(to) || to < from || daysBetween(from, to) > 14) throw new AppError(400, 'Khoảng ngày không hợp lệ (tối đa 15 ngày).');
     return json(await tripBoard(c.env.db, { from, to }));
+  }, 'business');
+
+  /** Lalamove: đã cấu hình chưa + loại xe (đệm 1 giờ). Không bao giờ trả key ra ngoài. */
+  router.get('/delivery-trips/lalamove', async c => {
+    const cfg = c.env.lalamove;
+    if (!cfg?.apiKey || !cfg.apiSecret) return json({ enabled: false, env: '', services: [] });
+    if (!serviceCache || serviceCache.env !== cfg.env || serviceCache.at < Date.now() - 3_600_000) serviceCache = { env: cfg.env, at: Date.now(), list: await lalamoveServices(cfg) };
+    return json({ enabled: true, env: cfg.env, services: serviceCache.list });
+  }, 'business');
+
+  /** Báo giá Lalamove cho danh sách điểm theo thứ tự chạy (chưa đặt xe). `start` / `end`: điểm xuất phát / điểm về (vd kho), tuỳ chọn. */
+  router.post('/delivery-trips/lalamove/quote', async c => {
+    const cfg = c.env.lalamove;
+    if (!cfg?.apiKey || !cfg.apiSecret) throw new AppError(409, 'Chưa cấu hình Lalamove (LALAMOVE_API_KEY / LALAMOVE_API_SECRET).');
+    const b = await readJson(c.req, 20_000);
+    const serviceType = text(b.serviceType, 40, 'Loại xe'), start = text(b.start, 300, 'Điểm xuất phát'), end = text(b.end, 300, 'Điểm về');
+    if (!/^[A-Z0-9_]+$/.test(serviceType)) throw new AppError(400, 'Chọn loại xe Lalamove.');
+    const refs = Array.isArray(b.stops) ? b.stops.map((x: Record<string, unknown>) => ({ kind: String(x?.kind) as StopKind, refId: String(x?.refId ?? '') })) : [];
+    if (!refs.length || refs.some((r: { kind: StopKind; refId: string }) => !STOP_KINDS.includes(r.kind) || !r.refId || r.refId.length > 100)) throw new AppError(400, 'Điểm dừng không hợp lệ.');
+    if (refs.length + (start ? 1 : 0) + (end ? 1 : 0) > LALAMOVE_MAX_STOPS) throw new AppError(400, `Lalamove nhận tối đa ${LALAMOVE_MAX_STOPS} điểm một chuyến (tính cả điểm xuất phát / điểm về).`);
+    const byKind: Partial<Record<StopKind, string[]>> = {};
+    for (const r of refs) (byKind[r.kind] ??= []).push(r.refId);
+    const found = new Map((await loadStops(c.env.db, { refs: byKind })).map(s => [`${s.kind}:${s.refId}`, s]));
+    const points: { address: string; area?: TripStop['area'] }[] = [];
+    if (start) points.push({ address: start });
+    for (const r of refs) {
+      const s = found.get(`${r.kind}:${r.refId}`);
+      if (!s) throw new AppError(404, 'Có chứng từ trong chuyến không còn tồn tại. Tải lại bảng.');
+      if (!s.address.trim()) throw new AppError(400, `${s.docNo} chưa có địa chỉ.`);
+      points.push({ address: s.address, area: s.area });
+    }
+    if (end) points.push({ address: end });
+    const stops = [];
+    for (const p of points) {
+      const g = await geocode(cfg, p.address, p.area);
+      if (!g) throw new AppError(422, `Không tìm được vị trí trên bản đồ cho địa chỉ: ${p.address}. Sửa địa chỉ cho rõ (số nhà, đường, phường, tỉnh) rồi thử lại.`);
+      stops.push({ address: p.address, lat: g.lat, lng: g.lng, precision: g.precision });
+    }
+    const planDate = isDate(b.planDate) ? String(b.planDate) : '';
+    const scheduleAt = planDate && planDate > vnToday() ? new Date(planDate + 'T08:00:00+07:00').toISOString() : undefined;
+    return json(await lalamoveQuote(cfg, { serviceType, scheduleAt, stops }));
   }, 'business');
 
   router.post('/delivery-trips', async c => {
