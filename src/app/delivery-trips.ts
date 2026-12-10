@@ -112,7 +112,9 @@ export async function loadStops(db: AnyDb, q: { range?: Range; refs?: Refs }): P
 }
 
 /** Bảng xếp xe trong khoảng ngày: ứng viên chưa xếp, các chuyến (chưa huỷ) và gợi ý gom. */
-export async function tripBoard(db: AnyDb, range: Range) {
+/** Chỉ đưa lên bảng các chứng từ có lịch (ngày hẹn) trong ± TRIP_WINDOW_DAYS ngày quanh hôm nay. */
+export const TRIP_WINDOW_DAYS = 7;
+export async function tripBoard(db: AnyDb, range: Range, window?: Range) {
   const trips = await db.select().from(deliveryTrips).where(and(between(deliveryTrips.planDate, range.from, range.to), ne(deliveryTrips.status, 'cancelled'))).orderBy(asc(deliveryTrips.planDate), asc(deliveryTrips.tripNo));
   const tripStops = trips.length ? await db.select().from(deliveryTripStops).where(inArray(deliveryTripStops.tripId, trips.map(t => t.id))).orderBy(asc(deliveryTripStops.seq)) : [];
   const refs: Refs = {};
@@ -124,7 +126,7 @@ export async function tripBoard(db: AnyDb, range: Range) {
   const taken = new Set<string>();
   for (const part of chunks(candidates)) for (const r of await db.select({ kind: deliveryTripStops.kind, refId: deliveryTripStops.refId }).from(deliveryTripStops)
     .where(or(...part.map(s => and(eq(deliveryTripStops.kind, s.kind), eq(deliveryTripStops.refId, s.refId)))))) taken.add(`${r.kind}:${r.refId}`);
-  const free = candidates.filter(s => !taken.has(`${s.kind}:${s.refId}`));
+  const free = candidates.filter(s => !taken.has(`${s.kind}:${s.refId}`) && (!window || (s.date >= window.from && s.date <= window.to)));
   const suggestions: TripSuggestion[] = suggestTrips(free.map(s => ({ kind: s.kind, refId: s.refId, date: s.date, areaKey: s.area.key, areaLabel: s.area.label })))
     .filter(g => g.date >= range.from && g.date <= range.to);
   return {

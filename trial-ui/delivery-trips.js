@@ -14,8 +14,9 @@ const sourceOf = s => s.kind === 'delivery' ? '' : s.title;
 const fmtKg = w => w == null ? '' : (Math.round(w * 10) / 10).toLocaleString('vi-VN') + ' kg';
 
 export function initDeliveryTrips({ api, root, toast, esc, money }) {
-  const st = { from: vnToday(), to: addDays(vnToday(), 2), data: null, picked: new Set(), busy: false, f: { area: '', kind: '', source: '', q: '' } };
-  root.innerHTML = `<div class="page-head"><div><h1>Xếp xe giao / lấy hàng</h1><p class="muted">Chuyến xe thuê đối tác. Gom điểm cùng khu vực, cửa sổ ngày giao nhau để thuê ít chuyến nhất. Giao khách được dời sớm tối đa 2 ngày, không dời trễ.</p></div></div>
+  const WINDOW = 7; // chỉ xem lịch giao trong ± 7 ngày quanh hôm nay (máy chủ cũng giới hạn như vậy)
+  const st = { from: addDays(vnToday(), -WINDOW), to: addDays(vnToday(), WINDOW), data: null, picked: new Set(), busy: false, f: { area: '', kind: '', source: '', q: '' } };
+  root.innerHTML = `<div class="page-head"><div><h1>Xếp xe giao / lấy hàng</h1><p class="muted">Chuyến xe thuê đối tác. Gom điểm cùng khu vực, cửa sổ ngày giao nhau để thuê ít chuyến nhất. Chỉ hiện lịch giao / lấy hàng trong ± 7 ngày quanh hôm nay. Giao khách được dời sớm tối đa 2 ngày, không dời trễ.</p></div></div>
     <div class="trips-range"><label class="trips-date"><span>Từ ngày</span><input type="date" data-from></label><label class="trips-date"><span>Đến ngày</span><input type="date" data-to></label><button type="button" class="btn secondary" data-reload>Xem</button>
       <span class="trips-sep" aria-hidden="true"></span>
       <label class="trips-date"><span>Khu vực</span><select data-f="area"><option value="">Tất cả khu vực</option></select></label>
@@ -27,6 +28,7 @@ export function initDeliveryTrips({ api, root, toast, esc, money }) {
     <div class="trips-board"><section class="card"><div class="row between wrap"><h2>Chưa xếp xe <span class="muted" data-free-count></span></h2><button type="button" class="btn primary" data-new disabled>Lập chuyến từ điểm đã chọn</button></div><div data-free></div></section>
     <section class="card"><h2>Chuyến trong ngày đã chọn</h2><div data-trips></div></section></div>`;
   const $ = s => root.querySelector(s);
+  for (const el of [$('[data-from]'), $('[data-to]')]) { el.min = st.from; el.max = st.to; }
   $('[data-from]').value = st.from; $('[data-to]').value = st.to;
 
   const stopLine = (s, extra = '') => `<div class="trip-stop"><div class="trip-stop-head"><span class="trip-kind">${esc(KIND[s.kind])}</span><b>${esc(s.docNo)}</b>${s.orderNo ? `<span class="muted">${esc(s.orderNo)}</span>` : ''}<span class="trip-date">Hẹn ${ddmm(s.date)}</span>${s.window ? `<span class="muted">chạy được ${ddmm(s.window.from)}–${ddmm(s.window.to)}</span>` : ''}</div>
@@ -65,7 +67,7 @@ export function initDeliveryTrips({ api, root, toast, esc, money }) {
 
   async function load() {
     st.from = $('[data-from]').value || vnToday(); st.to = $('[data-to]').value || st.from;
-    try { st.data = await api(`/delivery-trips?from=${st.from}&to=${st.to}`); const ok = new Set(st.data.stops.map(key)); for (const k of [...st.picked]) if (!ok.has(k)) st.picked.delete(k); render(); }
+    try { st.data = await api(`/delivery-trips?from=${st.from}&to=${st.to}`); if (st.data.range) { st.from = st.data.range.from; st.to = st.data.range.to; $('[data-from]').value = st.from; $('[data-to]').value = st.to; } if (st.data.window) for (const el of [$('[data-from]'), $('[data-to]')]) { el.min = st.data.window.from; el.max = st.data.window.to; } const ok = new Set(st.data.stops.map(key)); for (const k of [...st.picked]) if (!ok.has(k)) st.picked.delete(k); render(); }
     catch (e) { toast(e.message, 'err'); }
   }
 

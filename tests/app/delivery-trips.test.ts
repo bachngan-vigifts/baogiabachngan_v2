@@ -26,10 +26,12 @@ test('trip math: cost split by weight or evenly, windows, grouping by area with 
 
 test('API: plan a hired trip, move deliveries earlier only, split the cost, restore on removal / cancel',async()=>{
  const f=await setupWarehouseOps();
+ f.env.nowSec=()=>Date.parse('2026-10-27T03:00:00Z')/1000; // "hôm nay" = 27/10 giờ VN → bảng chỉ xem 20/10–03/11
  const mk=async(key:string,date:string,address:string)=>{const d=await makeCrm(f,key);
   const r=await f.call('/deliveries',f.emp,'POST',{orderId:d.order.id,plannedDate:date,address,lines:[{orderLineId:d.lines[0].id,qty:2}]});assert.equal(r.status,201,JSON.stringify(r.data));return r.data.id as string;};
  const a=await mk('TRIP_A','2026-10-27','45 Lý Thường Kiệt, Phường 7, Quận 10, Hồ Chí Minh');
  const b=await mk('TRIP_B','2026-10-28','12 Ba Tháng Hai, Phường 12, Quận 10, TP.HCM');
+ const far=await mk('TRIP_FAR','2026-11-05','1 Lê Lợi, Phường Bến Thành, TP.HCM');
  const row=async(id:string)=>(await f.db.select().from(deliveries).where(eq(deliveries.id,id)))[0]!;
 
  assert.equal((await f.call('/delivery-trips?from=2026-10-26&to=2026-10-28',f.emp)).status,403,'a plain sales employee cannot plan trips');
@@ -37,7 +39,11 @@ test('API: plan a hired trip, move deliveries earlier only, split the cost, rest
  assert.deepEqual(board.data.stops.map((s:any)=>s.refId).sort(),[a,b].sort());
  assert.equal(board.data.stops[0].area.area,'Quận 10');
  assert.deepEqual(board.data.suggestions.map((s:any)=>[s.date,s.stops.length]),[['2026-10-27',2]]);
- assert.equal((await f.call('/delivery-trips?from=2026-10-01&to=2026-10-28',f.sa)).status,400,'range is capped at 15 days');
+ const wide=await f.call('/delivery-trips?from=2026-10-01&to=2026-11-30',f.sa);
+ assert.equal(wide.status,200,JSON.stringify(wide.data));
+ assert.deepEqual([wide.data.range,wide.data.window],[{from:'2026-10-20',to:'2026-11-03'},{from:'2026-10-20',to:'2026-11-03'}],'range is pulled into ± 7 days around today');
+ assert.ok(!wide.data.stops.some((s:any)=>s.refId===far),'a delivery 9 days out is not on the board');
+ assert.equal((await f.call('/delivery-trips?from=2026-11-10&to=2026-11-30',f.sa)).status,400,'entirely outside the window');
 
  const base={partner:'Lalamove',vehicle:'Van 500kg',driverName:'Tài xế thử',driverPhone:'0900000000',note:''};
  const late=await f.call('/delivery-trips',f.sa,'POST',{...base,planDate:'2026-10-29',cost:200000,stops:[{kind:'delivery',refId:b}]});

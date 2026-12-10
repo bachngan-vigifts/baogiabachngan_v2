@@ -7,8 +7,8 @@ import type { StaffEnv, SessionState } from '../modules/staff/api/auth-routes.ts
 import { notify } from '../modules/notifications/api/routes.ts';
 import { deliveries } from '../modules/sales/schema.ts';
 import { deliveryTrips, deliveryTripStops } from '../modules/sales/trip-schema.ts';
-import { daysBetween, inWindow, isDate, splitTripCost, STOP_KINDS, stopWindow, type StopKind } from '../modules/sales/domain/delivery-trips.ts';
-import { loadStops, tripBoard, type TripStop } from './delivery-trips.ts';
+import { addDays, daysBetween, inWindow, isDate, splitTripCost, STOP_KINDS, stopWindow, type StopKind } from '../modules/sales/domain/delivery-trips.ts';
+import { loadStops, TRIP_WINDOW_DAYS, tripBoard, type TripStop } from './delivery-trips.ts';
 import { geocode, LALAMOVE_MAX_STOPS, lalamoveQuote, lalamoveServices, type LalamoveService } from '../modules/sales/api/lalamove.ts';
 
 type Ctx = Parameters<Parameters<Router<StaffEnv>['get']>[1]>[0];
@@ -108,10 +108,15 @@ const vnToday = () => new Date(Date.now() + 7 * 3_600_000).toISOString().slice(0
 /** Xếp xe thuê đối tác (quyền `deliveries.plan`, kiểm ở auth-routes theo đường dẫn). */
 export function registerDeliveryTripRoutes(router: Router<StaffEnv>) {
   router.get('/delivery-trips', async c => {
-    const today = new Date(Date.now() + 7 * 3_600_000).toISOString().slice(0, 10);
-    const from = c.url.searchParams.get('from') || today, to = c.url.searchParams.get('to') || from;
-    if (!isDate(from) || !isDate(to) || to < from || daysBetween(from, to) > 14) throw new AppError(400, 'Khoảng ngày không hợp lệ (tối đa 15 ngày).');
-    return json(await tripBoard(c.env.db, { from, to }));
+    const today = new Date(((c.env.nowSec?.() ?? Date.now() / 1000) + 7 * 3600) * 1000).toISOString().slice(0, 10);
+    const window = { from: addDays(today, -TRIP_WINDOW_DAYS), to: addDays(today, TRIP_WINDOW_DAYS) };
+    let from = c.url.searchParams.get('from') || window.from, to = c.url.searchParams.get('to') || window.to;
+    if (!isDate(from) || !isDate(to) || to < from) throw new AppError(400, 'Khoảng ngày không hợp lệ.');
+    // Bảng chỉ xem trong ± 7 ngày quanh hôm nay: khoảng ngoài được kéo về trong giới hạn.
+    if (from < window.from) from = window.from;
+    if (to > window.to) to = window.to;
+    if (to < from) throw new AppError(400, `Chỉ xem được lịch từ ${window.from} đến ${window.to} (± ${TRIP_WINDOW_DAYS} ngày quanh hôm nay).`);
+    return json({ ...await tripBoard(c.env.db, { from, to }, window), window });
   }, 'business');
 
   /** Lalamove: đã cấu hình chưa + loại xe (đệm 1 giờ). Không bao giờ trả key ra ngoài. */
