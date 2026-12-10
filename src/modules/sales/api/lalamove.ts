@@ -1,10 +1,10 @@
 import { AppError } from '../../../core/errors.ts';
 
 /**
- * LALAMOVE API v3 – chỉ BÁO GIÁ (chưa đặt xe). Ký HMAC-SHA256 theo SDK chính thức @lalamove/lalamove-js:
+ * LALAMOVE API v3 – báo giá, đặt xe, theo dõi, huỷ, tip. Ký HMAC-SHA256 theo SDK chính thức @lalamove/lalamove-js:
  *   chuỗi ký = `${ms}\r\n${METHOD}\r\n${path}\r\n\r\n${body}`; header `Authorization: hmac <key>:<ms>:<chữ ký hex>`, `Market: VN`.
  * Key/secret chỉ ở secret máy chủ (LALAMOVE_API_KEY / LALAMOVE_API_SECRET / LALAMOVE_ENV), không bao giờ gửi ra trình duyệt.
- * Địa chỉ → toạ độ: OpenStreetMap Nominatim (miễn phí, ≤ 1 yêu cầu/giây), có bộ nhớ đệm trong tiến trình.
+ * Địa chỉ → toạ độ: Goong khi có GOONG_API_KEY, không thì OpenStreetMap (xem `geocode`).
  */
 export interface LalamoveConfig { apiKey: string; apiSecret: string; env: 'sandbox' | 'production'; fetch?: typeof fetch; geoFetch?: typeof fetch; sleep?: (ms: number) => Promise<void> }
 export interface LalamoveSpecial { name: string; label: string; description: string; parent: string; max: number }
@@ -119,74 +119,112 @@ export async function lalamoveServices(c: LalamoveConfig): Promise<LalamoveServi
   return out;
 }
 
-const geoCache = new Map<string, GeoPoint | null>();
+/**
+ * Bản đồ (địa chỉ → toạ độ, gợi ý khi gõ). Có GOONG_API_KEY: dùng Goong (bản đồ Việt Nam, đủ địa chỉ mới sau sáp nhập phường).
+ * Không có: OpenStreetMap (Nominatim ≤ 1 yêu cầu/giây, rồi Photon) – thiếu nhiều địa chỉ VN, chỉ để dự phòng.
+ */
+export interface GeoConfig { goongKey?: string; geoFetch?: typeof fetch; sleep?: (ms: number) => Promise<void> }
+const UA = { 'User-Agent': 'BachNgan-CRM/1.0 (delivery trip planning)', Accept: 'application/json' };
+const timeout = (ms: number) => typeof AbortSignal.timeout === 'function' ? AbortSignal.timeout(ms) : undefined;
+async function getJson(c: GeoConfig, url: string, ms = 8_000): Promise<Record<string, unknown> | null> {
+  try {
+    const res = await (c.geoFetch ?? fetch)(url, { headers: UA, signal: timeout(ms) });
+    return res.ok ? await res.json() as Record<string, unknown> : null;
+  } catch { return null; }
+}
+const goongUrl = (c: GeoConfig, path: string, q: Record<string, string>) => 'https://rsapi.goong.io' + path + '?' + new URLSearchParams({ ...q, api_key: c.goongKey ?? '' });
+const locOf = (v: unknown) => {
+  const g = v && typeof v === 'object' ? (v as Record<string, unknown>).geometry as Record<string, unknown> | undefined : undefined;
+  const l = g?.location && typeof g.location === 'object' ? g.location as Record<string, unknown> : null;
+  return l && Number.isFinite(Number(l.lat)) && Number.isFinite(Number(l.lng)) ? { lat: String(l.lat), lng: String(l.lng) } : null;
+};
+
+async function goongGeocode(c: GeoConfig, q: string) {
+  const body = await getJson(c, goongUrl(c, '/Geocode', { address: q }));
+  const hit = Array.isArray(body?.results) ? body!.results[0] as Record<string, unknown> : undefined, at = locOf(hit);
+  return at ? { ...at, label: str(hit!.formatted_address) } : null;
+}
+
 let lastGeo = 0;
-async function nominatim(c: LalamoveConfig, q: string): Promise<{ lat: string; lng: string; label: string } | null> {
+async function nominatim(c: GeoConfig, q: string): Promise<{ lat: string; lng: string; label: string } | null> {
   const wait = lastGeo + 1100 - Date.now();
   if (wait > 0) await (c.sleep ?? (ms => new Promise(r => setTimeout(r, ms))))(wait);
   lastGeo = Date.now();
-  const url = 'https://nominatim.openstreetmap.org/search?' + new URLSearchParams({ q, format: 'jsonv2', limit: '1', countrycodes: 'vn', 'accept-language': 'vi' });
-  try {
-    const res = await (c.geoFetch ?? fetch)(url, { headers: { 'User-Agent': 'BachNgan-CRM/1.0 (delivery trip planning)', Accept: 'application/json' }, signal: typeof AbortSignal.timeout === 'function' ? AbortSignal.timeout(10_000) : undefined });
-    if (!res.ok) return null;
-    const [hit] = await res.json() as Record<string, unknown>[];
-    return hit?.lat && hit?.lon ? { lat: str(hit.lat), lng: str(hit.lon), label: str(hit.display_name) } : null;
-  } catch { return null; }
+  const res = await getJson(c, 'https://nominatim.openstreetmap.org/search?' + new URLSearchParams({ q, format: 'jsonv2', limit: '1', countrycodes: 'vn', 'accept-language': 'vi' }), 10_000) as unknown;
+  const hit = Array.isArray(res) ? res[0] as Record<string, unknown> : undefined;
+  return hit?.lat && hit?.lon ? { lat: str(hit.lat), lng: str(hit.lon), label: str(hit.display_name) } : null;
 }
 
-/** Địa chỉ → toạ độ: thử đủ địa chỉ, rồi bỏ số nhà, rồi chỉ phường + tỉnh (gần đúng). */
-export async function geocode(c: LalamoveConfig, address: string, area?: { wardName?: string | null; provinceName?: string | null }): Promise<GeoPoint | null> {
+export interface AddressSuggestion { label: string; lat: string; lng: string; placeId?: string; main?: string; secondary?: string }
+async function photon(c: GeoConfig, q: string, limit: number): Promise<AddressSuggestion[]> {
+  const body = await getJson(c, 'https://photon.komoot.io/api/?' + new URLSearchParams({ q, limit: String(limit), lat: '10.80', lon: '106.70', bbox: '102.1,8.4,109.5,23.4' })) as { features?: { geometry?: { coordinates?: number[] }; properties?: Record<string, unknown> }[] } | null;
+  const out: AddressSuggestion[] = [], seen = new Set<string>();
+  for (const f of body?.features ?? []) {
+    const p = f.properties ?? {}, [lng, lat] = f.geometry?.coordinates ?? [];
+    if (str(p.countrycode).toUpperCase() !== 'VN' && !/việt nam|vietnam/i.test(str(p.country))) continue;
+    if (!Number.isFinite(lat) || !Number.isFinite(lng)) continue;
+    const street = [str(p.housenumber), str(p.street)].filter(Boolean).join(' ');
+    const parts = [str(p.name), street, str(p.locality), str(p.district), str(p.city), str(p.county), str(p.state)].filter(Boolean);
+    const label = parts.filter((x, i) => parts.indexOf(x) === i).join(', ');
+    if (!label || seen.has(label)) continue;
+    seen.add(label); out.push({ label, lat: String(lat), lng: String(lng), main: parts[0], secondary: parts.slice(1).filter((x, i, a) => a.indexOf(x) === i && x !== parts[0]).join(', ') });
+  }
+  return out;
+}
+
+const geoCache = new Map<string, GeoPoint | null>();
+const remember = <K, V>(m: Map<K, V>, k: K, v: V) => { m.set(k, v); if (m.size > 500) m.delete(m.keys().next().value!); return v; };
+
+/** Địa chỉ → toạ độ. Goong: đủ địa chỉ. OSM: thử đủ địa chỉ, rồi bỏ số nhà (gần đúng theo đường), rồi phường + tỉnh (gần đúng theo phường). */
+export async function geocode(c: GeoConfig, address: string, area?: { wardName?: string | null; provinceName?: string | null }): Promise<GeoPoint | null> {
   const full = address.replace(/\s+/g, ' ').trim();
-  const cacheKey = full.toLowerCase() + '|' + (area?.wardName ?? '') + '|' + (area?.provinceName ?? '');
+  const cacheKey = (c.goongKey ? 'g|' : 'o|') + full.toLowerCase() + '|' + (area?.wardName ?? '') + '|' + (area?.provinceName ?? '');
   if (geoCache.has(cacheKey)) return geoCache.get(cacheKey)!;
+  if (c.goongKey && full) {
+    const hit = await goongGeocode(c, full);
+    if (hit) return remember(geoCache, cacheKey, { ...hit, precision: 'exact' });
+  }
   const noHouse = full.replace(/^(số\s*)?[\d/\-a-zA-Z]*\d[\d/\-a-zA-Z]*\s*,?\s*/i, '');
   const tries: [string, GeoPoint['precision']][] = [[full, 'exact']];
   if (noHouse && noHouse !== full) tries.push([noHouse, 'street']);
   const areaQ = [area?.wardName, area?.provinceName].filter(Boolean).join(', ');
   if (areaQ) tries.push([areaQ, 'area']);
-  let out: GeoPoint | null = null;
   for (const [q, precision] of tries) {
     if (!q) continue;
-    const hit = await nominatim(c, q);
-    if (hit) { out = { ...hit, precision }; break; }
+    const hit = await nominatim(c, q) ?? (await photon(c, q, 1))[0] ?? null;
+    if (hit) return remember(geoCache, cacheKey, { lat: hit.lat, lng: hit.lng, label: hit.label, precision });
   }
-  geoCache.set(cacheKey, out);
-  if (geoCache.size > 500) geoCache.delete(geoCache.keys().next().value!);
-  return out;
+  return remember(geoCache, cacheKey, null);
 }
 
-export interface AddressSuggestion { label: string; lat: string; lng: string }
 const suggestCache = new Map<string, AddressSuggestion[]>();
 /**
- * Gợi ý địa chỉ khi gõ (API Lalamove không có chức năng này): Photon – tìm kiếm bản đồ OpenStreetMap dành cho gõ-tới-đâu-gợi-ý-tới-đó,
- * giới hạn trong Việt Nam, ưu tiên quanh TP.HCM. Trả kèm toạ độ để báo giá không phải tìm lại.
+ * Gợi ý địa chỉ khi gõ (API Lalamove không có chức năng này). Goong: trả `placeId`, chọn xong gọi `placeDetail` lấy toạ độ.
+ * OSM (Photon): trả kèm toạ độ luôn. Ưu tiên quanh TP.HCM, giới hạn trong Việt Nam.
  */
-export async function suggestAddress(c: Pick<LalamoveConfig, 'geoFetch'>, q: string): Promise<AddressSuggestion[]> {
+export async function suggestAddress(c: GeoConfig, q: string): Promise<AddressSuggestion[]> {
   const key = q.replace(/\s+/g, ' ').trim().toLowerCase();
   if (key.length < 3) return [];
-  if (suggestCache.has(key)) return suggestCache.get(key)!;
-  const url = 'https://photon.komoot.io/api/?' + new URLSearchParams({ q: key, limit: '6', lat: '10.80', lon: '106.70', bbox: '102.1,8.4,109.5,23.4' });
+  const ck = (c.goongKey ? 'g|' : 'o|') + key;
+  if (suggestCache.has(ck)) return suggestCache.get(ck)!;
   let out: AddressSuggestion[] = [];
-  try {
-    const res = await (c.geoFetch ?? fetch)(url, { headers: { 'User-Agent': 'BachNgan-CRM/1.0 (delivery trip planning)', Accept: 'application/json' }, signal: typeof AbortSignal.timeout === 'function' ? AbortSignal.timeout(8_000) : undefined });
-    if (res.ok) {
-      const body = await res.json() as { features?: { geometry?: { coordinates?: number[] }; properties?: Record<string, unknown> }[] };
-      const seen = new Set<string>();
-      for (const f of body.features ?? []) {
-        const p = f.properties ?? {}, [lng, lat] = f.geometry?.coordinates ?? [];
-        if (str(p.countrycode).toUpperCase() !== 'VN' && !/việt nam|vietnam/i.test(str(p.country))) continue;
-        if (!Number.isFinite(lat) || !Number.isFinite(lng)) continue;
-        const street = [str(p.housenumber), str(p.street)].filter(Boolean).join(' ');
-        const parts = [str(p.name), street, str(p.locality), str(p.district), str(p.city), str(p.county), str(p.state)].filter(Boolean);
-        const label = parts.filter((x, i) => parts.indexOf(x) === i).join(', ');
-        if (!label || seen.has(label)) continue;
-        seen.add(label); out.push({ label, lat: String(lat), lng: String(lng) });
-      }
-    }
-  } catch { out = []; }
-  suggestCache.set(key, out);
-  if (suggestCache.size > 500) suggestCache.delete(suggestCache.keys().next().value!);
-  return out;
+  if (c.goongKey) {
+    const body = await getJson(c, goongUrl(c, '/Place/AutoComplete', { input: key, location: '10.7769,106.7009', limit: '8', more_compound: 'true' }));
+    out = (Array.isArray(body?.predictions) ? body!.predictions as Record<string, unknown>[] : []).map(p => {
+      const sf = p.structured_formatting && typeof p.structured_formatting === 'object' ? p.structured_formatting as Record<string, unknown> : {};
+      return { label: str(p.description), placeId: str(p.place_id), main: str(sf.main_text), secondary: str(sf.secondary_text), lat: '', lng: '' };
+    }).filter(x => x.label && x.placeId);
+  }
+  if (!out.length) out = await photon(c, key, 8);
+  return remember(suggestCache, ck, out);
+}
+
+/** Toạ độ của một gợi ý Goong (sau khi người dùng chọn). */
+export async function placeDetail(c: GeoConfig, placeId: string): Promise<{ lat: string; lng: string; label: string } | null> {
+  if (!c.goongKey || !/^[\w\-.:=+/]{4,300}$/.test(placeId)) return null;
+  const body = await getJson(c, goongUrl(c, '/Place/Detail', { place_id: placeId }));
+  const r = body?.result && typeof body.result === 'object' ? body.result as Record<string, unknown> : null, at = locOf(r);
+  return at ? { ...at, label: str(r!.formatted_address) || str(r!.name) } : null;
 }
 
 /** Toạ độ người dùng đã chọn từ gợi ý: chỉ nhận số hợp lệ nằm trong khung Việt Nam. */

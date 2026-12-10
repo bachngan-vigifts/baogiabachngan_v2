@@ -86,6 +86,10 @@ export interface StaffEnv {
   ghnWebhookToken?: string;
   /** Lalamove (báo giá xe thuê) – secret LALAMOVE_API_KEY / LALAMOVE_API_SECRET / LALAMOVE_ENV; thiếu thì tắt. */
   lalamove?: import('../../sales/api/lalamove.ts').LalamoveConfig;
+  /** Goong (bản đồ VN) – secret GOONG_API_KEY: gợi ý địa chỉ + tìm toạ độ ở trang Xếp xe; thiếu thì dùng OpenStreetMap. */
+  goongKey?: string;
+  /** Chỉ dùng trong test: thay fetch khi gọi bản đồ. */
+  geoFetch?: typeof fetch;
   /** Hàm gọi GHN thay thế khi kiểm thử; production dùng fetch mặc định. */
   ghnFetch?: typeof fetch;
   /** Chạy việc nền sau khi đã trả lời (Edge: EdgeRuntime.waitUntil). Không có thì việc nền được chờ xong rồi mới trả lời (test). */

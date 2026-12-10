@@ -86,6 +86,7 @@ test('API: book, tip, track, auto-finish and cancel a Lalamove order for a trip'
  // Chuyến 2: đặt rồi huỷ – chuyến vẫn giữ, đặt lại được.
  status='ASSIGNING_DRIVER';
  f.env.lalamove.fetch=(async(url:string,init:RequestInit)=>{const path=new URL(url).pathname,method=init.method||'GET',body=init.body?JSON.parse(String(init.body)).data:null;calls.push({method,path,body});
+  if(path==='/v3/cities')return Response.json({data:[{locode:'VN SGN',services:[{key:'VAN',load:{value:'500',unit:'kg'}}]}]});
   if(path==='/v3/quotations')return Response.json({data:{quotationId:'Q2',priceBreakdown:{total:'90000'},stops:body.stops.map((s:any,i:number)=>({stopId:'T'+i,...s}))}});
   if(path==='/v3/orders')return Response.json({data:{orderId:'ORD2',status:'ASSIGNING_DRIVER',priceBreakdown:{total:'90000'}}});
   if(path==='/v3/orders/ORD2'&&method==='DELETE')return new Response(null,{status:204});
@@ -99,4 +100,47 @@ test('API: book, tip, track, auto-finish and cancel a Lalamove order for a trip'
  const [c2]=await f.db.select().from(deliveryTripBookings).where(eq(deliveryTripBookings.orderId,'ORD2'));
  assert.deepEqual([c2!.status,c2!.active,c2!.cancelReason],['CANCELED',false,'Khách dời lịch']);
  assert.equal((await f.db.select().from(deliveryTrips).where(eq(deliveryTrips.id,t2.data.id)))[0]!.status,'planned');
+});
+
+test('API: route check per stop, prices for every vehicle, per-stop address / phone override',async()=>{
+ const f=await setupWarehouseOps();
+ f.env.nowSec=()=>Date.parse('2026-10-27T03:00:00Z')/1000;
+ const d=await makeCrm(f,'LLR_A');
+ const r=await f.call('/deliveries',f.emp,'POST',{orderId:d.order.id,plannedDate:'2026-10-27',address:'Hẻm không tên, xóm Mới',receiverName:'Khách R',receiverPhone:'0901234567',lines:[{orderLineId:d.lines[0].id,qty:2}]});
+ assert.equal(r.status,201,JSON.stringify(r.data));
+ const stops=[{kind:'delivery',refId:r.data.id}],ref='delivery:'+r.data.id;
+ const quoted:any[]=[];
+ f.env.goongKey='goong_fake';
+ f.env.geoFetch=(async(u:string)=>{const url=new URL(u);
+  if(url.pathname==='/Geocode'&&/Nguyễn Huệ/.test(url.searchParams.get('address')||''))return Response.json({results:[{formatted_address:'Nguyễn Huệ',geometry:{location:{lat:10.77,lng:106.70}}}]});
+  return Response.json({results:[],features:[]});}) as typeof fetch;
+ f.env.lalamove={apiKey:'pk_test_fake',apiSecret:'sk_test_fake',env:'sandbox',sleep:async()=>{},
+  fetch:(async(url:string,init:RequestInit)=>{const path=new URL(url).pathname,body=init.body?JSON.parse(String(init.body)).data:null;
+   if(path==='/v3/cities')return Response.json({data:[{locode:'VN SGN',services:[{key:'MOTORCYCLE',load:{value:'30',unit:'kg'}},{key:'VAN',load:{value:'500',unit:'kg'}},{key:'TRUCK550',load:{value:'550',unit:'kg'}}]}]});
+   if(path==='/v3/quotations'){quoted.push(body);if(body.serviceType==='TRUCK550')return new Response('{"errors":[{"id":"ERR_OUT_OF_SERVICE_AREA"}]}',{status:422});
+    return Response.json({data:{quotationId:'Q',priceBreakdown:{total:body.serviceType==='VAN'?'210000':'45000'},distance:{value:'8000',unit:'m'},stops:body.stops.map((s:any,i:number)=>({stopId:'S'+i,...s}))}});}
+   return new Response('{}',{status:404});}) as typeof fetch};
+
+ const loc=await f.call('/delivery-trips/lalamove/locate',f.sa,'POST',{start:'12 Nguyễn Huệ, Bến Nghé, TP.HCM',stops});
+ assert.equal(loc.status,200,JSON.stringify(loc.data));assert.equal(loc.data.map,'goong');
+ assert.deepEqual(loc.data.points.map((p:any)=>[p.ref,p.precision]),[['start','exact'],[ref,'none']],'unknown address is flagged, not an error');
+ const miss=await f.call('/delivery-trips/lalamove/prices',f.sa,'POST',{start:'12 Nguyễn Huệ, Bến Nghé, TP.HCM',stops});
+ assert.equal(miss.status,422);assert.match(miss.data.error,/Hẻm không tên/);
+
+ const fixed={start:'12 Nguyễn Huệ, Bến Nghé, TP.HCM',stops,points:{[ref]:{address:'88 Lê Lợi, Bến Thành, TP.HCM',lat:'10.772',lng:'106.698',phone:'0987 654 321',name:'Chị Hoa'}}};
+ const pr=await f.call('/delivery-trips/lalamove/prices',f.sa,'POST',fixed);
+ assert.equal(pr.status,200,JSON.stringify(pr.data));
+ assert.deepEqual(pr.data.prices.map((p:any)=>[p.serviceType,p.total]),[['MOTORCYCLE',45000],['VAN',210000],['TRUCK550',null]],'one price per vehicle, in Lalamove order');
+ assert.match(pr.data.prices[2].error,/OUT_OF_SERVICE_AREA/);
+ assert.deepEqual(quoted[0].stops[1],{coordinates:{lat:'10.772',lng:'106.698'},address:'88 Lê Lợi, Bến Thành, TP.HCM'},'picked address and coordinates go to Lalamove');
+ assert.equal((await f.db.select().from(deliveries).where(eq(deliveries.id,r.data.id)))[0]!.address,'Hẻm không tên, xóm Mới','delivery document address is not changed');
+
+ const base={partner:'Xe thuê',vehicle:'',driverName:'',driverPhone:'',note:'',planDate:'2026-10-27',cost:50000};
+ const t=await f.call('/delivery-trips',f.sa,'POST',{...base,stops});assert.equal(t.status,201);
+ let placed:any=null;const prev=f.env.lalamove.fetch!;
+ f.env.lalamove.fetch=(async(url:string,init:RequestInit)=>{if(new URL(url).pathname==='/v3/orders'){placed=JSON.parse(String(init.body)).data;return Response.json({data:{orderId:'ORD9',status:'ASSIGNING_DRIVER',priceBreakdown:{total:'45000'}}});}return prev(url,init);}) as typeof fetch;
+ const bk=await f.call(`/delivery-trips/${t.data.id}/lalamove/book`,f.sa,'POST',{...fixed,serviceType:'MOTORCYCLE',sender:{name:'Kho',phone:'0911111111'},expectedTotal:45000,pickupNow:true});
+ assert.equal(bk.status,201,JSON.stringify(bk.data));
+ assert.deepEqual(placed.recipients.map((x:any)=>[x.name,x.phone]),[['Chị Hoa','+84987654321']],'per-stop contact override');
+ assert.equal(bk.data.booking.scheduleAt,'','"Giao ngay" → no schedule');
 });
