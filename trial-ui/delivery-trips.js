@@ -30,7 +30,7 @@ export function initDeliveryTrips({ api, root, toast, esc, money }) {
   $('[data-from]').value = st.from; $('[data-to]').value = st.to;
 
   const stopLine = (s, extra = '') => `<div class="trip-stop"><div class="trip-stop-head"><span class="trip-kind">${esc(KIND[s.kind])}</span><b>${esc(s.docNo)}</b>${s.orderNo ? `<span class="muted">${esc(s.orderNo)}</span>` : ''}<span class="trip-date">Hẹn ${ddmm(s.date)}</span>${s.window ? `<span class="muted">chạy được ${ddmm(s.window.from)}–${ddmm(s.window.to)}</span>` : ''}</div>
-    <div class="trip-stop-who">${esc(s.title)}${s.phone ? ' · ' + esc(s.phone) : ''}</div><div class="muted trip-stop-addr">${esc(s.address || '—')}${s.weight != null ? ' · ' + fmtKg(s.weight) : ''}</div>${extra}</div>`;
+    <div class="trip-stop-who">${esc(s.title)}${s.phone ? ' · ' + esc(s.phone) : ''}</div><div class="muted trip-stop-addr">${s.kind === 'delivery' ? 'Giao tới: ' : s.kind === 'workshop_slip' ? 'Giao tới xưởng: ' : 'Lấy tại: '}${esc(s.address || '—')}${s.weight != null ? ' · ' + fmtKg(s.weight) : ''}</div>${s.route ? `<div class="trip-route">→ ${esc(s.route)}</div>` : ''}${extra}</div>`;
 
   /** Danh sách chọn Khu vực / NCC lấy theo dữ liệu đang xem; giữ lựa chọn cũ nếu còn. */
   function fillOptions(stops) {
@@ -44,7 +44,7 @@ export function initDeliveryTrips({ api, root, toast, esc, money }) {
     const d = st.data; if (!d) return;
     fillOptions(d.stops);
     const f = st.f, q = fold(f.q).trim(), free = d.stops.filter(s => (!f.area || s.area.label === f.area) && (!f.kind || s.kind === f.kind) && (!f.source || sourceOf(s) === f.source)
-      && (!q || fold([s.address, s.title, s.docNo, s.orderNo, s.phone, s.area.label, s.area.wardName].join(' ')).includes(q))), groups = new Map();
+      && (!q || fold([s.address, s.title, s.docNo, s.orderNo, s.phone, s.area.label, s.area.wardName, s.route].join(' ')).includes(q))), groups = new Map();
     for (const s of free) { const g = s.area.label; groups.set(g, [...(groups.get(g) || []), s]); }
     const filtered = free.length !== d.stops.length;
     $('[data-free-count]').textContent = filtered ? `(${free.length}/${d.stops.length} theo bộ lọc)` : `(${free.length})`;
@@ -116,7 +116,7 @@ export function initDeliveryTrips({ api, root, toast, esc, money }) {
   }
 
   function printTrip(t) {
-    const rows = t.stops.map((s, i) => `<tr><td>${i + 1}</td><td>${esc(KIND[s.kind])}<br>${esc(s.docNo)}${s.orderNo ? '<br>' + esc(s.orderNo) : ''}</td><td>${esc(s.title)}<br>${esc(s.phone)}</td><td>${esc(s.address)}</td><td>${s.weight != null ? fmtKg(s.weight) : ''}</td><td></td></tr>`).join('');
+    const rows = t.stops.map((s, i) => `<tr><td>${i + 1}</td><td>${esc(KIND[s.kind])}<br>${esc(s.docNo)}${s.orderNo ? '<br>' + esc(s.orderNo) : ''}</td><td>${esc(s.title)}<br>${esc(s.phone)}</td><td>${esc(s.address)}${s.route ? '<br><b>' + esc(s.route) + '</b>' : ''}</td><td>${s.weight != null ? fmtKg(s.weight) : ''}</td><td></td></tr>`).join('');
     const html = `<!doctype html><html lang="vi"><head><meta charset="utf-8"><title>${esc(t.tripNo)}</title><style>@page{size:A4;margin:12mm}body{font:12px Arial,sans-serif}h1{font-size:18px;text-align:center}table{border-collapse:collapse;width:100%}th,td{border:1px solid #777;padding:5px;vertical-align:top;text-align:left}tr{break-inside:avoid}.sig{display:flex;justify-content:space-around;margin-top:28px;height:90px}</style></head><body>
       <b>BÁCH NGÂN</b><h1>LỆNH CHUYẾN ${esc(t.tripNo)}</h1><p>Ngày chạy: <b>${ddmm(t.planDate)}</b> · Đối tác: <b>${esc(t.partner)}</b> ${esc(t.vehicle)} · Tài xế: ${esc(t.driverName)} ${esc(t.driverPhone)}</p>
       <table><thead><tr><th>#</th><th>Việc</th><th>Người nhận / NCC</th><th>Địa chỉ</th><th>Cân</th><th>Ký nhận</th></tr></thead><tbody>${rows}</tbody></table>${t.note ? `<p>Ghi chú: ${esc(t.note)}</p>` : ''}

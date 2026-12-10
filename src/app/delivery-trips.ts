@@ -6,7 +6,8 @@ import { deliveries, packingSlips, salesOrders } from '../modules/sales/schema.t
 import { deliveryTrips, deliveryTripStops } from '../modules/sales/trip-schema.ts';
 import { isGhnTracked } from '../modules/sales/domain/ghn-status.ts';
 import { addDays, splitTripCost, stopWindow, suggestTrips, type StopKind, type TripSuggestion } from '../modules/sales/domain/delivery-trips.ts';
-import { incomingShipments, suppliers } from '../modules/suppliers/schema.ts';
+import { incomingShipmentLines, incomingShipments, suppliers } from '../modules/suppliers/schema.ts';
+import { warehouses } from '../modules/catalog/schema.ts';
 import { purchaseEarlyRequestAllocations, purchaseEarlyRequestLines, purchaseEarlyRequests } from '../modules/suppliers/early-request-schema.ts';
 
 /** Điểm dừng đọc từ chứng từ gốc. `date` = ngày hẹn gốc (với chuyến giao đã xếp: ngày hẹn trước khi xếp). */
@@ -16,6 +17,8 @@ export interface TripStop {
   orderId: string | null; orderNo: string; ownerId: string | null;
   /** Còn được xếp / sửa không (chuyến giao đã giao, đơn NCC đã nhận… → false). */
   open: boolean; currentDate: string; carrier: string; shippingFee: number;
+  /** Lấy hàng NCC: hàng chở về đâu (kho nhận của đơn mua). Gửi xưởng in: lấy hàng ở đâu (kho / NCC / cửa hàng nguồn). Giao khách: rỗng. */
+  route: string;
   area: { status: string; provinceName: string | null; wardName: string | null; area: string | null; key: string; label: string };
 }
 type Refs = Partial<Record<StopKind, string[]>>;
@@ -48,27 +51,30 @@ export async function loadStops(db: AnyDb, q: { range?: Range; refs?: Refs }): P
     for (const { d, orderNo, customer, ownerId } of rows) {
       if (!q.refs && isGhnTracked(d)) continue;
       out.push({ kind: 'delivery', refId: d.id, date: d.plannedDate, docNo: d.deliveryNo, title: d.receiverName || customer, address: d.address, phone: d.receiverPhone,
-        weight: weight.get(d.orderId) ?? null, orderId: d.orderId, orderNo, ownerId, open: d.status === 'planned' && !isGhnTracked(d), currentDate: d.plannedDate, carrier: d.carrier, shippingFee: d.shippingFee });
+        weight: weight.get(d.orderId) ?? null, orderId: d.orderId, orderNo, ownerId, open: d.status === 'planned' && !isGhnTracked(d), currentDate: d.plannedDate, carrier: d.carrier, shippingFee: d.shippingFee, route: '' });
     }
   }
   if (want('workshop_slip')) {
     const date = sql<string>`coalesce(${salesOrders.expectedDeliveryDate}, ${packingSlips.plannedDeliveryDate}, '')`;
     const cond = q.refs ? [inArray(packingSlips.id, ids('workshop_slip'))]
       : [eq(packingSlips.shipTo, 'workshop'), ne(packingSlips.status, 'cancelled'), notInArray(salesOrders.status, ['cancelled', 'delivered', 'draft']), between(date, q.range!.from, addDays(q.range!.to, 2))];
-    for (const r of await db.select({ s: packingSlips, orderNo: salesOrders.orderNo, ownerId: salesOrders.ownerId, orderStatus: salesOrders.status, date })
-      .from(packingSlips).innerJoin(salesOrders, eq(salesOrders.id, packingSlips.orderId)).where(and(...cond)))
+    const SOURCE: Record<string, string> = { warehouse: 'Kho', store: 'Cửa hàng', supplier: 'NCC', agent: 'Đại lý', other: 'Nơi khác' };
+    for (const r of await db.select({ s: packingSlips, orderNo: salesOrders.orderNo, ownerId: salesOrders.ownerId, orderStatus: salesOrders.status, date, wh: warehouses.name })
+      .from(packingSlips).innerJoin(salesOrders, eq(salesOrders.id, packingSlips.orderId)).leftJoin(warehouses, eq(warehouses.id, packingSlips.stockWarehouseId)).where(and(...cond)))
       out.push({ kind: 'workshop_slip', refId: r.s.id, date: r.date, docNo: r.s.slipNo, title: r.s.shipName || 'Xưởng in', address: r.s.shipAddress, phone: r.s.shipPhone,
-        weight: r.s.totalWeight, orderId: r.s.orderId, orderNo: r.orderNo, ownerId: r.ownerId, open: r.s.status !== 'cancelled' && !['cancelled', 'delivered'].includes(r.orderStatus), currentDate: r.date, carrier: r.s.carrierName, shippingFee: 0 });
+        weight: r.s.totalWeight, orderId: r.s.orderId, orderNo: r.orderNo, ownerId: r.ownerId, open: r.s.status !== 'cancelled' && !['cancelled', 'delivered'].includes(r.orderStatus), currentDate: r.date, carrier: r.s.carrierName, shippingFee: 0,
+        route: 'Lấy tại: ' + ([SOURCE[r.s.source] ?? 'Kho', r.s.source === 'warehouse' ? r.wh : r.s.sourceNote].filter(Boolean).join(' – ') || 'Kho') });
   }
   if (want('supplier_order')) {
     const cond = q.refs ? [inArray(incomingShipments.id, ids('supplier_order'))]
       : [eq(incomingShipments.source, 'supplier-order'), eq(incomingShipments.approvalStatus, 'approved'), isNull(incomingShipments.cancelledAt), isNull(incomingShipments.receivedAt),
         between(incomingShipments.arrivalDate, addDays(q.range!.from, -1), addDays(q.range!.to, 1))];
-    for (const r of await db.select({ s: incomingShipments, sup: { name: suppliers.name, saleAdminBrand: suppliers.saleAdminBrand, address: suppliers.address, phone: suppliers.phone } })
-      .from(incomingShipments).innerJoin(suppliers, eq(suppliers.id, incomingShipments.supplierId)).where(and(...cond))) {
+    for (const r of await db.select({ s: incomingShipments, wh: warehouses.name, sup: { name: suppliers.name, saleAdminBrand: suppliers.saleAdminBrand, address: suppliers.address, phone: suppliers.phone } })
+      .from(incomingShipments).innerJoin(suppliers, eq(suppliers.id, incomingShipments.supplierId)).leftJoin(warehouses, eq(warehouses.id, incomingShipments.receivingWarehouseId)).where(and(...cond))) {
       if (!q.refs && !isMinhLong(r.sup)) continue;
       out.push({ kind: 'supplier_order', refId: r.s.id, date: r.s.arrivalDate ?? '', docNo: r.s.ticketNumber, title: r.sup.name, address: r.sup.address, phone: r.sup.phone,
-        weight: null, orderId: null, orderNo: '', ownerId: null, open: !r.s.cancelledAt && !r.s.receivedAt, currentDate: r.s.arrivalDate ?? '', carrier: '', shippingFee: 0 });
+        weight: null, orderId: null, orderNo: '', ownerId: null, open: !r.s.cancelledAt && !r.s.receivedAt, currentDate: r.s.arrivalDate ?? '', carrier: '', shippingFee: 0,
+        route: 'Chở về: ' + (r.wh || r.s.warehouse || 'chưa ghi kho nhận') });
     }
   }
   if (want('early_pickup')) {
@@ -76,16 +82,25 @@ export async function loadStops(db: AnyDb, q: { range?: Range; refs?: Refs }): P
       : [eq(purchaseEarlyRequests.status, 'submitted'), isNull(purchaseEarlyRequests.deletedAt), between(purchaseEarlyRequests.pickupDate, addDays(q.range!.from, -1), addDays(q.range!.to, 1))];
     const reqs = await db.select().from(purchaseEarlyRequests).where(and(...cond));
     const sup = new Map<string, { name: string; saleAdminBrand: string | null; address: string; phone: string }>();
-    for (const part of chunks(reqs.map(r => r.id))) for (const a of await db.selectDistinct({ requestId: purchaseEarlyRequestLines.requestId, name: suppliers.name, saleAdminBrand: suppliers.saleAdminBrand, address: suppliers.address, phone: suppliers.phone })
+    const dest = new Map<string, Set<string>>();
+    for (const part of chunks(reqs.map(r => r.id))) for (const a of await db.selectDistinct({ requestId: purchaseEarlyRequestLines.requestId, name: suppliers.name, saleAdminBrand: suppliers.saleAdminBrand, address: suppliers.address, phone: suppliers.phone,
+      wh: sql<string>`coalesce(${warehouses.name}, ${incomingShipments.warehouse}, '')` })
       .from(purchaseEarlyRequestAllocations).innerJoin(suppliers, eq(suppliers.id, purchaseEarlyRequestAllocations.supplierId))
       .innerJoin(purchaseEarlyRequestLines, eq(purchaseEarlyRequestLines.id, purchaseEarlyRequestAllocations.requestLineId))
-      .where(and(inArray(purchaseEarlyRequestLines.requestId, part), ne(purchaseEarlyRequestAllocations.status, 'rejected'))))
-      if (isMinhLong(a) && !sup.has(a.requestId)) sup.set(a.requestId, a);
+      .leftJoin(incomingShipmentLines, eq(incomingShipmentLines.id, purchaseEarlyRequestAllocations.purchaseLineId))
+      .leftJoin(incomingShipments, eq(incomingShipments.id, incomingShipmentLines.shipmentId))
+      .leftJoin(warehouses, eq(warehouses.id, incomingShipments.receivingWarehouseId))
+      .where(and(inArray(purchaseEarlyRequestLines.requestId, part), ne(purchaseEarlyRequestAllocations.status, 'rejected')))) {
+      if (!isMinhLong(a)) continue;
+      if (!sup.has(a.requestId)) sup.set(a.requestId, a);
+      if (a.wh) (dest.get(a.requestId) ?? dest.set(a.requestId, new Set()).get(a.requestId)!).add(a.wh);
+    }
     for (const r of reqs) {
       const s = sup.get(r.id);
       if (!s && !q.refs) continue;
       out.push({ kind: 'early_pickup', refId: r.id, date: r.pickupDate, docNo: r.ticketNumber || 'Lấy hàng trước', title: s?.name ?? 'Nhà cung cấp', address: s?.address ?? '', phone: s?.phone ?? '',
-        weight: null, orderId: null, orderNo: '', ownerId: null, open: r.status === 'submitted' && !r.deletedAt, currentDate: r.pickupDate, carrier: '', shippingFee: 0 });
+        weight: null, orderId: null, orderNo: '', ownerId: null, open: r.status === 'submitted' && !r.deletedAt, currentDate: r.pickupDate, carrier: '', shippingFee: 0,
+        route: 'Chở về: ' + ([...(dest.get(r.id) ?? [])].join(', ') || 'chưa ghi kho nhận') });
     }
   }
   const areas = await resolveAreas(db, out.map(s => s.address));
