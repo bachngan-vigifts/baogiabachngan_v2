@@ -3233,3 +3233,8 @@ body:has(.reminder-launcher:not([hidden])) .main::after{content:'';display:block
 .trips-sep { width: 1px; align-self: stretch; background: var(--line, #e5e7eb); }
 @media (max-width: 640px) { .trips-sep { display: none; } .trips-range select, .trips-q, .trips-q input { width: 100%; max-width: none; } .trips-q { flex: 1 1 100%; } }
 .trip-route { font-weight: 600; color: var(--brand-navy, #102a56); }
+.trip-llm { margin: 12px 0; padding: 12px; border: 1px solid var(--line, #d8dee9); border-radius: 10px; background: var(--surface-2, #f7f9fc); }
+.trip-llm h3 { margin: 0 0 8px; font-size: 1rem; }
+.trip-llm-act { display: flex; align-items: flex-end; }
+.trip-llm-out:not(:empty) { margin-top: 10px; }
+.trip-llm-price { font-size: 1.05rem; margin-bottom: 6px; }

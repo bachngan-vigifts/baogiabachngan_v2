@@ -84,6 +84,8 @@ export interface StaffEnv {
   ghnMlShopId?: string;
   /** Mã riêng trong URL callback GHN; tách biệt hoàn toàn với GHN_API_TOKEN. */
   ghnWebhookToken?: string;
+  /** Lalamove (báo giá xe thuê) – secret LALAMOVE_API_KEY / LALAMOVE_API_SECRET / LALAMOVE_ENV; thiếu thì tắt. */
+  lalamove?: import('../../sales/api/lalamove.ts').LalamoveConfig;
   /** Hàm gọi GHN thay thế khi kiểm thử; production dùng fetch mặc định. */
   ghnFetch?: typeof fetch;
   /** Chạy việc nền sau khi đã trả lời (Edge: EdgeRuntime.waitUntil). Không có thì việc nền được chờ xong rồi mới trả lời (test). */
