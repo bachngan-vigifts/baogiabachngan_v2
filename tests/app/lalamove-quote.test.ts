@@ -47,7 +47,7 @@ test('API: Lalamove quote for stops in trip order, geocoded, key never leaves th
  assert.equal(q.status,200,JSON.stringify(q.data));
  assert.equal(q.data.total,210000);assert.equal(q.data.distanceKm,12.3);assert.deepEqual(q.data.breakdown,{base:150000,extraMileage:60000});
  assert.deepEqual(q.data.stops.map((s:any)=>s.precision),['exact','street'],'house number unknown → falls back to the street');
- assert.equal(geo[1],'Lý Thường Kiệt, Phường 7, Quận 10, Hồ Chí Minh','start point was picked from a suggestion → not geocoded again');
+ assert.deepEqual(geo,['45 Lý Thường Kiệt, Phường 7, Quận 10, Hồ Chí Minh','45 Lý Thường Kiệt, Phường 7, Quận 10, Hồ Chí Minh','Lý Thường Kiệt, Phường 7, Quận 10, Hồ Chí Minh'],'no Goong key: Nominatim then Photon, then street only; start picked from a suggestion is not geocoded');
 
  const post=calls.find(c=>c.url.endsWith('/v3/quotations'))!;
  assert.equal(post.url,'https://rest.sandbox.lalamove.com/v3/quotations');
@@ -70,6 +70,24 @@ test('address suggestions while typing: Vietnam only, with coordinates, short qu
   {geometry:{coordinates:[106.71,10.95]},properties:{name:'Nhà máy Gốm sứ',street:'Hưng Định',city:'Thuận An',state:'Bình Dương',countrycode:'VN'}},
   {geometry:{coordinates:[100.5,13.7]},properties:{name:'Bangkok',countrycode:'TH'}}]});}) as typeof fetch;
  assert.deepEqual(await suggestAddress({geoFetch},'nh'),[]);assert.equal(urls.length,0);
- assert.deepEqual(await suggestAddress({geoFetch},'nhà máy gốm sứ'),[{label:'Nhà máy Gốm sứ, Hưng Định, Thuận An, Bình Dương',lat:'10.95',lng:'106.71'}]);
+ assert.deepEqual(await suggestAddress({geoFetch},'nhà máy gốm sứ'),[{label:'Nhà máy Gốm sứ, Hưng Định, Thuận An, Bình Dương',lat:'10.95',lng:'106.71',main:'Nhà máy Gốm sứ',secondary:'Hưng Định, Thuận An, Bình Dương'}]);
  assert.match(urls[0]!,/^https:\/\/photon\.komoot\.io\/api\/\?/);
+});
+
+test('Goong map: suggestions with placeId, place detail coordinates, geocode before OpenStreetMap',async()=>{
+ const {suggestAddress,placeDetail,geocode}=await import('../../src/modules/sales/api/lalamove.ts');
+ const urls:URL[]=[];
+ const geoFetch=(async(u:string)=>{const url=new URL(u);urls.push(url);
+  if(url.pathname==='/Place/AutoComplete')return Response.json({status:'OK',predictions:[{description:'12 Tiến Phát, Phường Tân Hưng, TP. Hồ Chí Minh',place_id:'pid-1',structured_formatting:{main_text:'12 Tiến Phát',secondary_text:'Phường Tân Hưng, TP. Hồ Chí Minh'}}]});
+  if(url.pathname==='/Place/Detail')return Response.json({status:'OK',result:{formatted_address:'12 Tiến Phát, Tân Hưng',geometry:{location:{lat:10.745,lng:106.701}}}});
+  if(url.pathname==='/Geocode')return Response.json({status:'OK',results:[{formatted_address:'77 Hoàng Văn Thái',geometry:{location:{lat:10.72,lng:106.72}}}]});
+  return Response.json([]);}) as typeof fetch;
+ const g={goongKey:'goong_fake',geoFetch};
+ assert.deepEqual(await suggestAddress(g,'tiến phát'),[{label:'12 Tiến Phát, Phường Tân Hưng, TP. Hồ Chí Minh',placeId:'pid-1',main:'12 Tiến Phát',secondary:'Phường Tân Hưng, TP. Hồ Chí Minh',lat:'',lng:''}]);
+ assert.equal(urls[0]!.host,'rsapi.goong.io');assert.equal(urls[0]!.searchParams.get('api_key'),'goong_fake');assert.equal(urls[0]!.searchParams.get('input'),'tiến phát');
+ assert.deepEqual(await placeDetail(g,'pid-1'),{lat:'10.745',lng:'106.701',label:'12 Tiến Phát, Tân Hưng'});
+ assert.equal(await placeDetail(g,'bad id; drop'),null,'place id is validated before calling the map');
+ assert.equal(await placeDetail({geoFetch},'pid-1'),null,'no key → no Goong call');
+ assert.deepEqual(await geocode(g,'77 Hoàng Văn Thái, Tân Phú, TP.HCM'),{lat:'10.72',lng:'106.72',label:'77 Hoàng Văn Thái',precision:'exact'});
+ assert.ok(urls.every(u=>u.host==='rsapi.goong.io'),'with a Goong key OpenStreetMap is not used when Goong finds the address');
 });

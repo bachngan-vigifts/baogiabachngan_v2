@@ -10,8 +10,8 @@ import { deliveries } from '../modules/sales/schema.ts';
 import { deliveryTrips, deliveryTripStops } from '../modules/sales/trip-schema.ts';
 import { addDays, daysBetween, inWindow, isDate, splitTripCost, STOP_KINDS, stopWindow, type StopKind } from '../modules/sales/domain/delivery-trips.ts';
 import { loadStops, TRIP_WINDOW_DAYS, tripBoard, type TripStop } from './delivery-trips.ts';
-import { lalamoveQuote, suggestAddress } from '../modules/sales/api/lalamove.ts';
-import { hasActiveBooking, lalamoveRequest, servicesOf } from './delivery-trip-booking.ts';
+import { lalamoveQuote, placeDetail, suggestAddress } from '../modules/sales/api/lalamove.ts';
+import { allPrices, geoOf, hasActiveBooking, lalamoveRequest, routePoints, servicesOf } from './delivery-trip-booking.ts';
 
 type Ctx = Parameters<Parameters<Router<StaffEnv>['get']>[1]>[0];
 const me = (c: Ctx) => (c.state.session as SessionState).member;
@@ -150,20 +150,40 @@ export function registerDeliveryTripRoutes(router: Router<StaffEnv>) {
   router.get('/delivery-trips/lalamove', async c => {
     const cfg = c.env.lalamove;
     if (!cfg?.apiKey || !cfg.apiSecret) return json({ enabled: false, env: '', services: [] });
-    return json({ enabled: true, env: cfg.env, services: await servicesOf(cfg) });
+    return json({ enabled: true, env: cfg.env, map: c.env.goongKey ? 'goong' : 'osm', services: await servicesOf(cfg) });
   }, 'business');
 
-  /** Gợi ý địa chỉ khi gõ ở ô điểm xuất phát / điểm về (kèm toạ độ). */
+  /** Gợi ý địa chỉ khi gõ (Goong: kèm placeId, chọn xong gọi address-place; OSM: kèm toạ độ). */
   router.get('/delivery-trips/address-suggest', async c => {
     const q = (c.url.searchParams.get('q') || '').slice(0, 200);
-    return json({ suggestions: await suggestAddress(c.env.lalamove ?? {}, q) });
+    return json({ suggestions: await suggestAddress(geoOf(c.env), q) });
+  }, 'business');
+
+  /** Toạ độ của gợi ý Goong đã chọn. */
+  router.get('/delivery-trips/address-place', async c => {
+    const r = await placeDetail(geoOf(c.env), (c.url.searchParams.get('id') || '').slice(0, 300));
+    if (!r) throw new AppError(404, 'Không lấy được vị trí của địa chỉ này – chọn gợi ý khác hoặc gõ rõ hơn.');
+    return json(r);
+  }, 'business');
+
+  const refsOf = (b: Record<string, unknown>) => Array.isArray(b.stops) ? b.stops.map((x: Record<string, unknown>) => ({ kind: String(x?.kind) as StopKind, refId: String(x?.refId ?? '') })) : [];
+
+  /** Kiểm tra lộ trình: từng điểm đã tìm được vị trí chưa (không báo giá). */
+  router.post('/delivery-trips/lalamove/locate', async c => {
+    const b = await readJson(c.req, 20_000);
+    return json({ points: await routePoints(c.env, b, refsOf(b)), map: c.env.goongKey ? 'goong' : 'osm' });
+  }, 'business');
+
+  /** Giá mọi loại xe cho lộ trình (chưa gồm dịch vụ thêm) – để chọn xe như trên trang Lalamove. */
+  router.post('/delivery-trips/lalamove/prices', async c => {
+    const b = await readJson(c.req, 20_000);
+    return json(await allPrices(c.env, b, refsOf(b)));
   }, 'business');
 
   /** Báo giá Lalamove cho danh sách điểm theo thứ tự chạy (chưa đặt xe). `start` / `end`: điểm xuất phát / điểm về (vd kho), tuỳ chọn. */
   router.post('/delivery-trips/lalamove/quote', async c => {
     const b = await readJson(c.req, 20_000);
-    const refs = Array.isArray(b.stops) ? b.stops.map((x: Record<string, unknown>) => ({ kind: String(x?.kind) as StopKind, refId: String(x?.refId ?? '') })) : [];
-    const r = await lalamoveRequest(c.env, b, refs);
+    const r = await lalamoveRequest(c.env, b, refsOf(b));
     const q = await lalamoveQuote(r.cfg, { serviceType: r.serviceType, specialRequests: r.specialRequests, scheduleAt: r.scheduleAt, optimize: r.optimize, stops: r.points });
     const { quotationId: _q, quoteStops: _s, ...pub } = q;
     return json({ ...pub, stops: r.points.map(p => ({ address: p.address, lat: p.lat, lng: p.lng, precision: p.precision })), vehicle: r.vehicleLabel, scheduleAt: r.scheduleAt ?? '' });

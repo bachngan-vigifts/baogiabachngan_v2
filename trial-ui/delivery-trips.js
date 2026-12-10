@@ -122,109 +122,226 @@ export function initDeliveryTrips({ api, root, toast, esc, money }) {
   }
 
   /**
-   * Khối Lalamove dùng chung: báo giá (hộp lập / sửa chuyến) và đặt xe (hộp "Đặt Lalamove" của chuyến đã lưu).
-   * opts: getStops() → điểm theo thứ tự; getPlanDate(); onUse(quote, xe) (chế độ báo giá); trip (chế độ đặt xe).
+   * Khối Lalamove dùng chung (giống luồng đặt xe trên trang Lalamove):
+   *  1. Lộ trình: điểm lấy hàng (chọn nhanh kho) → từng điểm giao (sửa địa chỉ gửi tài xế, chọn từ gợi ý bản đồ) → điểm về (tuỳ chọn).
+   *  2. Kiểm tra lộ trình → hiện giá từng loại xe, chọn xe.  3. Dịch vụ thêm theo loại xe (bốc xếp 1 / 2 chiều…), tự lấy giá lại.
+   *  4. (Đặt xe) Giao ngay / hẹn giờ, người gửi, liên hệ từng điểm, ghi chú, POD / SMS / tối ưu tuyến → Đặt xe.
+   * opts: getStops() → điểm theo thứ tự; getPlanDate(); onUse(quote, xe) (chế độ báo giá); trip + onBooked (chế độ đặt xe).
    */
   function llmPanel(host, opts) {
     const book = !!opts.trip, ls = (k, v) => { try { if (v === undefined) return localStorage.getItem('trips.' + k) || ''; localStorage.setItem('trips.' + k, v); } catch { return ''; } return ''; };
-    const uid = Math.random().toString(36).slice(2, 8);
     host.innerHTML = `<h3>${book ? 'Đặt xe Lalamove' : 'Báo giá Lalamove'} <span class="muted" data-llm-env></span></h3>
-      <div class="form-grid cols-2"><label>Điểm xuất phát (kho / nơi lấy hàng) <input data-k="start" maxlength="300" list="tp-${uid}" autocomplete="off" placeholder="Gõ tên nơi / địa chỉ để hiện gợi ý, hoặc chọn kho"></label>
-      <label>Điểm về cuối (tuỳ chọn) <input data-k="end" maxlength="300" list="tp-${uid}" autocomplete="off" placeholder="Gõ để hiện gợi ý, vd kho nhận hàng NCC"></label>
-      <label>Loại xe <select data-k="service"></select></label>
-      ${book ? `<label>Giờ lấy hàng (bỏ trống = lấy ngay) <input type="datetime-local" data-k="pickupAt"></label>
-      <label>Người gửi (tên) <input data-k="senderName" maxlength="100" placeholder="vd Kho VIGIFTS – Anh Nam"></label><label>SĐT người gửi <input data-k="senderPhone" maxlength="30" inputmode="tel"></label>` : ''}</div>
-      <fieldset class="trip-llm-specials" data-specials hidden><legend>Dịch vụ thêm (theo loại xe)</legend><div data-sp></div></fieldset>
-      ${book ? `<label class="trip-note">Ghi chú cho tài xế <input data-k="note" maxlength="300" placeholder="vd hàng dễ vỡ, gọi trước 15 phút"></label>
-      <div class="trip-llm-opts"><label><input type="checkbox" data-k="optimize"> Để Lalamove tự sắp thứ tự điểm giao cho rẻ nhất</label><label><input type="checkbox" data-k="pod" checked> Tài xế chụp ảnh xác nhận giao (POD)</label><label><input type="checkbox" data-k="sms"> Lalamove nhắn SMS link theo dõi cho người nhận</label></div>` : ''}
-      <div class="row gap wrap"><button type="button" class="btn secondary" data-quote>Lấy giá Lalamove</button></div>
-      <datalist id="tp-${uid}"></datalist><div data-out class="trip-llm-out" aria-live="polite"></div><p class="muted" data-no-places hidden>Chưa có địa chỉ kho để chọn nhanh – bấm "Địa chỉ kho" trên đầu trang để nhập.</p>`;
-    const $k = k => host.querySelector(`[data-k="${k}"]`), out = host.querySelector('[data-out]');
-    let quote = null, services = [], places = [], timer = 0;
-    const picked = new Map(); // địa chỉ chọn từ gợi ý → toạ độ
-    const svc = () => services.find(x => x.key === $k('service').value);
-    const chosen = () => [...host.querySelectorAll('[data-sp] input:checked')].map(i => i.value);
-    const vehText = () => [svc()?.name || $k('service').value, ...chosen().map(n => svc()?.specials.find(x => x.name === n)?.label || n)].join(' + ');
-    function drawSpecials() {
-      const sp = svc()?.specials || [];
-      host.querySelector('[data-specials]').hidden = !sp.length;
-      host.querySelector('[data-sp]').innerHTML = sp.map(x => `<label class="trip-llm-sp" title="${esc(x.description)}"><input type="checkbox" value="${esc(x.name)}" data-parent="${esc(x.parent)}" data-max="${x.max}"> ${esc(x.label)}</label>`).join('');
+      <div class="llm-step"><h4>1. Lộ trình</h4><div class="llm-route" data-route></div>
+      <p class="muted" data-no-places hidden>Chưa có địa chỉ kho để chọn nhanh – bấm "Địa chỉ kho" trên đầu trang để nhập.</p>
+      ${book ? '<label class="llm-inline llm-opt"><input type="checkbox" data-k="optimize"> Để Lalamove tự sắp thứ tự điểm giao cho rẻ nhất</label>' : ''}
+      <button type="button" class="btn secondary" data-check>Kiểm tra lộ trình &amp; xem giá các xe</button>
+      <div class="muted" data-route-msg aria-live="polite"></div></div>
+      <div class="llm-step"><h4>2. Chọn loại xe</h4><div class="llm-cars" role="radiogroup" aria-label="Loại xe" data-cars></div></div>
+      <div class="llm-step" data-specials hidden><h4>3. Dịch vụ thêm</h4><div data-sp></div></div>
+      ${book ? `<div class="llm-step"><h4>Thời gian lấy hàng</h4><div class="llm-when"><label class="llm-inline"><input type="radio" name="when-${opts.trip.id}" value="now" data-when checked> Giao ngay</label><label class="llm-inline"><input type="radio" name="when-${opts.trip.id}" value="later" data-when> Hẹn giờ</label><input type="datetime-local" data-k="pickupAt" disabled aria-label="Giờ lấy hàng"></div></div>
+      <div class="llm-step"><h4>Người gửi &amp; ghi chú</h4><div class="form-grid cols-2"><label>Tên người gửi <input data-k="senderName" maxlength="100" placeholder="vd Kho VIGIFTS – Anh Nam"></label><label>SĐT người gửi <input data-k="senderPhone" maxlength="30" inputmode="tel"></label></div>
+      <label class="trip-note">Ghi chú cho tài xế <input data-k="note" maxlength="300" placeholder="vd hàng dễ vỡ, gọi trước 15 phút"></label>
+      <div class="trip-llm-opts"><label><input type="checkbox" data-k="pod" checked> Tài xế chụp ảnh xác nhận giao (POD)</label><label><input type="checkbox" data-k="sms"> Lalamove nhắn SMS link theo dõi cho người nhận</label></div></div>` : ''}
+      <div class="llm-total" data-out aria-live="polite"></div>`;
+    const $k = k => host.querySelector(`[data-k="${k}"]`), out = host.querySelector('[data-out]'), msg = host.querySelector('[data-route-msg]');
+    let quote = null, services = [], places = [], prices = new Map(), routeOk = false, qTimer = 0, seq = 0, mapKind = '';
+    const edits = new Map(); // ref → { address, at, name, phone } người dùng đã sửa (giữ khi đổi thứ tự điểm)
+    const svcKey = () => host.querySelector('[data-cars] input:checked')?.value || '';
+    const svc = () => services.find(x => x.key === svcKey());
+    const chosen = () => [...host.querySelectorAll('[data-sp] input:checked')].map(i => i.value).filter(Boolean);
+    const vehText = () => [svc()?.name || svcKey(), ...chosen().map(n => svc()?.specials.find(x => x.name === n)?.label || n)].join(' + ');
+    const PREC = { exact: ['ok', '✓ Đã định vị'], street: ['warn', '≈ Gần đúng theo tên đường'], area: ['warn', '≈ Gần đúng theo phường'], none: ['bad', '✗ Không tìm thấy – sửa địa chỉ hoặc chọn gợi ý'] };
+
+    // ---- 1. Lộ trình
+    function rowsOf() {
+      const stops = opts.getStops();
+      return [{ ref: 'start', kind: 'start', title: 'Điểm lấy hàng', address: ls('llmStart') },
+        ...stops.map(s => ({ ref: key(s), kind: s.kind, title: `${s.title} (${s.docNo})`, phone: s.phone, address: s.address || '', doc: s })),
+        { ref: 'end', kind: 'end', title: 'Điểm về cuối (tuỳ chọn)', address: ls('llmEnd') }];
     }
-    const reset = msg => { quote = null; if (out.textContent) out.textContent = msg || 'Đã đổi lựa chọn – bấm lấy giá lại.'; };
-    $k('service').addEventListener('change', () => { drawSpecials(); reset(); });
-    host.querySelector('[data-sp]').addEventListener('change', e => {
-      const i = e.target; reset();
-      if (!i.checked || !i.dataset.parent || Number(i.dataset.max) !== 1) return;
-      for (const o of host.querySelectorAll('[data-sp] input')) if (o !== i && o.dataset.parent === i.dataset.parent) o.checked = false;
-    });
-    const fillList = (sugg = []) => host.querySelector('datalist').replaceChildren(
-      ...places.map(p => Object.assign(document.createElement('option'), { value: p.address, label: 'Kho: ' + p.name })),
-      ...sugg.map(x => Object.assign(document.createElement('option'), { value: x.label })));
-    for (const inp of [$k('start'), $k('end')]) inp.addEventListener('input', () => {
-      clearTimeout(timer); reset(); const q = inp.value.trim();
-      if (q.length < 3 || picked.has(q) || places.some(p => p.address === q)) return;
-      timer = setTimeout(async () => {
-        try { const r = await api('/delivery-trips/address-suggest?q=' + encodeURIComponent(q)); for (const x of r.suggestions) picked.set(x.label, { lat: x.lat, lng: x.lng }); if (inp.value.trim() === q) fillList(r.suggestions); } catch { /* gợi ý lỗi: vẫn gõ tay được */ }
-      }, 350);
-    });
-    for (const k of ['pickupAt', 'optimize']) $k(k)?.addEventListener('change', () => reset());
-    $k('start').value = ls('llmStart'); $k('end').value = ls('llmEnd');
-    if (book) { $k('senderName').value = ls('senderName'); $k('senderPhone').value = ls('senderPhone'); }
-    api('/delivery-trips/lalamove').then(r => {
-      if (!r.enabled || !r.services.length) return;
-      host.hidden = false;
-      host.querySelector('[data-llm-env]').textContent = r.env === 'sandbox' ? '(thử nghiệm – không gọi xe thật, không mất tiền)' : '';
-      services = r.services;
-      $k('service').innerHTML = r.services.map(x => `<option value="${esc(x.key)}" title="${esc(x.raw || '')}">${esc(x.name)}${x.description ? ' – ' + esc(x.description) : ''}</option>`).join('');
-      const last = ls('llmService'); if (last && r.services.some(x => x.key === last)) $k('service').value = last;
-      drawSpecials();
-    }).catch(() => {});
-    api('/delivery-trips/places').then(r => { places = (r.places || []).filter(p => p.address); fillList(); host.querySelector('[data-no-places]').hidden = places.length > 0; }).catch(() => {});
-    const PREC = { exact: '', street: ' (gần đúng theo tên đường)', area: ' (gần đúng theo phường)' };
-    const body = () => ({ serviceType: $k('service').value, specialRequests: chosen(), start: $k('start').value, startAt: picked.get($k('start').value.trim()) || null,
-      end: $k('end').value, endAt: picked.get($k('end').value.trim()) || null, planDate: opts.getPlanDate(),
-      ...(book ? { pickupAt: $k('pickupAt').value, optimize: $k('optimize').checked, sender: { name: $k('senderName').value, phone: $k('senderPhone').value }, note: $k('note').value, pod: $k('pod').checked, sms: $k('sms').checked } : {}),
-      stops: opts.getStops().map(s => ({ kind: s.kind, refId: s.refId })) });
-    async function getQuote(btn) {
+    function drawRoute() {
+      const rows = rowsOf();
+      host.querySelector('[data-route]').innerHTML = rows.map((r, i) => {
+        const e = edits.get(r.ref), mark = r.ref === 'start' ? 'A' : r.ref === 'end' ? '⌂' : String(i);
+        return `<div class="llm-pt" data-ref="${esc(r.ref)}"><span class="llm-dot ${r.ref === 'start' ? 'a' : r.ref === 'end' ? 'z' : ''}" aria-hidden="true">${mark}</span>
+          <div class="llm-pt-body"><div class="llm-pt-head"><b>${esc(r.title)}</b>${r.doc ? `<span class="muted">${esc(KIND[r.kind])}</span>` : ''}<span class="llm-st" data-st></span></div>
+          <div class="llm-addr"><input data-addr maxlength="300" autocomplete="off" role="combobox" aria-autocomplete="list" aria-expanded="false" aria-label="Địa chỉ ${esc(r.title)}" placeholder="${r.ref === 'start' ? 'Gõ địa chỉ hoặc chọn kho' : r.ref === 'end' ? 'Bỏ trống nếu không quay về' : 'Gõ địa chỉ để hiện gợi ý'}"><ul class="llm-sugg" role="listbox" hidden></ul></div>
+          ${r.doc && e?.address != null && e.address !== r.address ? `<div class="muted">Địa chỉ trên chứng từ: ${esc(r.address)} (chỉ đổi địa chỉ gửi tài xế)</div>` : ''}
+          ${book && r.doc ? `<div class="llm-contact"><input data-name maxlength="100" aria-label="Tên người nhận" placeholder="Tên người nhận"><input data-phone maxlength="30" inputmode="tel" aria-label="SĐT người nhận" placeholder="SĐT người nhận"></div>` : ''}</div></div>`;
+      }).join('');
+      for (const r of rows) {
+        const row = host.querySelector(`.llm-pt[data-ref="${CSS.escape(r.ref)}"]`), e = edits.get(r.ref) || {}, inp = row.querySelector('[data-addr]');
+        inp.value = e.address ?? r.address; inp._at = e.at || null;
+        if (row.querySelector('[data-name]')) { row.querySelector('[data-name]').value = e.name ?? r.title; row.querySelector('[data-phone]').value = e.phone ?? (r.phone || ''); }
+        addrBox(row, r);
+        if (e.prec) setStatus(r.ref, e.prec);
+      }
+    }
+    function setStatus(ref, prec) {
+      const el = host.querySelector(`.llm-pt[data-ref="${CSS.escape(ref)}"] [data-st]`); if (!el) return;
+      const [cls, text] = PREC[prec] || ['', '']; el.className = 'llm-st ' + cls; el.textContent = text;
+      const e = edits.get(ref) || {}; e.prec = prec; edits.set(ref, e);
+    }
+    /** Ô địa chỉ có danh sách gợi ý: kho (chọn nhanh) + gợi ý bản đồ. Chọn → lưu toạ độ, không phải tìm lại. */
+    function addrBox(row, r) {
+      const inp = row.querySelector('[data-addr]'), ul = row.querySelector('.llm-sugg');
+      let items = [], active = -1, timer = 0;
+      const save = () => { const e = edits.get(r.ref) || {}; e.address = inp.value; e.at = inp._at; edits.set(r.ref, e); if (r.ref === 'start') ls('llmStart', inp.value); if (r.ref === 'end') ls('llmEnd', inp.value); };
+      const close = () => { ul.hidden = true; inp.setAttribute('aria-expanded', 'false'); active = -1; };
+      const show = list => {
+        items = list; active = -1;
+        ul.innerHTML = list.map((x, i) => `<li role="option" id="sg-${esc(r.ref)}-${i}" data-i="${i}">${x.kho ? '<span class="llm-tag">Kho</span>' : ''}<b>${esc(x.main || x.label)}</b>${x.secondary ? `<small>${esc(x.secondary)}</small>` : ''}</li>`).join('');
+        ul.hidden = !list.length; inp.setAttribute('aria-expanded', String(!!list.length));
+      };
+      const khoFor = q => (r.doc ? [] : places).filter(p => !q || fold(p.address + ' ' + p.name).includes(fold(q))).map(p => ({ kho: true, label: p.address, main: p.name, secondary: p.address }));
+      async function pick(x) {
+        close(); inp.value = x.label; inp._at = null; save();
+        if (x.lat) inp._at = { lat: x.lat, lng: x.lng };
+        else if (x.placeId) { try { const d = await api('/delivery-trips/address-place?id=' + encodeURIComponent(x.placeId)); inp._at = { lat: d.lat, lng: d.lng }; } catch (err) { toast(err.message, 'err'); } }
+        save(); if (inp._at) setStatus(r.ref, 'exact'); changed(true);
+      }
+      inp.addEventListener('focus', () => { if (!inp.value.trim()) show(khoFor('')); });
+      inp.addEventListener('blur', () => setTimeout(close, 150));
+      inp.addEventListener('input', () => {
+        inp._at = null; save(); setStatus(r.ref, ''); changed(true); clearTimeout(timer);
+        const q = inp.value.trim(), kho = khoFor(q).slice(0, 4); show(kho);
+        if (q.length < 3) return;
+        timer = setTimeout(async () => {
+          try { const d = await api('/delivery-trips/address-suggest?q=' + encodeURIComponent(q)); if (inp.value.trim() === q && document.activeElement === inp) show([...kho, ...d.suggestions]); } catch { /* gợi ý lỗi: vẫn gõ tay được */ }
+        }, 300);
+      });
+      inp.addEventListener('keydown', e => {
+        if (ul.hidden || !items.length) return;
+        if (e.key === 'ArrowDown' || e.key === 'ArrowUp') { e.preventDefault(); active = (active + (e.key === 'ArrowDown' ? 1 : -1) + items.length) % items.length; }
+        else if (e.key === 'Enter' && active >= 0) { e.preventDefault(); return pick(items[active]); }
+        else if (e.key === 'Escape') { e.preventDefault(); return close(); }
+        else return;
+        ul.querySelectorAll('li').forEach((li, i) => li.classList.toggle('on', i === active));
+        inp.setAttribute('aria-activedescendant', active >= 0 ? `sg-${r.ref}-${active}` : '');
+      });
+      ul.addEventListener('mousedown', e => { const li = e.target.closest('li'); if (li) { e.preventDefault(); pick(items[Number(li.dataset.i)]); } });
+      for (const k of ['name', 'phone']) row.querySelector(`[data-${k}]`)?.addEventListener('input', ev => { const x = edits.get(r.ref) || {}; x[k] = ev.target.value; edits.set(r.ref, x); });
+    }
+    const routeBody = () => {
+      const points = {}; let start = '', end = '';
+      for (const r of rowsOf()) {
+        const row = host.querySelector(`.llm-pt[data-ref="${CSS.escape(r.ref)}"]`); if (!row) continue;
+        const inp = row.querySelector('[data-addr]'), v = inp.value.trim(), p = {};
+        if (r.ref === 'start') start = v; else if (r.ref === 'end') end = v; else if (v !== r.address.trim()) p.address = v;
+        if (inp._at) Object.assign(p, inp._at);
+        if (book && r.doc) { const n = row.querySelector('[data-name]').value.trim(), ph = row.querySelector('[data-phone]').value.trim(); if (n && n !== r.title) p.name = n; if (ph !== (r.phone || '')) p.phone = ph; }
+        if (Object.keys(p).length) points[r.ref] = p;
+      }
+      return { start, end, points, planDate: opts.getPlanDate(), stops: opts.getStops().map(s => ({ kind: s.kind, refId: s.refId })),
+        ...(book ? { optimize: $k('optimize').checked, pickupNow: host.querySelector('[data-when]:checked')?.value !== 'later', pickupAt: $k('pickupAt').value } : {}) };
+    };
+    async function checkRoute() {
       if (!opts.getStops().length) return toast('Chuyến chưa có điểm nào.', 'err');
-      btn.disabled = true; out.textContent = 'Đang tìm vị trí trên bản đồ và hỏi giá Lalamove… (khoảng 1 giây mỗi điểm)';
+      const btn = host.querySelector('[data-check]'); btn.disabled = true; msg.textContent = 'Đang tìm vị trí từng điểm trên bản đồ…';
       try {
-        ls('llmStart', $k('start').value); ls('llmEnd', $k('end').value); ls('llmService', $k('service').value);
-        if (book) { ls('senderName', $k('senderName').value); ls('senderPhone', $k('senderPhone').value); }
-        quote = await api('/delivery-trips/lalamove/quote', 'POST', body());
-        const rough = quote.stops.filter(s => s.precision !== 'exact');
-        out.innerHTML = `<div class="trip-llm-price"><b>${money(quote.total)}</b>${quote.distanceKm != null ? ` · ${quote.distanceKm} km` : ''} · ${esc(vehText())}${quote.scheduleAt ? ' · hẹn lấy ' + esc(new Date(quote.scheduleAt).toLocaleString('vi-VN', { hour: '2-digit', minute: '2-digit', day: '2-digit', month: '2-digit', timeZone: 'Asia/Ho_Chi_Minh' })) : ''}</div>
-          ${Object.keys(quote.breakdown || {}).length ? `<div class="muted">${Object.entries(quote.breakdown).map(([k, v]) => esc(BREAK[k] || k) + ': ' + money(v)).join(' · ')}</div>` : ''}
-          ${rough.length ? `<p class="muted">Vị trí gần đúng: ${rough.map(s => esc(s.address) + PREC[s.precision]).join('; ')}. Nên chọn địa chỉ từ gợi ý để giá đúng hơn.</p>` : ''}
-          ${quote.env === 'sandbox' ? '<p class="muted">Đang dùng key thử nghiệm (sandbox): giá chỉ để kiểm tra, chưa phải giá thật.</p>' : ''}
-          ${book ? `<button type="button" class="btn primary" data-book>Đặt xe ${money(quote.total)}</button>` : '<button type="button" class="btn secondary small" data-use>Dùng giá này cho chuyến</button>'}`;
-      } catch (err) { quote = null; out.textContent = err.message; }
+        const d = await api('/delivery-trips/lalamove/locate', 'POST', routeBody());
+        for (const p of d.points) {
+          setStatus(p.ref, p.precision);
+          const inp = host.querySelector(`.llm-pt[data-ref="${CSS.escape(p.ref)}"] [data-addr]`);
+          if (inp && p.precision !== 'none' && !inp._at) { inp._at = { lat: p.lat, lng: p.lng }; const e = edits.get(p.ref) || {}; e.address = inp.value; e.at = inp._at; edits.set(p.ref, e); }
+        }
+        const bad = d.points.filter(p => p.precision === 'none'), rough = d.points.filter(p => p.precision === 'street' || p.precision === 'area');
+        routeOk = !bad.length && d.points.length >= 2;
+        if (bad.length) { msg.innerHTML = `<span class="err">${bad.length} điểm chưa tìm được vị trí – sửa địa chỉ hoặc chọn từ gợi ý rồi kiểm tra lại.</span>`; return; }
+        if (d.points.length < 2) { msg.innerHTML = '<span class="err">Cần ít nhất 2 điểm: nhập điểm lấy hàng (kho).</span>'; return; }
+        msg.textContent = (rough.length ? `${rough.length} điểm vị trí gần đúng – nên chọn từ gợi ý cho giá chuẩn. ` : 'Lộ trình đã định vị đủ. ') + 'Đang hỏi giá các loại xe…';
+        const pr = await api('/delivery-trips/lalamove/prices', 'POST', routeBody());
+        prices = new Map(pr.prices.map(p => [p.serviceType, p])); drawCars();
+        msg.textContent = (rough.length ? `${rough.length} điểm vị trí gần đúng – nên chọn từ gợi ý cho giá chuẩn. ` : 'Lộ trình đã định vị đủ. ') + 'Chọn loại xe bên dưới.';
+        if (svcKey()) requote();
+      } catch (err) { routeOk = false; msg.innerHTML = `<span class="err">${esc(err.message)}</span>`; }
       finally { btn.disabled = false; }
+    }
+    function changed(route) {
+      quote = null; out.innerHTML = '';
+      if (route) { routeOk = false; if (prices.size) { prices = new Map(); drawCars(); } msg.textContent = 'Đã đổi lộ trình – bấm "Kiểm tra lộ trình & xem giá các xe".'; }
+      else if (routeOk) requote();
+    }
+
+    // ---- 2. Xe  3. Dịch vụ thêm
+    function drawCars() {
+      const cur = svcKey() || ls('llmService');
+      host.querySelector('[data-cars]').innerHTML = services.map(x => {
+        const p = prices.get(x.key);
+        return `<label class="llm-car" title="${esc(x.raw || '')}"><input type="radio" name="car-${host.dataset.uid}" value="${esc(x.key)}"${x.key === cur ? ' checked' : ''}>
+          <span class="llm-car-name">${esc(x.name)}</span><span class="llm-car-price">${p ? (p.total != null ? money(p.total) : '<span class="err">Không nhận</span>') : ''}</span>
+          <span class="llm-car-desc">${esc(x.description || '')}${p?.distanceKm != null ? ' · ' + p.distanceKm + ' km' : ''}${p?.error ? ' · ' + esc(p.error) : ''}</span></label>`;
+      }).join('');
+    }
+    const PARENT = { LOADING: 'Bốc xếp', DOOR_TO_DOOR: 'Giao tận cửa', INSURANCE: 'Bảo hiểm' };
+    function drawSpecials() {
+      const sp = svc()?.specials || [], groups = new Map();
+      for (const x of sp) { const g = x.parent && x.max === 1 ? x.parent : '_' + x.name; groups.set(g, [...(groups.get(g) || []), x]); }
+      host.querySelector('[data-specials]').hidden = !sp.length;
+      host.querySelector('[data-sp]').innerHTML = [...groups].map(([g, list]) => g.startsWith('_')
+        ? `<label class="llm-sp" title="${esc(list[0].description)}"><input type="checkbox" value="${esc(list[0].name)}"> <span>${esc(list[0].label)}</span></label>`
+        : `<fieldset class="llm-sp-group"><legend>${esc(PARENT[g] || list[0].label.replace(/\s*\d.*$/, '') || g)}</legend><label class="llm-sp"><input type="radio" name="sp-${host.dataset.uid}-${esc(g)}" value="" checked> <span>Không cần</span></label>
+          ${list.map(x => `<label class="llm-sp" title="${esc(x.description)}"><input type="radio" name="sp-${host.dataset.uid}-${esc(g)}" value="${esc(x.name)}"> <span>${esc(x.label)}</span></label>`).join('')}</fieldset>`).join('');
+    }
+    host.dataset.uid = Math.random().toString(36).slice(2, 8);
+    host.querySelector('[data-cars]').addEventListener('change', () => { ls('llmService', svcKey()); drawSpecials(); changed(false); });
+    host.querySelector('[data-sp]').addEventListener('change', () => changed(false));
+    $k('optimize')?.addEventListener('change', () => changed(true));
+    host.querySelectorAll('[data-when]').forEach(r => r.addEventListener('change', () => { $k('pickupAt').disabled = host.querySelector('[data-when]:checked').value !== 'later'; if (!$k('pickupAt').disabled && !$k('pickupAt').value) $k('pickupAt').value = new Date(Date.now() + 7 * 3600_000 + 3600_000).toISOString().slice(0, 16); changed(false); }));
+    $k('pickupAt')?.addEventListener('change', () => changed(false));
+
+    // ---- Giá chi tiết + đặt xe
+    const body = () => ({ ...routeBody(), serviceType: svcKey(), specialRequests: chosen(),
+      ...(book ? { sender: { name: $k('senderName').value, phone: $k('senderPhone').value }, note: $k('note').value, pod: $k('pod').checked, sms: $k('sms').checked } : {}) });
+    function requote() { clearTimeout(qTimer); qTimer = setTimeout(getQuote, 250); }
+    async function getQuote() {
+      if (!routeOk || !svcKey()) return;
+      const my = ++seq; out.innerHTML = '<p class="muted">Đang lấy giá…</p>';
+      try {
+        if (book) { ls('senderName', $k('senderName').value); ls('senderPhone', $k('senderPhone').value); }
+        const q = await api('/delivery-trips/lalamove/quote', 'POST', body()); if (my !== seq) return;
+        quote = q;
+        out.innerHTML = `<div class="llm-total-row"><div><div class="trip-llm-price"><b>${money(q.total)}</b>${q.distanceKm != null ? ` · ${q.distanceKm} km` : ''}</div><div class="muted">${esc(vehText())}${q.scheduleAt ? ' · hẹn lấy ' + esc(new Date(q.scheduleAt).toLocaleString('vi-VN', { hour: '2-digit', minute: '2-digit', day: '2-digit', month: '2-digit', timeZone: 'Asia/Ho_Chi_Minh' })) : book ? ' · giao ngay' : ''}</div>
+          ${Object.keys(q.breakdown || {}).length ? `<div class="muted">${Object.entries(q.breakdown).map(([k, v]) => esc(BREAK[k] || k) + ': ' + money(v)).join(' · ')}</div>` : ''}
+          ${q.env === 'sandbox' ? '<div class="muted">Key thử nghiệm (sandbox): giá chỉ để kiểm tra.</div>' : ''}</div>
+          ${book ? `<button type="button" class="btn primary" data-book>Đặt xe ${money(q.total)}</button>` : '<button type="button" class="btn secondary" data-use>Dùng giá này cho chuyến</button>'}</div>`;
+      } catch (err) { if (my === seq) { quote = null; out.innerHTML = `<p class="err">${esc(err.message)}</p>`; } }
     }
     async function placeOrder(btn) {
       if (!quote) return;
       if (!confirm(`Đặt xe Lalamove ${money(quote.total)} cho chuyến ${opts.trip.tripNo}?${quote.env === 'sandbox' ? ' (thử nghiệm)' : ' Lalamove sẽ trừ tiền ví khi tài xế nhận đơn.'}`)) return;
       btn.disabled = true; out.insertAdjacentHTML('beforeend', '<p class="muted" data-wait>Đang đặt xe…</p>');
       try { const r = await api('/delivery-trips/' + opts.trip.id + '/lalamove/book', 'POST', { ...body(), expectedTotal: quote.total }); opts.onBooked?.(r); }
-      catch (err) { host.querySelector('[data-wait]')?.remove(); out.insertAdjacentHTML('beforeend', `<p class="err">${esc(err.message)}</p>`); if (/vừa đổi/.test(err.message)) quote = null; }
+      catch (err) { host.querySelector('[data-wait]')?.remove(); out.insertAdjacentHTML('beforeend', `<p class="err">${esc(err.message)}</p>`); if (/vừa đổi/.test(err.message)) requote(); }
       finally { btn.disabled = false; }
     }
     host.addEventListener('click', e => {
       const b = e.target.closest('button'); if (!b) return;
-      if (b.dataset.quote !== undefined) { e.stopPropagation(); return getQuote(b); }
+      if (b.dataset.check !== undefined) { e.stopPropagation(); return checkRoute(); }
       if (b.dataset.use !== undefined && quote) { e.stopPropagation(); return opts.onUse?.(quote, vehText()); }
       if (b.dataset.book !== undefined) { e.stopPropagation(); return placeOrder(b); }
     });
-    return { reset };
+
+    if (book) { $k('senderName').value = ls('senderName'); $k('senderPhone').value = ls('senderPhone'); }
+    api('/delivery-trips/lalamove').then(r => {
+      if (!r.enabled || !r.services.length) return;
+      host.hidden = false; mapKind = r.map;
+      host.querySelector('[data-llm-env]').textContent = (r.env === 'sandbox' ? '(thử nghiệm – không gọi xe thật, không mất tiền)' : '') + (r.map === 'osm' ? ' · bản đồ OpenStreetMap (thiếu nhiều địa chỉ VN – nên bật Goong)' : '');
+      services = r.services; drawCars();
+      if (!svcKey() && services[0]) host.querySelector('[data-cars] input').checked = true;
+      drawSpecials();
+    }).catch(() => {});
+    api('/delivery-trips/places').then(r => { places = (r.places || []).filter(p => p.address); host.querySelector('[data-no-places]').hidden = places.length > 0; }).catch(() => {});
+    drawRoute();
+    return { reset: () => { drawRoute(); changed(true); } };
   }
   const BREAK = { base: 'Cước cơ bản', extraMileage: 'Phụ phí km', surcharge: 'Phụ phí', specialRequests: 'Dịch vụ thêm', priorityFee: 'Tip', multiStopSurcharge: 'Phụ phí nhiều điểm', vat: 'VAT', minimumSurcharge: 'Phụ phí tối thiểu', totalBeforeOptimization: 'Trước tối ưu', totalExcludePriorityFee: 'Chưa gồm tip', coupon: 'Mã giảm giá' };
 
   /** Hộp đặt xe Lalamove cho chuyến đã lưu. */
   function bookDialog(t) {
-    const dlg = document.createElement('dialog'); dlg.className = 'modal trip-dialog';
+    const dlg = document.createElement('dialog'); dlg.className = 'modal trip-dialog llm-dialog';
     dlg.innerHTML = `<div class="modal-head"><h2>Đặt Lalamove – ${esc(t.tripNo)}</h2><button type="button" class="icon-btn" data-close aria-label="Đóng">×</button></div>
-      <div class="modal-body"><section class="trip-llm" data-llm hidden></section><p class="muted" data-off>Đang tải Lalamove…</p>
-      <h3>Điểm dừng (${t.stops.length})</h3><ol>${t.stops.map(s => `<li>${stopLine(s)}</li>`).join('')}</ol></div>
+      <div class="modal-body"><section class="trip-llm" data-llm hidden></section><p class="muted" data-off>Đang tải Lalamove…</p></div>
       <div class="modal-foot"><button type="button" class="btn secondary" data-close>Đóng</button></div>`;
     document.body.append(dlg);
     const host = dlg.querySelector('[data-llm]');

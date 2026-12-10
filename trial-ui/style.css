@@ -3250,3 +3250,43 @@ body:has(.reminder-launcher:not([hidden])) .main::after{content:'';display:block
 .trip-llm-opts { display: grid; gap: 4px; margin: 8px 0; }
 .trip-llm-opts label { display: flex; gap: 8px; align-items: center; font-weight: 400; }
 .trip-llm .err { color: var(--danger, #b42318); }
+/* Lalamove – luồng đặt xe giống trang Lalamove: lộ trình → chọn xe (kèm giá) → dịch vụ thêm → thời gian → đặt. */
+.llm-dialog { width: min(760px, calc(100vw - 24px)); }
+.llm-step { margin: 0 0 14px; }
+.llm-step h4 { margin: 0 0 8px; font-size: .95rem; }
+.llm-route { display: grid; gap: 0; margin-bottom: 8px; }
+.llm-pt { display: grid; grid-template-columns: 28px 1fr; gap: 10px; position: relative; padding-bottom: 10px; }
+.llm-pt:not(:last-child)::before { content: ''; position: absolute; left: 13px; top: 28px; bottom: 0; border-left: 2px dotted var(--line, #c7cfdb); }
+.llm-dot { width: 28px; height: 28px; border-radius: 50%; display: grid; place-items: center; font-weight: 700; font-size: .8rem; background: var(--surface, #fff); border: 2px solid var(--accent, #f16622); color: var(--accent, #f16622); }
+.llm-dot.a { background: var(--accent, #f16622); color: #fff; }
+.llm-dot.z { border-color: var(--muted, #667085); color: var(--muted, #667085); }
+.llm-pt-body { min-width: 0; display: grid; gap: 4px; }
+.llm-pt-head { display: flex; flex-wrap: wrap; gap: 4px 10px; align-items: baseline; }
+.llm-st { font-size: .82rem; }
+.llm-st.ok { color: var(--ok, #067647); } .llm-st.warn { color: var(--warn, #9a6700); } .llm-st.bad { color: var(--danger, #b42318); font-weight: 600; }
+.llm-addr { position: relative; }
+.llm-addr input { width: 100%; }
+.llm-sugg { position: absolute; z-index: 30; left: 0; right: 0; top: calc(100% + 2px); margin: 0; padding: 4px 0; list-style: none; max-height: 280px; overflow: auto; background: var(--surface, #fff); border: 1px solid var(--line, #d0d5dd); border-radius: 8px; box-shadow: 0 8px 24px rgba(16, 24, 40, .14); }
+.llm-sugg li { margin: 0; padding: 7px 12px; cursor: pointer; display: flex; flex-direction: column; align-items: flex-start; gap: 1px; line-height: 1.3; }
+.llm-sugg li::before { content: none; }
+.llm-opt { display: flex; margin: 0 0 8px; }
+.llm-sugg li small { color: var(--muted, #667085); }
+.llm-sugg li:hover, .llm-sugg li.on { background: var(--surface-2, #f2f4f7); }
+.llm-tag { justify-self: start; font-size: .72rem; padding: 0 6px; border-radius: 999px; background: var(--accent-soft, #fdeadf); color: var(--accent, #c4501a); }
+.llm-contact { display: grid; grid-template-columns: 1fr 160px; gap: 6px; }
+.llm-inline { display: inline-flex; gap: 6px; align-items: center; font-weight: 400; }
+.llm-cars { display: grid; grid-template-columns: repeat(auto-fill, minmax(210px, 1fr)); gap: 8px; }
+.llm-car { display: grid; grid-template-columns: auto 1fr auto; gap: 2px 8px; align-items: center; padding: 10px; border: 1px solid var(--line, #d0d5dd); border-radius: 10px; background: var(--surface, #fff); cursor: pointer; font-weight: 400; }
+.llm-car:has(input:checked) { border-color: var(--accent, #f16622); box-shadow: 0 0 0 1px var(--accent, #f16622); background: var(--accent-soft, #fff6f1); }
+.llm-car:focus-within { outline: 2px solid var(--focus, #2e90fa); outline-offset: 1px; }
+.llm-car-name { font-weight: 600; }
+.llm-car-price { font-weight: 700; white-space: nowrap; }
+.llm-car-desc { grid-column: 2 / -1; font-size: .8rem; color: var(--muted, #667085); }
+.llm-sp-group { border: 0; padding: 0; margin: 0 0 8px; display: flex; flex-wrap: wrap; gap: 6px 16px; }
+.llm-sp-group legend { font-weight: 600; padding: 0; margin-bottom: 4px; width: 100%; }
+.llm-sp { display: inline-flex; align-items: center; gap: 6px; font-weight: 400; margin-right: 16px; }
+.llm-when { display: flex; flex-wrap: wrap; gap: 8px 16px; align-items: center; }
+.llm-total { position: sticky; bottom: -1px; background: var(--surface-2, #f7f9fc); }
+.llm-total:not(:empty) { padding: 10px 0 2px; border-top: 1px solid var(--line, #d8dee9); }
+.llm-total-row { display: flex; flex-wrap: wrap; gap: 10px; align-items: center; justify-content: space-between; }
+@media (max-width: 560px) { .llm-contact { grid-template-columns: 1fr; } .llm-cars { grid-template-columns: 1fr; } }

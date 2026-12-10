@@ -7,7 +7,7 @@ import type { StaffEnv, SessionState } from '../modules/staff/api/auth-routes.ts
 import { deliveryTripBookings, deliveryTrips, deliveryTripStops } from '../modules/sales/trip-schema.ts';
 import { isDate, STOP_KINDS, type StopKind } from '../modules/sales/domain/delivery-trips.ts';
 import {
-  geocode, intlPhone, LALAMOVE_MAX_STOPS, lalamoveAddTip, lalamoveCancel, lalamoveGetDriver, lalamoveGetOrder, lalamovePlaceOrder,
+  geocode, intlPhone, type GeoConfig, LALAMOVE_MAX_STOPS, lalamoveAddTip, lalamoveCancel, lalamoveGetDriver, lalamoveGetOrder, lalamovePlaceOrder,
   lalamoveQuote, lalamoveServices, ORDER_STATUS, orderActive, pickedPoint, type LalamoveConfig, type LalamoveService,
 } from '../modules/sales/api/lalamove.ts';
 import { loadStops } from './delivery-trips.ts';
@@ -26,9 +26,10 @@ const me = (c: Ctx) => (c.state.session as SessionState).member;
 const str = (v: unknown, max: number) => (typeof v === 'string' ? v : v == null ? '' : String(v)).trim().slice(0, max);
 const vnToday = (env: StaffEnv) => new Date(((env.nowSec?.() ?? Date.now() / 1000) + 7 * 3600) * 1000).toISOString().slice(0, 10);
 
-let serviceCache: { env: string; at: number; list: LalamoveService[] } | null = null;
+let serviceCache: { env: string; key: string; fetch?: typeof fetch; at: number; list: LalamoveService[] } | null = null;
 export async function servicesOf(cfg: LalamoveConfig) {
-  if (!serviceCache || serviceCache.env !== cfg.env || serviceCache.at < Date.now() - 3_600_000) serviceCache = { env: cfg.env, at: Date.now(), list: await lalamoveServices(cfg) };
+  if (!serviceCache || serviceCache.env !== cfg.env || serviceCache.key !== cfg.apiKey || serviceCache.fetch !== cfg.fetch || serviceCache.at < Date.now() - 3_600_000)
+    serviceCache = { env: cfg.env, key: cfg.apiKey, fetch: cfg.fetch, at: Date.now(), list: await lalamoveServices(cfg) };
   return serviceCache.list;
 }
 export function lalamoveCfg(env: StaffEnv): LalamoveConfig {
@@ -38,6 +39,68 @@ export function lalamoveCfg(env: StaffEnv): LalamoveConfig {
 }
 
 export interface Point { address: string; lat: string; lng: string; precision: 'exact' | 'street' | 'area'; name: string; phone: string; ref: string }
+export interface Located { address: string; lat: string; lng: string; precision: Point['precision'] | 'none'; name: string; phone: string; ref: string; docAddress: string }
+
+/** Cấu hình bản đồ: Goong nếu có key, không thì OpenStreetMap. */
+export const geoOf = (env: StaffEnv): GeoConfig => ({ goongKey: env.goongKey, geoFetch: env.geoFetch ?? env.lalamove?.geoFetch, sleep: env.lalamove?.sleep });
+
+/**
+ * Lộ trình theo đúng thứ tự chạy: điểm xuất phát (tuỳ chọn) → các chứng từ → điểm về (tuỳ chọn), kèm toạ độ.
+ * `b.points[ref]` (ref = 'start' | 'end' | 'kind:refId'): người dùng sửa địa chỉ gửi tài xế / chọn từ gợi ý (lat, lng) / sửa tên, SĐT liên hệ.
+ * Không sửa địa chỉ trên chứng từ. Điểm không tìm được vị trí: precision 'none' (giao diện tô đỏ để sửa).
+ */
+export async function routePoints(env: StaffEnv, b: Record<string, unknown>, refs: { kind: StopKind; refId: string }[]): Promise<Located[]> {
+  const start = str(b.start, 300), end = str(b.end, 300);
+  if (typeof b.start === 'string' && b.start.trim().length > 300 || typeof b.end === 'string' && b.end.trim().length > 300) throw new AppError(400, 'Địa chỉ tối đa 300 ký tự.');
+  if (!refs.length || refs.some(r => !STOP_KINDS.includes(r.kind) || !r.refId || r.refId.length > 100)) throw new AppError(400, 'Điểm dừng không hợp lệ.');
+  if (refs.length + (start ? 1 : 0) + (end ? 1 : 0) > LALAMOVE_MAX_STOPS) throw new AppError(400, `Lalamove nhận tối đa ${LALAMOVE_MAX_STOPS} điểm một chuyến (tính cả điểm xuất phát / điểm về).`);
+  const over = b.points && typeof b.points === 'object' && !Array.isArray(b.points) ? b.points as Record<string, unknown> : {};
+  if (Object.keys(over).length > LALAMOVE_MAX_STOPS + 2) throw new AppError(400, 'Quá nhiều điểm.');
+  const ov = (ref: string) => { const o = over[ref]; return o && typeof o === 'object' ? o as Record<string, unknown> : {}; };
+  const sender = b.sender && typeof b.sender === 'object' ? b.sender as Record<string, unknown> : {};
+  const own = { name: str(sender.name, 100), phone: str(sender.phone, 30) };
+  const byKind: Partial<Record<StopKind, string[]>> = {};
+  for (const r of refs) (byKind[r.kind] ??= []).push(r.refId);
+  const found = new Map((await loadStops(env.db, { refs: byKind })).map(s => [`${s.kind}:${s.refId}`, s]));
+  const raw: { address: string; docAddress: string; area?: { wardName?: string | null; provinceName?: string | null }; at: { lat: string; lng: string } | null; name: string; phone: string; ref: string }[] = [];
+  const legacy = (ref: string) => ref === 'start' ? b.startAt : ref === 'end' ? b.endAt : undefined;
+  if (start) raw.push({ address: start, docAddress: start, at: pickedPoint(ov('start').lat !== undefined ? ov('start') : legacy('start')), ...own, ref: 'start' });
+  for (const r of refs) {
+    const ref = `${r.kind}:${r.refId}`, s = found.get(ref), o = ov(ref);
+    if (!s) throw new AppError(404, 'Có chứng từ trong chuyến không còn tồn tại. Tải lại bảng.');
+    const address = str(o.address, 300) || s.address.trim();
+    if (!address) throw new AppError(400, `${s.docNo} chưa có địa chỉ – nhập địa chỉ ở lộ trình.`);
+    raw.push({ address, docAddress: s.address, area: address === s.address.trim() ? s.area : undefined, at: pickedPoint(o),
+      name: str(o.name, 100) || `${s.title} (${s.docNo})`.slice(0, 100), phone: str(o.phone, 30) || s.phone, ref });
+  }
+  if (end) raw.push({ address: end, docAddress: end, at: pickedPoint(ov('end').lat !== undefined ? ov('end') : legacy('end')), ...own, ref: 'end' });
+  const geo = geoOf(env), out: Located[] = [];
+  for (const p of raw) {
+    const g = p.at ? { ...p.at, precision: 'exact' as const } : await geocode(geo, p.address, p.area);
+    out.push({ address: p.address, docAddress: p.docAddress, lat: g?.lat ?? '', lng: g?.lng ?? '', precision: g?.precision ?? 'none', name: p.name, phone: p.phone, ref: p.ref });
+  }
+  return out;
+}
+
+/** Giờ lấy hàng: người dùng chọn (giờ VN) hoặc 8:00 ngày chạy nếu là ngày sau; bỏ trống = lấy ngay. */
+function scheduleOf(env: StaffEnv, b: Record<string, unknown>) {
+  const pickupAt = str(b.pickupAt, 20), planDate = isDate(b.planDate) ? String(b.planDate) : '';
+  if (b.pickupNow === true) return undefined;
+  if (/^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}$/.test(pickupAt)) {
+    const t = Date.parse(pickupAt + ':00+07:00'), now = (env.nowSec?.() ?? Date.now() / 1000) * 1000;
+    if (!Number.isFinite(t) || t > now + 30 * 86_400_000) throw new AppError(400, 'Giờ lấy hàng không hợp lệ (tối đa 30 ngày tới).');
+    return t > now + 5 * 60_000 ? new Date(t).toISOString() : undefined;
+  }
+  return planDate && planDate > vnToday(env) ? new Date(planDate + 'T08:00:00+07:00').toISOString() : undefined;
+}
+
+/** Lộ trình đủ toạ độ để báo giá; điểm nào chưa định vị → 422 nêu rõ điểm đó. */
+export async function quotablePoints(env: StaffEnv, b: Record<string, unknown>, refs: { kind: StopKind; refId: string }[]): Promise<Point[]> {
+  const pts = await routePoints(env, b, refs), bad = pts.filter(p => p.precision === 'none');
+  if (bad.length) throw new AppError(422, `Chưa tìm được vị trí: ${bad.map(p => p.address).join('; ')}. Sửa địa chỉ ở lộ trình hoặc chọn từ gợi ý rồi thử lại.`, 'GEO_NOT_FOUND');
+  if (pts.length < 2) throw new AppError(400, 'Cần ít nhất 2 điểm: nhập điểm lấy hàng (kho) hoặc thêm điểm giao.');
+  return pts.map(({ docAddress: _d, precision, ...p }) => ({ ...p, precision: precision as Point['precision'] }));
+}
 
 /** Đọc yêu cầu báo giá / đặt xe: loại xe, dịch vụ thêm, giờ lấy hàng, các điểm (đã tìm toạ độ) theo đúng thứ tự chạy. */
 export async function lalamoveRequest(env: StaffEnv, b: Record<string, unknown>, refs: { kind: StopKind; refId: string }[]) {
@@ -48,40 +111,25 @@ export async function lalamoveRequest(env: StaffEnv, b: Record<string, unknown>,
   if (!service) throw new AppError(400, 'Loại xe không có trong danh sách Lalamove. Tải lại trang.');
   const specialRequests = [...new Set((Array.isArray(b.specialRequests) ? b.specialRequests : []).map(String))].slice(0, 10);
   if (specialRequests.some(x => !service.specials.some(sp => sp.name === x))) throw new AppError(400, 'Dịch vụ thêm không hợp lệ cho loại xe này.');
-  const start = str(b.start, 300), end = str(b.end, 300);
-  if (typeof b.start === 'string' && b.start.trim().length > 300 || typeof b.end === 'string' && b.end.trim().length > 300) throw new AppError(400, 'Địa chỉ tối đa 300 ký tự.');
-  if (!refs.length || refs.some(r => !STOP_KINDS.includes(r.kind) || !r.refId || r.refId.length > 100)) throw new AppError(400, 'Điểm dừng không hợp lệ.');
-  if (refs.length + (start ? 1 : 0) + (end ? 1 : 0) > LALAMOVE_MAX_STOPS) throw new AppError(400, `Lalamove nhận tối đa ${LALAMOVE_MAX_STOPS} điểm một chuyến (tính cả điểm xuất phát / điểm về).`);
-  const sender = b.sender && typeof b.sender === 'object' ? b.sender as Record<string, unknown> : {};
-  const own = { name: str(sender.name, 100), phone: str(sender.phone, 30) };
-  const byKind: Partial<Record<StopKind, string[]>> = {};
-  for (const r of refs) (byKind[r.kind] ??= []).push(r.refId);
-  const found = new Map((await loadStops(env.db, { refs: byKind })).map(s => [`${s.kind}:${s.refId}`, s]));
-  const raw: { address: string; area?: { wardName?: string | null; provinceName?: string | null }; at?: { lat: string; lng: string } | null; name: string; phone: string; ref: string }[] = [];
-  if (start) raw.push({ address: start, at: pickedPoint(b.startAt), ...own, ref: 'start' });
-  for (const r of refs) {
-    const s = found.get(`${r.kind}:${r.refId}`);
-    if (!s) throw new AppError(404, 'Có chứng từ trong chuyến không còn tồn tại. Tải lại bảng.');
-    if (!s.address.trim()) throw new AppError(400, `${s.docNo} chưa có địa chỉ.`);
-    raw.push({ address: s.address, area: s.area, name: `${s.title} (${s.docNo})`.slice(0, 100), phone: s.phone, ref: `${r.kind}:${r.refId}` });
-  }
-  if (end) raw.push({ address: end, at: pickedPoint(b.endAt), ...own, ref: 'end' });
-  const points: Point[] = [];
-  for (const p of raw) {
-    const g = p.at ? { ...p.at, precision: 'exact' as const } : await geocode(cfg, p.address, p.area);
-    if (!g) throw new AppError(422, `Không tìm được vị trí trên bản đồ cho địa chỉ: ${p.address}. Sửa địa chỉ cho rõ (số nhà, đường, phường, tỉnh) hoặc chọn từ gợi ý rồi thử lại.`);
-    points.push({ address: p.address, lat: g.lat, lng: g.lng, precision: g.precision, name: p.name, phone: p.phone, ref: p.ref });
-  }
-  // Giờ lấy hàng: người dùng chọn (giờ VN) hoặc 8:00 ngày chạy nếu là ngày sau; bỏ trống = lấy ngay.
-  const pickupAt = str(b.pickupAt, 20), planDate = isDate(b.planDate) ? String(b.planDate) : '';
-  let scheduleAt: string | undefined;
-  if (/^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}$/.test(pickupAt)) {
-    const t = Date.parse(pickupAt + ':00+07:00'), now = (env.nowSec?.() ?? Date.now() / 1000) * 1000;
-    if (!Number.isFinite(t) || t > now + 30 * 86_400_000) throw new AppError(400, 'Giờ lấy hàng không hợp lệ (tối đa 30 ngày tới).');
-    if (t > now + 5 * 60_000) scheduleAt = new Date(t).toISOString();
-  } else if (planDate && planDate > vnToday(env)) scheduleAt = new Date(planDate + 'T08:00:00+07:00').toISOString();
+  const points = await quotablePoints(env, b, refs);
+  const scheduleAt = scheduleOf(env, b);
   const vehicleLabel = [service.name, ...specialRequests.map(n => service.specials.find(x => x.name === n)?.label || n)].join(' + ').slice(0, 120);
   return { cfg, service, serviceType, specialRequests, points, scheduleAt, optimize: b.optimize === true, vehicleLabel };
+}
+
+/** Giá từng loại xe cho cùng lộ trình (như màn chọn xe của Lalamove). Lỗi một loại không làm hỏng loại khác. */
+export async function allPrices(env: StaffEnv, b: Record<string, unknown>, refs: { kind: StopKind; refId: string }[]) {
+  const cfg = lalamoveCfg(env), services = await servicesOf(cfg), points = await quotablePoints(env, b, refs), scheduleAt = scheduleOf(env, b);
+  const prices: { serviceType: string; total: number | null; distanceKm: number | null; error: string }[] = [];
+  const queue = [...services];
+  await Promise.all(Array.from({ length: Math.min(3, queue.length) }, async () => {
+    for (let s = queue.shift(); s; s = queue.shift()) {
+      try { const q = await lalamoveQuote(cfg, { serviceType: s.key, scheduleAt, optimize: b.optimize === true, stops: points }); prices.push({ serviceType: s.key, total: q.total, distanceKm: q.distanceKm, error: '' }); }
+      catch (e) { prices.push({ serviceType: s.key, total: null, distanceKm: null, error: e instanceof AppError ? e.message.replace(/^Lalamove: /, '').slice(0, 200) : 'Lỗi' }); }
+    }
+  }));
+  prices.sort((x, y) => services.findIndex(s => s.key === x.serviceType) - services.findIndex(s => s.key === y.serviceType));
+  return { prices, scheduleAt: scheduleAt ?? '' };
 }
 
 /** Ghép điểm trả về từ báo giá (có thể đã đổi thứ tự khi tối ưu tuyến) với điểm của mình theo toạ độ + địa chỉ. */
