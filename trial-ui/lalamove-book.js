@@ -5,7 +5,7 @@
  *   Bên phải: bản đồ, ghim từng điểm (kéo ghim để chỉnh vị trí chính xác).   Dưới cùng: tổng tiền + Tiếp theo / Đặt xe.
  * Hình xe / màu là của CRM (không dùng logo, hình ảnh Lalamove). Máy chủ kiểm quyền, kiểm giá lại ngay trước khi đặt.
  * opts: { api, toast, esc, money, kind, title, trip?, ensureTrip?(quote, xe), getStops(), planDate, onUse?(quote, xe), onBooked?(r) }
- *   - trip hoặc ensureTrip: đặt xe; ensureTrip lưu chuyến mới một lần trước khi gửi đặt.
+ *   - trip hoặc ensureTrip: đặt xe; ensureTrip lưu yêu cầu riêng một lần; server chỉ tạo chuyến thật sau xác nhận.
  */
 const fold = v => String(v || '').normalize('NFD').replace(/[̀-ͯ]/g, '').replace(/đ/gi, 'd').toLowerCase();
 const keyOf = s => s.kind + ':' + s.refId;
@@ -140,7 +140,7 @@ export function openLalamove(o) {
   }
   /** Lộ trình đổi: xoá giá cũ; `now` = kiểm tra lại ngay (đã chọn gợi ý / rời ô / kéo ghim). */
   function routeChanged(now) {
-    routeOk = false; quote = null; prices = new Map(); seq++; cseq++; clearTimeout(quoteTimer); drawCars(); drawTotal();
+    routeOk = false; quote = null; prices = new Map(); mapPoints = []; layer?.clearLayers(); seq++; cseq++; clearTimeout(quoteTimer); drawCars(); drawTotal();
     clearTimeout(checkTimer); if (now) checkTimer = setTimeout(checkRoute, 250);
   }
   async function checkRoute() {
@@ -227,13 +227,14 @@ export function openLalamove(o) {
     mapPoints = points;
     if (!map || !layer) return;
     layer.clearLayers();
+    const version = cseq;
     const ok = points.filter(p => p.precision !== 'none'), list = rows(), latlngs = [];
     for (const p of ok) {
       const ll = at.get(p.ref) || p, idx = list.findIndex(r => r.ref === p.ref);
       const html = `<span class="llb-mk ${p.ref === 'start' ? 'a' : p.ref === 'end' ? 'z' : ''}"><i>${p.ref === 'start' ? 'A' : p.ref === 'end' ? '⌂' : idx}</i></span>`;
       const m = Lf.marker([Number(ll.lat), Number(ll.lng)], { draggable: true, keyboard: true, title: p.address, alt: p.address, icon: Lf.divIcon({ className: 'llb-mk-wrap', html, iconSize: [30, 38], iconAnchor: [15, 36] }) }).addTo(layer);
       m.bindTooltip(esc(p.address), { direction: 'top', offset: [0, -30] });
-      m.on('dragend', () => { const g = m.getLatLng(); at.set(p.ref, { lat: g.lat.toFixed(6), lng: g.lng.toFixed(6) }); setStatus(p.ref, 'pin'); routeChanged(true); });
+      m.on('dragend', () => { if (version !== cseq || closed) return; const g = m.getLatLng(); at.set(p.ref, { lat: g.lat.toFixed(6), lng: g.lng.toFixed(6) }); setStatus(p.ref, 'pin'); routeChanged(true); });
       latlngs.push([Number(ll.lat), Number(ll.lng)]);
     }
     if (latlngs.length > 1) Lf.polyline(latlngs, { color: '#e8590c', weight: 3, dashArray: '6 6', opacity: .8 }).addTo(layer);
@@ -257,14 +258,14 @@ export function openLalamove(o) {
     if (!quote || placing) return;
     if (quote.expiresAt && Date.parse(quote.expiresAt) <= Date.now()) { requote(); toast('Giá đã hết hạn, đang lấy giá mới.', 'err'); return; }
     if (!val('[data-sname]').trim() || !val('[data-sphone]').trim()) { toast('Nhập tên và số điện thoại người gửi.', 'err'); $('[data-sname]').focus(); return; }
-    if (!confirm(`Đặt xe Lalamove ${money(quote.total)} cho chuyến ${o.trip?.tripNo || 'mới (sẽ lưu chuyến trước khi đặt)'}?${quote.env === 'sandbox' ? ' (thử nghiệm)' : ' Lalamove sẽ trừ tiền ví khi tài xế nhận đơn.'}`)) return;
+    if (!confirm(`Đặt xe Lalamove ${money(quote.total)} cho chuyến ${o.trip?.tripNo || 'mới (chỉ ghi chuyến khi đặt thật đã xác nhận)'}?${quote.env === 'sandbox' ? ' (thử nghiệm)' : ' Lalamove sẽ trừ tiền ví khi tài xế nhận đơn.'}`)) return;
     ls('senderName', val('[data-sname]')); ls('senderPhone', val('[data-sphone]'));
     placing = true; drawTotal(); $('.llb-body').inert = true;
     const payload = { ...body(), expectedTotal: quote.total, expectedEnv: quote.env }, selectedQuote = quote, vehicle = vehText();
-    try { if (!o.trip) o.trip = await o.ensureTrip(selectedQuote, vehicle); const r = await api('/delivery-trips/' + o.trip.id + '/lalamove/book', 'POST', payload); placing = false; close(); o.onBooked?.(r); }
+    try { if (!o.trip) o.trip = await o.ensureTrip(selectedQuote, vehicle); const path = o.trip.intentId ? '/delivery-trips/lalamove/intents/' + o.trip.intentId + '/book' : '/delivery-trips/' + o.trip.id + '/lalamove/book'; const r = await api(path, 'POST', payload); placing = false; close(); o.onBooked?.(r); }
     catch (err) { placing = false; $('.llb-body').inert = false; toast(err.message, 'err'); if (/vừa đổi/.test(err.message)) requote(); else drawTotal(); }
   }
-  function close() { if (placing) return; closed = true; clearTimeout(expiryTimer); seq++; cseq++; clearTimeout(checkTimer); clearTimeout(quoteTimer); try { map?.remove(); } catch { /* bỏ qua */ } dlg.close(); dlg.remove(); }
+  function close() { if (placing) return; closed = true; clearTimeout(expiryTimer); seq++; cseq++; clearTimeout(checkTimer); clearTimeout(quoteTimer); try { map?.remove(); } catch { /* bỏ qua */ } dlg.close(); dlg.remove(); o.onClosed?.(); }
 
   dlg.addEventListener('click', e => {
     const b = e.target.closest('button'); if (!b || placing) return;

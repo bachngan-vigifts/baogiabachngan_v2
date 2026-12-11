@@ -78,10 +78,27 @@ export const deliveryTripBookings = pgTable('delivery_trip_bookings', {
   cancelReason: text('cancel_reason').notNull().default(''),
 }, t => [
   uniqueIndex('uq_trip_bookings_order').on(t.provider, t.env, t.orderId),
-  uniqueIndex('uq_trip_bookings_active').on(t.tripId).where(sql`active`),
+  uniqueIndex('uq_trip_bookings_active').on(t.tripId, t.env).where(sql`active`),
   index('idx_trip_bookings_trip').on(t.tripId, t.createdAt),
   check('chk_trip_bookings_provider', sql`${t.provider} IN ('lalamove')`),
   check('chk_trip_bookings_env', sql`${t.env} IN ('sandbox','production')`),
   check('chk_trip_bookings_total', sql`${t.total} >= 0 AND ${t.total} <= 1000000000`),
   check('chk_trip_bookings_tip', sql`${t.priorityFee} >= 0 AND ${t.priorityFee} <= 10000000`),
+]).enableRLS();
+
+/** Isolated external booking attempts: no trip/cost/delivery mutation before confirmation. */
+export const deliveryTripBookingIntents = pgTable('delivery_trip_booking_intents', {
+  id: text('id').primaryKey(),
+  env: text('env').notNull(),
+  state: text('state').notNull().default('prepared'),
+  plan: text('plan').notNull(),
+  snapshot: text('snapshot').notNull(),
+  result: text('result').notNull().default('{}'),
+  tripId: text('trip_id').references(() => deliveryTrips.id),
+  createdBy: text('created_by').notNull().references(() => employees.id),
+  createdAt: text('created_at').notNull(),
+  updatedAt: text('updated_at').notNull(),
+}, t => [index('idx_trip_booking_intents_state').on(t.env, t.state),
+  check('chk_trip_booking_intents_env', sql`${t.env} IN ('sandbox','production')`),
+  check('chk_trip_booking_intents_state', sql`${t.state} IN ('prepared','pending','unknown','rejected','confirmed','applied')`),
 ]).enableRLS();

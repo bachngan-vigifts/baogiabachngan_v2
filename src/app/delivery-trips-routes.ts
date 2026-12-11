@@ -1,4 +1,4 @@
-import { and, asc, desc, eq, like } from 'drizzle-orm';
+import { and, asc, desc, eq, like, sql, inArray } from 'drizzle-orm';
 import { warehouses } from '../modules/catalog/schema.ts';
 import type { AnyDb } from '../core/db/client.ts';
 import { AppError } from '../core/errors.ts';
@@ -7,7 +7,7 @@ import { writeAudit } from '../core/audit.ts';
 import type { StaffEnv, SessionState } from '../modules/staff/api/auth-routes.ts';
 import { notify } from '../modules/notifications/api/routes.ts';
 import { deliveries } from '../modules/sales/schema.ts';
-import { deliveryTrips, deliveryTripStops } from '../modules/sales/trip-schema.ts';
+import { deliveryTrips, deliveryTripStops, deliveryTripBookingIntents } from '../modules/sales/trip-schema.ts';
 import { addDays, daysBetween, inWindow, isDate, splitTripCost, STOP_KINDS, stopWindow, type StopKind } from '../modules/sales/domain/delivery-trips.ts';
 import { loadStops, TRIP_WINDOW_DAYS, tripBoard, type TripStop } from './delivery-trips.ts';
 import { lalamoveQuote, placeDetail, suggestAddress } from '../modules/sales/api/lalamove.ts';
@@ -23,8 +23,8 @@ const text = (v: unknown, max: number, label: string) => {
 };
 const ddmm = (d: string) => `${d.slice(8, 10)}/${d.slice(5, 7)}`;
 
-interface TripInput { planDate: string; partner: string; vehicle: string; driverName: string; driverPhone: string; cost: number; note: string; stops: { kind: StopKind; refId: string }[] }
-function tripInput(b: Record<string, unknown>): TripInput {
+export interface TripInput { planDate: string; partner: string; vehicle: string; driverName: string; driverPhone: string; cost: number; note: string; stops: { kind: StopKind; refId: string }[] }
+export function tripInput(b: Record<string, unknown>): TripInput {
   const planDate = String(b.planDate ?? '');
   if (!isDate(planDate)) throw new AppError(400, 'Ngày chạy chuyến không hợp lệ.');
   const partner = text(b.partner, 120, 'Đối tác xe');
@@ -50,7 +50,8 @@ interface Moved { stop: TripStop; from: string; to: string }
  * ngày giao = ngày chuyến, bên chở = đối tác, phí = phần tiền chuyến chia cho điểm đó.
  * Điểm bị bỏ khỏi chuyến được trả lại ngày hẹn / bên chở / phí như trước khi xếp.
  */
-async function writeStops(tx: Tx, tripId: string, t: TripInput, old: (typeof deliveryTripStops.$inferSelect)[]): Promise<Moved[]> {
+export async function writeStops(tx: Tx, tripId: string, t: TripInput, old: (typeof deliveryTripStops.$inferSelect)[], intentId = ''): Promise<Moved[]> {
+  await assertIntentStopsFree(tx, t.stops, intentId);
   const refs: Partial<Record<StopKind, string[]>> = {};
   for (const s of t.stops) (refs[s.kind] ??= []).push(s.refId);
   const docs = new Map((await loadStops(tx as unknown as AnyDb, { refs })).map(d => [`${d.kind}:${d.refId}`, d]));
@@ -91,14 +92,14 @@ async function writeStops(tx: Tx, tripId: string, t: TripInput, old: (typeof del
 }
 
 /** Báo Sale phụ trách đơn khi chuyến giao của đơn bị dời ngày (không gửi email, chỉ thông báo trong app). */
-async function tellOwners(c: Ctx, tripNo: string, moved: Moved[]) {
+export async function tellOwners(c: Ctx, tripNo: string, moved: Moved[]) {
   for (const m of moved) if (m.stop.ownerId && m.stop.ownerId !== me(c).id)
     await notify(c.env, { eventType: 'delivery_trip_moved', targetMemberId: m.stop.ownerId, actorId: me(c).id, url: '#/deliveries', dedupeKey: `trip-move:${m.stop.refId}:${m.to}`,
       title: `${m.stop.docNo} (${m.stop.orderNo}) dời ngày giao ${ddmm(m.from)} → ${ddmm(m.to)}`,
       body: `Xếp vào chuyến ${tripNo}${daysBetween(m.to, m.from) > 0 ? ` – sớm hơn ${daysBetween(m.to, m.from)} ngày` : ''}. Báo khách nếu cần.`, data: { deliveryId: m.stop.refId, tripNo } });
 }
 
-async function nextTripNo(db: AnyDb, date: string) {
+export async function nextTripNo(db: AnyDb, date: string) {
   const prefix = `XE-${date.replaceAll('-', '')}-`;
   const [last] = await db.select({ no: deliveryTrips.tripNo }).from(deliveryTrips).where(like(deliveryTrips.tripNo, `${prefix}%`)).orderBy(desc(deliveryTrips.tripNo)).limit(1);
   return prefix + String((last ? Number(last.no.slice(prefix.length)) || 0 : 0) + 1).padStart(2, '0');
@@ -196,6 +197,7 @@ export function registerDeliveryTripRoutes(router: Router<StaffEnv>) {
       tripNo = await nextTripNo(c.env.db, t.planDate);
       try {
         moved = await c.env.db.transaction(async tx => {
+          await lockTripPlanning(tx);
           await tx.insert(deliveryTrips).values({ id, tripNo, planDate: t.planDate, partner: t.partner, vehicle: t.vehicle, driverName: t.driverName, driverPhone: t.driverPhone, cost: t.cost, note: t.note, createdBy: m.id, createdAt: now, updatedBy: m.id, updatedAt: now });
           return writeStops(tx, id, t, []);
         });
@@ -212,6 +214,7 @@ export function registerDeliveryTripRoutes(router: Router<StaffEnv>) {
   router.put('/delivery-trips/:id', async c => {
     const b = await readJson(c.req, 40_000), t = tripInput(b), m = me(c), id = String(c.params.id), revision = Number(b.revision);
     const out = await c.env.db.transaction(async tx => {
+      await lockTripPlanning(tx);
       const [trip] = await tx.select().from(deliveryTrips).where(eq(deliveryTrips.id, id)).for('update');
       if (!trip) throw new AppError(404, 'Không tìm thấy chuyến.');
       if (trip.status !== 'planned') throw new AppError(409, 'Chuyến đã xong hoặc đã huỷ – không sửa được.');
@@ -233,10 +236,11 @@ export function registerDeliveryTripRoutes(router: Router<StaffEnv>) {
     const reason = text(b.reason, 500, 'Lý do');
     if (status === 'cancelled' && !reason) throw new AppError(400, 'Nhập lý do huỷ chuyến.');
     const tripNo = await c.env.db.transaction(async tx => {
+      await lockTripPlanning(tx);
       const [trip] = await tx.select().from(deliveryTrips).where(eq(deliveryTrips.id, id)).for('update');
       if (!trip) throw new AppError(404, 'Không tìm thấy chuyến.');
       if (trip.status !== 'planned') throw new AppError(409, 'Chuyến đã xong hoặc đã huỷ.');
-      if (status === 'cancelled' && await hasActiveBooking(tx as unknown as AnyDb, id)) throw new AppError(409, 'Chuyến đang có đơn Lalamove chạy – huỷ đơn Lalamove trước.');
+      if (await hasActiveBooking(tx as unknown as AnyDb, id)) throw new AppError(409, 'Chuyến đang có đơn Lalamove chạy – huỷ đơn Lalamove trước.');
       if (status === 'cancelled') {
         const old = await tx.select().from(deliveryTripStops).where(eq(deliveryTripStops.tripId, id));
         const now = new Date().toISOString();
@@ -250,4 +254,30 @@ export function registerDeliveryTripRoutes(router: Router<StaffEnv>) {
     await writeAudit(c.env.db, { actorId: m.id, module: 'sales', action: `delivery_trip.${status}`, entityType: 'delivery_trip', entityId: id, data: { tripNo, reason } });
     return json({ id, status });
   }, 'business');
+}
+
+/** Shared with book/reserve. Keep this lock inside short DB transactions only. */
+export async function lockTripPlanning(tx: Tx) {
+  await tx.execute(sql`select pg_advisory_xact_lock(681304271)`);
+}
+export async function assertIntentStopsFree(tx: Tx, stops: TripInput['stops'], except = '') {
+  const active = await tx.select().from(deliveryTripBookingIntents).where(and(eq(deliveryTripBookingIntents.env, 'production'), inArray(deliveryTripBookingIntents.state, ['pending','unknown','confirmed'])));
+  const keys = new Set(stops.map(s => s.kind + ':' + s.refId));
+  for (const intent of active) if (intent.id !== except) {
+    const plan = JSON.parse(intent.plan) as TripInput;
+    if (plan.stops.some(s => keys.has(s.kind + ':' + s.refId))) throw new AppError(409, 'Điểm dừng đang chờ kết quả Lalamove. Tra cứu yêu cầu ' + intent.id + ' trước khi xếp lại.');
+  }
+}
+export async function validateNewTripPlan(tx: Tx, t: TripInput, intentId = '') {
+  await assertIntentStopsFree(tx, t.stops, intentId);
+  const refs: Partial<Record<StopKind, string[]>> = {};
+  for (const s of t.stops) (refs[s.kind] ??= []).push(s.refId);
+  const docs = await loadStops(tx as unknown as AnyDb, { refs });
+  const assigned = await tx.select().from(deliveryTripStops);
+  for (const s of t.stops) {
+    const d = docs.find(d => d.kind === s.kind && d.refId === s.refId);
+    if (!d || !d.open || !inWindow(d.window, t.planDate)) throw new AppError(409, 'Chứng từ hoặc ngày hẹn không còn phù hợp. Tải lại bảng xếp xe.');
+    if (assigned.some(a => a.kind === s.kind && a.refId === s.refId)) throw new AppError(409, 'Điểm dừng đã được xếp vào chuyến khác.');
+  }
+  return JSON.stringify(t.stops.map(s => { const d = docs.find(d => d.kind === s.kind && d.refId === s.refId)!; return { kind:s.kind, refId:s.refId, date:d.date, address:d.address, phone:d.phone, title:d.title, open:d.open, fee:d.shippingFee, carrier:d.carrier, weight:d.weight }; }));
 }

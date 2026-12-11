@@ -29,7 +29,7 @@ test('API: book, tip, track, auto-finish and cancel a Lalamove order for a trip'
  const t2=await f.call('/delivery-trips',f.sa,'POST',{...base,cost:100000,stops:[{kind:'delivery',refId:b}]});assert.equal(t2.status,201);
 
  const calls:{method:string;path:string;body:any}[]=[];let status='ASSIGNING_DRIVER',price='210000',n=0;
- f.env.lalamove={apiKey:'pk_test_fake',apiSecret:'sk_test_fake',env:'sandbox',sleep:async()=>{},
+ f.env.lalamove={apiKey:'pk_test_fake',apiSecret:'sk_test_fake',env:'production',sleep:async()=>{},
   geoFetch:(async(u:string)=>Response.json([{lat:'10.76',lon:String(106.6+(++n)/1000),display_name:new URL(u).searchParams.get('q')}])) as typeof fetch,
   fetch:(async(url:string,init:RequestInit)=>{const path=new URL(url).pathname,method=init.method||'GET',body=init.body?JSON.parse(String(init.body)).data:null;calls.push({method,path,body});
    if(path==='/v3/cities')return Response.json({data:[{locode:'VN SGN',services:[{key:'VAN',description:'Cargo max 500kg & 1.5CBM',load:{value:'500',unit:'kg'},specialRequests:[{name:'LOADING_1WAY',description:'Loading 1 way'}]}]}]});
@@ -43,13 +43,13 @@ test('API: book, tip, track, auto-finish and cancel a Lalamove order for a trip'
    return new Response('{"errors":[{"id":"NOT_FOUND"}]}',{status:404});}) as typeof fetch};
 
  const req={serviceType:'VAN',specialRequests:['LOADING_1WAY'],start:'12 Nguyễn Huệ, Bến Nghé, TP.HCM',sender:{name:'Kho thử',phone:'0911111111'},note:'Hàng dễ vỡ'};
- assert.equal((await f.call(`/delivery-trips/${t1.data.id}/lalamove/book`,f.emp,'POST',{...req,expectedTotal:210000})).status,403);
- assert.equal((await f.call(`/delivery-trips/${t1.data.id}/lalamove/book`,f.sa,'POST',{...req,sender:{name:'Kho thử',phone:'abc'},expectedTotal:210000})).status,400,'sender needs a valid phone');
- const changed=await f.call(`/delivery-trips/${t1.data.id}/lalamove/book`,f.sa,'POST',{...req,expectedTotal:200000});
+ assert.equal((await f.call(`/delivery-trips/${t1.data.id}/lalamove/book`,f.emp,'POST',{...req,expectedEnv:'production',expectedTotal:210000})).status,403);
+ assert.equal((await f.call(`/delivery-trips/${t1.data.id}/lalamove/book`,f.sa,'POST',{...req,sender:{name:'Kho thử',phone:'abc'},expectedEnv:'production',expectedTotal:210000})).status,400,'sender needs a valid phone');
+ const changed=await f.call(`/delivery-trips/${t1.data.id}/lalamove/book`,f.sa,'POST',{...req,expectedEnv:'production',expectedTotal:200000});
  assert.equal(changed.status,409);assert.match(JSON.stringify(changed.data),/vừa đổi/);
  assert.ok(!calls.some(c=>c.path==='/v3/orders'),'no order placed when the price went up');
 
- const booked=await f.call(`/delivery-trips/${t1.data.id}/lalamove/book`,f.sa,'POST',{...req,expectedTotal:210000,pickupAt:'2026-10-27T15:30'});
+ const booked=await f.call(`/delivery-trips/${t1.data.id}/lalamove/book`,f.sa,'POST',{...req,expectedEnv:'production',expectedTotal:210000,pickupAt:'2026-10-27T15:30'});
  assert.equal(booked.status,201,JSON.stringify(booked.data));
  assert.equal(booked.data.booking.statusLabel,'Đang tìm tài xế');assert.equal(booked.data.booking.shareLink,'https://share.example/ORD1');
  const order=calls.find(c=>c.path==='/v3/orders')!.body;
@@ -61,15 +61,17 @@ test('API: book, tip, track, auto-finish and cancel a Lalamove order for a trip'
  const [trip1]=await f.db.select().from(deliveryTrips).where(eq(deliveryTrips.id,t1.data.id));
  assert.deepEqual([trip1!.partner,trip1!.vehicle,trip1!.cost],['Lalamove','Xe van 500 kg + Bốc xếp 1 chiều',200000],'trip cost is not changed automatically');
 
- assert.equal((await f.call(`/delivery-trips/${t1.data.id}/lalamove/book`,f.sa,'POST',{...req,expectedTotal:210000})).status,409,'one running order per trip');
+ assert.equal((await f.call(`/delivery-trips/${t1.data.id}/lalamove/book`,f.sa,'POST',{...req,expectedEnv:'production',expectedTotal:210000})).status,409,'one running order per trip');
  const board=await f.call('/delivery-trips?from=2026-10-27&to=2026-10-27',f.sa);
  const tb=board.data.trips.find((t:any)=>t.id===t1.data.id);assert.equal(tb.booking.orderId,'ORD1');
  assert.equal((await f.call('/delivery-trips/'+t1.data.id,f.sa,'PUT',{...base,revision:tb.revision,cost:200000,stops:[{kind:'delivery',refId:a}]})).status,409,'cannot edit stops while Lalamove is running');
  assert.equal((await f.call(`/delivery-trips/${t1.data.id}/status`,f.sa,'POST',{status:'cancelled',reason:'thử'})).status,409);
 
- assert.equal((await f.call(`/delivery-trips/${t1.data.id}/lalamove/tip`,f.sa,'POST',{amount:500})).status,400);
- assert.equal((await f.call(`/delivery-trips/${t1.data.id}/lalamove/tip`,f.sa,'POST',{amount:20000})).status,200);
- assert.deepEqual(calls.find(c=>c.path.endsWith('/priority-fee'))!.body,{priorityFee:'20000'});
+ assert.equal((await f.call(`/delivery-trips/${t1.data.id}/lalamove/tip`,f.sa,'POST',{amount:500})).status,409);
+ assert.equal((await f.call(`/delivery-trips/${t1.data.id}/lalamove/tip`,f.sa,'POST',{amount:20000})).status,409);
+ assert.equal((await f.call(`/delivery-trips/${t1.data.id}/lalamove/tip`,f.sa,'POST',{amount:20000})).status,409);
+ assert.ok(!calls.some(c=>c.path.endsWith('/priority-fee')));
+ await f.db.update(deliveryTripBookings).set({refreshedAt:''}).where(eq(deliveryTripBookings.orderId,'ORD1'));
 
  status='ON_GOING';
  const r1=await f.call(`/delivery-trips/${t1.data.id}/lalamove/refresh`,f.sa,'POST',{});
@@ -93,8 +95,8 @@ test('API: book, tip, track, auto-finish and cancel a Lalamove order for a trip'
   if(path==='/v3/orders')return Response.json({data:{orderId:'ORD2',status:'ASSIGNING_DRIVER',priceBreakdown:{total:'90000'}}});
   if(path==='/v3/orders/ORD2'&&method==='DELETE')return new Response(null,{status:204});
   return new Response('{}',{status:404});}) as typeof fetch;
- assert.equal((await f.call(`/delivery-trips/${t2.data.id}/lalamove/book`,f.sa,'POST',{serviceType:'VAN',expectedTotal:90000})).status,400,'one stop and no start address → nothing to drive between');
- const bk2=await f.call(`/delivery-trips/${t2.data.id}/lalamove/book`,f.sa,'POST',{serviceType:'VAN',start:'Kho',sender:{name:'Kho thử',phone:'0911111111'},expectedTotal:90000});
+ assert.equal((await f.call(`/delivery-trips/${t2.data.id}/lalamove/book`,f.sa,'POST',{serviceType:'VAN',expectedEnv:'production',expectedTotal:90000})).status,400,'one stop and no start address → nothing to drive between');
+ const bk2=await f.call(`/delivery-trips/${t2.data.id}/lalamove/book`,f.sa,'POST',{serviceType:'VAN',start:'Kho',sender:{name:'Kho thử',phone:'0911111111'},expectedEnv:'production',expectedTotal:90000});
  assert.equal(bk2.status,201,JSON.stringify(bk2.data));
  assert.equal((await f.call(`/delivery-trips/${t2.data.id}/lalamove/cancel`,f.sa,'POST',{reason:''})).status,400);
  assert.equal((await f.call(`/delivery-trips/${t2.data.id}/lalamove/cancel`,f.sa,'POST',{reason:'Khách dời lịch'})).status,200);
@@ -116,7 +118,7 @@ test('API: route check per stop, prices for every vehicle, per-stop address / ph
  f.env.geoFetch=(async(u:string)=>{const url=new URL(u);
   if(url.pathname==='/Geocode'&&/Nguyễn Huệ/.test(url.searchParams.get('address')||''))return Response.json({results:[{formatted_address:'Nguyễn Huệ',geometry:{location:{lat:10.77,lng:106.70}}}]});
   return Response.json({results:[],features:[]});}) as typeof fetch;
- f.env.lalamove={apiKey:'pk_test_fake',apiSecret:'sk_test_fake',env:'sandbox',sleep:async()=>{},
+ f.env.lalamove={apiKey:'pk_test_fake',apiSecret:'sk_test_fake',env:'production',sleep:async()=>{},
   fetch:(async(url:string,init:RequestInit)=>{const path=new URL(url).pathname,body=init.body?JSON.parse(String(init.body)).data:null;
    if(path==='/v3/cities')return Response.json({data:[{locode:'VN SGN',services:[{key:'MOTORCYCLE',load:{value:'30',unit:'kg'}},{key:'VAN',load:{value:'500',unit:'kg'}},{key:'TRUCK550',load:{value:'550',unit:'kg'}}]}]});
    if(path==='/v3/quotations'){quoted.push(body);if(body.serviceType==='TRUCK550')return new Response('{"errors":[{"id":"ERR_OUT_OF_SERVICE_AREA"}]}',{status:422});
@@ -141,7 +143,7 @@ test('API: route check per stop, prices for every vehicle, per-stop address / ph
  const t=await f.call('/delivery-trips',f.sa,'POST',{...base,stops});assert.equal(t.status,201);
  let placed:any=null;const prev=f.env.lalamove.fetch!;
  f.env.lalamove.fetch=(async(url:string,init:RequestInit)=>{if(new URL(url).pathname==='/v3/orders'){placed=JSON.parse(String(init.body)).data;return Response.json({data:{orderId:'ORD9',status:'ASSIGNING_DRIVER',priceBreakdown:{total:'45000'}}});}return prev(url,init);}) as typeof fetch;
- const bk=await f.call(`/delivery-trips/${t.data.id}/lalamove/book`,f.sa,'POST',{...fixed,serviceType:'MOTORCYCLE',sender:{name:'Kho',phone:'0911111111'},expectedTotal:45000,pickupNow:true});
+ const bk=await f.call(`/delivery-trips/${t.data.id}/lalamove/book`,f.sa,'POST',{...fixed,serviceType:'MOTORCYCLE',sender:{name:'Kho',phone:'0911111111'},expectedEnv:'production',expectedTotal:45000,pickupNow:true});
  assert.equal(bk.status,201,JSON.stringify(bk.data));
  assert.deepEqual(placed.recipients.map((x:any)=>[x.name,x.phone]),[['Chị Hoa','+84987654321']],'per-stop contact override');
  assert.equal(bk.data.booking.scheduleAt,'','"Giao ngay" → no schedule');
@@ -154,20 +156,20 @@ test('booking reserves a trip before sending; ambiguous results cannot place a s
  const t=await f.call('/delivery-trips',f.sa,'POST',{partner:'Lalamove',vehicle:'',driverName:'',driverPhone:'',note:'',planDate:'2026-10-27',cost:100000,stops:[{kind:'delivery',refId:delivery.data.id}]});
  assert.equal(t.status,201,JSON.stringify(t.data));
  let malformed=false,rejected=true,sends=0,release!:()=>void,entered!:()=>void;const started=new Promise<void>(r=>entered=r),hold=new Promise<void>(r=>release=r);
- f.env.lalamove={apiKey:'fake_lock',apiSecret:'fake',env:'sandbox',sleep:async()=>{},fetch:(async(url:string,init:RequestInit)=>{
+ f.env.lalamove={apiKey:'fake_lock',apiSecret:'fake',env:'production',sleep:async()=>{},fetch:(async(url:string,init:RequestInit)=>{
   const path=new URL(url).pathname,body=init.body?JSON.parse(String(init.body)).data:null;
   if(path==='/v3/cities')return Response.json({data:[{locode:'VN SGN',services:[{key:'VAN',specialRequests:[]}]}]});
   if(path==='/v3/quotations')return Response.json({data:{quotationId:'Q_LOCK',priceBreakdown:{total:'100000',currency:'VND'},stops:body.stops.map((s:any,i:number)=>({...s,stopId:malformed?'':('S'+i)}))}});
   if(path==='/v3/orders'){if(rejected){rejected=false;return Response.json({message:'ERR_INSUFFICIENT_CREDIT'},{status:402});}sends++;entered();await hold;throw Error('response lost after accepted');}
   throw Error('unexpected provider request '+path);
  }) as typeof fetch};
- const payload={serviceType:'VAN',pickupNow:true,start:'Kho gửi thử',sender:{name:'Kho',phone:'0911111111'},expectedTotal:100000,
+ const payload={serviceType:'VAN',pickupNow:true,start:'Kho gửi thử',sender:{name:'Kho',phone:'0911111111'},expectedEnv:'production',expectedTotal:100000,
   points:{start:{lat:'10.77',lng:'106.70'},['delivery:'+delivery.data.id]:{lat:'10.78',lng:'106.71'}}};
  const path=`/delivery-trips/${t.data.id}/lalamove/book`;
  assert.equal((await f.call(path,f.sa,'POST',{...payload,pickupNow:false,pickupAt:'2026-10-26T15:00'})).status,400,'past schedule must not become immediate');
  f.env.lalamove.env='production';
  assert.equal((await f.call(path,f.sa,'POST',{...payload,expectedEnv:'sandbox'})).status,409,'sandbox confirmation cannot place a real booking');
- assert.equal(sends,0);f.env.lalamove.env='sandbox';
+ assert.equal(sends,0);f.env.lalamove.env='production';
  malformed=true;assert.equal((await f.call(path,f.sa,'POST',payload)).status,502,'missing stop IDs must not book');malformed=false;
  const reject=await f.call(path,f.sa,'POST',payload);assert.equal(reject.status,502);assert.match(JSON.stringify(reject.data),/INSUFFICIENT_CREDIT/);
  const first=f.call(path,f.sa,'POST',payload);await started;
