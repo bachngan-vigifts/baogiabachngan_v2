@@ -4,7 +4,7 @@ import {eq} from 'drizzle-orm';
 import {setupWarehouseOps,makeCrm} from '../helpers/warehouse-approval-fixture.ts';
 import {deliveries} from '../../src/modules/sales/schema.ts';
 import {deliveryTrips,deliveryTripBookings} from '../../src/modules/sales/trip-schema.ts';
-import {intlPhone} from '../../src/modules/sales/api/lalamove.ts';
+import {intlPhone,specialLabel} from '../../src/modules/sales/api/lalamove.ts';
 
 // Đặt xe Lalamove từ trang Xếp xe (10/12/2026). Lalamove và bản đồ đều là máy chủ giả – không đặt xe thật.
 test('phone numbers are sent to Lalamove in +84 form',()=>{
@@ -12,6 +12,8 @@ test('phone numbers are sent to Lalamove in +84 form',()=>{
  assert.equal(intlPhone('84901234567'),'+84901234567');
  assert.equal(intlPhone('+84 90 123 4567'),'+84901234567');
  assert.equal(intlPhone('12345'),'');
+ assert.equal(specialLabel('SERVICE_X','Cargo handling support 2-ways, upstairs'),'Bốc xếp 2 chiều (lấy + giao) · lên lầu');
+ assert.equal(specialLabel('SERVICE_Y','Cargo handling support 1-way, ground floor'),'Bốc xếp 1 chiều · tầng trệt');
 });
 
 test('API: book, tip, track, auto-finish and cancel a Lalamove order for a trip',async()=>{
@@ -143,4 +145,36 @@ test('API: route check per stop, prices for every vehicle, per-stop address / ph
  assert.equal(bk.status,201,JSON.stringify(bk.data));
  assert.deepEqual(placed.recipients.map((x:any)=>[x.name,x.phone]),[['Chị Hoa','+84987654321']],'per-stop contact override');
  assert.equal(bk.data.booking.scheduleAt,'','"Giao ngay" → no schedule');
+});
+
+test('booking reserves a trip before sending; ambiguous results cannot place a second vehicle',async()=>{
+ const f=await setupWarehouseOps();f.env.nowSec=()=>Date.parse('2026-10-27T03:00:00Z')/1000;
+ const d=await makeCrm(f,'LL_LOCK');
+ const delivery=await f.call('/deliveries',f.emp,'POST',{orderId:d.order.id,plannedDate:'2026-10-27',address:'Kho thử',receiverName:'Khách thử',receiverPhone:'0901234567',lines:[{orderLineId:d.lines[0].id,qty:2}]});
+ const t=await f.call('/delivery-trips',f.sa,'POST',{partner:'Lalamove',vehicle:'',driverName:'',driverPhone:'',note:'',planDate:'2026-10-27',cost:100000,stops:[{kind:'delivery',refId:delivery.data.id}]});
+ assert.equal(t.status,201,JSON.stringify(t.data));
+ let malformed=false,rejected=true,sends=0,release!:()=>void,entered!:()=>void;const started=new Promise<void>(r=>entered=r),hold=new Promise<void>(r=>release=r);
+ f.env.lalamove={apiKey:'fake_lock',apiSecret:'fake',env:'sandbox',sleep:async()=>{},fetch:(async(url:string,init:RequestInit)=>{
+  const path=new URL(url).pathname,body=init.body?JSON.parse(String(init.body)).data:null;
+  if(path==='/v3/cities')return Response.json({data:[{locode:'VN SGN',services:[{key:'VAN',specialRequests:[]}]}]});
+  if(path==='/v3/quotations')return Response.json({data:{quotationId:'Q_LOCK',priceBreakdown:{total:'100000',currency:'VND'},stops:body.stops.map((s:any,i:number)=>({...s,stopId:malformed?'':('S'+i)}))}});
+  if(path==='/v3/orders'){if(rejected){rejected=false;return Response.json({message:'ERR_INSUFFICIENT_CREDIT'},{status:402});}sends++;entered();await hold;throw Error('response lost after accepted');}
+  throw Error('unexpected provider request '+path);
+ }) as typeof fetch};
+ const payload={serviceType:'VAN',pickupNow:true,start:'Kho gửi thử',sender:{name:'Kho',phone:'0911111111'},expectedTotal:100000,
+  points:{start:{lat:'10.77',lng:'106.70'},['delivery:'+delivery.data.id]:{lat:'10.78',lng:'106.71'}}};
+ const path=`/delivery-trips/${t.data.id}/lalamove/book`;
+ assert.equal((await f.call(path,f.sa,'POST',{...payload,pickupNow:false,pickupAt:'2026-10-26T15:00'})).status,400,'past schedule must not become immediate');
+ f.env.lalamove.env='production';
+ assert.equal((await f.call(path,f.sa,'POST',{...payload,expectedEnv:'sandbox'})).status,409,'sandbox confirmation cannot place a real booking');
+ assert.equal(sends,0);f.env.lalamove.env='sandbox';
+ malformed=true;assert.equal((await f.call(path,f.sa,'POST',payload)).status,502,'missing stop IDs must not book');malformed=false;
+ const reject=await f.call(path,f.sa,'POST',payload);assert.equal(reject.status,502);assert.match(JSON.stringify(reject.data),/INSUFFICIENT_CREDIT/);
+ const first=f.call(path,f.sa,'POST',payload);await started;
+ assert.equal((await f.call(path,f.sa,'POST',payload)).status,409);
+ release();assert.equal((await first).status,409);
+ assert.equal((await f.call(path,f.sa,'POST',payload)).status,409);assert.equal(sends,1);
+ const refreshed=await f.call(`/delivery-trips/${t.data.id}/lalamove/refresh`,f.sa,'POST',{});
+ assert.equal(refreshed.status,200);assert.equal(refreshed.data.booking.status,'BOOKING_UNKNOWN');
+ assert.equal((await f.call(`/delivery-trips/${t.data.id}/lalamove/cancel`,f.sa,'POST',{reason:'Thử'})).status,409);
 });

@@ -89,8 +89,10 @@ function scheduleOf(env: StaffEnv, b: Record<string, unknown>) {
   if (/^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}$/.test(pickupAt)) {
     const t = Date.parse(pickupAt + ':00+07:00'), now = (env.nowSec?.() ?? Date.now() / 1000) * 1000;
     if (!Number.isFinite(t) || t > now + 30 * 86_400_000) throw new AppError(400, 'Giờ lấy hàng không hợp lệ (tối đa 30 ngày tới).');
-    return t > now + 5 * 60_000 ? new Date(t).toISOString() : undefined;
+    if (t <= now + 5 * 60_000) throw new AppError(400, 'Giờ đặt lịch phải sau hiện tại ít nhất 5 phút.');
+    return new Date(t).toISOString();
   }
+  if (b.pickupNow === false || pickupAt) throw new AppError(400, 'Nhập giờ lấy hàng hợp lệ.');
   return planDate && planDate > vnToday(env) ? new Date(planDate + 'T08:00:00+07:00').toISOString() : undefined;
 }
 
@@ -134,11 +136,11 @@ export async function allPrices(env: StaffEnv, b: Record<string, unknown>, refs:
 
 /** Ghép điểm trả về từ báo giá (có thể đã đổi thứ tự khi tối ưu tuyến) với điểm của mình theo toạ độ + địa chỉ. */
 function matchStops(points: Point[], quoteStops: { stopId: string; lat: string; lng: string; address: string }[]) {
+  if (quoteStops.length !== points.length || quoteStops.some(q => !q.stopId) || new Set(quoteStops.map(q => q.stopId)).size !== quoteStops.length) throw new AppError(502, 'Danh sách điểm dừng Lalamove không đầy đủ. Lấy lại giá trước khi đặt.');
   const pool = [...points];
-  return quoteStops.map((q, i) => {
+  return quoteStops.map(q => {
     let k = pool.findIndex(p => p.lat === q.lat && p.lng === q.lng && p.address.slice(0, 500) === q.address);
     if (k < 0) k = pool.findIndex(p => Number(p.lat) === Number(q.lat) && Number(p.lng) === Number(q.lng));
-    if (k < 0 && quoteStops.length === points.length) k = pool.indexOf(points[i]!);
     if (k < 0) throw new AppError(502, 'Không ghép được điểm dừng từ báo giá Lalamove. Thử lại.', 'LALAMOVE_FAILED');
     const [p] = pool.splice(k, 1);
     return { ...p!, stopId: q.stopId };
@@ -146,7 +148,7 @@ function matchStops(points: Point[], quoteStops: { stopId: string; lat: string; 
 }
 
 const view = (b: typeof deliveryTripBookings.$inferSelect) => ({
-  id: b.id, env: b.env, orderId: b.orderId, status: b.status, statusLabel: ORDER_STATUS[b.status]?.label ?? b.status, active: b.active,
+  id: b.id, env: b.env, orderId: b.orderId, status: b.status, statusLabel: b.status === 'BOOKING_PENDING' ? 'Đang gửi yêu cầu đặt xe – không đặt lại' : b.status === 'BOOKING_UNKNOWN' ? 'Cần kiểm tra kết quả trên Lalamove – không đặt lại' : ORDER_STATUS[b.status]?.label ?? b.status, active: b.active,
   total: b.total, priorityFee: b.priorityFee, distanceKm: b.distanceM ? Math.round(b.distanceM / 100) / 10 : null, shareLink: b.shareLink,
   driver: b.driverName || b.driverPhone || b.driverPlate ? { name: b.driverName, phone: b.driverPhone, plate: b.driverPlate } : null,
   vehicle: b.vehicleLabel, scheduleAt: b.scheduleAt, stops: JSON.parse(b.stops || '[]'), createdAt: b.createdAt, refreshedAt: b.refreshedAt, cancelReason: b.cancelReason,
@@ -169,7 +171,7 @@ export async function hasActiveBooking(db: AnyDb, tripId: string) {
 /** Hỏi Lalamove trạng thái mới nhất (và tài xế) rồi lưu. Đơn xong → chuyến tự "Đã chạy xong". */
 async function refreshBooking(env: StaffEnv, b: typeof deliveryTripBookings.$inferSelect, actorId: string) {
   const cfg = lalamoveCfg(env);
-  if (b.env !== cfg.env) return b;
+  if (b.env !== cfg.env || b.orderId.startsWith('pending:')) return b;
   const o = await lalamoveGetOrder(cfg, b.orderId);
   let driver = { name: b.driverName, phone: b.driverPhone, plate: b.driverPlate };
   if (o.driverId && (o.driverId !== b.driverId || !b.driverName)) {
@@ -200,9 +202,10 @@ export function registerTripBookingRoutes(router: Router<StaffEnv>) {
     const [trip] = await db.select().from(deliveryTrips).where(eq(deliveryTrips.id, id)).limit(1);
     if (!trip) throw new AppError(404, 'Không tìm thấy chuyến.');
     if (trip.status !== 'planned') throw new AppError(409, 'Chuyến đã xong hoặc đã huỷ.');
-    if (await hasActiveBooking(db, id)) throw new AppError(409, 'Chuyến đã có đơn Lalamove đang chạy. Huỷ đơn đó trước nếu muốn đặt lại.');
+    if (await hasActiveBooking(db, id)) throw new AppError(409, 'Chuyến đã có yêu cầu Lalamove. Kiểm tra trạng thái hiện tại trước khi đặt lại.');
     const tripStops = await db.select().from(deliveryTripStops).where(eq(deliveryTripStops.tripId, id)).orderBy(asc(deliveryTripStops.seq));
     const req = await lalamoveRequest(c.env, { ...b, planDate: trip.planDate }, tripStops.map(s => ({ kind: s.kind as StopKind, refId: s.refId })));
+    if ((req.cfg.env === 'production' || b.expectedEnv !== undefined) && b.expectedEnv !== req.cfg.env) throw new AppError(409, 'Môi trường Lalamove đã đổi. Tải lại để kiểm tra giá và xác nhận đặt xe thật.');
     const missing = req.points.filter(p => !p.name || !intlPhone(p.phone));
     if (missing.length) throw new AppError(400, 'Thiếu tên / số điện thoại hợp lệ ở: ' + missing.map(p => p.ref === 'start' || p.ref === 'end' ? 'người gửi (điểm xuất phát / điểm về)' : p.name).join('; ') + '. Lalamove cần SĐT từng điểm.');
     const quote = await lalamoveQuote(req.cfg, { serviceType: req.serviceType, specialRequests: req.specialRequests, scheduleAt: req.scheduleAt, optimize: req.optimize, stops: req.points });
@@ -214,19 +217,40 @@ export function registerTripBookingRoutes(router: Router<StaffEnv>) {
     const ordered = matchStops(req.points, quote.quoteStops);
     const note = str(b.note, 300);
     const [first, ...rest] = ordered;
-    const order = await lalamovePlaceOrder(req.cfg, {
+    // Reserve before the external side effect. The existing unique active-trip index
+    // serializes concurrent attempts, including retries after a lost HTTP response.
+    const now = new Date().toISOString(), bookingId = crypto.randomUUID();
+    const reserved = await db.insert(deliveryTripBookings).values({
+      id: bookingId, tripId: id, env: req.cfg.env, orderId: 'pending:' + bookingId,
+      quotationId: quote.quotationId, serviceType: req.serviceType, vehicleLabel: req.vehicleLabel,
+      specialRequests: JSON.stringify(req.specialRequests), status: 'BOOKING_PENDING', active: true,
+      total: quote.total, currency: quote.currency, scheduleAt: req.scheduleAt ?? '',
+      stops: JSON.stringify(ordered.map(p => ({ address: p.address, name: p.name, ref: p.ref }))),
+      createdBy: m.id, createdAt: now, updatedAt: now,
+    }).onConflictDoNothing().returning({ id: deliveryTripBookings.id });
+    if (!reserved.length) throw new AppError(409, 'Chuyến đã có yêu cầu đặt Lalamove. Kiểm tra kết quả trước khi đặt lại.');
+    let order;
+    try {
+      order = await lalamovePlaceOrder(req.cfg, {
       quotationId: quote.quotationId, sender: { stopId: first!.stopId, name: first!.name, phone: intlPhone(first!.phone) },
       recipients: rest.map(p => ({ stopId: p.stopId, name: p.name, phone: intlPhone(p.phone), remarks: [note, p.ref.includes(':') ? '' : 'Điểm về'].filter(Boolean).join(' · ').slice(0, 300) })),
       pod: b.pod !== false, sms: b.sms === true, metadata: { tripNo: trip.tripNo },
     });
-    const now = new Date().toISOString(), bookingId = crypto.randomUUID();
-    await db.insert(deliveryTripBookings).values({
+    } catch (error) {
+      if (error instanceof AppError && error.code === 'LALAMOVE_ORDER_REJECTED') {
+        await db.update(deliveryTripBookings).set({ status: 'REJECTED', active: false, updatedAt: new Date().toISOString() }).where(eq(deliveryTripBookings.id, bookingId));
+        throw error;
+      }
+      await db.update(deliveryTripBookings).set({ status: 'BOOKING_UNKNOWN', updatedAt: new Date().toISOString() }).where(eq(deliveryTripBookings.id, bookingId));
+      throw new AppError(409, 'Chưa xác minh được kết quả đặt xe. Không đặt lại: kiểm tra Lalamove hoặc liên hệ hỗ trợ với mã chuyến ' + trip.tripNo + '.', 'LALAMOVE_BOOKING_UNKNOWN');
+    }
+    await db.update(deliveryTripBookings).set({
       id: bookingId, tripId: id, env: req.cfg.env, orderId: order.orderId, quotationId: quote.quotationId, serviceType: req.serviceType, vehicleLabel: req.vehicleLabel,
       specialRequests: JSON.stringify(req.specialRequests), status: order.status || 'ASSIGNING_DRIVER', active: orderActive(order.status || 'ASSIGNING_DRIVER'),
       total: order.total || quote.total, currency: quote.currency, distanceM: order.distanceM ?? (quote.distanceKm ? Math.round(quote.distanceKm * 1000) : null), shareLink: order.shareLink,
       driverId: order.driverId, scheduleAt: req.scheduleAt ?? '', stops: JSON.stringify(ordered.map(p => ({ address: p.address, name: p.name, ref: p.ref }))),
       createdBy: m.id, createdAt: now, updatedAt: now, refreshedAt: now,
-    });
+    }).where(eq(deliveryTripBookings.id, bookingId));
     await db.update(deliveryTrips).set({ partner: 'Lalamove', vehicle: req.vehicleLabel, updatedBy: m.id, updatedAt: now, revision: trip.revision + 1 }).where(eq(deliveryTrips.id, id));
     await writeAudit(db, { actorId: m.id, module: 'sales', action: 'delivery_trip.lalamove_book', entityType: 'delivery_trip', entityId: id, data: { tripNo: trip.tripNo, env: req.cfg.env, orderId: order.orderId, total: order.total || quote.total, serviceType: req.serviceType, specialRequests: req.specialRequests } });
     const [row] = await db.select().from(deliveryTripBookings).where(eq(deliveryTripBookings.id, bookingId));
@@ -246,6 +270,7 @@ export function registerTripBookingRoutes(router: Router<StaffEnv>) {
     const b = await readJson(c.req, 4_000), m = me(c), id = String(c.params.id), reason = str(b.reason, 300);
     if (!reason) throw new AppError(400, 'Nhập lý do huỷ đơn Lalamove.');
     const cfg = lalamoveCfg(c.env), bk = await activeOf(c.env.db, id);
+    if (bk.orderId.startsWith('pending:')) throw new AppError(409, 'Kiểm tra kết quả trên Lalamove trước; chưa có mã đơn để huỷ.');
     if (bk.env !== cfg.env) throw new AppError(409, 'Đơn này đặt bằng môi trường Lalamove khác – huỷ trên trang Lalamove.');
     await lalamoveCancel(cfg, bk.orderId);
     const now = new Date().toISOString();
@@ -258,6 +283,7 @@ export function registerTripBookingRoutes(router: Router<StaffEnv>) {
     const b = await readJson(c.req, 2_000), m = me(c), id = String(c.params.id), amount = Number(b.amount);
     if (!Number.isInteger(amount) || amount < 1_000 || amount > 500_000) throw new AppError(400, 'Tiền tip từ 1.000 đ đến 500.000 đ.');
     const cfg = lalamoveCfg(c.env), bk = await activeOf(c.env.db, id);
+    if (bk.env !== cfg.env) throw new AppError(409, 'Môi trường Lalamove không khớp.');
     if (bk.status !== 'ASSIGNING_DRIVER') throw new AppError(409, 'Chỉ thêm tip khi đang tìm tài xế.');
     await lalamoveAddTip(cfg, bk.orderId, amount);
     await c.env.db.update(deliveryTripBookings).set({ priorityFee: bk.priorityFee + amount, updatedAt: new Date().toISOString(), refreshedAt: '' }).where(eq(deliveryTripBookings.id, bk.id));

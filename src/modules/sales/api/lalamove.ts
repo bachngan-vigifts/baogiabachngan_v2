@@ -42,6 +42,7 @@ async function call(c: LalamoveConfig, method: 'GET' | 'POST' | 'DELETE' | 'PATC
   if (!res.ok) {
     const errs = Array.isArray(parsed.errors) ? parsed.errors as Record<string, unknown>[] : [];
     const msg = errs.map(e => [e.id, e.message, e.detail].filter(Boolean).join(': ')).join('; ') || String(parsed.message || '') || `lỗi ${res.status}`;
+    if (method === 'POST' && path === '/v3/orders' && [400, 401, 402, 403, 404, 422, 429].includes(res.status)) throw new AppError(502, 'Lalamove từ chối đặt xe: ' + msg.slice(0, 300), 'LALAMOVE_ORDER_REJECTED');
     if (res.status === 401) throw new AppError(502, 'Lalamove từ chối key (401). Kiểm tra LALAMOVE_API_KEY / LALAMOVE_API_SECRET và LALAMOVE_ENV đúng môi trường.', 'LALAMOVE_AUTH');
     throw new AppError(502, 'Lalamove: ' + msg.slice(0, 300), 'LALAMOVE_FAILED');
   }
@@ -81,13 +82,13 @@ export function viDescription(text: string): string {
 /** Việt hoá dịch vụ thêm (special request) theo mã; mã lạ dùng mô tả gốc. */
 export function specialLabel(name: string, description: string): string {
   const k = name.toUpperCase(), d = description.toLowerCase();
-  const both = /ROUND|2WAY|TWO_?WAY|BOTH/.test(k) || /round|2.?way|two.?way|both/.test(d);
+  const both = /ROUND|2WAY|TWO_?WAY|BOTH/.test(k) || /\bround\b|2.?way|two.?way|\bboth\b/.test(d);
   const one = /1WAY|ONE_?WAY|SINGLE/.test(k) || /1.?way|one.?way/.test(d);
   if (/PRIORITY|EXPRESS|URGENT|INSTANT/.test(k)) return 'Giao hoả tốc';
   if (/SAVER|ECONOMY|POOL|SAVING/.test(k)) return 'Giao tiết kiệm';
   if (/STANDARD|REGULAR|NORMAL/.test(k)) return 'Giao bình thường';
-  if (/LOAD|PORTER|MOVER|CARRY|HELPER|HANDLING/.test(k) || /loading|unloading|porter|mover|carry/.test(d))
-    return both ? 'Bốc xếp 2 chiều (lấy + giao)' : one ? 'Bốc xếp 1 chiều' : 'Bốc xếp hàng';
+  if (/LOAD|PORTER|MOVER|CARRY|HELPER|HANDLING/.test(k) || /loading|unloading|porter|mover|carry|handling/.test(d))
+    return (both ? 'Bốc xếp 2 chiều (lấy + giao)' : one ? 'Bốc xếp 1 chiều' : 'Bốc xếp hàng') + (/upstairs/.test(d) ? ' · lên lầu' : /ground floor/.test(d) ? ' · tầng trệt' : '');
   if (/RETURN|ROUND_?TRIP/.test(k)) return 'Quay về điểm đầu (khứ hồi)';
   if (/RACK|BAGA|CARRIER_?BOX|TOP_?BOX|BOX/.test(k) || /rack|box/.test(d)) return 'Xe có baga / thùng chở hàng';
   if (/INSURANCE/.test(k)) return 'Bảo hiểm hàng hoá';
