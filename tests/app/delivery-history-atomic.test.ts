@@ -33,8 +33,17 @@ test('POS Ship COD: GHN báo đã giao → có lịch sử "Giao hàng"; GHN g�
  const made=await f.call('/pos/checkout',f.emp,'POST',f.cart(shift.id,{fulfillmentMode:'cod',delivery:{address:'123 Test',receiverName:'Khách',receiverPhone:'0901234567',plannedDate:'2026-10-22'},note:'GHN-HISTORY1',depositAmount:0}));
  assert.equal(made.status,201,JSON.stringify(made.data));
  f.env.ghnWebhookToken='w'.repeat(40);
- const send=(Status:string)=>f.call('/integrations/ghn/pos-lock/webhook?token='+'w'.repeat(40),'','POST',{OrderCode:'HISTORY1',Status,ShopID:6096731,Time:new Date().toISOString()});
+ const send=(Status:string)=>f.call('/integrations/ghn/pos-lock/webhook?token='+'w'.repeat(40),'','POST',{Type:'Switch_status',IsPartialReturn:false,OrderCode:'HISTORY1',Status,ShopID:6096731,Time:new Date().toISOString()});
  assert.equal((await send('picked')).status,200);
+ await f.db.execute(sql`create function reject_fixture_history() returns trigger language plpgsql as $$ begin raise exception 'fixture'; end $$`);
+ await f.db.execute(sql`create trigger reject_fixture_history before insert on product_movements for each row execute function reject_fixture_history()`);
+ const failed=await send('delivered');
+ assert.equal(failed.status,200);assert.equal(failed.data.ok,false);assert.equal(failed.data.updated,1);assert.equal(failed.data.processingErrors.length,1);
+ const [observed]=await f.db.select().from(deliveries);
+ assert.equal(observed!.trackingStatus,'delivered');
+ assert.equal(observed!.status,'in_transit');
+ assert.ok((await f.db.select().from(salesOrderLines)).every(line=>line.deliveredQty===0));
+ await f.db.execute(sql`drop trigger reject_fixture_history on product_movements`);
  assert.equal((await send('delivered')).status,200);assert.equal((await send('delivered')).status,200);
  const hist=(await f.db.select().from(productMovements)).filter(m=>m.kind==='delivery');
  assert.equal(hist.length,1);assert.equal(hist[0]!.status,'Đã giao');

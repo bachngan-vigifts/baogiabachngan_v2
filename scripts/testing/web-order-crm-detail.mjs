@@ -141,6 +141,9 @@ const origin = 'http://127.0.0.1:' + server.address().port,
   });
 try {
   for (const width of [390, 1280]) {
+    const source=width===390?'lock':'minhlong',shopId=width===390?6096731:885001;
+    f.env.ghnWebhookToken='w'.repeat(40);f.env.ghnMlShopId='885001';
+    await f.db.update(webStoreOrders).set({source,ghnStatus:'picked'}).where(eq(webStoreOrders.id,'web-delivered'));
     const posContext=await browser.newContext({viewport:{width,height:940}});
     await posContext.route('**/*',route=>route.request().url().startsWith(origin+'/')?route.continue():route.abort());
     const manager=(await f.call('/me',f.mgr)).data.user;
@@ -154,15 +157,16 @@ try {
     await posPage.goto(origin+'/#/pos?webOrderId=web-delivered');
     const modal=posPage.locator('.pos-web-order-modal[open]');
     await modal.getByText('Mã vận đơn GHN: FIXTURE-GHN').waitFor();
-    assert.match(await modal.innerText(),/Đã giao thành công/);
+    assert.match(await modal.innerText(),/Đã lấy hàng/);
     assert.match(await modal.innerText(),/của đơn web \(chưa xác minh vận đơn\).*102\.000 đ.*6\.000 đ/);
-    await f.db.update(webStoreOrders).set({ghnStatus:'transporting'}).where(eq(webStoreOrders.id,'web-delivered'));
+    const hook=await f.call('/integrations/ghn/pos-lock/webhook?token='+f.env.ghnWebhookToken,'','POST',{Type:'Switch_status',Status:'transporting',OrderCode:'FIXTURE-GHN',ShopID:shopId,Time:new Date().toISOString()});
+    assert.equal(hook.data.updated,1,JSON.stringify(hook.data));
     await modal.getByText(/Trạng thái GHN: Đang vận chuyển/).waitFor({timeout:40000});
     await modal.getByRole('link',{name:'Mở đơn trong CRM'}).click();
     await posPage.locator('#order-deliveries').getByText(/FIXTURE-GHN/).waitFor();
     assert.doesNotMatch(await posPage.locator('#order-deliveries').innerText(),/102.000|6.000|đối soát/i);
     assert.match(await posPage.locator('#order-payments').innerText(),/của đơn web \(chưa xác minh vận đơn\).*102\.000 đ.*6\.000 đ/);
-    await f.db.update(webStoreOrders).set({ghnStatus:'delivered'}).where(eq(webStoreOrders.id,'web-delivered'));
+    await f.db.update(webStoreOrders).set({source:'lock',ghnStatus:'delivered'}).where(eq(webStoreOrders.id,'web-delivered'));
     await posPage.addLocatorHandler(posPage.locator('.pos-contact-reminder[open]'),async()=>{await posPage.getByRole('button',{name:'Nhắc lại sau 5 phút'}).click();});
     for(const {order,fee,code} of payouts){
       await posPage.goto(origin+'/#/orders');

@@ -21,6 +21,7 @@ export async function mountSavedPosOrder({root,id,api,toast,go,isCurrent=()=>tru
  for(const trip of d.deliveries||[]){
   if(String(trip.carrier).trim().toUpperCase()!=='GHN'||!trip.trackingCode)continue;
   summary.append(el('p','GHN '+trip.trackingCode+' · '+ghnStatusLabel(trip.trackingStatus)+' · COD trên chuyến: '+money(trip.codAmount)));
+  if(trip.trackingStatus==='delivered' && trip.status!=='delivered')summary.append(el('p','GHN báo đã giao. CRM chưa ghi nhận hoàn tất chuyến; cần kiểm tra chứng từ kho.'));
   if(trip.codSettlement)summary.append(el('p',posCodSettlementText(trip)));
  }
  summary.append(button('In lại bill',async()=>{const fresh=await api('/orders/'+encodeURIComponent(id)),bill=await api('/pos/bills/'+encodeURIComponent(id)),received=fresh.payments.filter(p=>!p.voidedAt).reduce((n,p)=>n+Number(p.amount),0);printPos({...bill,receivedAmount:received,remaining:fresh.receivable.balance,currentSettlement:{paid:received,balance:fresh.receivable.balance}});}));
