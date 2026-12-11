@@ -14,6 +14,14 @@ const actor = (c: Ctx) => (c.state.session as SessionState).member.id;
 const now = () => new Date().toISOString();
 const stopped = new Set(['CANCELED','CANCELLED','REJECTED','EXPIRED']);
 const acceptedStatus = new Set(['ASSIGNING_DRIVER','ON_GOING','PICKED_UP','COMPLETED']);
+type RefreshOwner = { state:'running'|'failed'|'uncertain'; leaseUntil:number; resolves:string[] };
+function refreshOwners(result: Record<string, any>): Record<string, RefreshOwner> {
+  if (result.refreshOwners) return result.refreshOwners;
+  // An old pending bit does not prove the previous process has stopped.
+  return result.refreshPending ? { legacy:{state:'uncertain',leaseUntil:0,resolves:[]} } : {};
+}
+const refreshClock = (c: Ctx) => (c.env.nowSec?.() ?? Date.now()/1000)*1000;
+
 // Provider responses have no ordering version. A stored terminal status is absorbing;
 // conservatively prefer cancellation over success when observations conflict.
 function latestStatus(stored: string, incoming: string) {
@@ -25,7 +33,7 @@ function latestStatus(stored: string, incoming: string) {
 
 const output = (i: Intent) => ({ id:i.id, env:i.env, state:i.state, tripId:i.tripId, createdAt:i.createdAt,
   planDate:(JSON.parse(i.plan) as TripInput).planDate, booking:JSON.parse(i.result).booking, quotationId:JSON.parse(i.result).quotationId, tripNo:JSON.parse(i.result).tripNo,
-  guidance:stopped.has(JSON.parse(i.result).booking?.status) ? 'Nhà xe đã hủy / từ chối / hết hiệu lực. Không tạo thêm chuyến hoặc ghi phí từ yêu cầu này; đối chiếu nếu chuyến đã được ghi trước đó.' : JSON.parse(i.result).refreshPending ? 'Chưa hoàn tất xác minh trạng thái nhà xe. Tra cứu lại trước khi tạo chuyến; không đặt xe mới.' : i.env === 'production' && i.state === 'confirmed' ? 'Nhà xe đã xác nhận nhưng chưa tạo chuyến trong CRM. Đối chiếu chứng từ và kết quả nhà xe; không đặt thêm xe.' : i.state === 'pending' || i.state === 'unknown' ? 'Không đặt lại. Đối chiếu lịch sử đặt xe Lalamove; cung cấp mã yêu cầu và mã báo giá cho hỗ trợ nếu chưa tìm được đơn. Chờ xác minh, không tự mở khóa theo thời gian.' : '' });
+  guidance:stopped.has(JSON.parse(i.result).booking?.status) ? 'Nhà xe đã hủy / từ chối / hết hiệu lực. Không tạo thêm chuyến hoặc ghi phí từ yêu cầu này; đối chiếu nếu chuyến đã được ghi trước đó.' : JSON.parse(i.result).refreshPending ? 'Chưa xác minh xong tất cả lượt tra cứu. Có thể tra cứu lại; nếu vẫn bị chặn, đối chiếu bằng mã yêu cầu và mã Lalamove. Hết thời gian chờ không tự mở khóa tạo chuyến; không đặt xe mới.' : i.env === 'production' && i.state === 'confirmed' ? 'Nhà xe đã xác nhận nhưng chưa tạo chuyến trong CRM. Đối chiếu chứng từ và kết quả nhà xe; không đặt thêm xe.' : i.state === 'pending' || i.state === 'unknown' ? 'Không đặt lại. Đối chiếu lịch sử đặt xe Lalamove; cung cấp mã yêu cầu và mã báo giá cho hỗ trợ nếu chưa tìm được đơn. Chờ xác minh, không tự mở khóa theo thời gian.' : '' });
 async function get(c: Ctx) {
   const [i] = await c.env.db.select().from(intents).where(eq(intents.id,String(c.params.id)));
   if (!i) throw new AppError(404,'Không tìm thấy yêu cầu đặt xe.');
@@ -41,7 +49,7 @@ async function apply(c: Ctx, intent: Intent) {
     if (i.state === 'applied') return {intent:i,moved:[],tripNo:JSON.parse(i.result).tripNo};
     if (i.state !== 'confirmed') throw new AppError(409,'Chưa có xác nhận đặt xe.');
     const t = JSON.parse(i.plan) as TripInput, result = JSON.parse(i.result);
-    if (result.refreshPending || !result.booking?.orderId || result.booking.orderId !== result.record?.orderId || result.record.env !== i.env || result.booking.env !== i.env || !acceptedStatus.has(result.booking.status) || result.booking.status !== result.record.status)
+    if (result.refreshPending || Object.keys(refreshOwners(result)).length || !result.booking?.orderId || result.booking.orderId !== result.record?.orderId || result.record.env !== i.env || result.booking.env !== i.env || !acceptedStatus.has(result.booking.status) || result.booking.status !== result.record.status)
       throw new AppError(409,'Trạng thái nhà xe chưa đủ điều kiện tạo chuyến. Tra cứu và đối chiếu yêu cầu; không đặt lại.');
     if (await validateNewTripPlan(tx,t,i.id) !== i.snapshot) throw new AppError(409,'Nhà xe đã xác nhận nhưng chứng từ vừa đổi. Giữ yêu cầu để đối chiếu, không đặt lại.');
     const id = crypto.randomUUID(), tripNo = await nextTripNo(tx as unknown as AnyDb,t.planDate), stamp=now();
@@ -127,15 +135,31 @@ export function registerTripBookingIntentRoutes(router: Router<StaffEnv>) {
       if(!current || cfg.env!==current.env)throw new AppError(409,'Môi trường không khớp.');
       const result=JSON.parse(current.result);
       if(!result.booking?.orderId)return {current,orderId:''};
-      const [marked]=await tx.update(intents).set({result:JSON.stringify({...result,refreshPending:true,refreshToken:token}),updatedAt:now()}).where(eq(intents.id,i.id)).returning();
+      const owners=refreshOwners(result),time=refreshClock(c);
+      for(const owner of Object.values(owners)) if(owner.state==='running' && owner.leaseUntil<=time)owner.state='uncertain';
+      // Only failures known to have settled before this lookup may be superseded.
+      // A lease expiring is not proof of settlement and never releases the barrier.
+      owners[token]={state:'running',leaseUntil:time+60_000,resolves:Object.keys(owners).filter(k=>owners[k]!.state==='failed')};
+      const [marked]=await tx.update(intents).set({result:JSON.stringify({...result,refreshPending:true,refreshOwners:owners}),updatedAt:now()}).where(eq(intents.id,i.id)).returning();
       return {current:marked!,orderId:String(result.booking.orderId)};
     });
     if(!reading.orderId)return json(output(reading.current)); // no verified ID: preserve unknown, never unlock
-    // A failed/malformed response leaves refreshPending set. Only a verified retry
-    // can clear it; materialization cannot run while a status lookup is unresolved.
-    const order=await lalamoveGetOrder(cfg,reading.orderId);
-    if(order.orderId!==reading.orderId || (!acceptedStatus.has(order.status)&&!stopped.has(order.status)))
-      throw new AppError(409,'Chưa xác minh được đúng mã đơn / trạng thái Lalamove. Tra cứu lại; không tạo chuyến hoặc đặt lại.');
+    let order;
+    try {
+      order=await lalamoveGetOrder(cfg,reading.orderId);
+      if(order.orderId!==reading.orderId || (!acceptedStatus.has(order.status)&&!stopped.has(order.status)))
+        throw new AppError(409,'Chưa xác minh được đúng mã đơn / trạng thái Lalamove. Tra cứu lại; không tạo chuyến hoặc đặt lại.');
+    } catch(error) {
+      await c.env.db.transaction(async tx=>{
+        await lockTripPlanning(tx);
+        const [current]=await tx.select().from(intents).where(eq(intents.id,i.id)).for('update');
+        if(!current)return;
+        const result=JSON.parse(current.result),owners=refreshOwners(result);
+        if(owners[token])owners[token].state='failed'; // this invocation has actually settled
+        await tx.update(intents).set({result:JSON.stringify({...result,refreshOwners:owners,refreshPending:Object.keys(owners).length>0}),updatedAt:now()}).where(eq(intents.id,i.id));
+      });
+      throw error;
+    }
     const saved=await c.env.db.transaction(async tx=>{
       await lockTripPlanning(tx);
       const [current]=await tx.select().from(intents).where(eq(intents.id,i.id)).for('update');
@@ -145,7 +169,13 @@ export function registerTripBookingIntentRoutes(router: Router<StaffEnv>) {
       const status=latestStatus(latestStatus(result.record.status,result.booking.status),order.status);
       result.booking={...result.booking,status,shareLink:order.shareLink||result.booking.shareLink};
       result.record={...result.record,status,active:!stopped.has(status)&&orderActive(status),shareLink:result.booking.shareLink};
-      if(result.refreshToken===token)result.refreshPending=false;
+      const owners=refreshOwners(result),owner=owners[token];
+      if(owner) {
+        for(const previous of owner.resolves) if(owners[previous]?.state==='failed')delete owners[previous];
+        delete owners[token]; // an invocation may settle only its own nonce
+      }
+      result.refreshOwners=owners;
+      result.refreshPending=Object.keys(owners).length>0;
       const [row]=await tx.update(intents).set({state:current.state==='applied'?'applied':stopped.has(status)?'rejected':current.state,result:JSON.stringify(result),updatedAt:now()}).where(eq(intents.id,i.id)).returning();
       return row!;
     });

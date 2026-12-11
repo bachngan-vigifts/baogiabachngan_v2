@@ -202,3 +202,95 @@ test('failed status lookup stays closed until a verified refresh; success still 
  assert.equal((await f.call(x.path+'/book',f.sa,'POST',x.body)).status,201);
  const after=await f.snapshot();assert.equal((await f.call(x.path+'/book',f.sa,'POST',x.body)).status,200);assert.equal(await f.snapshot(),after);assert.equal(f.sends(),1);
 });
+
+// Every call uses its own transaction; TEST_PG_URL runs these against the real
+// PostgreSQL pool, with provider promises held outside any transaction.
+test('overlapping refreshes own separate barriers: later active reply cannot release earlier cancellation',async()=>{
+ const f=await fixture();f.env.lalamove!.env='production';const x=await deferredConfirmed(f,'OWNER_CANCEL'),before=await f.snapshot();
+ const a=latch();f.setStatus('CANCELED');f.setGetGate(a.gate);const first=f.call(x.path+'/refresh',f.sa,'POST',{});await a.started;
+ f.setStatus('ON_GOING');f.setGetGate();assert.equal((await f.call(x.path+'/refresh',f.sa,'POST',{})).status,200);
+ const [pending]=await f.db.select().from(deliveryTripBookingIntents).where(eq(deliveryTripBookingIntents.id,x.operationId));
+ assert.equal(Object.keys(JSON.parse(pending!.result).refreshOwners).length,1);
+ assert.equal((await f.call(x.path+'/book',f.sa,'POST',x.body)).status,409);assert.equal(await f.snapshot(),before);
+ a.release();assert.equal((await first).data.booking.status,'CANCELED');
+ assert.equal((await f.call(x.path+'/book',f.sa,'POST',x.body)).status,409);assert.equal(await f.snapshot(),before);assert.equal(f.sends(),1);
+});
+
+test('expired refresh owner remains fenced; late owner cannot clear a newer live owner; success applies once',async()=>{
+ const f=await fixture();f.env.lalamove!.env='production';const x=await deferredConfirmed(f,'LEASE_FENCE'),before=await f.snapshot();
+ const a=latch();f.setStatus('ASSIGNING_DRIVER');f.setGetGate(a.gate);const first=f.call(x.path+'/refresh',f.sa,'POST',{});await a.started;
+ const clock=f.env.nowSec!();f.env.nowSec=()=>clock+61;
+ f.setGetGate();f.setStatus('ON_GOING');assert.equal((await f.call(x.path+'/refresh',f.sa,'POST',{})).status,200);
+ const [pending]=await f.db.select().from(deliveryTripBookingIntents).where(eq(deliveryTripBookingIntents.id,x.operationId));
+ assert.deepEqual(Object.values(JSON.parse(pending!.result).refreshOwners).map((v:any)=>v.state),['uncertain']);
+ assert.equal((await f.call(x.path+'/book',f.sa,'POST',x.body)).status,409);assert.equal(await f.snapshot(),before);
+ const c=latch();f.setGetGate(c.gate);const third=f.call(x.path+'/refresh',f.sa,'POST',{});await c.started;
+ a.release();assert.equal((await first).data.booking.status,'ON_GOING');
+ assert.equal((await f.call(x.path+'/book',f.sa,'POST',x.body)).status,409,'expired owner cannot settle newer nonce');
+ c.release();assert.equal((await third).status,200);
+ const [one,two]=await Promise.all([f.call(x.path+'/book',f.sa,'POST',x.body),f.call(x.path+'/book',f.sa,'POST',x.body)]);
+ assert.ok([200,201].includes(one.status));assert.ok([200,201].includes(two.status));assert.equal(one.data.tripId,two.data.tripId);
+ assert.equal((await f.db.select().from(deliveryTrips)).length,1);assert.equal(f.sends(),1);
+});
+
+test('settled timeout requires a fresh verified lookup, not an already running lookup',async()=>{
+ const f=await fixture();f.env.lalamove!.env='production';const x=await deferredConfirmed(f,'TIMEOUT_OWNER'),before=await f.snapshot();
+ const provider=f.env.lalamove!.fetch!,a=latch(),b=latch();let count=0;
+ f.env.lalamove!.fetch=(async(url:string,init:RequestInit)=>{
+  if(new URL(url).pathname.startsWith('/v3/orders/')){
+   if(++count===1){await a.gate();throw new DOMException('fixture timeout','TimeoutError');}
+   if(count===2)await b.gate();
+  }
+  return provider(url,init);
+ }) as typeof fetch;
+ const first=f.call(x.path+'/refresh',f.sa,'POST',{});await a.started;
+ const second=f.call(x.path+'/refresh',f.sa,'POST',{});await b.started;
+ a.release();assert.ok((await first).status>=400);
+ b.release();assert.equal((await second).status,200);
+ assert.equal((await f.call(x.path+'/book',f.sa,'POST',x.body)).status,409);assert.equal(await f.snapshot(),before);
+ assert.equal((await f.call(x.path+'/refresh',f.sa,'POST',{})).status,200);
+ assert.equal((await f.call(x.path+'/book',f.sa,'POST',x.body)).status,201);assert.equal(f.sends(),1);
+});
+
+test('dead or legacy refresh owner permits controlled lookup but never timeout materialization',async()=>{
+ const f=await fixture();f.env.lalamove!.env='production';
+ for(const legacy of [false,true]){
+  f.setStatus('ASSIGNING_DRIVER');const x=await deferredConfirmed(f,'DEAD_'+legacy),before=await f.snapshot();
+  const [i]=await f.db.select().from(deliveryTripBookingIntents).where(eq(deliveryTripBookingIntents.id,x.operationId));const result=JSON.parse(i!.result);
+  result.refreshPending=true;
+  if(!legacy)result.refreshOwners={'dead-nonce':{state:'running',leaseUntil:0,resolves:[]}};
+  await f.db.update(deliveryTripBookingIntents).set({result:JSON.stringify(result)}).where(eq(deliveryTripBookingIntents.id,i!.id));
+  f.setStatus('ON_GOING');assert.equal((await f.call(x.path+'/refresh',f.sa,'POST',{})).status,200);
+  assert.equal((await f.call(x.path+'/book',f.sa,'POST',x.body)).status,409);assert.equal(await f.snapshot(),before);
+  f.setStatus('CANCELED');assert.equal((await f.call(x.path+'/refresh',f.sa,'POST',{})).data.state,'rejected');
+  f.setStatus('ON_GOING');assert.equal((await f.call(x.path+'/refresh',f.sa,'POST',{})).data.booking.status,'CANCELED');
+  assert.equal((await f.call(x.path+'/book',f.sa,'POST',x.body)).status,409);assert.equal(await f.snapshot(),before);
+ }
+});
+
+test('real PostgreSQL: two refresh connections queue on short lock, faster active result cannot release cancel owner',{skip:!process.env.TEST_PG_URL},async()=>{
+ const f=await fixture();f.env.lalamove!.env='production';const x=await deferredConfirmed(f,'PG_OWNERS'),before=await f.snapshot();
+ const provider=f.env.lalamove!.fetch!,cancel=latch();let gets=0;
+ f.env.lalamove!.fetch=(async(url:string,init:RequestInit)=>{
+  if(new URL(url).pathname.startsWith('/v3/orders/')){
+   const status=++gets===1?'CANCELED':'ON_GOING';if(status==='CANCELED')await cancel.gate();
+   return Response.json({data:{orderId:url.split('/').at(-1),status,priceBreakdown:{total:'100000'}}});
+  }
+  return provider(url,init);
+ }) as typeof fetch;
+ const lock=latch();const holder=f.db.transaction(async tx=>{await tx.execute(sql`select pg_advisory_xact_lock(681304271)`);await lock.gate();});await lock.started;
+ const a=f.call(x.path+'/refresh',f.sa,'POST',{}),b=f.call(x.path+'/refresh',f.sa,'POST',{});
+ try{
+  let waiting=0;
+  for(let n=0;n<100;n++){
+   const r=await f.client.query<{n:number}>("select count(distinct pid)::integer n from pg_stat_activity where datname=current_database() and wait_event_type='Lock'");waiting=r.rows[0]!.n;
+   if(waiting>=2)break;await new Promise(r=>setTimeout(r,20));
+  }
+  assert.ok(waiting>=2,'two independent PostgreSQL refresh connections are waiting');
+ }finally{lock.release();await holder;}
+ await cancel.started;const faster=await Promise.race([a,b]);assert.equal(faster.data.booking.status,'ON_GOING');
+ // Provider A is still blocked, but all DB locks have been released for retry.
+ assert.equal((await f.call(x.path+'/book',f.sa,'POST',x.body)).status,409);assert.equal(await f.snapshot(),before);
+ cancel.release();const done=await Promise.all([a,b]);assert.ok(done.some(r=>r.data.booking.status==='CANCELED'));
+ assert.equal((await f.call(x.path+'/book',f.sa,'POST',x.body)).status,409);assert.equal(await f.snapshot(),before);assert.equal(f.sends(),1);
+});
