@@ -23,6 +23,13 @@ import {
   stockMoves,
 } from '../../src/modules/inventory/schema.ts';
 import { reservedBySku } from '../../src/modules/sales/api/pos-store.ts';
+/** Nhân viên không tự huỷ đơn POS: gửi yêu cầu, Manager duyệt, rồi mới huỷ được (một lần). */
+async function approveCancel(f: Awaited<ReturnType<typeof setup>>, orderId: string) {
+  const r = await f.call('/cancel-requests', f.emp, 'POST', { key: crypto.randomUUID(), targetType: 'pos_order', targetId: orderId, reason: 'Khách xin huỷ đơn' });
+  assert.equal(r.status, 201, JSON.stringify(r.data));
+  const d = await f.call('/cancel-requests/' + r.data.id + '/decide', f.mgr, 'POST', { approve: true });
+  assert.equal(d.status, 200, JSON.stringify(d.data));
+}
 const delivery = {
   receiverName: 'Khách thử',
   receiverPhone: '0901234567',
@@ -334,6 +341,7 @@ test('huỷ cọc trước xuất: duyệt riêng, không nhập giả; hoàn kh
       f.cart(s.id, { saleFlow: 'deposit' }),
     );
   ok(a, 201);
+  await approveCancel(f, a.data.id);
   const body = {
       key: key(),
       shiftId: s.id,
@@ -491,6 +499,7 @@ test('huỷ intent và huỷ phiếu thu không tự tạo tiền; đơn chưa t
     ),
     409,
   );
+  await approveCancel(f, a.data.id);
   const cancelled = await f.call(
     '/pos/order-flows/' + a.data.id + '/cancel',
     f.emp,
@@ -608,6 +617,7 @@ test('đã đóng gói phải trả hàng: duyệt dừng giao nhưng chỉ nh�
     1,
     'còn giữ phần chưa xuất',
   );
+  await approveCancel(f, a.data.id);
   ok(
     await f.call('/pos/order-flows/' + a.data.id + '/cancel', f.emp, 'POST', {
       key: key(),
@@ -926,6 +936,7 @@ test('ship trả trước xuất khi bàn giao vận chuyển, giao xong không 
     }),
     409,
   );
+  await approveCancel(f, a.data.id);
   ok(
     await f.call('/pos/order-flows/' + a.data.id + '/cancel', f.emp, 'POST', {
       key: key(),

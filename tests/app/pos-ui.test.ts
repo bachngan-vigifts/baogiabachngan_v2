@@ -1061,7 +1061,7 @@ test('Thẻ "Đơn web": lọc đơn, chặn nút hoàn thành khi kho chưa đ�
       if (path.endsWith('/action')) return { ok: true, bucket: body.action === 'cancel' ? 'cancelled' : 'completed' };
       throw Error(path);
     };
-    const ui = initPos({ root, api, toast() {}, user: () => ({ id: 'emp', name: 'NV' }), confirmBox: async () => true, go:(href:string)=>destinations.push(href) });
+    const ui = initPos({ root, api, toast() {}, user: () => ({ id: 'mgr', name: 'Quản lý', role: 'manager' }), confirmBox: async () => true, go:(href:string)=>destinations.push(href) });
     await ui.load();
     const card = root.querySelectorAll('button').find(b => b.className.includes('pos-order-web'))!;
     assert.ok(card.className.includes('has-alert'), 'có đơn web → thẻ báo đỏ');

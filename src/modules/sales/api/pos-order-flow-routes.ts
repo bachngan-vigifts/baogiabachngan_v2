@@ -1,3 +1,4 @@
+import { requireCancelApproval, markCancelApprovalUsed } from './cancel-request-routes.ts';
 import { invoiceTasksChanged } from './invoice-task-hooks.ts';
 import { foldSql, matchAllWords } from '../../../core/text/fold.ts';
 import { and, desc, eq, inArray, sql } from 'drizzle-orm';
@@ -436,7 +437,9 @@ export function registerPosOrderFlowRoutes(router: Router<StaffEnv>) {
           await cashLock(tx);
           const o = await source(c, tx, c.params.id!),
             s = await flowCurrent(tx, actor(c), posText(b.shiftId), o);
-          return cancelFlowOrder(
+          // Chưa huỷ: nhân viên cần yêu cầu huỷ đã được Manager duyệt. Đã huỷ (lập lại đề nghị hoàn/đổi) không cần.
+          const approval = o.status === 'cancelled' ? null : await requireCancelApproval(tx, actor(c), 'pos_order', o.id);
+          const result = await cancelFlowOrder(
             tx,
             o,
             actor(c),
@@ -445,6 +448,8 @@ export function registerPosOrderFlowRoutes(router: Router<StaffEnv>) {
             reason,
             b.kind as 'return' | 'exchange',
           );
+          await markCancelApprovalUsed(tx, approval);
+          return result;
         }),
       );
     },

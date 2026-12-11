@@ -70,6 +70,7 @@ import { approvalProductTable } from './approval-product-table.js';
 import { openPosOrderFlows } from './pos-order-flow.js';
 import { openPosReturns } from './pos-returns.js';
 import { openCrmReturns } from './crm-returns.js';
+import { cancelGate } from './cancel-request.js';
 import { openPosQuickCancel } from './pos-quick-cancel.js';
 import { openBarcodeImport } from './barcode-import.js';
 import { posOrderEditor, posCodReceipt, posPaymentText, posGhnEditNotice } from './pos-order-edit.js';
@@ -4679,6 +4680,12 @@ $('#account-link-copy').addEventListener('click', () => { $('#account-link-url')
 
 let orderLoadRun = 0;
 const webOrderUi=initWebOrderDocument({root:$('#web-order-content'),api,toast,go,onChanged:d=>openOrder(d.document.id,d),onPrint:(html,no,kind)=>{ $('#print-sheet').innerHTML=html;printSheet({page:{size:'A4 portrait',margin:'20mm 8mm 10mm 8mm'},cls:'web-order-print',title:`${kind}-${no}`.replace(/[^\w.-]+/g,'-')}); }});
+/** Khung yêu cầu huỷ bill POS / đơn web: Manager duyệt hoặc từ chối; nhân viên gửi yêu cầu. Không tự huỷ ở đây. */
+function appendCancelRequest(targetType,targetId,status,isCurrent,reload){
+  if(status==='cancelled'||!(isManager()||can('pos.sell')))return;
+  const holder=document.createElement('div');holder.className='order-cancel-request';$('#order-actions').append(holder);
+  cancelGate({api,toast,targetType,targetId,onChanged:reload}).then(g=>{if(isCurrent()&&g.panel)holder.append(g.panel);}).catch(()=>{});
+}
 async function openOrder(id, confirmed = null) {
   id=decodeURIComponent(id);
   const run = ++orderLoadRun, session = token, route = location.hash;
@@ -4699,6 +4706,7 @@ async function openOrder(id, confirmed = null) {
       onReload:()=>openOrder(id),onPrint:kind=>webOrderUi.print(d,kind),
       onEdit:()=>{webDocumentMode($('#view-order'),$('#web-order-content'),true);webOrderUi.edit(d);}});
     const sapoAction=orderSapoAction({order:d.document,api,chooseSapo:(ref,opts)=>sapoPush().choose(ref,opts),onSaved:()=>openOrder(id),toast});if(sapoAction)$('#order-actions').append(sapoAction);
+    if(d.document.webOrderId)appendCancelRequest('web_order',d.document.webOrderId,d.document.status,isCurrent,()=>openOrder(id));
     $('#breadcrumb').textContent=d.document.orderNo;document.title=d.document.orderNo+' · Bách Ngân';return;
   }
   sales.order = d.order; sales.detail = d;
@@ -4767,6 +4775,7 @@ async function openOrder(id, confirmed = null) {
   }
   if(o.channel==='crm'&&o.quoteId){const b=document.createElement('button');b.className='btn secondary';b.dataset.mobileInline='';b.dataset.saleAdminHandoff='';b.textContent='Sale Admin xử lý';b.onclick=async()=>{const session=token;await openSaleAdminHandoff({api,orderId:o.id,documentNo:o.orderNo,isCurrent:()=>token===session});if(token===session)openOrder(o.id);};$('#order-actions').append(b);}
   if(o.channel==='pos' && can('pos.sell')){const b=document.createElement('button');b.className='btn secondary';b.textContent='Trả / Đổi / Hoàn tiền';b.onclick=async()=>{try{const opts=await api('/pos/options');await openPosReturns({api,toast,orderId:o.id,shift:opts.current,register:opts.registers.find(r=>r.id===opts.current?.registerId),onChanged:()=>openOrder(o.id)});}catch(e){toast(e.message,'err');}};$('#order-actions').append(b);}
+  if(o.channel==='pos')appendCancelRequest('pos_order',o.id,o.status,()=>run===orderLoadRun&&session===token&&route===location.hash,()=>openOrder(o.id));
   if(o.channel==='pos'&&isManager()&&o.status!=='cancelled'){
     const b=document.createElement('button');b.type='button';b.className='btn danger-outline';b.textContent='Huỷ phiếu nhanh';
     b.onclick=async()=>{if(b.disabled)return;b.disabled=true;try{await openPosQuickCancel({api,toast,orderId:o.id,money,ghn:o.fulfillmentMode==='cod',onChanged:()=>openOrder(o.id)});}catch(e){toast(e.message,'err');}finally{b.disabled=false;}};$('#order-actions').append(b);
