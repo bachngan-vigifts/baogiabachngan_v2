@@ -1,3 +1,4 @@
+import {deliveryTime,confirmsGhnDelivery} from '../domain/ghn-delivery-time.ts';
 import {readWebEdit} from '../domain/web-order-edit.ts';
 import {manualPosDelivery} from '../domain/pos-delivery-method.ts';
 import { enqueueSyncJob, type SyncStep } from '../../../core/jobs/sync-jobs.ts';
@@ -68,7 +69,7 @@ async function ghnDetail(env: StaffEnv, code: string, registerName: string) {
   return {status:text(data.status).toLowerCase(),reportedAt,observedAt:requestedAt};
 }
 
-export async function applyGhnStatus(env: StaffEnv, deliveryId: string, status: string, observedAt: string, expectedCode?:string, reportedAt:string|null=observedAt) {
+export async function applyGhnStatus(env: StaffEnv, deliveryId: string, status: string, observedAt: string, expectedCode?:string, reportedAt:string|null=observedAt, callback=false) {
   const result = await env.db.transaction(async tx => {
     await cashLock(tx);
     const [row] = await tx.select({ delivery: deliveries, order: salesOrders }).from(deliveries)
@@ -77,6 +78,14 @@ export async function applyGhnStatus(env: StaffEnv, deliveryId: string, status: 
     if(manualPosDelivery(row.order.posSnapshot))return {changed:false,delivered:false,orderId:row.order.id};
     if (pendingGhnEdit(row.order.posSnapshot)) return { changed: false, delivered: false, orderId: row.order.id, pendingAmendment: true };
     if(expectedCode && row.delivery.trackingCode!==expectedCode)return {changed:false,delivered:false,orderId:row.order.id};
+    const snapshot=readWebEdit(row.order.posSnapshot), times=snapshot.ghnDeliveryTimes??{};
+    const stamp=deliveryTime(row.delivery.trackingCode,observedAt,reportedAt,callback);
+    if(status==='delivered' && row.delivery.status==='delivered' && row.delivery.confirmedStatus!=='delivered' && row.order.status!=='cancelled'
+      && confirmsGhnDelivery(times[deliveryId],row.delivery.deliveredAt,stamp)){
+      await tx.update(deliveries).set({deliveredAt:stamp.at,trackingUpdatedAt:reportedAt,updatedAt:observedAt}).where(eq(deliveries.id,deliveryId));
+      await tx.update(salesOrders).set({posSnapshot:JSON.stringify({...snapshot,ghnDeliveryTimes:{...times,[deliveryId]:stamp}})}).where(eq(salesOrders.id,row.order.id));
+      return {changed:false,delivered:false,orderId:row.order.id};
+    }
     const previous=row.delivery.trackingStatus, last=row.delivery.trackingUpdatedAt;
     if(last && Date.parse(last)>Date.parse(reportedAt ?? observedAt) || (previous==='delivered' || row.delivery.status==='delivered') && status!=='delivered')return {changed:false,delivered:false,orderId:row.order.id};
     const now = new Date().toISOString(), changed=previous!==status;
@@ -118,7 +127,8 @@ export async function applyGhnStatus(env: StaffEnv, deliveryId: string, status: 
           await issuePosDelivery(tx, row.order.id, row.delivery.id, row.order.createdBy, true);
         }
         const deliveredOn = vietnamDate().iso;
-        await tx.update(deliveries).set({ status: 'delivered', deliveredAt: reportedAt ?? observedAt, updatedAt: now }).where(eq(deliveries.id, deliveryId));
+        await tx.update(deliveries).set({ status: 'delivered', deliveredAt: stamp.at, updatedAt: now }).where(eq(deliveries.id, deliveryId));
+        await tx.update(salesOrders).set({posSnapshot:JSON.stringify({...snapshot,ghnDeliveryTimes:{...times,[deliveryId]:stamp}})}).where(eq(salesOrders.id,row.order.id));
         for (const line of await tx.select().from(deliveryLines).where(eq(deliveryLines.deliveryId, deliveryId)))
           await tx.update(salesOrderLines).set({ deliveredQty: sql`least(${salesOrderLines.qty}, ${salesOrderLines.deliveredQty} + ${line.qty})` }).where(eq(salesOrderLines.id, line.orderLineId));
         await issuePosDelivery(tx, row.order.id, row.delivery.id, row.order.createdBy);
@@ -137,8 +147,9 @@ export async function applyGhnStatus(env: StaffEnv, deliveryId: string, status: 
 }
 
 /** Trạng thái GHN của đơn web (Lock qua cầu nối, Minh Long do CRM tạo vận đơn): giao xong → hoàn thành, hoàn / huỷ → huỷ. */
-async function applyWebGhnStatus(env: StaffEnv, row: { id: string; code?:string; status: string; ghnStatus: string }, status: string, observedAt: string, reportedAt:string|null=observedAt) {
-  const changed = await saveWebGhnStatus(env, row, status, observedAt,reportedAt);
+async function applyWebGhnStatus(env: StaffEnv, row: { id: string; code?:string; status: string; ghnStatus: string }, status: string, observedAt: string, reportedAt:string|null=observedAt, callback=false) {
+  const changed = await saveWebGhnStatus(env, row, status, observedAt,reportedAt,callback);
+  if(changed==='time-only')return false;
   // Sổ kho theo trạng thái GHN (đã lấy hàng → trừ, đã hoàn → cộng lại); gọi cả khi trạng thái không đổi để lần lỗi trước được làm lại.
   try {
     const stock=await syncWebOrderStock(env,row.id);
@@ -146,21 +157,30 @@ async function applyWebGhnStatus(env: StaffEnv, row: { id: string; code?:string;
   }catch(error){throw new GhnProcessingError(changed,error);}
   return changed;
 }
-async function saveWebGhnStatus(env: StaffEnv, row: { id: string; code?:string; status: string; ghnStatus: string }, status: string, observedAt: string, reportedAt:string|null=observedAt) {
+async function saveWebGhnStatus(env: StaffEnv, row: { id: string; code?:string; status: string; ghnStatus: string }, status: string, observedAt: string, reportedAt:string|null=observedAt, callback=false) {
   const changed=await env.db.transaction(async tx=>{
-    const [current]=await tx.select({edit:webStoreOrders.crmEditSnapshot,status:webStoreOrders.status,ghnStatus:webStoreOrders.ghnStatus,code:webStoreOrders.ghnOrderCode}).from(webStoreOrders).where(eq(webStoreOrders.id,row.id)).for('update');
+    const [current]=await tx.select({edit:webStoreOrders.crmEditSnapshot,deliveredAt:webStoreOrders.deliveredAt,source:webStoreOrders.deliveredAtSource,status:webStoreOrders.status,ghnStatus:webStoreOrders.ghnStatus,code:webStoreOrders.ghnOrderCode}).from(webStoreOrders).where(eq(webStoreOrders.id,row.id)).for('update');
     if(!current||row.code!==undefined&&current.code!==row.code)return false;
     // Re-read under lock: a delivered webhook or replaced waybill may have arrived while polling GHN.
     if(current.ghnStatus.toLowerCase()==='delivered'&&status!=='delivered')return false;
     const edit=readWebEdit(current.edit),last=edit.ghnObservation;
+    const stamp=deliveryTime(current.code,observedAt,reportedAt,callback);
+    if(status==='delivered' && current.status==='completed' && current.ghnStatus==='delivered' && current.source==='status'
+      && confirmsGhnDelivery(edit.ghnDeliveryTime,current.deliveredAt,stamp)){
+      await tx.update(webStoreOrders).set({deliveredAt:stamp.at,crmEditSnapshot:JSON.stringify({...edit,ghnDeliveryTime:stamp,
+        ghnObservation:{code:current.code,reportedAt,observedAt}})}).where(eq(webStoreOrders.id,row.id));
+      return 'time-only' as const;
+    }
     const lastReportedAt=last?.code===current.code ? last.reportedAt : null;
     if(lastReportedAt && Date.parse(lastReportedAt)>Date.parse(reportedAt ?? observedAt))return false;
     const orderStatus=webGhnOrderStatus(status,current.status);
     const changed=current.ghnStatus.toLowerCase()!==status;
     if(!changed && last?.observedAt===observedAt && lastReportedAt===reportedAt && current.status===orderStatus)return false;
-    await tx.update(webStoreOrders).set({status:orderStatus,ghnStatus:status,updatedAt:observedAt,crmEditSnapshot:JSON.stringify({...edit,ghnObservation:{code:current.code,reportedAt:reportedAt ?? lastReportedAt ?? null,observedAt}})}).where(eq(webStoreOrders.id,row.id));return changed;
+    const firstDelivery=status==='delivered' && orderStatus==='completed' && current.status!=='completed' && !current.deliveredAt;
+    if(firstDelivery)edit.ghnDeliveryTime=stamp;
+    await tx.update(webStoreOrders).set({...(firstDelivery?{deliveredAt:stamp.at,deliveredAtSource:'status' as const}:{}),status:orderStatus,ghnStatus:status,updatedAt:observedAt,crmEditSnapshot:JSON.stringify({...edit,ghnObservation:{code:current.code,reportedAt:reportedAt ?? lastReportedAt ?? null,observedAt}})}).where(eq(webStoreOrders.id,row.id));return changed;
   });
-  if(changed)await invoiceTasksChanged(env,{webOrderId:row.id});
+  if(changed===true)await invoiceTasksChanged(env,{webOrderId:row.id});
   return changed;
 }
 
@@ -281,8 +301,8 @@ export function registerPosGhnSyncRoutes(router: Router<StaffEnv>) {
         processingErrors.push(error.message);
       }
     }
-    for(const ship of ships)await applyObservation(()=>applyGhnStatus(c.env,ship.id,status,observedAt,orderCode,reportedAt));
-    for(const row of web)await applyObservation(()=>applyWebGhnStatus(c.env,row,status,observedAt,reportedAt));
+    for(const ship of ships)await applyObservation(()=>applyGhnStatus(c.env,ship.id,status,observedAt,orderCode,reportedAt,typeof body.Time==='string'));
+    for(const row of web)await applyObservation(()=>applyWebGhnStatus(c.env,row,status,observedAt,reportedAt,typeof body.Time==='string'));
     return json({ok:processingErrors.length===0,orderCode,status,updated,processingErrors});
   }, 'ghn-webhook');
 

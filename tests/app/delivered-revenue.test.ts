@@ -186,3 +186,61 @@ test('manager override: moves one recognition to another month with a reason, va
  await f.crm('jan',10,{orderDate:'2027-01-03'});const t2=await f.ship('jan','l-jan',10,'delivered','2027-01-04');
  assert.equal((await f.call('/hr/delivered-revenue/overrides',f.mgr,'POST',{month:'2027-01',kind:'delivery',refId:t2,targetMonth:'2026-12',reason:'x'})).status,400);
 });
+
+for(const [source,register,shop] of [['lock','LocknLock',6096731],['minhlong','Showroom Minh Long',885001]] as const){
+ test(source+' GHN callback moves only its estimated POS and web events across the ICT month boundary',async()=>{
+  const {mock}=await import('node:test');
+  const {syncPosLockGhn}=await import('../../src/modules/sales/api/pos-ghn-sync.ts');
+  const {stockMoves}=await import('../../src/modules/inventory/schema.ts');
+  const {customerPayments}=await import('../../src/modules/sales/schema.ts');
+  const {tasks}=await import('../../src/modules/tasks/schema.ts');
+  const {webNotifications}=await import('../../src/modules/notifications/schema.ts');
+  mock.timers.enable({apis:['Date'],now:new Date('2026-12-11T05:23:00Z')});
+  try{
+   const f=await seed(),official='2026-11-30T23:58:00+07:00';
+   await f.db.insert(hrPayrollSettings).values({effectiveMonth:'2026-11',params:JSON.stringify({deliveredRevenueFrom:202611}),updatedBy:'mgr',updatedAt:now});
+   await f.db.update(posRegisters).set({name:register}).where(eq(posRegisters.id,f.registerId));
+   const made=await f.call('/pos/checkout',f.mgr,'POST',f.cart(f.shift.id,{fulfillmentMode:'cod',note:'GHN-POSDATE',delivery:{address:'Test',receiverName:'Fixture',receiverPhone:'0901234567',plannedDate:'2026-11-30'}}));
+   assert.equal(made.status,201,JSON.stringify(made.data));
+   await f.db.update(salesOrders).set({orderDate:'2026-11-29'}).where(eq(salesOrders.id,made.data.id));
+   await f.db.insert(webStoreOrders).values({id:'web-date',orderNo:'WEB-DATE',source,externalId:'web-date',registerId:f.registerId,status:'processing',ghnOrderCode:'WEBDATE',orderedAt:'2026-11-29T01:00:00Z',updatedAt:now,lines:JSON.stringify([{sku:'00123',quantity:1,total:100000}])});
+   f.env.ghnToken='fixture';f.env.ghnMlToken='fixture-ml';f.env.ghnMlShopId='885001';f.env.ghnWebhookToken='w'.repeat(40);
+   f.env.ghnFetch=async()=>Response.json({data:{status:'delivered',is_partial_return:false}});
+   const poll=await syncPosLockGhn(f.env);assert.equal(poll.updated,2,JSON.stringify(poll));
+   const events=async(month:string)=>(await report(f,month)).events.filter((e:any)=>[made.data.id,'web-date'].includes(e.orderId));
+   const before=await events('2026-12');assert.equal(before.length,2);assert.ok(before.every((e:any)=>e.estimated && e.date==='2026-12-11'));
+   const effects=async()=>Promise.all([f.db.select().from(stockMoves),f.db.select().from(customerPayments),f.db.select().from(tasks),f.db.select().from(webNotifications)]);
+   const baseline=await effects();
+   const hook=(code:string,extra:Record<string,unknown>={})=>f.call('/integrations/ghn/pos-lock/webhook?token='+f.env.ghnWebhookToken,'','POST',{Type:'Switch_status',Status:'delivered',ShopID:shop,OrderCode:code,Time:official,IsPartialReturn:false,...extra});
+   for(const code of ['POSDATE','WEBDATE']){
+    assert.equal((await hook(code,{IsPartialReturn:true})).data.ignored,true);
+    assert.equal((await hook(code,{ShopID:42})).status,403);
+   }
+   // A reused CRM row carrying a new waybill must never borrow the original waybill's marker.
+   const [trip]=await f.db.select().from(deliveries).where(eq(deliveries.orderId,made.data.id));
+   await f.db.update(deliveries).set({trackingCode:'POSREPLACED'}).where(eq(deliveries.id,trip!.id));
+   await f.db.update(webStoreOrders).set({ghnOrderCode:'WEBREPLACED'}).where(eq(webStoreOrders.id,'web-date'));
+   for(const code of ['POSDATE','POSREPLACED','WEBDATE','WEBREPLACED'])await hook(code);
+   assert.equal((await f.db.select().from(deliveries).where(eq(deliveries.id,trip!.id)))[0]!.deliveredAt,trip!.deliveredAt);
+   const web=async()=>(await f.db.select().from(webStoreOrders).where(eq(webStoreOrders.id,'web-date')))[0]!;
+   assert.equal((await web()).deliveredAt,trip!.deliveredAt);
+   const manual='2026-12-03T08:00:00Z';
+   await f.db.update(deliveries).set({trackingCode:'POSDATE',confirmedBy:'mgr',confirmedStatus:'delivered',deliveredAt:manual}).where(eq(deliveries.id,trip!.id));
+   await f.db.update(webStoreOrders).set({ghnOrderCode:'WEBDATE',deliveredAt:manual}).where(eq(webStoreOrders.id,'web-date'));
+   for(const code of ['POSDATE','WEBDATE'])await hook(code);
+   assert.equal((await web()).deliveredAt,manual);
+   assert.equal((await f.db.select().from(deliveries).where(eq(deliveries.id,trip!.id)))[0]!.deliveredAt,manual);
+   await f.db.update(deliveries).set({confirmedBy:null,confirmedStatus:null,deliveredAt:trip!.deliveredAt}).where(eq(deliveries.id,trip!.id));
+   await f.db.update(webStoreOrders).set({deliveredAt:trip!.deliveredAt}).where(eq(webStoreOrders.id,'web-date'));
+   assert.deepEqual(await events('2026-12'),before);
+   for(const code of ['POSDATE','WEBDATE']){
+    assert.equal((await hook(code)).data.ok,true);
+    assert.equal((await hook(code,{Time:'2026-12-01T00:01:00+07:00'})).data.ok,true);
+   }
+   const november=await events('2026-11');
+   assert.equal(november.length,2);assert.ok(november.every((e:any)=>e.date==='2026-11-30' && !e.estimated && e.dateSource==='ghn-callback'));
+   assert.deepEqual(await events('2026-12'),[]);
+   assert.deepEqual(await effects(),baseline);
+  }finally{mock.timers.reset();}
+ });
+}
