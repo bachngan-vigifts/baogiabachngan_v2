@@ -3,7 +3,7 @@ import assert from 'node:assert/strict';
 import { eq } from 'drizzle-orm';
 import { setup } from '../helpers/pos-fixture.ts';
 import { customerPayments, deliveries, packingSlips, salesOrders } from '../../src/modules/sales/schema.ts';
-import { webStoreOrders } from '../../src/modules/sales/pos-schema.ts';
+import { posRegisters, webStoreOrders } from '../../src/modules/sales/pos-schema.ts';
 import { postMoves } from '../../src/modules/inventory/api/ledger.ts';
 import { stockBalances, stockMoves } from '../../src/modules/inventory/schema.ts';
 import { applyGhnStatus, syncPosLockGhn } from '../../src/modules/sales/api/pos-ghn-sync.ts';
@@ -268,3 +268,23 @@ test('GHN callback preserves historical COD receipts unchanged',async()=>{
  await applyGhnStatus(f.env,ship.id,'delivered','2026-10-22T01:00:00Z');
  assert.deepEqual(await f.db.select().from(customerPayments),before);
 });
+
+
+for(const [register,shopId] of [['LocknLock',6096731],['Showroom Minh Long',885001]] as const){
+  test(register+' POS: undated poll cannot suppress a dated GHN delivery',async()=>{
+    const f=await setup(),shift=await f.open();
+    await f.db.update(posRegisters).set({name:register}).where(eq(posRegisters.id,f.registerId));
+    const made=await f.call('/pos/checkout',f.mgr,'POST',f.cart(shift.id,{fulfillmentMode:'cod',delivery,note:'GHN-CLOCKFIX',depositAmount:0}));
+    assert.equal(made.status,201,JSON.stringify(made.data));
+    f.env.ghnToken='fixture-lock';f.env.ghnMlToken='fixture-ml';f.env.ghnMlShopId='885001';
+    f.env.ghnWebhookToken='w'.repeat(40);
+    f.env.ghnFetch=async()=>Response.json({data:{status:'picked'}});
+    const reportedAt=new Date(Date.now()-5000).toISOString();
+    const poll=await syncPosLockGhn(f.env);assert.equal(poll.updated,1,JSON.stringify(poll));
+    const [before]=await f.db.select().from(deliveries);assert.equal(before!.trackingUpdatedAt,null);
+    const result=await f.call('/integrations/ghn/pos-lock/webhook?token='+f.env.ghnWebhookToken,'','POST',{Type:'Switch_status',ShopID:shopId,OrderCode:before!.trackingCode,Status:'delivered',Time:reportedAt,IsPartialReturn:false});
+    assert.equal(result.data.updated,1,JSON.stringify(result.data));
+    const [after]=await f.db.select().from(deliveries);
+    assert.equal(after!.status,'delivered');assert.equal(after!.trackingUpdatedAt,reportedAt);
+  });
+}

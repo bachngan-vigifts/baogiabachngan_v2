@@ -44,3 +44,41 @@ test('insufficient delivery evidence leaves both web shops open through callback
  assert.deepEqual(await f.db.select().from(stockMoves),beforeMoves);
  assert.equal((await f.db.select().from(customerPayments)).length,0);
 });
+
+test('Lock and Minh Long accept a dated delivery after an undated pickup poll',async()=>{
+ const f=await fixture(),time=new Date(Date.now()-5000).toISOString();
+ f.env.ghnWebhookToken='w'.repeat(40);
+ f.env.ghnFetch=async()=>Response.json({data:{status:'picked'}});
+ assert.equal((await syncPosLockGhn(f.env)).updated,2);
+ for(const [code,shop] of [['GYMR68EC',6096731],['MLTEST',885001]] as const){
+   const event={Type:'Switch_status',ShopID:shop,OrderCode:code,Time:time,Status:'delivered',IsPartialReturn:false};
+   const reply=await f.call('/integrations/ghn/pos-lock/webhook?token='+f.env.ghnWebhookToken,'','POST',event);
+   assert.equal(reply.data.updated,1);assert.deepEqual(reply.data.processingErrors,[]);
+ }
+ for(const row of await f.db.select().from(webStoreOrders)){
+   assert.equal(row.status,'completed');
+   const observation=JSON.parse(row.crmEditSnapshot).ghnObservation;
+   assert.equal(observation.reportedAt,time);
+   assert.ok(Date.parse(observation.observedAt)>Date.parse(time));
+ }
+});
+
+test('replayed webhook reports blocked stock until repair and issues stock once',async()=>{
+ const f=await fixture(),id='web-lock';
+ const {webNotifications}=await import('../../src/modules/notifications/schema.ts');
+ await f.db.update(webStoreOrders).set({lines:'[]'}).where(eq(webStoreOrders.id,id));
+ f.env.ghnWebhookToken='w'.repeat(40);
+ const event={Type:'Switch_status',ShopID:6096731,OrderCode:'GYMR68EC',Status:'picked',Time:new Date().toISOString()};
+ const send=async()=>(await f.call('/integrations/ghn/pos-lock/webhook?token='+f.env.ghnWebhookToken,'','POST',event)).data;
+ const notice=()=>f.db.select().from(webNotifications).where(eq(webNotifications.eventType,'web_order_stock_blocked'));
+ const moves=()=>f.db.select().from(stockMoves).where(eq(stockMoves.refId,id));
+ const first=await send();assert.equal(first.updated,1);assert.equal(first.ok,false);
+ const notices=await notice();assert.ok(notices.length);
+ const repeat=await send();assert.equal(repeat.updated,0);assert.equal(repeat.ok,false);assert.equal(repeat.processingErrors.length,1);
+ assert.deepEqual(await notice(),notices);assert.equal((await moves()).length,0);
+ await f.db.update(webStoreOrders).set({lines:JSON.stringify([{sku:'00123',quantity:2}])}).where(eq(webStoreOrders.id,id));
+ for(let attempt=0;attempt<2;attempt++){
+   const fixed=await send();assert.equal(fixed.ok,true);assert.deepEqual(fixed.processingErrors,[]);assert.equal(fixed.updated,0);
+ }
+ assert.equal((await moves()).length,1);assert.deepEqual(await notice(),notices);
+});

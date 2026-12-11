@@ -75,7 +75,7 @@ const sale = await f.call('/pos/checkout', f.emp, 'POST', f.cart(shift.id));
 assert.equal(sale.status, 201);
 const payouts=[];
 for(const existing of [true,false]){
-  const code=existing?'TEST-OLD':'TEST-NEW',order=await f.order('POS_'+code,{channel:'pos',fulfillmentMode:'cod',shiftId:shift.id});
+  const code=existing?'TEST-OLD':'TEST-NEW',order=await f.order('POS_'+code,{channel:'pos',fulfillmentMode:'cod',shiftId:shift.id,posSnapshot:JSON.stringify({register:{name:'LocknLock'}})});
   const deliveryId=crypto.randomUUID();
   await f.db.insert(deliveries).values({id:deliveryId,deliveryNo:code,orderId:order.id,plannedDate:'2026-12-11',status:'delivered',carrier:'GHN',trackingCode:code,trackingStatus:'delivered',codAmount:100000,createdBy:'mgr',createdAt:f.stamp,updatedAt:f.stamp});
   const receipt=crypto.randomUUID(),fee=existing?4000:6000;
@@ -169,10 +169,19 @@ try {
     await f.db.update(webStoreOrders).set({source:'lock',ghnStatus:'delivered'}).where(eq(webStoreOrders.id,'web-delivered'));
     await posPage.addLocatorHandler(posPage.locator('.pos-contact-reminder[open]'),async()=>{await posPage.getByRole('button',{name:'Nhắc lại sau 5 phút'}).click();});
     for(const {order,fee,code} of payouts){
+      const checkLive=code==='TEST-OLD';
+      if(checkLive)await f.db.update(deliveries).set({trackingStatus:'delivering',trackingUpdatedAt:null}).where(eq(deliveries.trackingCode,code));
       await posPage.goto(origin+'/#/orders');
       await posPage.getByRole('link',{name:order.orderNo,exact:true}).click();
       const pos=posPage.locator('.pos-saved-order');
       await pos.waitFor();
+      if(checkLive){
+        assert.equal(new URL(posPage.url()).hash,'#/pos?orderId='+encodeURIComponent(order.id));
+        await pos.getByText(/TEST-OLD · Đang giao hàng/).waitFor();
+        const delivered=await f.call('/integrations/ghn/pos-lock/webhook?token='+f.env.ghnWebhookToken,'','POST',{Type:'Switch_status',IsPartialReturn:false,OrderCode:code,ShopID:6096731,Status:'delivered',Time:new Date().toISOString()});
+        assert.equal(delivered.data.updated,1,JSON.stringify(delivered.data));
+        await pos.getByText(/TEST-OLD · Đã giao thành công/).waitFor({timeout:32000});
+      }
       const expected='Đối soát COD · Thực nhận: '+(100000-fee).toLocaleString('vi-VN')+' đ · Phí GHN đã cấn trừ: '+fee.toLocaleString('vi-VN')+' đ';
       assert.equal(await pos.getByText(expected,{exact:true}).count(),1);
       assert.match(await pos.innerText(),/Còn phải thu: 0 đ/);

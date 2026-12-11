@@ -8,8 +8,13 @@ export function savedPosMode(o){let s={};try{s=JSON.parse(o.posSnapshot||'{}');}
 const money=n=>Number(n||0).toLocaleString('vi-VN')+' đ';
 const el=(tag,text,cls)=>{const n=document.createElement(tag);if(text!=null)n.textContent=text;if(cls)n.className=cls;return n;};
 /** Existing order only: never populates a new checkout or writes on entry. */
-export async function mountSavedPosOrder({root,id,api,toast,go,isCurrent=()=>true}){
- const d=await api('/orders/'+encodeURIComponent(id));if(!isCurrent())return;
+export async function mountSavedPosOrder(options){
+ const d=await options.api('/orders/'+encodeURIComponent(options.id));
+ renderSavedPosOrder(options,d);
+}
+function renderSavedPosOrder(options,d){
+ const {root,id,api,toast,go,isCurrent=()=>true}=options;
+ if(!isCurrent())return;
  const o=d.order;if(o?.channel!=='pos')throw new Error('Đơn này không phải đơn POS.');
  const mode=savedPosMode(o),page=el('div',null,'pos-page pos-workspace pos-saved-order pos-mode-'+mode),head=el('div',null,'pos-head'),body=el('div',null,'pos-layout'),items=el('section',null,'pos-card'),summary=el('section',null,'pos-card');
  const reload=()=>mountSavedPosOrder({root,id,api,toast,go,isCurrent});
@@ -32,4 +37,29 @@ export async function mountSavedPosOrder({root,id,api,toast,go,isCurrent=()=>tru
  if(o.canEdit&&o.status!=='cancelled')summary.append(posOrderEditor({api,detail:d,onSaved:reload}));
  summary.append(button('Chi tiết giao hàng / chứng từ',()=>go('#/orders/'+encodeURIComponent(id))));
  body.append(items,summary);page.append(head,body);if(isCurrent())root.replaceChildren(page);
+ if(mode==='delivery' && page.isConnected){
+   const current=()=>isCurrent() && page.isConnected;
+   const busy=()=>document.hidden || document.querySelector('dialog[open]') || page.querySelector('button:disabled:focus');
+   const notice=el('p','','error');notice.hidden=true;summary.append(notice);
+   async function refresh(){
+     if(!current())return;
+     if(!busy()){
+       try{
+         const fresh=await api('/orders/'+encodeURIComponent(id),'GET',undefined,{fresh:true});
+         if(!current())return;
+         notice.hidden=true;
+         if(!busy() && fresh.order?.id===id && JSON.stringify(fresh)!==JSON.stringify(d)){
+           renderSavedPosOrder(options,fresh);
+           return;
+         }
+       }catch(error){
+         if(!current())return;
+         if([401,403,404].includes(error.status)){root.replaceChildren(el('p',error.message));return;}
+         notice.hidden=false;notice.textContent='Chưa cập nhật được trạng thái GHN từ CRM.';
+       }
+     }
+     if(current())setTimeout(refresh,15000);
+   }
+   setTimeout(refresh,15000);
+ }
 }
