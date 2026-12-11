@@ -3290,3 +3290,103 @@ body:has(.reminder-launcher:not([hidden])) .main::after{content:'';display:block
 .llm-total:not(:empty) { padding: 10px 0 2px; border-top: 1px solid var(--line, #d8dee9); }
 .llm-total-row { display: flex; flex-wrap: wrap; gap: 10px; align-items: center; justify-content: space-between; }
 @media (max-width: 560px) { .llm-contact { grid-template-columns: 1fr; } .llm-cars { grid-template-columns: 1fr; } }
+/* Màn hình đặt xe Lalamove (lalamove-book.js): toàn màn hình, trái = các bước, phải = bản đồ, dưới = tổng tiền. */
+.llb { --llb-accent: #e8590c; --llb-accent-soft: #fff4ec; width: 100vw; height: 100dvh; max-width: none; max-height: none; margin: 0; padding: 0; border: 0; border-radius: 0; display: none; grid-template-rows: auto 1fr auto; background: var(--surface, #fff); color: var(--text, #1d2939); }
+.llb[open] { display: grid; }
+.llb::backdrop { background: rgba(16, 24, 40, .45); }
+.llb-head { display: flex; align-items: center; gap: 10px; padding: 10px 16px; border-bottom: 1px solid var(--line, #e4e7ec); }
+.llb-head h2 { margin: 0; font-size: 1.1rem; flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.llb-env { font-size: .8rem; padding: 2px 8px; border-radius: 999px; background: #fef0c7; color: #93370d; }
+.llb-env:empty { display: none; }
+.llb-icon { border: 0; background: none; font-size: 1.4rem; line-height: 1; width: 36px; height: 36px; border-radius: 8px; cursor: pointer; color: inherit; }
+.llb-icon:hover { background: var(--surface-2, #f2f4f7); }
+.llb-icon.sm { width: 28px; height: 28px; font-size: 1.1rem; }
+.llb-body { display: grid; grid-template-columns: minmax(360px, 460px) 1fr; min-height: 0; }
+.llb-panel { overflow: auto; padding: 12px 16px 24px; background: var(--surface-2, #f7f8fa); border-right: 1px solid var(--line, #e4e7ec); }
+.llb-map { position: relative; min-height: 240px; background: #e9eef3; }
+.llb-map-off { position: absolute; inset: 0; display: grid; place-items: center; margin: 0; color: var(--muted, #667085); }
+.llb-steps { list-style: none; display: flex; gap: 6px; margin: 0 0 12px; padding: 0; counter-reset: s; }
+.llb-steps li { flex: 1; display: flex; align-items: center; gap: 8px; font-size: .85rem; color: var(--muted, #667085); padding-bottom: 6px; border-bottom: 3px solid var(--line, #e4e7ec); }
+.llb-steps li span { width: 22px; height: 22px; border-radius: 50%; display: grid; place-items: center; background: var(--line, #e4e7ec); font-weight: 700; font-size: .75rem; }
+.llb-steps li.on { color: var(--text, #1d2939); border-color: var(--llb-accent); font-weight: 600; }
+.llb-steps li.on span { background: var(--llb-accent); color: #fff; }
+.llb-card { background: var(--surface, #fff); border: 1px solid var(--line, #e4e7ec); border-radius: 12px; padding: 12px 14px; margin-bottom: 12px; }
+.llb-card h3 { margin: 0 0 10px; font-size: .95rem; }
+.llb-route { display: grid; }
+.llb-pt { display: grid; grid-template-columns: 22px 1fr auto; gap: 10px; align-items: start; position: relative; padding-bottom: 10px; }
+.llb-pt:not(:last-child)::before { content: ''; position: absolute; left: 10px; top: 26px; bottom: 2px; border-left: 2px dotted #c4cbd6; }
+.llb-dot { margin-top: 9px; width: 22px; height: 22px; border-radius: 50%; display: grid; place-items: center; font-size: .72rem; font-weight: 700; color: #fff; background: var(--llb-accent); }
+.llb-dot.a { background: #12b76a; box-shadow: inset 0 0 0 6px #12b76a, inset 0 0 0 11px #fff; }
+.llb-dot.z { background: #475467; }
+.llb-pt-main { min-width: 0; }
+.llb-addr { position: relative; }
+.llb-addr input { width: 100%; border-radius: 8px; }
+.llb-pt-sub { display: flex; flex-wrap: wrap; gap: 2px 10px; font-size: .78rem; color: var(--muted, #667085); margin-top: 3px; }
+.llb-st.ok { color: #067647; } .llb-st.warn, .llb .warn { color: #b54708; } .llb-st.bad, .llb .bad { color: #b42318; }
+.llb-st.ok::before { content: '✓ '; } .llb-st.warn::before { content: '≈ '; } .llb-st.bad::before { content: '✗ '; }
+.llb-sugg { position: absolute; z-index: 1000; left: 0; right: 0; top: calc(100% + 2px); margin: 0; padding: 4px 0; list-style: none; max-height: 300px; overflow: auto; background: var(--surface, #fff); border: 1px solid var(--line, #d0d5dd); border-radius: 10px; box-shadow: 0 10px 28px rgba(16, 24, 40, .16); }
+.llb-sugg li { margin: 0; padding: 8px 12px; display: flex; gap: 10px; align-items: flex-start; cursor: pointer; line-height: 1.3; }
+.llb-sugg li::before { content: none; }
+.llb-sugg li > span:last-child { display: flex; flex-direction: column; min-width: 0; }
+.llb-sugg li small { color: var(--muted, #667085); }
+.llb-sugg li:hover, .llb-sugg li.on { background: var(--llb-accent-soft); }
+.llb-pin { flex: none; width: 10px; height: 10px; margin-top: 4px; border-radius: 50% 50% 50% 0; transform: rotate(-45deg); background: #98a2b3; }
+.llb-tag { font-style: normal; font-size: .7rem; padding: 0 6px; border-radius: 999px; background: var(--llb-accent-soft); color: var(--llb-accent); margin-right: 4px; }
+.llb-links { display: flex; flex-wrap: wrap; gap: 6px 16px; align-items: center; }
+.llb-link { border: 0; background: none; padding: 4px 0; color: var(--llb-accent); font-weight: 600; cursor: pointer; }
+.llb-check { display: flex; align-items: center; gap: 8px; font-weight: 400; margin: 4px 0; }
+.llb-msg { margin: 8px 0 0; font-size: .85rem; color: var(--muted, #667085); min-height: 1.2em; }
+.llb-cars { display: grid; gap: 8px; }
+.llb-car { border: 1px solid var(--line, #e4e7ec); border-radius: 10px; background: var(--surface, #fff); }
+.llb-car > label { display: grid; grid-template-columns: auto 56px 1fr auto; gap: 10px; align-items: center; padding: 10px 12px; cursor: pointer; font-weight: 400; }
+.llb-car > label input { position: absolute; opacity: 0; pointer-events: none; }
+.llb-car:focus-within { outline: 2px solid var(--focus, #2e90fa); outline-offset: 1px; }
+.llb-car.on { border-color: var(--llb-accent); box-shadow: 0 0 0 1px var(--llb-accent); }
+.llb-car.on > label { background: var(--llb-accent-soft); border-radius: 10px 10px 0 0; }
+.llb-car-img { grid-column: 2; width: 56px; height: 38px; display: grid; place-items: center; color: #344054; }
+.llb-car.on .llb-car-img { color: var(--llb-accent); }
+.llb-car-img svg { width: 52px; height: 34px; }
+.llb-car-txt { display: flex; flex-direction: column; min-width: 0; }
+.llb-car-txt small { color: var(--muted, #667085); font-size: .78rem; }
+.llb-car-price { font-weight: 700; white-space: nowrap; }
+.llb-car-err { display: block; padding: 0 12px 8px 78px; }
+.llb-sp { padding: 10px 12px 12px; border-top: 1px solid var(--line, #f2f4f7); display: grid; gap: 6px; }
+.llb-sp-group { display: flex; flex-wrap: wrap; gap: 6px; align-items: center; }
+.llb-sp-group > span { width: 100%; font-size: .85rem; color: var(--muted, #667085); }
+.llb-chip { display: inline-flex; align-items: center; gap: 6px; padding: 6px 12px; border: 1px solid var(--line, #d0d5dd); border-radius: 999px; font-weight: 400; cursor: pointer; background: var(--surface, #fff); }
+.llb-chip input { position: absolute; opacity: 0; pointer-events: none; }
+.llb-chip:has(input:checked) { border-color: var(--llb-accent); background: var(--llb-accent-soft); color: var(--llb-accent); font-weight: 600; }
+.llb-chip:focus-within { outline: 2px solid var(--focus, #2e90fa); outline-offset: 1px; }
+.llb-seg { display: inline-flex; border: 1px solid var(--line, #d0d5dd); border-radius: 999px; overflow: hidden; margin-bottom: 8px; }
+.llb-seg label { padding: 7px 16px; cursor: pointer; font-weight: 400; }
+.llb-seg input { position: absolute; opacity: 0; pointer-events: none; }
+.llb-seg label:has(input:checked) { background: var(--llb-accent); color: #fff; font-weight: 600; }
+.llb-seg label:focus-within { outline: 2px solid var(--focus, #2e90fa); outline-offset: -2px; }
+.llb-contact { display: grid; grid-template-columns: 1fr 150px; gap: 6px; margin-bottom: 10px; }
+.llb-contact b { grid-column: 1 / -1; font-size: .85rem; }
+.llb-card textarea { width: 100%; }
+.llb-sum { display: grid; grid-template-columns: auto 1fr; gap: 6px 12px; margin: 0; }
+.llb-sum dt { color: var(--muted, #667085); } .llb-sum dd { margin: 0; }
+.llb-foot { display: flex; align-items: center; justify-content: space-between; gap: 12px; padding: 10px 16px calc(10px + env(safe-area-inset-bottom)); border-top: 1px solid var(--line, #e4e7ec); background: var(--surface, #fff); position: relative; }
+.llb-total { display: flex; align-items: baseline; gap: 10px; flex-wrap: wrap; min-width: 0; }
+.llb-total b { font-size: 1.35rem; }
+.llb-err { font-size: .85rem; font-weight: 400; }
+.llb-break { position: absolute; bottom: 100%; left: 16px; width: min(360px, calc(100vw - 32px)); background: var(--surface, #fff); border: 1px solid var(--line, #e4e7ec); border-radius: 12px; padding: 10px 14px; box-shadow: 0 -8px 24px rgba(16, 24, 40, .12); }
+.llb-break div { display: flex; justify-content: space-between; gap: 12px; padding: 3px 0; }
+.llb-break-sum { border-top: 1px solid var(--line, #e4e7ec); margin-top: 4px; padding-top: 6px !important; font-weight: 700; }
+.llb-next { min-width: 180px; min-height: 44px; background: var(--llb-accent); border-color: var(--llb-accent); }
+.llb-next:disabled { opacity: .5; }
+.llb-mk-wrap { background: none; border: 0; }
+.llb-mk { display: grid; place-items: center; width: 28px; height: 28px; margin-left: 1px; border-radius: 50% 50% 50% 0; transform: rotate(-45deg); background: var(--llb-accent, #e8590c); border: 2px solid #fff; box-shadow: 0 2px 6px rgba(0, 0, 0, .35); color: #fff; font-weight: 700; font-size: .75rem; }
+.llb-mk i { transform: rotate(45deg); font-style: normal; line-height: 1; }
+.llb-mk.a { background: #12b76a; } .llb-mk.z { background: #475467; }
+@media (max-width: 820px) {
+  .llb-body { grid-template-columns: 1fr; grid-template-rows: 220px 1fr; }
+  .llb-map { order: -1; min-height: 0; }
+  .llb-panel { border-right: 0; padding: 10px 12px 20px; }
+  .llb-contact { grid-template-columns: 1fr; }
+  .llb-next { min-width: 0; flex: none; }
+  .llb-total b { font-size: 1.15rem; }
+}
+/* Bản đồ Leaflet: bỏ kích thước 18px mặc định của svg toàn trang (lớp vẽ đường nối các điểm). */
+.llb-map .leaflet-pane svg, .llb-map .leaflet-overlay-pane svg { width: auto; height: auto; flex: initial; stroke-width: initial; }
