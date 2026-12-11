@@ -203,17 +203,17 @@ for(const [source,register,shop] of [['lock','LocknLock',6096731],['minhlong','S
    const made=await f.call('/pos/checkout',f.mgr,'POST',f.cart(f.shift.id,{fulfillmentMode:'cod',note:'GHN-POSDATE',delivery:{address:'Test',receiverName:'Fixture',receiverPhone:'0901234567',plannedDate:'2026-11-30'}}));
    assert.equal(made.status,201,JSON.stringify(made.data));
    await f.db.update(salesOrders).set({orderDate:'2026-11-29'}).where(eq(salesOrders.id,made.data.id));
-   await f.db.insert(webStoreOrders).values({id:'web-date',orderNo:'WEB-DATE',source,externalId:'web-date',registerId:f.registerId,status:'processing',ghnOrderCode:'WEBDATE',orderedAt:'2026-11-29T01:00:00Z',updatedAt:now,lines:JSON.stringify([{sku:'00123',quantity:1,total:100000}])});
+   await f.db.insert(webStoreOrders).values({id:'web-date',orderNo:'WEB-DATE',source,externalId:'web-date',registerId:f.registerId,status:'processing',ghnOrderCode:'WEBDATE',orderedAt:'2026-11-29T01:00:00Z',updatedAt:now,lines:'[]'});
    f.env.ghnToken='fixture';f.env.ghnMlToken='fixture-ml';f.env.ghnMlShopId='885001';f.env.ghnWebhookToken='w'.repeat(40);
    f.env.ghnFetch=async()=>Response.json({data:{status:'delivered',is_partial_return:false}});
-   const poll=await syncPosLockGhn(f.env);assert.equal(poll.updated,2,JSON.stringify(poll));
+   const poll=await syncPosLockGhn(f.env);assert.equal(poll.updated,2,JSON.stringify(poll));assert.equal(poll.errors.length,1);
    const events=async(month:string)=>(await report(f,month)).events.filter((e:any)=>[made.data.id,'web-date'].includes(e.orderId));
    const before=await events('2026-12');assert.equal(before.length,2);assert.ok(before.every((e:any)=>e.estimated && e.date==='2026-12-11'));
    const effects=async()=>Promise.all([f.db.select().from(stockMoves),f.db.select().from(customerPayments),f.db.select().from(tasks),f.db.select().from(webNotifications)]);
    const baseline=await effects();
    const hook=(code:string,extra:Record<string,unknown>={})=>f.call('/integrations/ghn/pos-lock/webhook?token='+f.env.ghnWebhookToken,'','POST',{Type:'Switch_status',Status:'delivered',ShopID:shop,OrderCode:code,Time:official,IsPartialReturn:false,...extra});
    for(const code of ['POSDATE','WEBDATE']){
-    assert.equal((await hook(code,{IsPartialReturn:true})).data.ignored,true);
+    const ignored=(await hook(code,{IsPartialReturn:true})).data;assert.equal(ignored.ignored,true);assert.equal(ignored.ok,code==='POSDATE');
     assert.equal((await hook(code,{ShopID:42})).status,403);
    }
    // A reused CRM row carrying a new waybill must never borrow the original waybill's marker.
@@ -234,13 +234,25 @@ for(const [source,register,shop] of [['lock','LocknLock',6096731],['minhlong','S
    await f.db.update(webStoreOrders).set({deliveredAt:trip!.deliveredAt}).where(eq(webStoreOrders.id,'web-date'));
    assert.deepEqual(await events('2026-12'),before);
    for(const code of ['POSDATE','WEBDATE']){
-    assert.equal((await hook(code)).data.ok,true);
-    assert.equal((await hook(code,{Time:'2026-12-01T00:01:00+07:00'})).data.ok,true);
+    for(const time of [official,official,'2026-12-01T00:01:00+07:00']){
+     const response=(await hook(code,{Time:time})).data;
+     assert.equal(response.ok,code==='POSDATE',JSON.stringify(response));
+     assert.equal(response.processingErrors.length,code==='POSDATE'?0:1);
+    }
    }
    const november=await events('2026-11');
    assert.equal(november.length,2);assert.ok(november.every((e:any)=>e.date==='2026-11-30' && !e.estimated && e.dateSource==='ghn-callback'));
    assert.deepEqual(await events('2026-12'),[]);
    assert.deepEqual(await effects(),baseline);
+   assert.equal((await web()).stockStatus,'blocked');
+   await f.db.update(webStoreOrders).set({lines:JSON.stringify([{sku:'00123',quantity:1,total:100000}])}).where(eq(webStoreOrders.id,'web-date'));
+   for(let n=0;n<2;n++){
+    const response=(await hook('WEBDATE')).data;
+    assert.equal(response.ok,true);assert.deepEqual(response.processingErrors,[]);assert.equal(response.updated,0);
+   }
+   assert.equal((await web()).stockStatus,'issued');assert.equal((await web()).deliveredAt,new Date(official).toISOString());
+   const after=await effects();assert.equal(after[0].length,baseline[0].length+1);
+   assert.deepEqual(after.slice(1),baseline.slice(1));
   }finally{mock.timers.reset();}
  });
 }

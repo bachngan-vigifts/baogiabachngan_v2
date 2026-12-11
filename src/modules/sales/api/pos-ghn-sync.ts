@@ -87,9 +87,15 @@ export async function applyGhnStatus(env: StaffEnv, deliveryId: string, status: 
       return {changed:false,delivered:false,orderId:row.order.id};
     }
     const previous=row.delivery.trackingStatus, last=row.delivery.trackingUpdatedAt;
-    if(last && Date.parse(last)>Date.parse(reportedAt ?? observedAt) || (previous==='delivered' || row.delivery.status==='delivered') && status!=='delivered')return {changed:false,delivered:false,orderId:row.order.id};
+    const older=!!last && Date.parse(last)>Date.parse(reportedAt ?? observedAt);
+    const pendingDelivery=previous==='delivered' && !['delivered','cancelled'].includes(row.delivery.status) && row.order.status!=='cancelled';
+    // An older repeat can retry the already observed delivery without moving its observation clock back.
+    if((older && !(pendingDelivery && status===previous)) || ((previous==='delivered' || row.delivery.status==='delivered') && status!=='delivered')){
+      if(pendingDelivery)throw new GhnProcessingError(false,new AppError(409,'CRM chưa hoàn tất chứng từ giao hàng.'));
+      return {changed:false,delivered:false,orderId:row.order.id};
+    }
     const now = new Date().toISOString(), changed=previous!==status;
-    await tx.update(deliveries).set({trackingStatus:status,trackingUpdatedAt:reportedAt ?? last,updatedAt:now}).where(eq(deliveries.id,deliveryId));
+    await tx.update(deliveries).set({trackingStatus:status,trackingUpdatedAt:older?last:reportedAt ?? last,updatedAt:now}).where(eq(deliveries.id,deliveryId));
     try {
       const effects=await tx.transaction(async tx=>{
         // Chuyến / đơn đã huỷ: chỉ lưu trạng thái GHN, không xuất kho, không ghi thu COD (hàng hoàn nhận lại qua "Nhận hàng hoàn").
@@ -127,8 +133,9 @@ export async function applyGhnStatus(env: StaffEnv, deliveryId: string, status: 
           await issuePosDelivery(tx, row.order.id, row.delivery.id, row.order.createdBy, true);
         }
         const deliveredOn = vietnamDate().iso;
-        await tx.update(deliveries).set({ status: 'delivered', deliveredAt: stamp.at, updatedAt: now }).where(eq(deliveries.id, deliveryId));
-        await tx.update(salesOrders).set({posSnapshot:JSON.stringify({...snapshot,ghnDeliveryTimes:{...times,[deliveryId]:stamp}})}).where(eq(salesOrders.id,row.order.id));
+        const completedStamp=older ? deliveryTime(row.delivery.trackingCode,observedAt,last,false) : stamp;
+        await tx.update(deliveries).set({ status: 'delivered', deliveredAt: completedStamp.at, updatedAt: now }).where(eq(deliveries.id, deliveryId));
+        await tx.update(salesOrders).set({posSnapshot:JSON.stringify({...snapshot,ghnDeliveryTimes:{...times,[deliveryId]:completedStamp}})}).where(eq(salesOrders.id,row.order.id));
         for (const line of await tx.select().from(deliveryLines).where(eq(deliveryLines.deliveryId, deliveryId)))
           await tx.update(salesOrderLines).set({ deliveredQty: sql`least(${salesOrderLines.qty}, ${salesOrderLines.deliveredQty} + ${line.qty})` }).where(eq(salesOrderLines.id, line.orderLineId));
         await issuePosDelivery(tx, row.order.id, row.delivery.id, row.order.createdBy);
@@ -149,10 +156,9 @@ export async function applyGhnStatus(env: StaffEnv, deliveryId: string, status: 
 /** Trạng thái GHN của đơn web (Lock qua cầu nối, Minh Long do CRM tạo vận đơn): giao xong → hoàn thành, hoàn / huỷ → huỷ. */
 async function applyWebGhnStatus(env: StaffEnv, row: { id: string; code?:string; status: string; ghnStatus: string }, status: string, observedAt: string, reportedAt:string|null=observedAt, callback=false) {
   const changed = await saveWebGhnStatus(env, row, status, observedAt,reportedAt,callback);
-  if(changed==='time-only')return false;
   // Sổ kho theo trạng thái GHN (đã lấy hàng → trừ, đã hoàn → cộng lại); gọi cả khi trạng thái không đổi để lần lỗi trước được làm lại.
   try {
-    const stock=await syncWebOrderStock(env,row.id);
+    const stock=await syncWebOrderStock(env,row.id,undefined,row.code);
     if(stock==='blocked' || stock==='still_blocked')throw new AppError(409,'Kho đơn web cần đối soát.');
   }catch(error){throw new GhnProcessingError(changed,error);}
   return changed;
@@ -169,7 +175,7 @@ async function saveWebGhnStatus(env: StaffEnv, row: { id: string; code?:string; 
       && confirmsGhnDelivery(edit.ghnDeliveryTime,current.deliveredAt,stamp)){
       await tx.update(webStoreOrders).set({deliveredAt:stamp.at,crmEditSnapshot:JSON.stringify({...edit,ghnDeliveryTime:stamp,
         ghnObservation:{code:current.code,reportedAt,observedAt}})}).where(eq(webStoreOrders.id,row.id));
-      return 'time-only' as const;
+      return false; // Only the delivery date changed. Stock reconciliation still reports its own outcome.
     }
     const lastReportedAt=last?.code===current.code ? last.reportedAt : null;
     if(lastReportedAt && Date.parse(lastReportedAt)>Date.parse(reportedAt ?? observedAt))return false;
@@ -268,7 +274,7 @@ export function registerPosGhnSyncRoutes(router: Router<StaffEnv>) {
     const observedAt=new Date().toISOString();
     const reportedAt = text(body.Time ?? body.updated_date ?? body.updated_at, 60);
     if (!orderCode) throw new AppError(400, 'Webhook GHN thiếu mã vận đơn hoặc trạng thái.');
-    const ships = await c.env.db.select({ id: deliveries.id, snapshot: salesOrders.posSnapshot }).from(deliveries)
+    const ships = await c.env.db.select({ id: deliveries.id, snapshot: salesOrders.posSnapshot, tracked:deliveries.trackingStatus, status:deliveries.status, orderStatus:salesOrders.status }).from(deliveries)
       .innerJoin(salesOrders, eq(salesOrders.id, deliveries.orderId)).where(and(eq(deliveries.trackingCode, orderCode),sql`coalesce(nullif(${salesOrders.posSnapshot},'')::jsonb->'deliveryMethod'->>'method','ghn')='ghn'`)).limit(2);
     if (shopId && ships.length) {
       for (const ship of ships) {
@@ -278,7 +284,7 @@ export function registerPosGhnSyncRoutes(router: Router<StaffEnv>) {
       }
     }
 
-    const web = await c.env.db.select({ id: webStoreOrders.id, source: webStoreOrders.source, code:webStoreOrders.ghnOrderCode, status: webStoreOrders.status, ghnStatus: webStoreOrders.ghnStatus }).from(webStoreOrders)
+    const web = await c.env.db.select({ id: webStoreOrders.id, source: webStoreOrders.source, stockStatus:webStoreOrders.stockStatus, code:webStoreOrders.ghnOrderCode, status: webStoreOrders.status, ghnStatus: webStoreOrders.ghnStatus }).from(webStoreOrders)
       .where(eq(webStoreOrders.ghnOrderCode, orderCode)).limit(2);
     if (!shopId && ships.length + web.length > 1) throw new AppError(409, 'Cần ShopID để xác định vận đơn GHN.');
     if (shopId) for (const row of web) {
@@ -288,7 +294,9 @@ export function registerPosGhnSyncRoutes(router: Router<StaffEnv>) {
     }
     if (!shopId)throw new AppError(400,'Webhook GHN thiếu ShopID.');
     if(text(body.Type ?? body.type).toLowerCase()!=='switch_status' || insufficientShipmentEvidence(body,status)){
-      return json({ok:true,orderCode,updated:0,ignored:true,reason:'Chưa có bằng chứng thay đổi trạng thái toàn bộ vận đơn.'});
+      const processingErrors=web.filter(row=>row.stockStatus==='blocked').map(()=>'Kho đơn web cần đối soát.');
+      for(const ship of ships)if(ship.tracked==='delivered' && !['delivered','cancelled'].includes(ship.status) && ship.orderStatus!=='cancelled')processingErrors.push('CRM chưa hoàn tất chứng từ giao hàng.');
+      return json({ok:processingErrors.length===0,processingErrors,orderCode,updated:0,ignored:true,reason:'Chưa có bằng chứng thay đổi trạng thái toàn bộ vận đơn.'});
     }
     if(!status || !Number.isFinite(Date.parse(reportedAt)))throw new AppError(400,'Thời điểm sự kiện GHN không hợp lệ.');
     let updated=0;

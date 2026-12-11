@@ -35,14 +35,14 @@ async function automationActor(env: StaffEnv) {
   return m.id;
 }
 
-export async function syncWebOrderStock(env: StaffEnv, webOrderId: string, by?: string) {
+export async function syncWebOrderStock(env: StaffEnv, webOrderId: string, by?: string, expectedCode?:string) {
   const actorId = by ?? await automationActor(env), auto = by ? '' : 'Tự động theo GHN · ';
   const outcome = await env.db.transaction(async tx => {
     const [row] = await tx.select({ o: webStoreOrders, warehouseId: posRegisters.warehouseId }).from(webStoreOrders)
       .innerJoin(posRegisters, eq(posRegisters.id, webStoreOrders.registerId)).where(eq(webStoreOrders.id, webOrderId)).for('update');
-    if (!row) return null;
+    if (!row || (expectedCode!==undefined && expectedCode!==row.o.ghnOrderCode)) return null;
     const o = row.o, action = webStockAction(o.ghnStatus, o.stockStatus), now = new Date().toISOString(), refNo = ('WEB ' + o.orderNo).slice(0, 60);
-    if (action === 'none') return null;
+    if (action === 'none') return o.stockStatus==='blocked' ? {status:'blocked' as const,o,note:o.stockNote,notify:false} : null;
     if (action === 'return') {
       await reverseRef(tx, actorId, 'web_order', o.id, `${auto}GHN hoàn về shop – ${refNo}`, now);
       await tx.update(webStoreOrders).set({ stockStatus: 'returned', stockNote: '', stockUpdatedAt: now }).where(eq(webStoreOrders.id, o.id));
@@ -69,9 +69,10 @@ export async function syncWebOrderStock(env: StaffEnv, webOrderId: string, by?: 
       } catch (e) { if (!(e instanceof AppError)) throw e; note = e.message; }
     }
     if (note) {
+      note=note.slice(0,500);
       const first = o.stockStatus !== 'blocked' || o.stockNote !== note;
       if(!first)return {status:'blocked' as const,o,note,notify:false};
-      await tx.update(webStoreOrders).set({ stockStatus: 'blocked', stockNote: note.slice(0, 500), stockUpdatedAt: now }).where(eq(webStoreOrders.id, o.id));
+      await tx.update(webStoreOrders).set({ stockStatus: 'blocked', stockNote: note, stockUpdatedAt: now }).where(eq(webStoreOrders.id, o.id));
       return { status: 'blocked' as const, o, note, notify:true };
     }
     await tx.update(webStoreOrders).set({ stockStatus: 'issued', stockNote: '', stockUpdatedAt: now }).where(eq(webStoreOrders.id, o.id));

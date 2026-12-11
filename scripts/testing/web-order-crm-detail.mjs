@@ -159,14 +159,18 @@ try {
     await modal.getByText('Mã vận đơn GHN: FIXTURE-GHN').waitFor();
     assert.match(await modal.innerText(),/Đã lấy hàng/);
     assert.match(await modal.innerText(),/của đơn web \(chưa xác minh vận đơn\).*102\.000 đ.*6\.000 đ/);
+    const [beforeHook]=await f.db.select().from(webStoreOrders).where(eq(webStoreOrders.id,'web-delivered'));
+    await f.db.update(webStoreOrders).set({lines:'[]',stockStatus:'none'}).where(eq(webStoreOrders.id,'web-delivered'));
     const hook=await f.call('/integrations/ghn/pos-lock/webhook?token='+f.env.ghnWebhookToken,'','POST',{Type:'Switch_status',Status:'transporting',OrderCode:'FIXTURE-GHN',ShopID:shopId,Time:new Date().toISOString()});
     assert.equal(hook.data.updated,1,JSON.stringify(hook.data));
     await modal.getByText(/Trạng thái GHN: Đang vận chuyển/).waitFor({timeout:40000});
+    assert.equal(hook.data.ok,false);assert.equal(hook.data.processingErrors.length,1);
+    await modal.getByText(/Kho: chưa trừ được/).waitFor();
     await modal.getByRole('link',{name:'Mở đơn trong CRM'}).click();
     await posPage.locator('#order-deliveries').getByText(/FIXTURE-GHN/).waitFor();
     assert.doesNotMatch(await posPage.locator('#order-deliveries').innerText(),/102.000|6.000|đối soát/i);
     assert.match(await posPage.locator('#order-payments').innerText(),/của đơn web \(chưa xác minh vận đơn\).*102\.000 đ.*6\.000 đ/);
-    await f.db.update(webStoreOrders).set({source:'lock',ghnStatus:'delivered'}).where(eq(webStoreOrders.id,'web-delivered'));
+    await f.db.update(webStoreOrders).set({source:'lock',ghnStatus:'delivered',lines:beforeHook.lines,stockStatus:beforeHook.stockStatus,stockNote:beforeHook.stockNote}).where(eq(webStoreOrders.id,'web-delivered'));
     await posPage.addLocatorHandler(posPage.locator('.pos-contact-reminder[open]'),async()=>{await posPage.getByRole('button',{name:'Nhắc lại sau 5 phút'}).click();});
     for(const {order,fee,code} of payouts){
       const checkLive=code==='TEST-OLD';
