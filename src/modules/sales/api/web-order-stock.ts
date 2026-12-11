@@ -85,9 +85,9 @@ export async function syncWebOrderStock(env: StaffEnv, webOrderId: string, by?: 
 }
 
 /** Lưới an toàn (chạy cùng lượt đồng bộ GHN): đơn đã qua lấy hàng mà chưa trừ / bị chặn, đã hoàn mà chưa cộng lại. */
-export async function reconcileWebOrderStock(env: StaffEnv) {
+export async function reconcileWebOrderStock(env: StaffEnv, registerIds?:string[]) {
   const rows = await env.db.select({ id: webStoreOrders.id, ghn: webStoreOrders.ghnStatus, stock: webStoreOrders.stockStatus }).from(webStoreOrders)
-    .where(and(inArray(webStoreOrders.stockStatus, ['none', 'blocked', 'issued']), sql`${webStoreOrders.ghnStatus} <> ''`)).limit(500);
+    .where(and(registerIds && inArray(webStoreOrders.registerId,registerIds),inArray(webStoreOrders.stockStatus, ['none', 'blocked', 'issued']), sql`${webStoreOrders.ghnStatus} <> ''`)).limit(500);
   let done = 0;
   for (const r of rows) if (webStockAction(r.ghn,r.stock)!=='none'){
     const result=await syncWebOrderStock(env,r.id);
@@ -97,9 +97,9 @@ export async function reconcileWebOrderStock(env: StaffEnv) {
 }
 
 /** Durable repair cursor: one candidate, including already-issued rows, per tick. */
-export async function reconcileWebOrderStockPage(env: StaffEnv, after: string) {
+export async function reconcileWebOrderStockPage(env: StaffEnv, after: string, registerIds?:string[]) {
   const [row] = await env.db.select({id:webStoreOrders.id,ghn:webStoreOrders.ghnStatus,stock:webStoreOrders.stockStatus}).from(webStoreOrders)
-    .where(and(gt(webStoreOrders.id,after),inArray(webStoreOrders.stockStatus,['none','blocked','issued']),sql`${webStoreOrders.ghnStatus}<>''`)).orderBy(asc(webStoreOrders.id)).limit(1);
+    .where(and(registerIds && inArray(webStoreOrders.registerId,registerIds),gt(webStoreOrders.id,after),inArray(webStoreOrders.stockStatus,['none','blocked','issued']),sql`${webStoreOrders.ghnStatus}<>''`)).orderBy(asc(webStoreOrders.id)).limit(1);
   if (!row) return { next: null, updated: 0 };
   const result=webStockAction(row.ghn,row.stock)!=='none' ? await syncWebOrderStock(env,row.id) : null;
   const updated=result && result!=='still_blocked' ? 1 : 0;

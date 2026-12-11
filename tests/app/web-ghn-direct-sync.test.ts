@@ -148,3 +148,49 @@ test('queued and paged status distinguish failed lookups from bounded outstandin
  const bounded=await queued();assert.equal(bounded.blockedOrders.length,20);assert.equal(bounded.blockedOrdersTruncated,true);
  assert.equal((await f.db.select().from(stockMoves)).filter(m=>m.refType==='web_order').length,0);
 });
+
+test('POS GHN uses the order-list register scope before limits, polling and queue results',async()=>{
+ const f=await fixture();
+ const {employees}=await import('../../src/modules/staff/schema.ts');
+ const {syncJobs}=await import('../../src/core/db/schema.ts');
+ const ml=await f.call('/pos/registers',f.mgr,'POST',{name:'Quầy Minh Long',warehouseId:'pos-wh',pricePolicyId:'retail-vat',secondPricePolicyId:'retail',taxRate:8});
+ assert.equal(ml.status,200);
+ await f.db.update(employees).set({positionId:'sales-ml'}).where(eq(employees.id,'cashier2'));
+ await f.db.update(webStoreOrders).set({registerId:ml.data.id}).where(eq(webStoreOrders.source,'minhlong'));
+ const lookedUp:string[]=[];
+ f.env.ghnFetch=async(_url,init)=>{
+  lookedUp.push(JSON.parse(String(init?.body)).order_code);
+  return Response.json({message:'Fixture lookup failed'},{status:400});
+ };
+ resetGhnSyncThrottle();
+ for(const [cookie,code] of [[f.emp,'GYMR68EC'],[f.other,'MLTEST']] as const){
+  const r=await f.call('/pos/ghn/sync',cookie,'POST',{});
+  assert.equal(r.data.checked,1);assert.equal(r.data.updated,0);
+  assert.deepEqual(r.data.errors.map((e:any)=>e.code),[code]);
+  assert.deepEqual(lookedUp.splice(0),[code]);
+ }
+ await f.db.update(webStoreOrders).set({stockStatus:'blocked',ghnStatus:'delivered',status:'completed',lines:'[]'});
+ const [sample]=await f.db.select().from(webStoreOrders).where(eq(webStoreOrders.source,'minhlong'));
+ await f.db.insert(webStoreOrders).values(Array.from({length:21},(_,i)=>({...sample!,id:'aaa-'+i,externalId:'foreign-'+i,ghnOrderCode:'ML-'+i})));
+ const sync=async(cookie:string)=>f.call('/pos/ghn/sync',cookie,'POST',{});
+ resetGhnSyncThrottle();
+ for(const durable of [false,true]){
+  f.env.durableSyncJobs=durable;
+  const manager=await sync(f.mgr);assert.equal(manager.data.blockedOrdersTruncated,true);
+  const lock=await sync(f.emp);assert.deepEqual(lock.data.errors.map((e:any)=>e.code),['GYMR68EC']);
+  assert.equal(lock.data.blockedOrdersTruncated,false);assert.equal(lock.data.cached,false);
+  const other=await sync(f.other);assert.equal(other.data.blockedOrdersTruncated,true);
+  assert.ok(other.data.errors.every((e:any)=>e.source==='minhlong'));
+  assert.equal((await sync(f.ncc)).status,403);
+  if(durable){
+   await f.db.update(syncJobs).set({result:JSON.stringify({checked:999,errors:[{code:'foreign-job-result'}]})});
+   const repeated=await sync(f.emp);assert.equal(repeated.data.checked,0);
+   assert.deepEqual(repeated.data.errors.map((e:any)=>e.code),['GYMR68EC']);
+   const jobs=await f.db.select().from(syncJobs);
+   const job=jobs.find(j=>JSON.parse(j.state).registerIds?.length===1 && JSON.parse(j.state).registerIds[0]===f.registerId);
+   assert.ok(job);
+   const page=await syncPosGhnPage(f.env,{...JSON.parse(job.state),phase:3});
+   assert.deepEqual((page.result.errors as {code:string}[]).map(e=>e.code),['GYMR68EC']);
+  }else assert.equal((await sync(f.emp)).data.cached,true);
+ }
+});
