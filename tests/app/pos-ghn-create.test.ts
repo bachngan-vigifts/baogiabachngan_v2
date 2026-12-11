@@ -111,7 +111,7 @@ test('Danh mục địa chỉ: có token GHN thì lấy thẳng từ GHN (không
   assert.equal(made.data.ghnShipment.ok, true);
   f.setReply(() => Response.json({ code: 400, message: 'Đơn hàng không tồn tại' }, { status: 400 }));
   const sync = await syncPosLockGhn(f.env);
-  assert.deepEqual(sync.errors, [{ code: 'GSYNC1', orderNo: made.data.orderNo, message: 'Đơn hàng không tồn tại' }]);
+  assert.deepEqual(sync.errors, [{ kind: 'attempt_error', code: 'GSYNC1', orderNo: made.data.orderNo, message: 'Đơn hàng không tồn tại' }]);
 });
 
 test('pos-ghn: đọc form + body GHN', () => {
