@@ -88,7 +88,7 @@ test('GHN Lock: lấy hàng trừ kho một lần; giao xong hoàn tất nhưng 
     return Response.json({ data: { order_code: 'ABC1234', is_partial_return:false,status: ghnStatus, updated_date: '2026-10-22T02:00:00Z' } });
   }) as typeof fetch;
 
-  assert.deepEqual(await syncPosLockGhn(f.env), { ok: true, checked: 1, updated: 1, errors: [] });
+  assert.deepEqual(await syncPosLockGhn(f.env), { ok: true, checked: 1, updated: 1, errors: [], blockedOrders:[], blockedOrdersTruncated:false });
   assert.equal((await f.db.select().from(deliveries))[0]!.status, 'in_transit');
   assert.equal((await f.db.select().from(salesOrders).where(eq(salesOrders.id, made.data.id)))[0]!.status, 'delivering');
   assert.equal((await f.db.select().from(stockBalances))[0]!.qty, 8, 'trừ kho lúc GHN đã lấy hàng');

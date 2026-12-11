@@ -4,7 +4,7 @@ import {eq} from 'drizzle-orm';
 import {setup} from '../helpers/pos-fixture.ts';
 import {webStoreOrders} from '../../src/modules/sales/pos-schema.ts';
 import {stockBalances,stockMoves} from '../../src/modules/inventory/schema.ts';
-import {syncPosLockGhn} from '../../src/modules/sales/api/pos-ghn-sync.ts';
+import {resetGhnSyncThrottle,syncPosGhnPage,syncPosLockGhn} from '../../src/modules/sales/api/pos-ghn-sync.ts';
 async function fixture(){const f=await setup();await f.db.insert(webStoreOrders).values(['lock','minhlong'].map((source,i)=>({id:'web-'+source,source,externalId:String(i+1),orderNo:String(i+1),registerId:f.registerId,status:'processing',ghnOrderCode:source==='lock'?'GYMR68EC':'MLTEST',ghnStatus:'ready_to_pick',lines:JSON.stringify([{sku:'00123',quantity:2}]),orderedAt:'2026-11-02T03:24:42Z',updatedAt:'2026-11-02T03:24:44Z'})));f.env.ghnToken='fake-lock';f.env.ghnMlToken='fake-ml';f.env.ghnMlShopId='885001';f.env.webOrderAction={token:'fake-action',lockUrl:'https://locknlockonline.com/bridge',minhlongUrl:'https://minhlongonline.com/bridge'};return f;}
 test('web Lock and Minh Long poll their own GHN accounts even with bridges; delivered updates CRM and stock once',async()=>{
  const f=await fixture(),calls:{code:string;token:string;shop:string}[]=[];f.env.ghnFetch=(async(_url,init)=>{const b=JSON.parse(String(init?.body)),h=new Headers(init?.headers);calls.push({code:b.order_code,token:h.get('Token')!,shop:h.get('ShopId')!});return Response.json({data:{is_partial_return:false,status:'delivered',updated_date:'2026-11-03T01:00:00Z'}});}) as typeof fetch;
@@ -81,4 +81,70 @@ test('replayed webhook reports blocked stock until repair and issues stock once'
    const fixed=await send();assert.equal(fixed.ok,true);assert.deepEqual(fixed.processingErrors,[]);assert.equal(fixed.updated,0);
  }
  assert.equal((await moves()).length,1);assert.deepEqual(await notice(),notices);
+});
+
+for(const path of ['callback','direct','paged'] as const){
+ test(path+': both shops report unresolved terminal stock blocks on every run until repair',async()=>{
+  const f=await fixture(),codes=['GYMR68EC','MLTEST'];
+  const {customerPayments}=await import('../../src/modules/sales/schema.ts');
+  const {webNotifications}=await import('../../src/modules/notifications/schema.ts');
+  const {tasks}=await import('../../src/modules/tasks/schema.ts');
+  await f.db.update(webStoreOrders).set({lines:'[]'});
+  f.env.ghnWebhookToken='w'.repeat(40);
+  let calls=0;
+  f.env.ghnFetch=async()=>{calls++;return Response.json({data:{status:'delivered',is_partial_return:false}});};
+  async function run(recheck=false){
+   if(path==='callback')return Promise.all(codes.map(async(code,i)=>(await f.call('/integrations/ghn/pos-lock/webhook?token='+f.env.ghnWebhookToken,'','POST',{
+     Type:'Switch_status',Status:'delivered',ShopID:i===0?6096731:885001,OrderCode:code,Time:'2026-11-30T23:58:00+07:00',IsPartialReturn:false
+   })).data));
+   if(path==='direct')return [await syncPosLockGhn(f.env,{recheckWebTerminal:recheck})];
+   let state:Record<string,unknown>={recheckWebTerminal:recheck};
+   for(let i=0;i<20;i++){
+    const step=await syncPosGhnPage(f.env,state);if(step.done)return [step.result];
+    state=step.state;
+   }
+   throw Error('GHN page cursor did not finish');
+  }
+  const expectBlocked=(results:any[])=>{
+   assert.deepEqual(results.flatMap(r=>r.blockedOrders.map((b:any)=>b.code)).sort(),[...codes].sort());
+   for(const r of results){
+    assert.equal(r.ok,false);assert.equal(r.blockedOrdersTruncated,false);
+    for(const b of r.blockedOrders){assert.equal(b.kind,'stock_blocked');assert.ok(b.orderNo);}
+    if(path!=='callback')assert.equal(r.errors.filter((e:any)=>e.kind==='stock_blocked').length,2);
+   }
+  };
+  expectBlocked(await run());
+  const effects=async()=>Promise.all([f.db.select().from(stockMoves),f.db.select().from(customerPayments),f.db.select().from(tasks),f.db.select().from(webNotifications)]);
+  const before=await effects(),reads=calls;
+  expectBlocked(await run());assert.equal(calls,reads,'normal terminal replay does not query the carrier');
+  expectBlocked(await run(true));assert.deepEqual(await effects(),before);
+  resetGhnSyncThrottle();
+  const cached=async()=>(await f.call('/pos/ghn/sync',f.mgr,'POST',{})).data;
+  assert.equal((await cached()).ok,false);
+  await f.db.update(webStoreOrders).set({lines:JSON.stringify([{sku:'00123',quantity:1}])});
+  for(const r of await run()){assert.equal(r.ok,true);assert.deepEqual(r.blockedOrders,[]);}
+  const fresh=await cached();assert.equal(fresh.cached,true);assert.equal(fresh.ok,true);assert.deepEqual(fresh.errors,[]);
+  const repaired=await effects();
+  assert.equal(repaired[0].length,before[0].length+2);
+  assert.deepEqual(repaired.slice(1),before.slice(1));
+  await run();assert.deepEqual(await effects(),repaired);
+ });
+}
+
+test('queued and paged status distinguish failed lookups from bounded outstanding blocks',async()=>{
+ const f=await fixture();
+ await f.db.update(webStoreOrders).set({stockStatus:'blocked',stockNote:'Fixture thiếu dòng kho'});
+ f.env.durableSyncJobs=true;
+ const queued=async()=>(await f.call('/pos/ghn/sync',f.mgr,'POST',{})).data;
+ const first=await queued();
+ assert.equal(first.queued,true);assert.equal(first.ok,false);assert.equal(first.blockedOrders.length,2);
+ f.env.ghnFetch=async()=>Response.json({message:'Fixture lookup error'},{status:400});
+ const step=await syncPosGhnPage(f.env,{phase:1});
+ const errors=step.result.errors as {kind:string;code:string}[];
+ assert.deepEqual(errors.filter(x=>x.kind==='attempt_error').map(x=>x.code),['GYMR68EC']);
+ assert.equal(errors.filter(x=>x.kind==='stock_blocked').length,2);
+ const [sample]=await f.db.select().from(webStoreOrders).where(eq(webStoreOrders.id,'web-lock'));
+ await f.db.insert(webStoreOrders).values(Array.from({length:19},(_,i)=>({...sample!,id:'extra-'+i,externalId:'extra-'+i,orderNo:'EX'+i,ghnOrderCode:'EX'+i})));
+ const bounded=await queued();assert.equal(bounded.blockedOrders.length,20);assert.equal(bounded.blockedOrdersTruncated,true);
+ assert.equal((await f.db.select().from(stockMoves)).filter(m=>m.refType==='web_order').length,0);
 });

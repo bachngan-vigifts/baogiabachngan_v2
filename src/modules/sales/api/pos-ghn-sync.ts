@@ -158,8 +158,7 @@ async function applyWebGhnStatus(env: StaffEnv, row: { id: string; code?:string;
   const changed = await saveWebGhnStatus(env, row, status, observedAt,reportedAt,callback);
   // Sổ kho theo trạng thái GHN (đã lấy hàng → trừ, đã hoàn → cộng lại); gọi cả khi trạng thái không đổi để lần lỗi trước được làm lại.
   try {
-    const stock=await syncWebOrderStock(env,row.id,undefined,row.code);
-    if(stock==='blocked' || stock==='still_blocked')throw new AppError(409,'Kho đơn web cần đối soát.');
+    await syncWebOrderStock(env,row.id,undefined,row.code);
   }catch(error){throw new GhnProcessingError(changed,error);}
   return changed;
 }
@@ -188,6 +187,25 @@ async function saveWebGhnStatus(env: StaffEnv, row: { id: string; code?:string; 
   });
   if(changed===true)await invoiceTasksChanged(env,{webOrderId:row.id});
   return changed;
+}
+
+// Read after reconciliation. Terminal shipments leave the carrier queue, but their stock blocks persist.
+async function currentStockBlocks(env:StaffEnv,scope?:{waybill:string;ids:string[]}){
+  const web=webStoreOrders,limit=20;
+  const rows=await env.db.select({code:web.ghnOrderCode,orderNo:web.orderNo,source:web.source,id:web.id,note:web.stockNote})
+    .from(web).where(and(eq(web.stockStatus,'blocked'),inArray(web.source,['lock','minhlong']),
+      scope?and(eq(web.ghnOrderCode,scope.waybill),inArray(web.id,scope.ids)):sql`${web.ghnOrderCode}<>''`))
+    .orderBy(asc(web.id)).limit(limit+1);
+  return {blockedOrders:rows.slice(0,limit).map(({note,...order})=>({...order,kind:'stock_blocked' as const,message:note||'Kho đơn web cần đối soát.'})),
+    blockedOrdersTruncated:rows.length>limit};
+}
+interface GhnSyncIssue{code:string;orderNo:string;message:string;kind?:string}
+async function withStockStatus<T extends {errors:GhnSyncIssue[];errorCount?:number}>(env:StaffEnv,run:T){
+  const stock=await currentStockBlocks(env);
+  // A cached/queued result can contain yesterday's snapshot. Keep only actual attempt errors from it.
+  const attemptErrors=run.errors.filter(error=>error.kind!=='stock_blocked').map(error=>({...error,kind:'attempt_error' as const}));
+  return {...run,...stock,ok:!run.errorCount && !attemptErrors.length && !stock.blockedOrders.length,
+    errors:[...attemptErrors,...stock.blockedOrders]};
 }
 
 export async function syncPosLockGhn(env: StaffEnv,options:{recheckWebTerminal?:boolean}={}) {
@@ -225,7 +243,7 @@ export async function syncPosLockGhn(env: StaffEnv,options:{recheckWebTerminal?:
   // Lưới an toàn sổ kho đơn web: đã lấy hàng mà chưa trừ / bị chặn, đã hoàn mà chưa cộng lại (kể cả đơn Lock báo qua website).
   try { await reconcileWebOrderStock(env); }
   catch (error) { errors.push({ code: '', orderNo: 'Sổ kho đơn web', message: error instanceof Error ? error.message : 'Lỗi ghi sổ kho đơn web' }); }
-  return { ok: errors.length === 0, checked: rows.length + webChecked, updated, errors };
+  return withStockStatus(env,{checked:rows.length+webChecked,updated,errors});
 }
 
 /** Stable keyset cursor: unchanged/failed web orders cannot monopolize the first page. */
@@ -235,7 +253,7 @@ export async function syncPosGhnPage(env: StaffEnv, state: Record<string, unknow
   if (phase === 3) {
     const page = await reconcileWebOrderStockPage(env, after);
 
-    return { state: { ...state, phase, after: page.next ?? after, totals }, result: totals, done: page.next === null };
+    return { state: { ...state, phase, after: page.next ?? after, totals }, result: await withStockStatus(env,totals), done: page.next === null };
   }
   const rows = phase === 0 ? await env.db.select({ id: deliveries.id, code: deliveries.trackingCode, orderNo: salesOrders.orderNo, registerName: posRegisters.name }).from(deliveries)
     .innerJoin(salesOrders, eq(salesOrders.id, deliveries.orderId)).innerJoin(posShifts, eq(posShifts.id, salesOrders.shiftId)).innerJoin(posRegisters, eq(posRegisters.id, posShifts.registerId))
@@ -245,7 +263,7 @@ export async function syncPosGhnPage(env: StaffEnv, state: Record<string, unknow
     .orderBy(asc(deliveries.id)).limit(1) : await env.db.select({id:webStoreOrders.id,code:webStoreOrders.ghnOrderCode,orderNo:webStoreOrders.orderNo,status:webStoreOrders.status,ghnStatus:webStoreOrders.ghnStatus}).from(webStoreOrders)
     .where(and(gt(webStoreOrders.id,after),eq(webStoreOrders.source,phase===1?'lock':'minhlong'),sql`${webStoreOrders.ghnOrderCode}<>''`,
       state.recheckWebTerminal===true?undefined:sql`lower(${webStoreOrders.ghnStatus}) not in ('delivered','returned','return_fail','cancel','damage','lost')`)).orderBy(asc(webStoreOrders.id)).limit(1);
-  if (!rows.length) return { state: { ...state, phase: phase + 1, after: '', totals }, result: totals, done: false };
+  if (!rows.length) return { state: { ...state, phase: phase + 1, after: '', totals }, result: await withStockStatus(env,totals), done: false };
   const row = rows[0]!; totals.checked++;
   try {
     const status = await ghnDetail(env,row.code,'registerName' in row ? row.registerName : phase===1?'CỬA HÀNG LOCKNLOCK CẦN THƠ':'Showroom Gốm Sứ Minh Long');
@@ -257,7 +275,7 @@ export async function syncPosGhnPage(env: StaffEnv, state: Record<string, unknow
     // Keep actionable order references inside the authorized result; never log transport/DB payloads.
     if (totals.errors.length < 20) totals.errors.push({code:row.code,orderNo:row.orderNo,message:error instanceof AppError?error.message:'Lỗi kết nối GHN. Sẽ kiểm tra lại ở lượt đồng bộ sau.'});
   }
-  return { state: { ...state, phase, after: row.id, totals }, result: totals, done: false };
+  return { state: { ...state, phase, after: row.id, totals }, result: await withStockStatus(env,totals), done: false };
 }
 
 /** Lần đồng bộ gần nhất (theo tiến trình): bấm liên tục trong 60 giây trả kết quả cũ, không gọi GHN lại. */
@@ -284,7 +302,7 @@ export function registerPosGhnSyncRoutes(router: Router<StaffEnv>) {
       }
     }
 
-    const web = await c.env.db.select({ id: webStoreOrders.id, source: webStoreOrders.source, stockStatus:webStoreOrders.stockStatus, code:webStoreOrders.ghnOrderCode, status: webStoreOrders.status, ghnStatus: webStoreOrders.ghnStatus }).from(webStoreOrders)
+    const web = await c.env.db.select({ id: webStoreOrders.id, source: webStoreOrders.source, code:webStoreOrders.ghnOrderCode, status: webStoreOrders.status, ghnStatus: webStoreOrders.ghnStatus }).from(webStoreOrders)
       .where(eq(webStoreOrders.ghnOrderCode, orderCode)).limit(2);
     if (!shopId && ships.length + web.length > 1) throw new AppError(409, 'Cần ShopID để xác định vận đơn GHN.');
     if (shopId) for (const row of web) {
@@ -294,9 +312,10 @@ export function registerPosGhnSyncRoutes(router: Router<StaffEnv>) {
     }
     if (!shopId)throw new AppError(400,'Webhook GHN thiếu ShopID.');
     if(text(body.Type ?? body.type).toLowerCase()!=='switch_status' || insufficientShipmentEvidence(body,status)){
-      const processingErrors=web.filter(row=>row.stockStatus==='blocked').map(()=>'Kho đơn web cần đối soát.');
+      const stock=await currentStockBlocks(c.env,{waybill:orderCode,ids:web.map(row=>row.id)});
+      const processingErrors=stock.blockedOrders.map(order=>order.message);
       for(const ship of ships)if(ship.tracked==='delivered' && !['delivered','cancelled'].includes(ship.status) && ship.orderStatus!=='cancelled')processingErrors.push('CRM chưa hoàn tất chứng từ giao hàng.');
-      return json({ok:processingErrors.length===0,processingErrors,orderCode,updated:0,ignored:true,reason:'Chưa có bằng chứng thay đổi trạng thái toàn bộ vận đơn.'});
+      return json({ok:processingErrors.length===0,processingErrors,...stock,orderCode,updated:0,ignored:true,reason:'Chưa có bằng chứng thay đổi trạng thái toàn bộ vận đơn.'});
     }
     if(!status || !Number.isFinite(Date.parse(reportedAt)))throw new AppError(400,'Thời điểm sự kiện GHN không hợp lệ.');
     let updated=0;
@@ -311,14 +330,16 @@ export function registerPosGhnSyncRoutes(router: Router<StaffEnv>) {
     }
     for(const ship of ships)await applyObservation(()=>applyGhnStatus(c.env,ship.id,status,observedAt,orderCode,reportedAt,typeof body.Time==='string'));
     for(const row of web)await applyObservation(()=>applyWebGhnStatus(c.env,row,status,observedAt,reportedAt,typeof body.Time==='string'));
-    return json({ok:processingErrors.length===0,orderCode,status,updated,processingErrors});
+    const stock=await currentStockBlocks(c.env,{waybill:orderCode,ids:web.map(row=>row.id)});
+    processingErrors.push(...stock.blockedOrders.map(order=>order.message));
+    return json({ok:processingErrors.length===0,orderCode,status,updated,processingErrors,...stock});
   }, 'ghn-webhook');
 
   // Máy gọi (n8n / OpenClaw) bằng mã đồng bộ.
   router.post('/integrations/ghn/pos-lock/pull', async c => {
     const body=c.req.body?await readJson(c.req,2048):{};
     if(body.recheckWebTerminal!==undefined&&typeof body.recheckWebTerminal!=='boolean')throw new AppError(400,'recheckWebTerminal phải là boolean.');
-    if(c.env.durableSyncJobs)return json({ok:true,checked:0,updated:0,errors:[],...await enqueueSyncJob(c.env.db,'ghn',{recheckWebTerminal:body.recheckWebTerminal===true},body.recheckWebTerminal===true?'ghn:terminal':'ghn')});
+    if(c.env.durableSyncJobs)return json(await withStockStatus(c.env,{checked:0,updated:0,errors:[],...await enqueueSyncJob(c.env.db,'ghn',{recheckWebTerminal:body.recheckWebTerminal===true},body.recheckWebTerminal===true?'ghn:terminal':'ghn')}));
     return json(await syncPosLockGhn(c.env,{recheckWebTerminal:body.recheckWebTerminal===true}));
   }, 'sapo-sync');
   /**
@@ -329,8 +350,8 @@ export function registerPosGhnSyncRoutes(router: Router<StaffEnv>) {
     posPermission((c.state.session as SessionState).member);
     if (!c.env.ghnToken && !c.env.ghnMlToken) throw new AppError(503, 'CRM chưa có token GHN (GHN_API_TOKEN / GHN_ML_API_TOKEN).', 'GHN_NOT_CONFIGURED');
     const now = Date.now();
-    if (c.env.durableSyncJobs) return json({ok:true,checked:0,updated:0,errors:[],cached:false,syncedAt:new Date(now).toISOString(),...await enqueueSyncJob(c.env.db,'ghn')});
-    if (lastSync && now - lastSync.at < SYNC_GAP_MS) return json({ ...lastSync.result, cached: true, syncedAt: new Date(lastSync.at).toISOString() });
+    if (c.env.durableSyncJobs) return json(await withStockStatus(c.env,{checked:0,updated:0,errors:[],cached:false,syncedAt:new Date(now).toISOString(),...await enqueueSyncJob(c.env.db,'ghn')}));
+    if (lastSync && now - lastSync.at < SYNC_GAP_MS) return json({ ...await withStockStatus(c.env,lastSync.result), cached: true, syncedAt: new Date(lastSync.at).toISOString() });
     const result = await syncPosLockGhn(c.env);
     lastSync = { at: now, result };
     return json({ ...result, cached: false, syncedAt: new Date(now).toISOString() });
