@@ -912,8 +912,8 @@ export function initPos({ api, root, toast, user, confirmBox, go, onCloseShift, 
     m.body.append(webOrderFinancialSummary(o.financials, o.currency || 'VND'));
     m.body.append(el('p', 'pos-note', 'Phương thức: ' + (o.paymentMethod || 'Chưa cập nhật')));
     if(o.paymentStatusLabel)m.body.append(el('p','pos-note',o.paymentStatusLabel));
+    if(o.orderCodSettlement || o.ghnOrderCode)m.body.append(el('p','pos-note',webCodReconciliation(o)));
     if (o.ghnOrderCode) m.body.append(
-      el('p','pos-note',webCodReconciliation(o)),
       el('p', '', 'Mã vận đơn GHN: ' + o.ghnOrderCode),
       el('p', 'pos-note', 'Trạng thái GHN: ' + ghnStatusLabel(o.ghnStatus) + (o.ghnFee ? ' · Phí: ' + money(o.ghnFee) : '')),
       ghnPortalLink(o.ghnOrderCode),

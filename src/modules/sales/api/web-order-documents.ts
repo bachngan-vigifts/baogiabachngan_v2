@@ -91,12 +91,12 @@ export async function webDocumentPage(c:Ctx,crmWhere:SQL|undefined,limit:number,
 }
 export async function webDocumentDetail(c:Ctx,id:string){
  // A carrier fee actually offset in a live allocation is distinct from the shipping fee quoted by GHN.
- const codSettlement=sql<{net:number;fee:number}|null>`(
+ const orderCodSettlement=sql<{net:number;fee:number}|null>`(
    select jsonb_build_object('net',sum(a.amount),'fee',sum(a.ghn_fee))
    from ${allocations} a where a.web_order_id=web_store_orders.id and a.voided_at is null
      and a.ghn_fee>0 having count(*)>0
  )`;
- const [r]=await c.env.db.select({o:web,branchName:posRegisters.name,bankPaidAt:webSepayPaidAt(),codSettlement,invoiceStatus:invoiceState(),priceIncludesVat:posRegisters.priceIncludesVat,taxRate:posRegisters.taxRate,active:posRegisters.active}).from(web).innerJoin(posRegisters,eq(posRegisters.id,web.registerId)).where(and(await scope(c),eq(web.id,id))).limit(1);
+ const [r]=await c.env.db.select({o:web,branchName:posRegisters.name,bankPaidAt:webSepayPaidAt(),orderCodSettlement,invoiceStatus:invoiceState(),priceIncludesVat:posRegisters.priceIncludesVat,taxRate:posRegisters.taxRate,active:posRegisters.active}).from(web).innerJoin(posRegisters,eq(posRegisters.id,web.registerId)).where(and(await scope(c),eq(web.id,id))).limit(1);
  if(!r)throw new AppError(404,'Không tìm thấy đơn website trong phạm vi được xem.');
  let items:{sku?:string;name?:string;quantity?:number;total?:number}[]=[];try{const x=JSON.parse(r.o.lines);if(Array.isArray(x))items=x;}catch{/* legacy malformed lines */}
  const units=items.length?await c.env.db.select({sku:products.sku,unit:products.unit}).from(products).where(inArray(products.sku,items.map(l=>String(l.sku||'')))):[];
@@ -104,5 +104,5 @@ export async function webDocumentDetail(c:Ctx,id:string){
  const permitted=can((c.state.session as SessionState).member,'pos.sell'),edit=readWebEdit(r.o.crmEditSnapshot);
  const document=asDocument(r.o,r.branchName,r.invoiceStatus,r.bankPaidAt),canAccount=canEditWebAccounting((c.state.session as SessionState).member)&&document.status!=='cancelled';
  const sapo=(await webSapoStatuses(c.env.db,[r.o])).get(webSapoReference(r.o));
- return {document:{...document,codSettlement:document.paymentEvidence==='bank'?r.codSettlement:null,ghnDirect:minhLongDirect(c.env,r.o)||Number(edit.revision||0)>0,suggestedCod:suggestedWebCod(r.o,r.bankPaidAt),warehouseReconciliationRequired:true,...webSapoFields(c.env,r.o,(c.state.session as SessionState).member,document.status,sapo),canIssueInvoice:canAccount,edited:Number(edit.revision||0)>0,sourceConflict:!!edit.sourceConflict,ghnCartReviewRequired:!!edit.ghnCartReviewRequired},canEditBilling:canAccount,items,canManage:permitted&&r.active,canEdit:permitted&&r.active&&!r.bankPaidAt&&!webEditBlocked(r.o),editBlocked:r.bankPaidAt?'Đơn đã đối soát SePay; cần đối chiếu thu/hoàn tiền trước khi sửa.':webEditBlocked(r.o),revision:Number(edit.revision||0),sourceHash:webSourceHash(r.o),editor:webEditorModel(r.o),catalogPricing:{priceIncludesVat:r.priceIncludesVat,taxRate:r.taxRate},originalFinancials:edit.original?readWebOrderFinancials(edit.original.financialSnapshot):null};
+ return {document:{...document,orderCodSettlement:document.paymentEvidence==='bank'?r.orderCodSettlement:null,ghnDirect:minhLongDirect(c.env,r.o)||Number(edit.revision||0)>0,suggestedCod:suggestedWebCod(r.o,r.bankPaidAt),warehouseReconciliationRequired:true,...webSapoFields(c.env,r.o,(c.state.session as SessionState).member,document.status,sapo),canIssueInvoice:canAccount,edited:Number(edit.revision||0)>0,sourceConflict:!!edit.sourceConflict,ghnCartReviewRequired:!!edit.ghnCartReviewRequired},canEditBilling:canAccount,items,canManage:permitted&&r.active,canEdit:permitted&&r.active&&!r.bankPaidAt&&!webEditBlocked(r.o),editBlocked:r.bankPaidAt?'Đơn đã đối soát SePay; cần đối chiếu thu/hoàn tiền trước khi sửa.':webEditBlocked(r.o),revision:Number(edit.revision||0),sourceHash:webSourceHash(r.o),editor:webEditorModel(r.o),catalogPricing:{priceIncludesVat:r.priceIncludesVat,taxRate:r.taxRate},originalFinancials:edit.original?readWebOrderFinancials(edit.original.financialSnapshot):null};
 }

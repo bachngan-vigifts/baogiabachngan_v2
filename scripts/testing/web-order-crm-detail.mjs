@@ -1,4 +1,5 @@
 /** Local browser + real CRM router/PGlite. No production orders or carrier calls. */
+import {eq} from 'drizzle-orm';
 import assert from 'node:assert/strict';
 import { createServer } from 'node:http';
 import { readFile, mkdir } from 'node:fs/promises';
@@ -47,7 +48,7 @@ await f.db.insert(webStoreOrders).values(
     phone: '0901234567',
     address: 'Cần Thơ',
     status: 'processing',
-    ghnOrderCode: status === 'delivered' ? 'FIXTURE-GHN' : '',
+    ghnOrderCode: status === 'delivered' ? 'FIXTURE-OLD' : '',
     ghnStatus: status === 'delivered' ? 'delivered' : '',
     stockStatus: status === 'delivered' ? 'issued' : 'none',
     total: 108000,
@@ -66,6 +67,10 @@ await f.db.insert(webStoreOrders).values(
     updatedAt: '2026-11-04T00:00:00Z',
   })),
 );
+const webEvent=await f.incoming('GHN WEB FIXTURE',102000);
+const webAllocation=await f.call('/sepay/transactions/'+webEvent.id+'/allocations',f.mgr,'POST',{clientKey:crypto.randomUUID(),expectedRevision:0,lines:[{targetId:'web:web-delivered',amount:102000,ghnFee:6000,expectedAmount:108000,paymentReviewed:true}]});
+assert.equal(webAllocation.status,200,JSON.stringify(webAllocation.data));
+await f.db.update(webStoreOrders).set({ghnOrderCode:'FIXTURE-GHN'}).where(eq(webStoreOrders.id,'web-delivered'));
 const sale = await f.call('/pos/checkout', f.emp, 'POST', f.cart(shift.id));
 assert.equal(sale.status, 201);
 const payouts=[];
@@ -150,10 +155,11 @@ try {
     const modal=posPage.locator('.pos-web-order-modal[open]');
     await modal.getByText('Mã vận đơn GHN: FIXTURE-GHN').waitFor();
     assert.match(await modal.innerText(),/Đã giao thành công/);
-    assert.match(await modal.innerText(),/chưa xác minh khoản GHN chuyển về/);
+    assert.match(await modal.innerText(),/của đơn web \(chưa xác minh vận đơn\).*102\.000 đ.*6\.000 đ/);
     await modal.getByRole('link',{name:'Mở đơn trong CRM'}).click();
     await posPage.locator('#order-deliveries').getByText(/FIXTURE-GHN/).waitFor();
-    assert.match(await posPage.locator('#order-deliveries').innerText(),/chưa xác minh khoản GHN chuyển về/);
+    assert.doesNotMatch(await posPage.locator('#order-deliveries').innerText(),/102.000|6.000|đối soát/i);
+    assert.match(await posPage.locator('#order-payments').innerText(),/của đơn web \(chưa xác minh vận đơn\).*102\.000 đ.*6\.000 đ/);
     await posPage.addLocatorHandler(posPage.locator('.pos-contact-reminder[open]'),async()=>{await posPage.getByRole('button',{name:'Nhắc lại sau 5 phút'}).click();});
     for(const {order,fee,code} of payouts){
       await posPage.goto(origin+'/#/orders');

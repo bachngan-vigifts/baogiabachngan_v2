@@ -220,7 +220,7 @@ export function renderWebOrderDetail({
       encodeURIComponent(o.ghnOrderCode);
     link.target = '_blank';
     link.rel = 'noopener noreferrer';
-    $('#order-deliveries').append(link,el('p',webCodReconciliation(o),'muted'));
+    $('#order-deliveries').append(link);
   } else
     $('#order-deliveries').append(el('p', 'Chưa tạo vận đơn GHN.', 'muted'));
   const debt = o.status==='cancelled' ? 'Đơn đã huỷ / hoàn.'
@@ -230,6 +230,7 @@ export function renderWebOrderDetail({
     : 'Còn phải thu '+money(o.total-o.paid,o.currency);
   $('#order-debt').replaceChildren(el('p', debt));
   $('#order-payments').replaceChildren(el('p', debt));
+  if(o.orderCodSettlement || o.ghnOrderCode)$('#order-payments').append(el('p',webCodReconciliation(o),'muted'));
   renderInvoice({
     ...o,
     invoiceStatus: o.invoiceStatus === 'unknown' ? 'none' : o.invoiceStatus,

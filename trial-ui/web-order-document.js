@@ -83,7 +83,8 @@ export function initWebOrderDocument({root,api,toast,onPrint,go,onChanged}){
   if(o.stockNote)status.append(el('p','danger-text',o.stockNote));
   if(o.paid!=null)status.append(el('p','',o.paid>o.total?'Khách trả dư: '+money(o.paid-o.total,o.currency):'Còn phải thu: '+money(o.total-o.paid,o.currency)));
   status.append(el('p','','Thanh toán: '+(o.paymentStatusLabel||(o.paid==null?'Chưa có đủ dữ liệu đối chiếu':o.paid>=o.total?'Đã ghi nhận thanh toán':'Còn phải thu '+money(o.total-o.paid,o.currency)))));
-  if(o.ghnOrderCode){const a=el('a','btn secondary','Mở GHN · '+o.ghnOrderCode);a.href='https://khachhang.ghn.vn/order/detail?order_code='+encodeURIComponent(o.ghnOrderCode);a.target='_blank';a.rel='noopener noreferrer';status.append(a,el('p','',webCodReconciliation(o)));}
+  if(o.orderCodSettlement || o.ghnOrderCode)status.append(el('p','',webCodReconciliation(o)));
+  if(o.ghnOrderCode){const a=el('a','btn secondary','Mở GHN · '+o.ghnOrderCode);a.href='https://khachhang.ghn.vn/order/detail?order_code='+encodeURIComponent(o.ghnOrderCode);a.target='_blank';a.rel='noopener noreferrer';status.append(a);}
   root.append(status,paper(d));
   if(d.originalFinancials){const old=el('details','card');old.append(el('summary','','Chi tiết tiền website trước khi sửa'),webOrderFinancialSummary(d.originalFinancials,o.currency));root.append(old);}
  }

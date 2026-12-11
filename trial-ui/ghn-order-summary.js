@@ -4,10 +4,10 @@ export const ghnStatusLabel=value=>labels[String(value||'').toLowerCase()]||valu
 export function ghnOrderSummary(shipments=[],esc=String){return shipments.map(s=>`<small class="ghn-order-tracking"><a href="#/deliveries?deliveryId=${esc(encodeURIComponent(s.id))}">GHN ${esc(s.trackingCode)}</a><span>${esc(ghnStatusLabel(s.trackingStatus))}</span></small>`).join('');}
 
 export function webCodReconciliation(order){
-  const settlement=order.codSettlement;
-  if(!settlement)return 'Đối soát COD: chưa xác minh khoản GHN chuyển về.';
+  const settlement=order.orderCodSettlement;
+  if(!settlement)return 'Đối soát COD của đơn web: chưa xác minh khoản GHN chuyển về.';
   const money=value=>Number(value).toLocaleString('vi-VN')+' đ';
-  return 'Đối soát COD có phí: thực nhận '+money(settlement.net)+' · phí đã cấn trừ '+money(settlement.fee)+' · tổng đã đối chiếu '+money(settlement.net+settlement.fee)+'.';
+  return 'Đối soát COD của đơn web (chưa xác minh vận đơn): thực nhận '+money(settlement.net)+' · phí đã cấn trừ '+money(settlement.fee)+' · tổng đã đối chiếu '+money(settlement.net+settlement.fee)+'.';
 }
 
 export function posCodSettlementText(trip){

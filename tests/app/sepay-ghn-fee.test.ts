@@ -1,3 +1,4 @@
+import {sepayPaymentAllocations} from '../../src/modules/sales/sepay-allocation-schema.ts';
 import {employees} from '../../src/modules/staff/schema.ts';
 import {test} from 'node:test';
 import assert from 'node:assert/strict';
@@ -56,16 +57,21 @@ test('GHN fee needs a GHN shipment, an integer fee and cannot exceed the debt',a
 
 test('GHN payout of a website COD order counts the withheld fee as paid',async()=>{
  const f=await setupSepay(),id='web-ghn';
- await f.db.insert(webStoreOrders).values({id,source:'lock',externalId:id,orderNo:'WEB_GHN',registerId:f.registerId,status:'completed',total:100000,currency:'VND',ghnOrderCode:'GHNW1',ghnFee:6000,orderedAt:f.stamp,updatedAt:f.stamp});
- const e=await f.incoming('GHN WEB PAYOUT',94000);
+ await f.db.insert(webStoreOrders).values({id,source:'lock',externalId:id,orderNo:'WEB_GHN',registerId:f.registerId,status:'completed',total:216000,currency:'VND',ghnOrderCode:'GHNW1',ghnFee:6000,orderedAt:f.stamp,updatedAt:f.stamp});
+ const e=await f.incoming('GHN WEB PAYOUT',210000);
  const c=(await f.call(`/sepay/transactions/${e.id}/allocation-candidates?source=ghn`,f.mgr)).data.candidates;
  assert.deepEqual(c.map((x:any)=>[x.targetId,x.ghnCode,x.ghnFeeHint]),[['web:'+id,'GHNW1',6000]]);
- const r=await post(f,e.id,[{targetId:'web:'+id,amount:94000,ghnFee:6000,expectedAmount:100000,paymentReviewed:true}]);
+ const r=await post(f,e.id,[{targetId:'web:'+id,amount:210000,ghnFee:6000,expectedAmount:216000,paymentReviewed:true}]);
  assert.equal(r.status,200,JSON.stringify(r.data));
  const doc=(await f.call('/orders/web:'+id,f.mgr)).data.document;
- assert.equal(doc.paid,100000);assert.equal(doc.outstanding,0);
- assert.deepEqual(doc.codSettlement,{net:94000,fee:6000});assert.equal(doc.ghnOrderCode,'GHNW1');
- assert.deepEqual((await f.call('/orders/web:'+id,f.mgr)).data.document.codSettlement,doc.codSettlement);
+ assert.equal(doc.paid,216000);assert.equal(doc.outstanding,0);
+ assert.deepEqual(doc.orderCodSettlement,{net:210000,fee:6000});assert.equal(doc.ghnOrderCode,'GHNW1');
+ await f.db.update(webStoreOrders).set({ghnOrderCode:'GHNW2'}).where(eq(webStoreOrders.id,id));
+ const changed=(await f.call('/orders/web:'+id,f.mgr)).data.document;
+ assert.equal(changed.ghnOrderCode,'GHNW2');assert.equal(changed.codSettlement,undefined);
+ assert.deepEqual((await f.call('/orders/web:'+id,f.mgr)).data.document.orderCodSettlement,doc.orderCodSettlement);
+ await f.db.update(sepayPaymentAllocations).set({voidedAt:f.stamp,voidedBy:'mgr',voidReason:'Fixture huỷ'}).where(eq(sepayPaymentAllocations.webOrderId,id));
+ assert.equal((await f.call('/orders/web:'+id,f.mgr)).data.document.orderCodSettlement,null);
  assert.equal((await f.db.select().from(customerPayments)).length,0,'web orders keep evidence on the allocation only');
 });
 
