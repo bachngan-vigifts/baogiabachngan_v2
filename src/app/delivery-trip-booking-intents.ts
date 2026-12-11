@@ -12,9 +12,20 @@ type Ctx = Parameters<Parameters<Router<StaffEnv>['get']>[1]>[0];
 type Intent = typeof intents.$inferSelect;
 const actor = (c: Ctx) => (c.state.session as SessionState).member.id;
 const now = () => new Date().toISOString();
+const stopped = new Set(['CANCELED','CANCELLED','REJECTED','EXPIRED']);
+const acceptedStatus = new Set(['ASSIGNING_DRIVER','ON_GOING','PICKED_UP','COMPLETED']);
+// Provider responses have no ordering version. A stored terminal status is absorbing;
+// conservatively prefer cancellation over success when observations conflict.
+function latestStatus(stored: string, incoming: string) {
+  if (stopped.has(stored)) return stored;
+  if (stopped.has(incoming)) return incoming;
+  const rank = ['ASSIGNING_DRIVER','ON_GOING','PICKED_UP','COMPLETED'];
+  return rank.indexOf(stored) > rank.indexOf(incoming) ? stored : incoming;
+}
+
 const output = (i: Intent) => ({ id:i.id, env:i.env, state:i.state, tripId:i.tripId, createdAt:i.createdAt,
   planDate:(JSON.parse(i.plan) as TripInput).planDate, booking:JSON.parse(i.result).booking, quotationId:JSON.parse(i.result).quotationId, tripNo:JSON.parse(i.result).tripNo,
-  guidance:i.env === 'production' && i.state === 'confirmed' ? 'Nhà xe đã xác nhận nhưng chưa tạo chuyến trong CRM. Đối chiếu chứng từ và kết quả nhà xe; không đặt thêm xe.' : i.state === 'pending' || i.state === 'unknown' ? 'Không đặt lại. Đối chiếu lịch sử đặt xe Lalamove; cung cấp mã yêu cầu và mã báo giá cho hỗ trợ nếu chưa tìm được đơn. Chờ xác minh, không tự mở khóa theo thời gian.' : '' });
+  guidance:stopped.has(JSON.parse(i.result).booking?.status) ? 'Nhà xe đã hủy / từ chối / hết hiệu lực. Không tạo thêm chuyến hoặc ghi phí từ yêu cầu này; đối chiếu nếu chuyến đã được ghi trước đó.' : JSON.parse(i.result).refreshPending ? 'Chưa hoàn tất xác minh trạng thái nhà xe. Tra cứu lại trước khi tạo chuyến; không đặt xe mới.' : i.env === 'production' && i.state === 'confirmed' ? 'Nhà xe đã xác nhận nhưng chưa tạo chuyến trong CRM. Đối chiếu chứng từ và kết quả nhà xe; không đặt thêm xe.' : i.state === 'pending' || i.state === 'unknown' ? 'Không đặt lại. Đối chiếu lịch sử đặt xe Lalamove; cung cấp mã yêu cầu và mã báo giá cho hỗ trợ nếu chưa tìm được đơn. Chờ xác minh, không tự mở khóa theo thời gian.' : '' });
 async function get(c: Ctx) {
   const [i] = await c.env.db.select().from(intents).where(eq(intents.id,String(c.params.id)));
   if (!i) throw new AppError(404,'Không tìm thấy yêu cầu đặt xe.');
@@ -30,6 +41,8 @@ async function apply(c: Ctx, intent: Intent) {
     if (i.state === 'applied') return {intent:i,moved:[],tripNo:JSON.parse(i.result).tripNo};
     if (i.state !== 'confirmed') throw new AppError(409,'Chưa có xác nhận đặt xe.');
     const t = JSON.parse(i.plan) as TripInput, result = JSON.parse(i.result);
+    if (result.refreshPending || !result.booking?.orderId || result.booking.orderId !== result.record?.orderId || result.record.env !== i.env || result.booking.env !== i.env || !acceptedStatus.has(result.booking.status) || result.booking.status !== result.record.status)
+      throw new AppError(409,'Trạng thái nhà xe chưa đủ điều kiện tạo chuyến. Tra cứu và đối chiếu yêu cầu; không đặt lại.');
     if (await validateNewTripPlan(tx,t,i.id) !== i.snapshot) throw new AppError(409,'Nhà xe đã xác nhận nhưng chứng từ vừa đổi. Giữ yêu cầu để đối chiếu, không đặt lại.');
     const id = crypto.randomUUID(), tripNo = await nextTripNo(tx as unknown as AnyDb,t.planDate), stamp=now();
     const plan = {...t,cost:result.booking.total,vehicle:result.booking.vehicle,partner:'Lalamove'};
@@ -89,19 +102,53 @@ export function registerTripBookingIntentRoutes(router: Router<StaffEnv>) {
       await c.env.db.update(intents).set({state:error instanceof AppError&&error.code==='LALAMOVE_ORDER_REJECTED'?'rejected':'unknown',updatedAt:now()}).where(eq(intents.id,i.id));
       throw new AppError(409,'Yêu cầu '+i.id+': '+(error instanceof AppError&&error.code==='LALAMOVE_ORDER_REJECTED'?'nhà xe từ chối; chưa tạo chuyến.':'chưa rõ kết quả; tra cứu Lalamove, không đặt lại.'));
     }
-    const accepted=['ASSIGNING_DRIVER','ON_GOING','PICKED_UP','COMPLETED'].includes(order.status);
-    const record={env:i.env,orderId:order.orderId,quotationId:quote.quotationId,serviceType:req.serviceType,vehicleLabel:req.vehicleLabel,specialRequests:JSON.stringify(req.specialRequests),status:order.status,active:orderActive(order.status),total:order.total||quote.total,currency:quote.currency,shareLink:order.shareLink,driverId:order.driverId,scheduleAt:req.scheduleAt||'',stops:JSON.stringify(ordered.map(p=>({ref:p.ref,address:p.address,name:p.name})))};
+    const accepted=acceptedStatus.has(order.status);
+    const record={env:i.env,orderId:order.orderId,quotationId:quote.quotationId,serviceType:req.serviceType,vehicleLabel:req.vehicleLabel,specialRequests:JSON.stringify(req.specialRequests),status:order.status,active:!stopped.has(order.status)&&orderActive(order.status),total:order.total||quote.total,currency:quote.currency,shareLink:order.shareLink,driverId:order.driverId,scheduleAt:req.scheduleAt||'',stops:JSON.stringify(ordered.map(p=>({ref:p.ref,address:p.address,name:p.name})))};
     const booking={env:i.env,orderId:order.orderId,total:record.total,vehicle:req.vehicleLabel,status:order.status,shareLink:order.shareLink};
-    const [saved]=await c.env.db.update(intents).set({state:accepted?'confirmed':'unknown',result:JSON.stringify({booking,record,quotationId:quote.quotationId}),updatedAt:now()}).where(eq(intents.id,i.id)).returning();
-    return accepted&&i.env==='production'?apply(c,saved!):json(output(saved!),201);
+    let saved: Intent;
+    try {
+      saved=await c.env.db.transaction(async tx=>{
+        await lockTripPlanning(tx);
+        const [current]=await tx.select().from(intents).where(eq(intents.id,i.id)).for('update');
+        if (!current || current.state!=='pending') throw new AppError(409,'Yêu cầu đã đổi trạng thái; cần đối chiếu.');
+        const [row]=await tx.update(intents).set({state:accepted?'confirmed':stopped.has(order.status)?'rejected':'unknown',result:JSON.stringify({...JSON.parse(current.result),booking,record,quotationId:quote.quotationId}),updatedAt:now()}).where(eq(intents.id,i.id)).returning();
+        return row!;
+      });
+    } catch {
+      throw new AppError(409,'Nhà xe đã phản hồi nhưng CRM chưa lưu được kết quả. Không đặt lại. Đối chiếu mã yêu cầu '+i.id+', mã báo giá '+quote.quotationId+', mã Lalamove '+order.orderId+'.');
+    }
+    return accepted&&i.env==='production'?apply(c,saved):json(output(saved),201);
   },'business');
   router.post('/delivery-trips/lalamove/intents/:id/refresh',async c=>{
-    const i=await get(c),cfg=lalamoveCfg(c.env),result=JSON.parse(i.result);
-    if(cfg.env!==i.env)throw new AppError(409,'Môi trường không khớp.');
-    if(!result.booking?.orderId)return json(output(i)); // unknown must be reconciled with provider, never unlocked by timeout
-    const order=await lalamoveGetOrder(cfg,result.booking.orderId);
-    result.booking.status=order.status;result.booking.shareLink=order.shareLink||result.booking.shareLink;
-    const [saved]=await c.env.db.update(intents).set({result:JSON.stringify(result),updatedAt:now()}).where(eq(intents.id,i.id)).returning();
-    return json(output(saved!)); // sandbox completion never touches a real trip/delivery
+    const i=await get(c),cfg=lalamoveCfg(c.env),token=crypto.randomUUID();
+    const reading=await c.env.db.transaction(async tx=>{
+      await lockTripPlanning(tx);
+      const [current]=await tx.select().from(intents).where(eq(intents.id,i.id)).for('update');
+      if(!current || cfg.env!==current.env)throw new AppError(409,'Môi trường không khớp.');
+      const result=JSON.parse(current.result);
+      if(!result.booking?.orderId)return {current,orderId:''};
+      const [marked]=await tx.update(intents).set({result:JSON.stringify({...result,refreshPending:true,refreshToken:token}),updatedAt:now()}).where(eq(intents.id,i.id)).returning();
+      return {current:marked!,orderId:String(result.booking.orderId)};
+    });
+    if(!reading.orderId)return json(output(reading.current)); // no verified ID: preserve unknown, never unlock
+    // A failed/malformed response leaves refreshPending set. Only a verified retry
+    // can clear it; materialization cannot run while a status lookup is unresolved.
+    const order=await lalamoveGetOrder(cfg,reading.orderId);
+    if(order.orderId!==reading.orderId || (!acceptedStatus.has(order.status)&&!stopped.has(order.status)))
+      throw new AppError(409,'Chưa xác minh được đúng mã đơn / trạng thái Lalamove. Tra cứu lại; không tạo chuyến hoặc đặt lại.');
+    const saved=await c.env.db.transaction(async tx=>{
+      await lockTripPlanning(tx);
+      const [current]=await tx.select().from(intents).where(eq(intents.id,i.id)).for('update');
+      if(!current || current.env!==cfg.env)throw new AppError(409,'Yêu cầu đã đổi.');
+      const result=JSON.parse(current.result);
+      if(result.booking?.orderId!==reading.orderId || result.record?.orderId!==reading.orderId)throw new AppError(409,'Mã đơn đã đổi; cần đối chiếu.');
+      const status=latestStatus(latestStatus(result.record.status,result.booking.status),order.status);
+      result.booking={...result.booking,status,shareLink:order.shareLink||result.booking.shareLink};
+      result.record={...result.record,status,active:!stopped.has(status)&&orderActive(status),shareLink:result.booking.shareLink};
+      if(result.refreshToken===token)result.refreshPending=false;
+      const [row]=await tx.update(intents).set({state:current.state==='applied'?'applied':stopped.has(status)?'rejected':current.state,result:JSON.stringify(result),updatedAt:now()}).where(eq(intents.id,i.id)).returning();
+      return row!;
+    });
+    return json(output(saved)); // Never replace the row with a pre-network snapshot.
   },'business');
 }

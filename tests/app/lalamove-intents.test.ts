@@ -8,14 +8,14 @@ import {webNotifications} from '../../src/modules/notifications/schema.ts';
 
 async function fixture() {
  const f=await setupWarehouseOps();f.env.nowSec=()=>Date.parse('2026-10-27T03:00:00Z')/1000;
- let sends=0,mode='ok',status='ASSIGNING_DRIVER';let gate:(()=>Promise<void>)|undefined,orderGate:(()=>Promise<void>)|undefined;
+ let sends=0,mode='ok',status='ASSIGNING_DRIVER';let gate:(()=>Promise<void>)|undefined,orderGate:(()=>Promise<void>)|undefined,getGate:(()=>Promise<void>)|undefined;
  f.env.geoFetch=(async()=>{throw Error('Public geocoding is forbidden in fixture');}) as typeof fetch;
  f.env.lalamove={apiKey:'fake-intent',apiSecret:'fake',env:'sandbox',geoFetch:f.env.geoFetch,sleep:async()=>{},fetch:(async(url:string,init:RequestInit)=>{
   const path=new URL(url).pathname,body=init.body?JSON.parse(String(init.body)).data:null;
   if(path==='/v3/cities')return Response.json({data:[{locode:'VN SGN',services:[{key:'VAN',specialRequests:[]}]}]});
   if(path==='/v3/quotations'){if(gate)await gate();return Response.json({data:{quotationId:'Q',priceBreakdown:{total:'100000',currency:'VND'},stops:body.stops.map((s:any,i:number)=>({...s,stopId:'S'+i}))}});}
-  if(path==='/v3/orders'&&init.method==='POST'){sends++;if(orderGate)await orderGate();if(mode==='reject')return Response.json({message:'ERR_INSUFFICIENT_CREDIT'},{status:402});if(mode==='unknown')throw Error('lost response');return Response.json({data:{orderId:'FAKE-'+sends,status,priceBreakdown:{total:'100000'},shareLink:'https://example.invalid/fake'}});}
-  if(path.startsWith('/v3/orders/'))return Response.json({data:{orderId:path.split('/').at(-1),status,priceBreakdown:{total:'100000'}}});
+  if(path==='/v3/orders'&&init.method==='POST'){sends++;if(orderGate)await orderGate();if(mode==='reject')return Response.json({message:'ERR_INSUFFICIENT_CREDIT'},{status:402});if(mode==='unknown')throw Error('lost response');return Response.json({data:{orderId:mode==='missing-id'?'':'FAKE-'+sends,status,priceBreakdown:{total:'100000'},shareLink:'https://example.invalid/fake'}});}
+  if(path.startsWith('/v3/orders/')){const observed=status;if(getGate)await getGate();return Response.json({data:{orderId:path.split('/').at(-1),status:observed,priceBreakdown:{total:'100000'}}});}
   throw Error('Unexpected fake request '+path);
  }) as typeof fetch};
  const make=async(key:string)=>{
@@ -25,7 +25,7 @@ async function fixture() {
   return {plan,body,deliveryId:r.data.id};
  };
  const snapshot=async()=>JSON.stringify({trips:await f.db.select().from(deliveryTrips),deliveries:await f.db.select().from(deliveries),notifications:await f.db.select().from(webNotifications)});
- return {...f,make,snapshot,sends:()=>sends,setMode:(m:string)=>mode=m,setStatus:(s:string)=>status=s,setGate:(g?:()=>Promise<void>)=>gate=g,setOrderGate:(g?:()=>Promise<void>)=>orderGate=g};
+ return {...f,make,snapshot,sends:()=>sends,setMode:(m:string)=>mode=m,setStatus:(s:string)=>status=s,setGate:(g?:()=>Promise<void>)=>gate=g,setOrderGate:(g?:()=>Promise<void>)=>orderGate=g,setGetGate:(g?:()=>Promise<void>)=>getGate=g};
 }
 
 test('sandbox success/rejection/unknown and completion never write real trips, fees, dates or notices',async()=>{
@@ -126,4 +126,79 @@ test('confirmation after source edit is retained for reconciliation without part
  const before=await f.snapshot();release();assert.equal((await pending).status,409);assert.equal(await f.snapshot(),before);
  const [i]=await f.db.select().from(deliveryTripBookingIntents).where(eq(deliveryTripBookingIntents.id,operationId));assert.equal(i!.state,'confirmed');assert.ok(JSON.parse(i!.result).booking.orderId);
  assert.equal((await f.call(path+'/book',f.sa,'POST',x.body)).status,409);assert.equal(f.sends(),1);assert.equal(await f.snapshot(),before);
+});
+
+
+const latch=()=>{let enter!:()=>void,release!:()=>void;const started=new Promise<void>(r=>enter=r),wait=new Promise<void>(r=>release=r);return {started,release,gate:async()=>{enter();await wait;}};};
+async function deferredConfirmed(f:Awaited<ReturnType<typeof fixture>>,key:string){
+ const x=await f.make(key),operationId=crypto.randomUUID();
+ assert.equal((await f.call('/delivery-trips/lalamove/intents',f.sa,'POST',{operationId,expectedEnv:'production',plan:x.plan})).status,201);
+ const path='/delivery-trips/lalamove/intents/'+operationId,hold=latch();f.setOrderGate(hold.gate);
+ const request=f.call(path+'/book',f.sa,'POST',x.body);await hold.started;
+ await f.db.update(deliveries).set({address:'Địa chỉ giả thay đổi'}).where(eq(deliveries.id,x.deliveryId));
+ hold.release();assert.equal((await request).status,409);f.setOrderGate();
+ await f.db.update(deliveries).set({address:'Điểm giả '+key}).where(eq(deliveries.id,x.deliveryId));
+ return {...x,path,operationId};
+}
+
+test('terminal refresh prevents deferred confirmation materialization and replay for cancel/reject/expiry',async()=>{
+ const f=await fixture();f.env.lalamove!.env='production';
+ for(const terminal of ['CANCELED','REJECTED','EXPIRED']){
+  f.setStatus('ASSIGNING_DRIVER');const x=await deferredConfirmed(f,'TERMINAL_'+terminal),before=await f.snapshot(),sends=f.sends();
+  f.setStatus(terminal);const r=await f.call(x.path+'/refresh',f.sa,'POST',{});assert.equal(r.status,200);assert.equal(r.data.booking.status,terminal);
+  for(let n=0;n<2;n++)assert.equal((await f.call(x.path+'/book',f.sa,'POST',x.body)).status,409);
+  f.setStatus('ASSIGNING_DRIVER');assert.equal((await f.call(x.path+'/refresh',f.sa,'POST',{})).data.booking.status,terminal);
+  const [i]=await f.db.select().from(deliveryTripBookingIntents).where(eq(deliveryTripBookingIntents.id,x.operationId));
+  assert.equal(JSON.parse(i!.result).record.status,terminal);assert.equal(i!.state,'rejected');assert.equal(await f.snapshot(),before);assert.equal(f.sends(),sends);
+ }
+});
+
+test('in-flight refresh blocks apply; late active response cannot overwrite terminal or resurrect a trip',async()=>{
+ const f=await fixture();f.env.lalamove!.env='production';const x=await deferredConfirmed(f,'REFRESH_RACE'),before=await f.snapshot();
+ const old=latch();f.setGetGate(old.gate);f.setStatus('ASSIGNING_DRIVER');const stale=f.call(x.path+'/refresh',f.sa,'POST',{});await old.started;
+ assert.equal((await f.call(x.path+'/book',f.sa,'POST',x.body)).status,409,'apply waits for unresolved status lookup');
+ f.setGetGate();f.setStatus('CANCELED');assert.equal((await f.call(x.path+'/refresh',f.sa,'POST',{})).data.booking.status,'CANCELED');
+ old.release();assert.equal((await stale).data.booking.status,'CANCELED');
+ assert.equal((await f.call(x.path+'/book',f.sa,'POST',x.body)).status,409);assert.equal(await f.snapshot(),before);assert.equal(f.sends(),1);
+});
+
+test('late terminal refresh preserves applied identity and fees; concurrent success replays apply only once',async()=>{
+ const f=await fixture();f.env.lalamove!.env='production';const x=await deferredConfirmed(f,'APPLY_ONCE');
+ const [a,b]=await Promise.all([f.call(x.path+'/book',f.sa,'POST',x.body),f.call(x.path+'/book',f.sa,'POST',x.body)]);
+ assert.ok([200,201].includes(a.status),JSON.stringify(a.data));assert.ok([200,201].includes(b.status));assert.equal(a.data.tripId,b.data.tripId);
+ const before=await f.snapshot();assert.equal((await f.db.select().from(deliveryTrips)).length,1);
+ const late=latch();f.setStatus('CANCELED');f.setGetGate(late.gate);const cancel=f.call(x.path+'/refresh',f.sa,'POST',{});await late.started;
+ f.setGetGate();f.setStatus('ON_GOING');await f.call(x.path+'/refresh',f.sa,'POST',{});
+ late.release();const r=await cancel;assert.equal(r.data.state,'applied');assert.equal(r.data.tripId,a.data.tripId);assert.equal(r.data.booking.status,'CANCELED');
+ const replay=await f.call(x.path+'/book',f.sa,'POST',x.body);assert.equal(replay.data.tripId,a.data.tripId);assert.equal(replay.data.booking.status,'CANCELED');assert.equal(await f.snapshot(),before);assert.equal(f.sends(),1);
+});
+
+test('accepted response without a verifiable ID stays unknown with tracing IDs and no retry placement',async()=>{
+ const f=await fixture();f.env.lalamove!.env='production';f.setMode('missing-id');const x=await f.make('NO_PROVIDER_ID'),id=crypto.randomUUID(),before=await f.snapshot();
+ await f.call('/delivery-trips/lalamove/intents',f.sa,'POST',{operationId:id,expectedEnv:'production',plan:x.plan});const path='/delivery-trips/lalamove/intents/'+id;
+ assert.equal((await f.call(path+'/book',f.sa,'POST',x.body)).status,409);
+ const lookup=await f.call(path+'/refresh',f.sa,'POST',{});assert.equal(lookup.data.state,'unknown');assert.equal(lookup.data.quotationId,'Q');assert.match(lookup.data.guidance,/Không đặt lại/);
+ assert.equal((await f.call(path+'/book',f.sa,'POST',x.body)).status,409);assert.equal(f.sends(),1);assert.equal(await f.snapshot(),before);
+});
+
+test('real PostgreSQL: accepted order cannot be resent after local confirmation persistence fails',{skip:!process.env.TEST_PG_URL},async()=>{
+ const f=await fixture();f.env.lalamove!.env='production';const x=await f.make('STORE_FAIL'),id=crypto.randomUUID(),before=await f.snapshot();
+ await f.call('/delivery-trips/lalamove/intents',f.sa,'POST',{operationId:id,expectedEnv:'production',plan:x.plan});
+ await f.client.exec(`CREATE FUNCTION fail_confirmation() RETURNS trigger LANGUAGE plpgsql AS $$ BEGIN IF NEW.state='confirmed' THEN RAISE EXCEPTION 'fixture storage failure'; END IF; RETURN NEW; END $$; CREATE TRIGGER fail_confirmation BEFORE UPDATE ON delivery_trip_booking_intents FOR EACH ROW EXECUTE FUNCTION fail_confirmation();`);
+ const path='/delivery-trips/lalamove/intents/'+id;const r=await f.call(path+'/book',f.sa,'POST',x.body);assert.equal(r.status,409);assert.match(JSON.stringify(r.data),/FAKE-1/);assert.match(JSON.stringify(r.data),/Không đặt lại/);
+ await f.client.exec('DROP TRIGGER fail_confirmation ON delivery_trip_booking_intents; DROP FUNCTION fail_confirmation();');
+ const lookup=await f.call(path+'/refresh',f.sa,'POST',{});assert.equal(lookup.data.state,'pending');assert.equal(lookup.data.quotationId,'Q');
+ assert.equal((await f.call(path+'/book',f.sa,'POST',x.body)).status,409);assert.equal(f.sends(),1);assert.equal(await f.snapshot(),before);
+});
+
+
+test('failed status lookup stays closed until a verified refresh; success still applies once',async()=>{
+ const f=await fixture();f.env.lalamove!.env='production';const x=await deferredConfirmed(f,'LOOKUP_FAIL'),before=await f.snapshot();
+ const provider=f.env.lalamove!.fetch!;
+ f.env.lalamove!.fetch=(async(url:string,init:RequestInit)=>new URL(url).pathname.startsWith('/v3/orders/')?Response.json({data:{orderId:'WRONG',status:'ASSIGNING_DRIVER'}}):provider(url,init)) as typeof fetch;
+ assert.equal((await f.call(x.path+'/refresh',f.sa,'POST',{})).status,409);
+ assert.equal((await f.call(x.path+'/book',f.sa,'POST',x.body)).status,409);assert.equal(await f.snapshot(),before);
+ f.env.lalamove!.fetch=provider;assert.equal((await f.call(x.path+'/refresh',f.sa,'POST',{})).status,200);
+ assert.equal((await f.call(x.path+'/book',f.sa,'POST',x.body)).status,201);
+ const after=await f.snapshot();assert.equal((await f.call(x.path+'/book',f.sa,'POST',x.body)).status,200);assert.equal(await f.snapshot(),after);assert.equal(f.sends(),1);
 });

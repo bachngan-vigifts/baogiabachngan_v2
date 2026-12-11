@@ -29,3 +29,19 @@ If a production booking was confirmed but the referenced document changes outsid
 - Real local PostgreSQL 17 on loopback, independent connections: shared edit lock observed through `pg_stat_activity` before releasing it, then stale booking rejected without provider order. Runs use disposable test databases through `TEST_PG_URL`.
 - Chromium 1440px / 390px: actual Xếp xe → create dialog → Lalamove → contacts → submit path, zero raw trip-create calls, isolated intent creation, retry/contact preservation, stale quotation and stale geocode responses. External browser requests are blocked; API fixtures inject fake geocoders and carrier responses.
 - Typecheck, UI build, trip planning, warehouse place and Lalamove quotation/booking regressions.
+
+## Terminal-state follow-up (base 72b1aa053b915efe3edae8735d730d7a1cd72a65)
+
+- Materialization rereads the locked intent and verifies the stored order ID, environment and matching accepted statuses in both `booking` and `record`. A confirmed state alone is insufficient.
+- Refresh uses the same planning lock and row lock before and after provider I/O. It durably marks lookup pending before releasing the lock for the network call, so apply cannot pass while lookup is unresolved. Only a verified response for the exact provider ID can clear the marker. Failure or a malformed response fails closed; a subsequent verified refresh is allowed, no timeout unlock.
+- Refresh merges into the latest row instead of replacing it with the pre-network snapshot. Cancellation/rejection/expiry are absorbing; old active responses cannot resurrect them. Completed progress cannot regress to active progress. Both stored representations get the same status. A verified terminal response rejects an unapplied intent; an already applied intent keeps its trip identity and history.
+- Provider confirmation persistence is also locked. If accepted response lacks a verifiable ID, or the local confirmation write fails, no materialization or resend is allowed. The pending/unknown request and quotation ID remain durable; a known order ID is included in the reconciliation error. No manual-unlock endpoint was added.
+
+Validation added: deferred confirmation then CANCELED/REJECTED/EXPIRED and replay; in-flight lookup versus apply; delayed active response after terminal; late terminal after apply; simultaneous success replays; wrong-order lookup; missing accepted order ID; local confirmation persistence failure injected with a PostgreSQL trigger. Test snapshots compare trips, delivery dates/fees/carriers and notifications. PostgreSQL tests use multiple local connections and fake carrier data; Chromium PC/mobile sandbox/production fixtures remain isolated from external services.
+
+Rollout order remains **migration → API → UI**:
+1. If upgrading from main, apply the previously supplied `20261211160000_delivery_trip_booking_intents.sql` after approval. This follow-up adds no migration and rewrites no historical rows.
+2. Deploy the candidate API with terminal-state guards. Existing mismatched legacy `booking`/`record` statuses fail closed until verified refresh. Do not enable real booking against the prior API.
+3. Deploy the candidate Xếp xe UI from the isolated-intent change. This follow-up uses the existing guidance display; safety is enforced at API/transaction level, not by the UI.
+
+Limits: a cancellation learned only after local materialization does not retroactively delete a trip, reverse an expense or recall an already sent notice. It prevents another materialization and preserves identity/history for reconciliation. Missing provider IDs and uncertain persistence still require provider/support verification using request/quotation/order identifiers. No production migrations, wallet configuration, live requests, merges or deployments were performed.
