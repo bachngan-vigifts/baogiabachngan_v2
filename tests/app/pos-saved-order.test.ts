@@ -36,7 +36,7 @@ test('opening a settled COD bill reads the recorded shipment and its active payo
   await mountSavedPosOrder({root,id:'fixture',toast:()=>{},go:()=>{},api:async(path:string,method?:string)=>{
    assert.equal(method,undefined);paths.push(path);
    return {order:{id:'fixture',channel:'pos',fulfillmentMode:'cod',status:'delivered',total:100000},lines:[],schedules:[],
-    receivable:{balance:0},deliveries:[{status:'delivered',carrier:'GHN',trackingCode:'TEST',trackingStatus:'delivered',codAmount:100000}],
+    receivable:{balance:0},deliveries:[{status:'delivered',carrier:'GHN',trackingCode:'TEST',trackingStatus:'delivered',codSettlement:{net:94000,fee:6000},codAmount:100000}],
     payments:[{amount:94000,paymentSource:'sepay_allocation',reference:'GHN TEST · SePay 1'},{amount:6000,paymentSource:'ghn_fee_offset',reference:'GHN TEST'},
      {amount:900,paymentSource:'ghn_fee_offset',reference:'GHN TEST',voidedAt:'2026-01-01'}]};
   }});

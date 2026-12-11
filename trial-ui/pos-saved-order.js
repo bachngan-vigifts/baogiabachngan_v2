@@ -1,4 +1,4 @@
-import {ghnStatusLabel} from './ghn-order-summary.js';
+import {ghnStatusLabel,posCodSettlementText} from './ghn-order-summary.js';
 import {printPos} from './pos-print.js';
 import {posCodReceipt,posOrderEditor,posPaymentText} from './pos-order-edit.js';
 import {openPosOrderFlows} from './pos-order-flow.js';
@@ -21,11 +21,7 @@ export async function mountSavedPosOrder({root,id,api,toast,go,isCurrent=()=>tru
  for(const trip of d.deliveries||[]){
   if(String(trip.carrier).trim().toUpperCase()!=='GHN'||!trip.trackingCode)continue;
   summary.append(el('p','GHN '+trip.trackingCode+' · '+ghnStatusLabel(trip.trackingStatus)+' · COD trên chuyến: '+money(trip.codAmount)));
-  const reference='GHN '+trip.trackingCode;
-  for(const receipt of d.payments.filter(p=>!p.voidedAt)){
-   if(receipt.paymentSource==='sepay_allocation'&&receipt.reference?.startsWith(reference+' · SePay '))summary.append(el('p','Đối soát COD · Thực nhận: '+money(receipt.amount)));
-   if(receipt.paymentSource==='ghn_fee_offset'&&receipt.reference===reference)summary.append(el('p','Phí GHN đã cấn trừ: '+money(receipt.amount)));
-  }
+  if(trip.codSettlement)summary.append(el('p',posCodSettlementText(trip)));
  }
  summary.append(button('In lại bill',async()=>{const fresh=await api('/orders/'+encodeURIComponent(id)),bill=await api('/pos/bills/'+encodeURIComponent(id)),received=fresh.payments.filter(p=>!p.voidedAt).reduce((n,p)=>n+Number(p.amount),0);printPos({...bill,receivedAmount:received,remaining:fresh.receivable.balance,currentSettlement:{paid:received,balance:fresh.receivable.balance}});}));
  let snap={};try{snap=JSON.parse(o.posSnapshot||'{}');}catch{}

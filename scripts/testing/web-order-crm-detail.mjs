@@ -3,7 +3,8 @@ import assert from 'node:assert/strict';
 import { createServer } from 'node:http';
 import { readFile, mkdir } from 'node:fs/promises';
 import { fileURLToPath } from 'node:url';
-import { setup } from '../../tests/helpers/pos-fixture.ts';
+import {setupSepay} from '../../tests/helpers/sepay-fixture.ts';
+import {customerPayments,deliveries} from '../../src/modules/sales/schema.ts';
 import { PASSWORD } from '../../tests/helpers/staff-fixture.ts';
 import { hashPassword } from '../../src/core/auth/password.ts';
 import { employees, credentials } from '../../src/modules/staff/schema.ts';
@@ -13,7 +14,7 @@ import { stockMoves } from '../../src/modules/inventory/schema.ts';
 const { chromium } = await import(
   process.env.PLAYWRIGHT_MODULE || 'playwright'
 );
-const f = await setup(),
+const f = await setupSepay(),
   shift = await f.open();
 await f.db.insert(employees).values({
   id: 'accountant',
@@ -67,6 +68,19 @@ await f.db.insert(webStoreOrders).values(
 );
 const sale = await f.call('/pos/checkout', f.emp, 'POST', f.cart(shift.id));
 assert.equal(sale.status, 201);
+const payouts=[];
+for(const existing of [true,false]){
+  const code=existing?'TEST-OLD':'TEST-NEW',order=await f.order('POS_'+code,{channel:'pos',fulfillmentMode:'cod',shiftId:shift.id});
+  const deliveryId=crypto.randomUUID();
+  await f.db.insert(deliveries).values({id:deliveryId,deliveryNo:code,orderId:order.id,plannedDate:'2026-12-11',status:'delivered',carrier:'GHN',trackingCode:code,trackingStatus:'delivered',codAmount:100000,createdBy:'mgr',createdAt:f.stamp,updatedAt:f.stamp});
+  const receipt=crypto.randomUUID(),fee=existing?4000:6000;
+  if(existing)await f.db.insert(customerPayments).values({id:receipt,deliveryId,orderId:order.id,amount:100000,method:'other',paymentSource:'ghn_cod',reference:code,paidAt:'2026-12-11',createdBy:'mgr',createdAt:f.stamp});
+  const event=await f.incoming('CTCP DICH VU GIAO HANG NHANH - FIXTURE',100000-fee);
+  const result=await f.call('/sepay/transactions/'+event.id+'/allocations',f.mgr,'POST',{clientKey:crypto.randomUUID(),expectedRevision:0,lines:[{targetId:order.id,amount:100000-fee,ghnFee:fee,expectedAmount:100000,ghnCode:code,ghnPayoutConfirmed:true,...(existing?{existingPaymentId:receipt}:{})}]});
+  assert.equal(result.status,200,JSON.stringify(result.data));
+  payouts.push({order,fee,code});
+}
+const receiptCount=(await f.db.select().from(customerPayments)).length;
 const beforeStock = await f.db.select().from(stockMoves),
   root = fileURLToPath(new URL('../../trial-ui/', import.meta.url));
 const server = createServer(async (req, res) => {
@@ -140,6 +154,20 @@ try {
     await modal.getByRole('link',{name:'Mở đơn trong CRM'}).click();
     await posPage.locator('#order-deliveries').getByText(/FIXTURE-GHN/).waitFor();
     assert.match(await posPage.locator('#order-deliveries').innerText(),/chưa xác minh khoản GHN chuyển về/);
+    await posPage.addLocatorHandler(posPage.locator('.pos-contact-reminder[open]'),async()=>{await posPage.getByRole('button',{name:'Nhắc lại sau 5 phút'}).click();});
+    for(const {order,fee,code} of payouts){
+      await posPage.goto(origin+'/#/orders');
+      await posPage.getByRole('link',{name:order.orderNo,exact:true}).click();
+      const pos=posPage.locator('.pos-saved-order');
+      await pos.waitFor();
+      const expected='Đối soát COD · Thực nhận: '+(100000-fee).toLocaleString('vi-VN')+' đ · Phí GHN đã cấn trừ: '+fee.toLocaleString('vi-VN')+' đ';
+      assert.equal(await pos.getByText(expected,{exact:true}).count(),1);
+      assert.match(await pos.innerText(),/Còn phải thu: 0 đ/);
+      await pos.getByRole('button',{name:'Chi tiết giao hàng / chứng từ'}).click();
+      const trip=posPage.locator('#order-deliveries li').filter({hasText:code});
+      await trip.waitFor();assert.ok((await trip.innerText()).includes(expected));
+    }
+    assert.equal((await f.db.select().from(customerPayments)).length,receiptCount);
     assert.deepEqual(writes,[]);
     await posContext.close();
     console.log(width,'POS → CRM: same waybill, no writes');

@@ -9,3 +9,9 @@ export function webCodReconciliation(order){
   const money=value=>Number(value).toLocaleString('vi-VN')+' đ';
   return 'Đối soát COD có phí: thực nhận '+money(settlement.net)+' · phí đã cấn trừ '+money(settlement.fee)+' · tổng đã đối chiếu '+money(settlement.net+settlement.fee)+'.';
 }
+
+export function posCodSettlementText(trip){
+  if(!trip.codSettlement)return '';
+  const {net,fee}=trip.codSettlement;
+  return 'Đối soát COD · Thực nhận: '+net.toLocaleString('vi-VN')+' đ · Phí GHN đã cấn trừ: '+fee.toLocaleString('vi-VN')+' đ';
+}
