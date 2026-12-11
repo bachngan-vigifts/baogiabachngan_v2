@@ -97,7 +97,7 @@ test('luồng bán hàng: báo giá → đơn đặt hàng → HĐKT → lịch 
   const cal = (await call('/deliveries?from=2026-10-01&to=2026-10-31', emp)).data.deliveries;
   assert.equal(cal.length, 1); assert.match(cal[0].deliveryNo, /^GH_001_10102026$/); assert.equal(cal[0].receiverName, 'Chị Lan'); assert.equal(cal[0].address, '1 Lê Lợi');
   await confirmWarehouseSupply(db,call,mgr,o.data.id);
-  assert.equal((await call('/deliveries/' + g1.data.id + '/status', emp, 'PUT', { status: 'delivered', deliveredOn: '2026-10-10' })).status, 200);
+  assert.equal((await call('/deliveries/' + g1.data.id + '/status', emp, 'PUT', { status: 'delivered', carrier: 'Xe công ty', shippingFee: 50000, deliveredOn: '2026-10-10' })).status, 200);
   assert.equal((await call('/deliveries/' + g1.data.id + '/status', emp, 'PUT', { status: 'cancelled' })).status, 409);
   d = (await call('/orders/' + o.data.id, emp)).data;
   assert.equal(d.order.status, 'delivering'); assert.equal(d.lines[0].deliveredQty, 60);
@@ -114,7 +114,7 @@ test('luồng bán hàng: báo giá → đơn đặt hàng → HĐKT → lịch 
   assert.equal((await call('/deliveries/' + g2.data.id + '/status', emp, 'PUT', { status: 'in_transit' })).status, 200);
   assert.deepEqual((await calendar('in_transit')).map((x: any) => x.id), [g2.data.id]);
   assert.deepEqual(await calendar('planned'), []);
-  await call('/deliveries/' + g2.data.id + '/status', emp, 'PUT', { status: 'delivered', deliveredOn: '2026-10-12' });
+  await call('/deliveries/' + g2.data.id + '/status', emp, 'PUT', { status: 'delivered', carrier: 'Xe công ty', shippingFee: 50000, deliveredOn: '2026-10-12' });
   d = (await call('/orders/' + o.data.id, emp)).data;
   assert.equal(d.order.status, 'delivered');
   assert.equal(d.schedules.find((s: any) => s.kind === 'balance').dueDate, '2026-10-27');
@@ -183,7 +183,7 @@ test('lịch sử sản phẩm: bán, xuất kho giao hàng, chứng từ kho Sa
   // Xuất kho giao hàng.
   const g = await call('/deliveries', emp, 'POST', { orderId: first, plannedDate: '2026-10-07' });
   await confirmWarehouseSupply(db,call,mgr,first);
-  await call('/deliveries/' + g.data.id + '/status', emp, 'PUT', { status: 'delivered', deliveredOn: '2026-10-07' });
+  await call('/deliveries/' + g.data.id + '/status', emp, 'PUT', { status: 'delivered', carrier: 'Xe công ty', shippingFee: 50000, deliveredOn: '2026-10-07' });
   // Chứng từ kho Sapo: nhập hàng, cân bằng kho (chênh lệch có dấu), điều chuyển.
   await syncSapoDocs(db, 'purchase_order', [{ id: 9, code: 'PON0009', status: 'completed', supplier: { name: 'Minh Long I' }, created_on: '2026-10-01T02:00:00Z', line_items: [{ sku: 'ML-TRA', quantity: 50, price: 80000 }] }], new Map());
   await syncSapoDocs(db, 'stock_adjustment', [{ id: 3, code: 'KH0003', created_on: '2026-10-02T02:00:00Z', location_id: 1, line_items: [{ sku: 'ML-TRA', actual_quantity: 48, adjustment_quantity: -2 }] }], new Map([['1', 'Kho Cần Thơ']]));
@@ -246,7 +246,7 @@ test('xuất hoá đơn: giao xong tự yêu cầu / nhân viên bấm yêu cầ
   // Đơn A: giao xong → tự yêu cầu xuất hoá đơn.
   const g = await call('/deliveries', emp, 'POST', { orderId: a, plannedDate: '2026-10-07' });
   await confirmWarehouseSupply(db,call,mgr,a);
-  await call('/deliveries/' + g.data.id + '/status', emp, 'PUT', { status: 'delivered', deliveredOn: '2026-10-07' });
+  await call('/deliveries/' + g.data.id + '/status', emp, 'PUT', { status: 'delivered', carrier: 'Xe công ty', shippingFee: 50000, deliveredOn: '2026-10-07' });
   let A = (await call('/orders/' + a, emp)).data.order;
   assert.deepEqual([A.invoiceStatus, A.invoiceRequestedBy], ['requested', null]);
   assert.equal(A.canIssueInvoice, true, 'nhân viên tự nhập số hoá đơn trên đơn của mình');

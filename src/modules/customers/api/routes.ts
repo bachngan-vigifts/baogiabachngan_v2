@@ -3,6 +3,7 @@ import {customerStaffOptions,validateNewCustomerShares} from './share-options.ts
 import {customerProvince,provinceOptions} from '../domain/province.ts';
 import {provinceCodeSql} from './province.ts';
 import {registerProvinceSharing} from './province-sharing.ts';
+import {registerAddressAreaRoutes} from './address-areas.ts';
 import {contactDirectoryVersion,editableContacts,saveContactDirectory,lockContactCustomer,ensureLegacyContact,syncPrimaryContact} from './contact-directory.ts';
 import { anniversarySuggestion, vietnamToday, ANNIVERSARY_LEAD_DAYS, ANNIVERSARY_INTERVAL } from '../domain/anniversary.ts';
 import { customerIdentityLock, findCustomerDuplicates, rejectDuplicate } from './identity.ts';
@@ -125,6 +126,7 @@ async function generalNoteOf(db: Db, id: string, access: Awaited<ReturnType<type
 
 export function registerCustomerRoutes(router: Router<StaffEnv>) {
   registerProvinceSharing(router);
+  registerAddressAreaRoutes(router); // chuẩn hoá địa chỉ giao (phường / xã hiện hành)
   router.get('/customers/:id/notes', async c => {
     const db = c.env.db, id = c.params.id!, me = viewer(c);
     await loadCustomer(db, id);

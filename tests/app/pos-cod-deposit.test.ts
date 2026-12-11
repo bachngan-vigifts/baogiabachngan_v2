@@ -19,7 +19,7 @@ test('COD thu trước tiền mặt vào ca hiện tại, giữ hàng, ca sau ch
   let report = (await f.call('/pos/shifts/' + shift.id, f.emp)).data;
   assert.equal(report.cash, 50000); assert.equal(report.expectedCash, 550000);
   const [ship] = await f.db.select().from(deliveries); assert.equal(ship!.codAmount, 144400);
-  assert.equal((await f.call('/deliveries/' + ship!.id + '/status', f.mgr, 'PUT', { status: 'delivered' })).status, 200);
+  assert.equal((await f.call('/deliveries/' + ship!.id + '/status', f.mgr, 'PUT', { status: 'delivered', carrier: 'Xe công ty', shippingFee: 50000 })).status, 200);
   report = (await f.call('/pos/shifts/' + shift.id, f.emp)).data;
   assert.equal(report.cod.pending.amount, 144400);
   assert.equal((await f.call('/pos/shifts/' + shift.id + '/close', f.emp, 'POST', { countedCash: 550000 })).status, 200);

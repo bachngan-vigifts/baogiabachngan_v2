@@ -1,3 +1,4 @@
+import { cancelGate } from './cancel-request.js';
 import { printPos } from './pos-print.js';
 const el = (tag, cls, text) => {
   const n = document.createElement(tag);
@@ -336,7 +337,12 @@ export async function openPosOrderFlows({
           'btn danger',
         ),
       );
-      m.content.append(cancel);
+      // Nhân viên chỉ thấy nút huỷ khi Manager đã duyệt yêu cầu huỷ của mình; máy chủ vẫn kiểm tra lại.
+      let gate = { allowed: true, panel: null };
+      try { gate = await cancelGate({ api, toast, targetType: 'pos_order', targetId: id, onChanged: () => refresh(id) }); }
+      catch (e) { gate = { allowed: false, panel: el('p', 'error', e.message || 'Chưa tải được yêu cầu huỷ.') }; }
+      if (gate.panel) m.content.append(gate.panel);
+      if (gate.allowed) m.content.append(cancel);
     }
     if (
       o.status === 'cancelled' &&

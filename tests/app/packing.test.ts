@@ -117,10 +117,10 @@ test('yêu cầu đóng gói: chia nguồn hàng → mỗi nguồn một phiếu
   const list = (await call('/deliveries?from=2026-10-01&to=2026-10-31', kho)).data;
   assert.equal(list.canCancel, false); assert.equal((await call('/deliveries?from=2026-10-01&to=2026-10-31', emp)).data.canCancel, true);
   assert.equal((await call(`/deliveries/${g.data.id}/status`, kho, 'PUT', { status: 'cancelled' })).status, 403);
-  const noProof = await call(`/deliveries/${g.data.id}/status`, kho, 'PUT', { status: 'delivered' });
+  const noProof = await call(`/deliveries/${g.data.id}/status`, kho, 'PUT', { status: 'delivered', carrier: 'Xe công ty', shippingFee: 50000 });
   assert.equal(noProof.status, 400); assert.match(noProof.data.error, /ảnh/);
-  assert.equal((await call(`/deliveries/${g.data.id}/status`, kho, 'PUT', { status: 'delivered', photos: [photo, photo, photo, photo] })).status, 400, 'tối đa 3 ảnh');
-  assert.equal((await call(`/deliveries/${g.data.id}/status`, kho, 'PUT', { status: 'delivered', photos: [photo] })).status, 200);
+  assert.equal((await call(`/deliveries/${g.data.id}/status`, kho, 'PUT', { status: 'delivered', carrier: 'Xe công ty', shippingFee: 50000, photos: [photo, photo, photo, photo] })).status, 400, 'tối đa 3 ảnh');
+  assert.equal((await call(`/deliveries/${g.data.id}/status`, kho, 'PUT', { status: 'delivered', carrier: 'Xe công ty', shippingFee: 50000, photos: [photo] })).status, 200);
   const shipped = (await call('/deliveries?from=2026-10-01&to=2026-10-31', kho)).data.deliveries[0];
   assert.equal(shipped.status, 'delivered'); assert.equal(shipped.photos.length, 1); assert.match(shipped.photos[0], /^data:image\/jpeg;base64,/);
   assert.equal((await call('/orders/' + orderId, emp)).data.deliveries.find((x: any) => x.id === g.data.id).photos.length, 1, 'nhân viên phụ trách xem ảnh trên đơn');
@@ -184,7 +184,7 @@ test('đơn đã giao xong → phiếu đóng gói còn treo tự hoàn tất (�
   const trip = (await call('/deliveries?from=2030-01-01&to=2030-01-31', kho)).data.deliveries.find((x: any) => x.id === a.delivery);
   assert.deepEqual([trip.customerContact, trip.customerPhone, trip.customerAddress], ['Chị Lan', '0901234567', '1 Lê Lợi, Q1']);
   assert.ok((await call('/packing', kho)).data.slips.some((s: any) => s.id === a.wh.id), 'đang chờ đóng');
-  assert.equal((await call(`/deliveries/${a.delivery}/status`, emp, 'PUT', { status: 'delivered' })).status, 200);
+  assert.equal((await call(`/deliveries/${a.delivery}/status`, emp, 'PUT', { status: 'delivered', carrier: 'Xe công ty', shippingFee: 50000 })).status, 200);
   assert.equal((await call(`/orders/${a.orderId}`, emp)).data.order.status, 'delivered');
   let wh = (await call(`/packing/${a.wh.id}`, kho)).data.slip;
   assert.deepEqual([wh.status, wh.packedNote], ['packed', 'Tự động hoàn tất: đơn đã giao.']);
@@ -233,7 +233,7 @@ test('gộp lịch giao + phiếu: một lần lưu, một nguồn gửi kho nga
   assert.equal((await call(`/orders/${id}`, emp)).data.deliveries.length, 1);
   assert.equal((await call(`/packing/${made.data.slips[0].id}/confirm`, kho, 'POST', { photos: [] })).status, 400, 'vẫn bắt ảnh xác nhận kho');
   assert.equal((await call(`/packing/${made.data.slips[0].id}/confirm`, kho, 'POST', { photos: [photo], warehouseId: 'combined-warehouse' })).status, 200);
-  assert.equal((await call(`/deliveries/${made.data.deliveryId}/status`, emp, 'PUT', { status: 'delivered' })).status, 200, 'không bắt buộc bước Đang giao');
+  assert.equal((await call(`/deliveries/${made.data.deliveryId}/status`, emp, 'PUT', { status: 'delivered', carrier: 'Xe công ty', shippingFee: 50000 })).status, 200, 'không bắt buộc bước Đang giao');
   assert.equal((await call(`/orders/${id}`, mgr)).data.order.invoiceStatus, 'requested', 'vẫn tự yêu cầu hoá đơn');
 });
 

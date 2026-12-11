@@ -53,7 +53,7 @@ test('sơ đồ quy trình: số liệu + việc theo vai trò, thao tác nhanh 
   const k = (await call('/flow', kho)).data;
   for (const id of ['quotes', 'orders', 'contracts', 'customers', 'care', 'receivables', 'invoices', 'stock-requests']) assert.equal(k.nodes[id], null, 'kho không thấy ' + id);
   assert.equal(k.nodes.deliveries.metrics.find((x: any) => x.key === 'today').value, 1, 'kho thấy mọi lịch giao');
-  assert.deepEqual(k.nodes.deliveries.items[0].actions, ['ship-start', 'ship-done']);
+  assert.deepEqual(k.nodes.deliveries.items[0].actions, ['ship-start']);
   assert.equal((await call('/flow', emp)).data.nodes.orders.metrics.find((x: any) => x.key === 'confirmed').value, 1);
 });
 

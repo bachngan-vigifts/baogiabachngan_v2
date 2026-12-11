@@ -278,7 +278,7 @@ test('kế hoạch báo giá: duyệt trước, xuất từng phần; thiếu ng
   assert.equal(scheduled.status,201,JSON.stringify(scheduled.data));
   const second=await s.call('/deliveries',s.emp,'POST',{orderId:id,plannedDate:'2026-10-25',lines:[{orderLineId:line!.id,qty:20}]});
   assert.equal(second.status,201,JSON.stringify(second.data));
-  const premature=await s.call(`/deliveries/${scheduled.data.id}/status`,s.emp,'PUT',{status:'delivered'});
+  const premature=await s.call(`/deliveries/${scheduled.data.id}/status`,s.emp,'PUT',{status:'delivered',carrier:'Xe công ty',shippingFee:50000});
   assert.equal(premature.status,409);assert.equal(premature.data.code,'STOCK_NOT_PACKED');
   const photo='data:image/jpeg;base64,'+'A'.repeat(200);
   const stockSlip=slips.find(x=>x.totalQty===50)!, waiting=slips.find(x=>x.totalQty===20)!;

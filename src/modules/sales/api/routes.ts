@@ -33,6 +33,8 @@ import { assertNotDispatched, recordDispatch } from './cancellation-guards.ts';
 import { canConfirmDelivery, deliveryConfirmations } from './delivery-confirmation.ts';
 import { auditLogs } from '../../../core/db/schema.ts';
 import { isGhnTracked } from '../domain/ghn-status.ts';
+import { deliveryCostInput } from '../domain/delivery-cost.ts';
+import { resolveAreas } from '../../customers/api/address-areas.ts';
 import { assertCrmOrderCompletion } from './crm-stock-lifecycle.ts';
 import { sha256Hex } from '../../staff/domain/session.ts';
 import { autoHoldExpiry, holdOrderStock, lockHolds, releaseOrderHolds, retimeAutoHolds } from './order-hold-store.ts';
@@ -1348,11 +1350,14 @@ export function registerSalesRoutes(router: Router<StaffEnv>, options: { purchas
     // Liên hệ / địa chỉ của khách trên đơn: kho (không xem được danh bạ khách) vẫn có đủ thông tin để liên hệ giao hàng.
     const photos = await photoUrls(c.env.db, c.env.files, 'delivery', rows.filter(r => r.d.status === 'delivered').map(r => r.d.id));
     const confirmations=await deliveryConfirmations(c.env.db,rows.map(r=>r.d));
+    // Phường / xã hiện hành của địa chỉ giao (tự đọc hoặc nhân viên đã chọn) – gom chuyến theo khu vực.
+    const areas=await resolveAreas(c.env.db,rows.map(r=>r.d.address||r.orderAddress||''));
+    const areaOf=(r:typeof rows[number])=>{const a=areas.get(r.d.address||r.orderAddress||'');return a?{status:a.status,provinceName:a.provinceName,wardCode:a.ward?.code??null,wardName:a.ward?.name??null,area:a.ward?.area??null}:null;};
     return json({ canCancel: !isWarehouseMember(viewer(c)), deliveries: rows.map(r => ({ ...r.d, shippingFee: isWarehouseMember(viewer(c)) ? null : r.d.shippingFee, orderNo: r.orderNo, contractNo: r.contractNo ?? null, customerName: r.customerName,
       customerContact: r.contact, customerPhone: r.phone, customerAddress: r.orderAddress, ownerName: r.ownerName ?? '', invoiceStatus: r.invoiceStatus, invoiceNo: r.invoiceNo,
       products: (productsByDelivery.get(r.d.id) || []).map(p => ({ orderLineId:p.orderLineId,sku:p.sku,name:p.name,unit:p.unit,qty:p.qty,
         ...(!isWarehouseMember(viewer(c)) ? { unitPrice:p.unitPrice,taxRate:p.taxRate,amount:Math.round(p.unitPrice*p.qty),total:Math.round(Math.round(p.unitPrice*p.qty)*(1+p.taxRate/100)) } : {}) })),
-      ...confirmations.get(r.d.id),canConfirm:canConfirmDelivery(viewer(c),{ownerId:r.ownerId,createdBy:r.orderCreatedBy}),canCancel:!isWarehouseMember(viewer(c))&&canConfirmDelivery(viewer(c),{ownerId:r.ownerId,createdBy:r.orderCreatedBy}),photos: photos.get(r.d.id) ?? [] })),
+      ...confirmations.get(r.d.id),canConfirm:canConfirmDelivery(viewer(c),{ownerId:r.ownerId,createdBy:r.orderCreatedBy}),canCancel:!isWarehouseMember(viewer(c))&&canConfirmDelivery(viewer(c),{ownerId:r.ownerId,createdBy:r.orderCreatedBy}),photos: photos.get(r.d.id) ?? [], addressArea: areaOf(r) })),
       truncated, limit: 500,
       filterOptions: { owners: ownerOptions, assignees: assigneeOptions, carriers: carrierOptions.map(x => x.carrier).filter(Boolean) } });
   }, 'business');
@@ -1436,9 +1441,11 @@ export function registerSalesRoutes(router: Router<StaffEnv>, options: { purchas
       if (flowOrder?.channel === 'pos' && carrierDelivery && isGhnTracked(carrierDelivery) && status !== 'cancelled')
         throw new AppError(409,'Vận đơn GHN tự cập nhật theo hãng vận chuyển. Bấm Đồng bộ GHN để lấy trạng thái mới nhất; không đánh dấu giao hàng thủ công.','GHN_STATUS_MANAGED');
       if(status==='cancelled') await assertNotDispatched(tx,row.d.orderId,row.d.id);
+      // "Đã giao" bắt buộc ghi ai chở và chi phí thực tế (trừ vận đơn GHN): dùng cho lợi nhuận và kế hoạch gom chuyến.
+      const cost = status === 'delivered' && carrierDelivery && !isGhnTracked(carrierDelivery) ? deliveryCostInput(body, carrierDelivery) : {};
       // Đổi có điều kiện trạng thái cũ (trong giao dịch): hai lần bấm "Đã giao" cùng lúc chỉ một lần cộng số đã giao.
       const confirmedAt=nowIso();
-      const done = await tx.update(deliveries).set({ status, deliveredAt: deliveredOn, updatedAt: confirmedAt,confirmedBy:me.id,confirmedAt,confirmedStatus:status })
+      const done = await tx.update(deliveries).set({ status, deliveredAt: deliveredOn, updatedAt: confirmedAt,confirmedBy:me.id,confirmedAt,confirmedStatus:status,...cost })
         .where(and(eq(deliveries.id, row.d.id), inArray(deliveries.status, [...from[status]!] as typeof DELIVERY_STATUSES[number][]))).returning({ id: deliveries.id });
       if (!done.length) throw new AppError(409, 'Chuyến giao vừa được người khác cập nhật. Tải lại trang.', 'DELIVERY_CHANGED');
       await tx.insert(auditLogs).values({id:crypto.randomUUID(),actorId:me.id,module:'sales',action:'delivery-status-confirm',entityType:'deliveries',entityId:row.d.id,data:JSON.stringify({orderId:row.d.orderId,from:carrierDelivery?.status,to:status,actorName:me.name,positionId:me.positionId}),createdAt:confirmedAt});

@@ -56,7 +56,7 @@ test('COD reserves and dispatches both paid/gift quantities once; only monetary 
  const detail=ok(await f.call('/orders/'+done.id,f.mgr));
  const edited=await f.call('/orders/'+done.id+'/pos',f.mgr,'PUT',{revision:detail.order.revision,reason:'Thử thay đổi hàng khuyến mãi',lines:detail.lines.map((l:any)=>({id:l.id,qty:l.qty+1,price:l.listUnitPrice??l.unitPrice,discountType:l.discountType,discountValue:l.discountValue}))});assert.equal(edited.data.code,'POS_PROMOTION_LOCKED');
  const [ship]=await f.db.select().from(deliveries).where(eq(deliveries.orderId,done.id));assert.equal(ship!.codAmount,1080000);
- ok(await f.call('/deliveries/'+ship!.id+'/status',f.mgr,'PUT',{status:'delivered'}));
+ ok(await f.call('/deliveries/'+ship!.id+'/status',f.mgr,'PUT',{status:'delivered',carrier:'Xe công ty',shippingFee:50000}));
  assert.equal((await f.db.select().from(stockBalances)).find(b=>b.sku===GIFT)!.qty,8);
  const after=await f.db.select().from(salesOrderLines).where(eq(salesOrderLines.orderId,done.id));assert.ok(after.every(l=>l.deliveredQty===l.qty));
 });

@@ -196,7 +196,7 @@ test('Cash: công thức gồm tiền bán/COD và thu/chi, loại chuyển kho�
   );
   assert.equal(cod.status, 201);
   const [d] = await f.db.select().from(deliveries);
-  await f.call('/deliveries/' + d!.id + '/status', f.mgr, 'PUT', { status: 'delivered' });
+  await f.call('/deliveries/' + d!.id + '/status', f.mgr, 'PUT', { status: 'delivered', carrier: 'Xe công ty', shippingFee: 50000 });
   const report = (await f.call('/cash/shifts/' + s.id, f.emp)).data;
   assert.equal(report.expectedCash, 724400);
   assert.equal(report.cashSales, 194400);
