@@ -1,3 +1,4 @@
+import { requireCancelApproval, markCancelApprovalUsed } from './cancel-request-routes.ts';
 import { canReconcileSepay } from '../domain/sepay-page.ts';
 import { posSepayDepositCandidates } from './pos-sepay-deposit.ts';
 import {registerPosQrDisplayRoutes,qrView} from './pos-qr-display.ts';
@@ -518,6 +519,8 @@ export function registerPosRoutes(router: Router<StaffEnv>) {
     if (!order) throw new AppError(404, 'Không tìm thấy đơn website.');
     const scope = await allowedPosRegisters(c);
     if (!scope.ids.has(order.registerId)) throw new AppError(403, 'Bạn không được thao tác đơn của cửa hàng này.');
+    // Nhân viên chỉ huỷ được khi Manager đã duyệt yêu cầu huỷ của chính mình; duyệt dùng một lần.
+    const cancelApproval = action === 'cancel' ? await requireCancelApproval(c.env.db, m, 'web_order', order.id) : null;
     // Danh mục GHN trong CRM không phụ thuộc các hàm PHP checkout của website.
     if (action === 'locations' && (order.source === 'lock' || minhLongDirect(c.env, order))) {
       const provinceId = Math.max(0, Number(input.provinceId) || 0), districtId = Math.max(0, Number(input.districtId) || 0);
@@ -535,7 +538,7 @@ export function registerPosRoutes(router: Router<StaffEnv>) {
       const payment=webOrderPayment(order,await readWebSepayPaidAt(c.env.db,order.id));
       if(payment.paymentReviewRequired&&input.paymentReviewed!==true)throw new AppError(409,'Website báo đã thanh toán nhưng chưa đối soát. Kiểm tra tiền thực nhận và COD trước khi tạo vận đơn.','WEB_PAYMENT_REVIEW_REQUIRED');
     }
-    if (minhLongDirect(c.env, order) || Number(readWebEdit(order.crmEditSnapshot).revision||0)>0) return json(await minhLongWebAction(c, m, order, action, input, reason));
+    if (minhLongDirect(c.env, order) || Number(readWebEdit(order.crmEditSnapshot).revision||0)>0) { const done = await minhLongWebAction(c, m, order, action, input, reason); if (action === 'cancel' && done.status === 'cancelled') await markCancelApprovalUsed(c.env.db, cancelApproval); return json(done); }
     if(action==='confirm'&&order.ghnOrderCode){
       if(!validWebGhnCode(order.ghnOrderCode))throw new AppError(409,'CRM đang lưu mã GHN cần đối soát. Không tạo lại vận đơn.','ghn_reconcile_failed');
       return json({ok:true,existing:true,status:order.status,ghnOrderCode:order.ghnOrderCode,ghnStatus:order.ghnStatus,ghnSortCode:order.ghnSortCode,ghnFee:order.ghnFee,bucket:webBucket(order.status,order.ghnStatus)});
@@ -599,6 +602,7 @@ export function registerPosRoutes(router: Router<StaffEnv>) {
     await invoiceTasksChanged(c.env, { webOrderId: order.id }, m.id);
     await writeAudit(c.env.db, { actorId: m.id, module: 'sales', action: `web-order-${action}`, entityType: 'web-store-order', entityId: order.id,
       data: { source: order.source, externalId: order.externalId, orderNo: order.orderNo, status: fields.status, ghnOrderCode: fields.ghnOrderCode, ghnStatus: fields.ghnStatus, ...(reason ? { reason } : {}),...(action==='confirm'?{paymentReviewed:input.paymentReviewed===true}:{}) } });
+    if (action === 'cancel' && fields.status === 'cancelled') await markCancelApprovalUsed(c.env.db, cancelApproval);
     return json({ ok: true, ...fields, bucket: webBucket(fields.status, fields.ghnStatus) });
   }, 'business');
   router.post('/integrations/woocommerce/lock/backfill-addresses', async c => {

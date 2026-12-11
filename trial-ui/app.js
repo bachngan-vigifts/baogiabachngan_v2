@@ -71,6 +71,7 @@ import { approvalProductTable } from './approval-product-table.js';
 import { openPosOrderFlows } from './pos-order-flow.js';
 import { openPosReturns } from './pos-returns.js';
 import { openCrmReturns } from './crm-returns.js';
+import { cancelGate } from './cancel-request.js';
 import { openPosQuickCancel } from './pos-quick-cancel.js';
 import { openBarcodeImport } from './barcode-import.js';
 import { posOrderEditor, posCodReceipt, posPaymentText, posGhnEditNotice } from './pos-order-edit.js';
@@ -88,6 +89,7 @@ import { initQuoteSourcing } from './quote-sourcing.js';
 import { initOrderCreate } from './order-create.js';
 import { initDashboard } from './dashboard.js';
 import { initProfit } from './profit.js';
+import { initDeliveryTrips } from './delivery-trips.js';
 import { initFeedback } from './feedback.js';
 import { initAiChat } from './ai-chat.js';
 import { initStoreReports } from './store-reports.js';
@@ -502,7 +504,7 @@ const can = key => isManager() || (Array.isArray(state.user?.perms) ? state.user
 /** Trang (#/…) → quyền cần có. Trang không có ở đây (Công việc, Sản phẩm…) ai cũng vào được. */
 const PAGE_PERM = {
   sepay: 'page.sepay', 'product-custody':'page.product-custody', cash: 'page.cash', pos: 'pos.sell', 'shift-reports': 'pos.sell',
-  quotes: 'page.quotes', editor: 'page.quotes', orders: 'page.orders', 'order-products':'page.order-products', contracts: 'page.contracts', receiving: 'page.purchases', deliveries: 'page.deliveries', receivables: 'page.receivables', cashbook: 'page.cashbook',
+  quotes: 'page.quotes', editor: 'page.quotes', orders: 'page.orders', 'order-products':'page.order-products', contracts: 'page.contracts', receiving: 'page.purchases', deliveries: 'page.deliveries', trips: 'deliveries.plan', receivables: 'page.receivables', cashbook: 'page.cashbook',
   customers: 'page.customers', customer: 'page.customers', care: 'page.care', 'stock-requests': 'page.stock-requests', dashboard: 'page.dashboard', flow: 'page.flow',
   purchases: 'page.purchases', 'early-requests': 'purchases.early-view', packing: 'page.packing', 'stock-lookup': 'page.stock-lookup', inventory: 'inventory.view', stocktake: 'inventory.view', suppliers: 'suppliers.edit', permissions: 'perm.manage',
 };
@@ -972,7 +974,7 @@ var sepayUi=null,sepayLoading=null;
 async function sepayView(query){const hash=location.hash,userId=state.user?.id;try{const {initSepay}=await(sepayLoading ||= import('./sepay.js'));if(location.hash!==hash||!state.user||state.user.id!==userId||!canPage('sepay')||$('#workspace').hidden)return;sepayUi ||= initSepay({api,root:$('#view-sepay'),go,canOpenOrders:()=>canPage('order')});await sepayUi.show(query);}catch(e){sepayLoading=null;if(location.hash===hash)toast(e.message,'err');}}
 var accountingUi=null,accountingLoading=null;
 async function accountingView(){const hash=location.hash,userId=state.user?.id;try{const {initAccounting}=await(accountingLoading ||= import('./accounting.js'));if(location.hash!==hash||state.user?.id!==userId||!canAccounting()||$('#workspace').hidden)return;accountingUi ||= initAccounting({api,root:$('#view-accounting')});await accountingUi.show();}catch(e){accountingLoading=null;if(location.hash===hash)toast(e.message,'err');}}
-const VIEWS = { accounting:'Không gian kế toán', sepay:'Thanh toán SePay', finance:'Tài chính & KPI', home: 'Trang chủ', 'product-custody':'Hàng bảo hành & mượn mẫu', 'shift-reports':'Báo cáo ca', 'order-products':'Sản phẩm theo đơn', feedback: 'Góp ý phần mềm', 'ai-chat':'Chat cùng AI', 'store-reports': 'Báo cáo CHT', 'weekly-reports': 'Báo cáo tuần', 'monthly-reports': 'Báo cáo tháng', receiving:'Nhận hàng NCC', transfers: 'Điều chuyển kho', 'stock-moves': 'Sổ kho', cash: 'Sổ quỹ', pos: 'Bán hàng nhanh', permissions: 'Phân quyền', kho: 'Kho của tôi', 'stock-lookup': 'Tra tồn', inventory: 'Cân bằng kho', stocktake: 'Kiểm kê hàng', flow: 'Sơ đồ quy trình', suppliers: 'Nhà cung cấp', purchases: 'Đơn mua NCC', dashboard: 'Tổng quan', profit: 'Phân tích lợi nhuận', tasks: 'Công việc', quotes: 'Báo giá', orders: 'Đơn đặt hàng', contracts: 'HĐKT', deliveries: 'Lịch giao hàng', receivables: 'Công nợ', cashbook: 'Sổ thu / chi', 'stock-requests': 'Khách hỏi tồn', products: 'Sản phẩm', customers: 'Khách hàng', staff: 'Nhân viên', editor: 'Báo giá', order: 'Đơn đặt hàng', customer: 'Khách hàng', product: 'Sản phẩm', member: 'Nhân viên', payroll: 'Bảng lương', packing: 'Phiếu đóng gói', care: 'Giao dịch & chăm sóc' };
+const VIEWS = { accounting:'Không gian kế toán', sepay:'Thanh toán SePay', finance:'Tài chính & KPI', home: 'Trang chủ', 'product-custody':'Hàng bảo hành & mượn mẫu', 'shift-reports':'Báo cáo ca', 'order-products':'Sản phẩm theo đơn', feedback: 'Góp ý phần mềm', 'ai-chat':'Chat cùng AI', 'store-reports': 'Báo cáo CHT', 'weekly-reports': 'Báo cáo tuần', 'monthly-reports': 'Báo cáo tháng', receiving:'Nhận hàng NCC', transfers: 'Điều chuyển kho', 'stock-moves': 'Sổ kho', cash: 'Sổ quỹ', pos: 'Bán hàng nhanh', permissions: 'Phân quyền', kho: 'Kho của tôi', 'stock-lookup': 'Tra tồn', inventory: 'Cân bằng kho', stocktake: 'Kiểm kê hàng', flow: 'Sơ đồ quy trình', suppliers: 'Nhà cung cấp', purchases: 'Đơn mua NCC', dashboard: 'Tổng quan', profit: 'Phân tích lợi nhuận', tasks: 'Công việc', quotes: 'Báo giá', orders: 'Đơn đặt hàng', contracts: 'HĐKT', deliveries: 'Lịch giao hàng', trips: 'Xếp xe', receivables: 'Công nợ', cashbook: 'Sổ thu / chi', 'stock-requests': 'Khách hỏi tồn', products: 'Sản phẩm', customers: 'Khách hàng', staff: 'Nhân viên', editor: 'Báo giá', order: 'Đơn đặt hàng', customer: 'Khách hàng', product: 'Sản phẩm', member: 'Nhân viên', payroll: 'Bảng lương', packing: 'Phiếu đóng gói', care: 'Giao dịch & chăm sóc' };
 installChatFab();
 const pageBack=createPageBack({button:$('#page-back'),history:window.history,hash:()=>location.hash,user:()=>state.user?.id,home:homeHash,
  canVisit:hash=>{const [path]=hash.slice(2).split('?'),[page,id]=path.split('/');return canPage(id&&page==='quotes'?'editor':id&&['orders','contracts'].includes(page)?'order':id&&page==='customers'?'customer':id&&page==='members'?'member':id&&page==='packing'?'packing-slip':page);},
@@ -1098,6 +1100,7 @@ function route() {
   if (view === 'tasks') {const target=location.hash,who=state.user?.id;tasksView().load(id,query).then(()=>{if(new URLSearchParams(query).get('new')==='1'&&location.hash===target&&state.user?.id===who)return tasksView().openNew();}).catch(e=>toast(e.message,'err'));}
   if (view === 'dashboard') dashboardView().load();
   if (view === 'profit') profitView().show();
+  if (view === 'trips') tripsView().show();
   if (view === 'feedback') feedbackView().show(id ? decodeURIComponent(id) : '');
   if (view === 'ai-chat') aiChatView().show();
   if (view === 'store-reports') storeView().show(query);
@@ -4428,6 +4431,8 @@ var dashboardUi = null;
 /** Phân tích lợi nhuận: chỉ Manager (máy chủ kiểm tra lại). */
 var profitUi = null;
 function profitView() { return profitUi ||= initProfit({ api, root: $('#view-profit'), toast, esc, money }); }
+var tripsUi = null;
+function tripsView() { return tripsUi ||= initDeliveryTrips({ api, root: $('#view-trips'), toast, esc, money }); }
 function dashboardView() { return dashboardUi ||= initDashboard({ api, root: $('#view-dashboard'), isManager, canOpenQuotes: () => can('page.quotes'), money, user:()=>state.user }); }
 var storeUi = null;
 /** Báo cáo Cửa hàng trưởng: trang #/store-reports + hộp nhắc việc 30 phút (chỉ CHT được gán). */
@@ -4681,6 +4686,12 @@ $('#account-link-copy').addEventListener('click', () => { $('#account-link-url')
 
 let orderLoadRun = 0;
 const webOrderUi=initWebOrderDocument({root:$('#web-order-content'),api,toast,go,onChanged:d=>openOrder(d.document.id,d),onPrint:(html,no,kind)=>{ $('#print-sheet').innerHTML=html;printSheet({page:{size:'A4 portrait',margin:'20mm 8mm 10mm 8mm'},cls:'web-order-print',title:`${kind}-${no}`.replace(/[^\w.-]+/g,'-')}); }});
+/** Khung yêu cầu huỷ bill POS / đơn web: Manager duyệt hoặc từ chối; nhân viên gửi yêu cầu. Không tự huỷ ở đây. */
+function appendCancelRequest(targetType,targetId,status,isCurrent,reload){
+  if(status==='cancelled'||!(isManager()||can('pos.sell')))return;
+  const holder=document.createElement('div');holder.className='order-cancel-request';$('#order-actions').append(holder);
+  cancelGate({api,toast,targetType,targetId,onChanged:reload}).then(g=>{if(isCurrent()&&g.panel)holder.append(g.panel);}).catch(()=>{});
+}
 async function openOrder(id, confirmed = null) {
   id=decodeURIComponent(id);
   const run = ++orderLoadRun, session = token, route = location.hash;
@@ -4701,6 +4712,7 @@ async function openOrder(id, confirmed = null) {
       onReload:()=>openOrder(id),onPrint:kind=>webOrderUi.print(d,kind),
       onEdit:()=>{webDocumentMode($('#view-order'),$('#web-order-content'),true);webOrderUi.edit(d);}});
     const sapoAction=orderSapoAction({order:d.document,api,chooseSapo:(ref,opts)=>sapoPush().choose(ref,opts),onSaved:()=>openOrder(id),toast});if(sapoAction)$('#order-actions').append(sapoAction);
+    if(d.document.webOrderId)appendCancelRequest('web_order',d.document.webOrderId,d.document.status,isCurrent,()=>openOrder(id));
     $('#breadcrumb').textContent=d.document.orderNo;document.title=d.document.orderNo+' · Bách Ngân';return;
   }
   sales.order = d.order; sales.detail = d;
@@ -4769,6 +4781,7 @@ async function openOrder(id, confirmed = null) {
   }
   if(o.channel==='crm'&&o.quoteId){const b=document.createElement('button');b.className='btn secondary';b.dataset.mobileInline='';b.dataset.saleAdminHandoff='';b.textContent='Sale Admin xử lý';b.onclick=async()=>{const session=token;await openSaleAdminHandoff({api,orderId:o.id,documentNo:o.orderNo,isCurrent:()=>token===session});if(token===session)openOrder(o.id);};$('#order-actions').append(b);}
   if(o.channel==='pos' && can('pos.sell')){const b=document.createElement('button');b.className='btn secondary';b.textContent='Trả / Đổi / Hoàn tiền';b.onclick=async()=>{try{const opts=await api('/pos/options');await openPosReturns({api,toast,orderId:o.id,shift:opts.current,register:opts.registers.find(r=>r.id===opts.current?.registerId),onChanged:()=>openOrder(o.id)});}catch(e){toast(e.message,'err');}};$('#order-actions').append(b);}
+  if(o.channel==='pos')appendCancelRequest('pos_order',o.id,o.status,()=>run===orderLoadRun&&session===token&&route===location.hash,()=>openOrder(o.id));
   if(o.channel==='pos'&&isManager()&&o.status!=='cancelled'){
     const b=document.createElement('button');b.type='button';b.className='btn danger-outline';b.textContent='Huỷ phiếu nhanh';
     b.onclick=async()=>{if(b.disabled)return;b.disabled=true;try{await openPosQuickCancel({api,toast,orderId:o.id,money,ghn:o.fulfillmentMode==='cod',onChanged:()=>openOrder(o.id)});}catch(e){toast(e.message,'err');}finally{b.disabled=false;}};$('#order-actions').append(b);
