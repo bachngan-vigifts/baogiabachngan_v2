@@ -122,6 +122,27 @@ const origin = 'http://127.0.0.1:' + server.address().port,
   });
 try {
   for (const width of [390, 1280]) {
+    const posContext=await browser.newContext({viewport:{width,height:940}});
+    await posContext.route('**/*',route=>route.request().url().startsWith(origin+'/')?route.continue():route.abort());
+    const manager=(await f.call('/me',f.mgr)).data.user;
+    await posContext.addInitScript(({manager,session})=>{
+      localStorage.setItem('bn-api-region-off','1');
+      localStorage.setItem('bn-v2-session',session);
+      localStorage.setItem('bn-v2-session-profile',JSON.stringify({session,user:manager}));
+    },{manager,session:f.mgr.split('=')[1]});
+    const posPage=await posContext.newPage(),writes=[];
+    posPage.on('request',r=>{if(r.method()==='POST'&&/checkout|web-orders.*action|payment/.test(r.url()))writes.push(r.url());});
+    await posPage.goto(origin+'/#/pos?webOrderId=web-delivered');
+    const modal=posPage.locator('.pos-web-order-modal[open]');
+    await modal.getByText('Mã vận đơn GHN: FIXTURE-GHN').waitFor();
+    assert.match(await modal.innerText(),/Đã giao thành công/);
+    assert.match(await modal.innerText(),/chưa xác minh khoản GHN chuyển về/);
+    await modal.getByRole('link',{name:'Mở đơn trong CRM'}).click();
+    await posPage.locator('#order-deliveries').getByText(/FIXTURE-GHN/).waitFor();
+    assert.match(await posPage.locator('#order-deliveries').innerText(),/chưa xác minh khoản GHN chuyển về/);
+    assert.deepEqual(writes,[]);
+    await posContext.close();
+    console.log(width,'POS → CRM: same waybill, no writes');
     const context = await browser.newContext({
       viewport: { width, height: 940 },
     });
@@ -298,6 +319,11 @@ try {
   for (const width of [390, 1280]) {
     await page.setViewportSize({ width, height: 940 });
     await page.goto(origin + '/#/pos');
+    if(width===1280){
+      await page.getByRole('button',{name:'Bán giao hàng',exact:true}).click();
+      await page.getByRole('button',{name:'Đơn website cần giao'}).click();
+      await page.locator('[data-order-status=all]').click();
+    }
     const delivered = page
       .locator('.pos-order-row')
       .filter({ hasText: '21553' });
@@ -326,6 +352,11 @@ try {
       });
     }
     await delivered.click();
+    if(width===1280){
+      const linked=page.locator('.pos-web-order-modal[open]');
+      await linked.getByText('Mã vận đơn GHN: FIXTURE-GHN').waitFor();
+      await linked.getByRole('link',{name:'Mở đơn trong CRM'}).click();
+    }
     await page
       .locator('#order-title')
       .filter({ hasText: 'Web_21553_Nang' })

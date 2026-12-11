@@ -1,3 +1,4 @@
+import {webCodReconciliation} from './ghn-order-summary.js';
 import { webOrderFinancialSummary } from './web-order-financials.js';
 
 const el = (tag, text = '', cls = '') => {
@@ -219,7 +220,7 @@ export function renderWebOrderDetail({
       encodeURIComponent(o.ghnOrderCode);
     link.target = '_blank';
     link.rel = 'noopener noreferrer';
-    $('#order-deliveries').append(link);
+    $('#order-deliveries').append(link,el('p',webCodReconciliation(o),'muted'));
   } else
     $('#order-deliveries').append(el('p', 'Chưa tạo vận đơn GHN.', 'muted'));
   const debt = o.status==='cancelled' ? 'Đơn đã huỷ / hoàn.'

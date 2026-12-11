@@ -1,3 +1,4 @@
+import {ghnStatusLabel} from './ghn-order-summary.js';
 import {printPos} from './pos-print.js';
 import {posCodReceipt,posOrderEditor,posPaymentText} from './pos-order-edit.js';
 import {openPosOrderFlows} from './pos-order-flow.js';
@@ -17,6 +18,15 @@ export async function mountSavedPosOrder({root,id,api,toast,go,isCurrent=()=>tru
  items.append(el('h3',o.customerName));const table=el('table',null,'data-table'),thead=el('thead'),hr=el('tr');for(const title of ['Sản phẩm','Số lượng','Thành tiền chưa VAT'])hr.append(el('th',title));thead.append(hr);table.append(thead);const tb=el('tbody');for(const l of d.lines){const row=el('tr');row.append(el('td',[l.sku,l.name].filter(Boolean).join(' · ')),el('td',l.qty),el('td',money(l.total??l.amount??l.qty*l.unitPrice)));tb.append(row);}table.append(tb);items.append(table);
  const r=d.receivable||{},paid=d.payments.filter(p=>!p.voidedAt).reduce((n,p)=>n+Number(p.amount),0);
  summary.append(el('h3','Thanh toán'),el('p',posPaymentText(d)),el('p','Tổng đơn: '+money(o.total)),el('p','Đã thu: '+money(paid)),el('strong','Còn phải thu: '+money(r.balance??Math.max(0,o.total-paid))));
+ for(const trip of d.deliveries||[]){
+  if(String(trip.carrier).trim().toUpperCase()!=='GHN'||!trip.trackingCode)continue;
+  summary.append(el('p','GHN '+trip.trackingCode+' · '+ghnStatusLabel(trip.trackingStatus)+' · COD trên chuyến: '+money(trip.codAmount)));
+  const reference='GHN '+trip.trackingCode;
+  for(const receipt of d.payments.filter(p=>!p.voidedAt)){
+   if(receipt.paymentSource==='sepay_allocation'&&receipt.reference?.startsWith(reference+' · SePay '))summary.append(el('p','Đối soát COD · Thực nhận: '+money(receipt.amount)));
+   if(receipt.paymentSource==='ghn_fee_offset'&&receipt.reference===reference)summary.append(el('p','Phí GHN đã cấn trừ: '+money(receipt.amount)));
+  }
+ }
  summary.append(button('In lại bill',async()=>{const fresh=await api('/orders/'+encodeURIComponent(id)),bill=await api('/pos/bills/'+encodeURIComponent(id)),received=fresh.payments.filter(p=>!p.voidedAt).reduce((n,p)=>n+Number(p.amount),0);printPos({...bill,receivedAmount:received,remaining:fresh.receivable.balance,currentSettlement:{paid:received,balance:fresh.receivable.balance}});}));
  let snap={};try{snap=JSON.parse(o.posSnapshot||'{}');}catch{}
  const flow=['deposit','prepaid'].includes(snap.saleFlow);

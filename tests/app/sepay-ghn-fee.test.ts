@@ -63,6 +63,8 @@ test('GHN payout of a website COD order counts the withheld fee as paid',async()
  assert.equal(r.status,200,JSON.stringify(r.data));
  const doc=(await f.call('/orders/web:'+id,f.mgr)).data.document;
  assert.equal(doc.paid,100000);assert.equal(doc.outstanding,0);
+ assert.deepEqual(doc.codSettlement,{net:94000,fee:6000});assert.equal(doc.ghnOrderCode,'GHNW1');
+ assert.deepEqual((await f.call('/orders/web:'+id,f.mgr)).data.document.codSettlement,doc.codSettlement);
  assert.equal((await f.db.select().from(customerPayments)).length,0,'web orders keep evidence on the allocation only');
 });
 

@@ -29,6 +29,22 @@ test('saved POS loads without writes, shows existing totals and only offers COD 
  const root=new E('root');await assert.rejects(()=>mountSavedPosOrder({root,id:'crm',api:async()=>({order:{channel:'crm'}})}),/không phải đơn POS/);
  }finally{globalThis.document=previous;}
 });
+test('opening a settled COD bill reads the recorded shipment and its active payout receipts',async()=>{
+ const previous=globalThis.document;globalThis.document={createElement:(t:string)=>new E(t)} as any;
+ try{
+  const root=new E('root'),paths:string[]=[];
+  await mountSavedPosOrder({root,id:'fixture',toast:()=>{},go:()=>{},api:async(path:string,method?:string)=>{
+   assert.equal(method,undefined);paths.push(path);
+   return {order:{id:'fixture',channel:'pos',fulfillmentMode:'cod',status:'delivered',total:100000},lines:[],schedules:[],
+    receivable:{balance:0},deliveries:[{status:'delivered',carrier:'GHN',trackingCode:'TEST',trackingStatus:'delivered',codAmount:100000}],
+    payments:[{amount:94000,paymentSource:'sepay_allocation',reference:'GHN TEST · SePay 1'},{amount:6000,paymentSource:'ghn_fee_offset',reference:'GHN TEST'},
+     {amount:900,paymentSource:'ghn_fee_offset',reference:'GHN TEST',voidedAt:'2026-01-01'}]};
+  }});
+  assert.deepEqual(paths,['/orders/fixture']);assert.match(root.textContent,/GHN TEST · Đã giao thành công/);
+  assert.match(root.textContent,/Thực nhận: 94.000 đ/);assert.match(root.textContent,/đã cấn trừ: 6.000 đ/);
+  assert.doesNotMatch(root.textContent,/900 đ|Thu COD ·/);
+ }finally{globalThis.document=previous;}
+});
 // @ts-ignore browser renderer
 import {buildPosPrint} from '../../trial-ui/pos-print.js';
 test('reprinted saved bill uses current receipts instead of stale initial COD amount',()=>{
