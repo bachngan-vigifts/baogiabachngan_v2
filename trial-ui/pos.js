@@ -937,6 +937,36 @@ export function initPos({ api, root, toast, user, confirmBox, go, onCloseShift, 
     const documentLink=el('a','btn secondary','Mở đơn trong CRM');documentLink.href='#/orders/'+encodeURIComponent('web:'+o.id);documentLink.addEventListener('click',m.close);actions.append(documentLink,button('Đóng','btn secondary',m.close));
     m.body.append(actions);
     m.show();
+    const route=location.hash, owner=user()?.id, register=st.register?.id;
+    const current=()=>m.dlg.open && location.hash===route && user()?.id===owner && st.register?.id===register;
+    const syncNote=el('p','pos-note','Trạng thái được đọc lại từ CRM mỗi 15 giây.');
+    m.body.insertBefore(syncNote,actions);
+    let timer;
+    async function refresh(){
+      if(!current())return;
+      if(!document.hidden && !m.dlg.dataset.busy){
+        try{
+          const detail=await api('/orders/'+encodeURIComponent('web:'+o.id),'GET',undefined,{fresh:true});
+          if(!current())return;
+          if(m.dlg.dataset.busy){timer=setTimeout(refresh,15000);return;}
+          if(detail.document.webOrderId!==o.id){m.close();return;}
+          const next=webDeliveryOrder(detail);
+          if(JSON.stringify(next)!==JSON.stringify(o)){
+            m.close();
+            showWebOrder(next);
+            return;
+          }
+          syncNote.textContent='Đã kiểm tra CRM lúc '+new Date().toLocaleTimeString('vi-VN')+'.';
+        }catch(error){
+          if(!current())return;
+          if(error.status===401 || error.status===403 || error.status===404){m.close();return;}
+          syncNote.textContent='Chưa cập nhật được từ CRM. Đang hiển thị dữ liệu lần trước.';
+        }
+      }
+      if(current())timer=setTimeout(refresh,15000);
+    }
+    timer=setTimeout(refresh,15000);
+    m.dlg.addEventListener('close',()=>clearTimeout(timer),{once:true});
   }
   /** Huỷ đơn website: bắt buộc lý do (≥ 3 ký tự) – gửi website + ghi nhật ký. Form khoá trong lúc gửi; lỗi thì giữ lý do để gửi lại. */
   function cancelWebOrder(o) {

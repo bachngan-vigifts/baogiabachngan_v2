@@ -219,16 +219,17 @@ export function registerPosGhnSyncRoutes(router: Router<StaffEnv>) {
         if (!expectedShopId || shopId !== expectedShopId) throw new AppError(403, 'Webhook không thuộc đúng shop GHN của quầy.');
       }
     }
-    let updated = 0;
-    for (const ship of ships) if (await applyGhnStatus(c.env, ship.id, status, observedAt)) updated++;
 
     const web = await c.env.db.select({ id: webStoreOrders.id, source: webStoreOrders.source, code:webStoreOrders.ghnOrderCode, status: webStoreOrders.status, ghnStatus: webStoreOrders.ghnStatus }).from(webStoreOrders)
       .where(eq(webStoreOrders.ghnOrderCode, orderCode)).limit(2);
-    if (shopId && !ships.length) for (const row of web) {
+    if (!shopId && ships.length + web.length > 1) throw new AppError(409, 'Cần ShopID để xác định vận đơn GHN.');
+    if (shopId) for (const row of web) {
       // Đơn web Lock: shop GHN Lock; đơn web Minh Long: shop GHN Minh Long (vận đơn CRM tạo).
       const expected = row.source === 'minhlong' ? (await posGhnAccount(c.env, 'Showroom Gốm Sứ Minh Long'))?.shopId : LOCK_GHN_SHOP_ID;
       if (!expected || shopId !== expected) throw new AppError(403, 'Webhook đơn web không thuộc đúng shop GHN của website.');
     }
+    let updated = 0;
+    for (const ship of ships) if (await applyGhnStatus(c.env, ship.id, status, observedAt)) updated++;
     for (const row of web) if (await applyWebGhnStatus(c.env, row, status, observedAt)) updated++;
     return json({ ok: true, orderCode, status, updated });
   }, 'ghn-webhook');

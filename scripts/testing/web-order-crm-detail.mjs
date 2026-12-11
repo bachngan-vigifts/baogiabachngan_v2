@@ -156,10 +156,13 @@ try {
     await modal.getByText('Mã vận đơn GHN: FIXTURE-GHN').waitFor();
     assert.match(await modal.innerText(),/Đã giao thành công/);
     assert.match(await modal.innerText(),/của đơn web \(chưa xác minh vận đơn\).*102\.000 đ.*6\.000 đ/);
+    await f.db.update(webStoreOrders).set({ghnStatus:'transporting'}).where(eq(webStoreOrders.id,'web-delivered'));
+    await modal.getByText(/Trạng thái GHN: Đang vận chuyển/).waitFor({timeout:40000});
     await modal.getByRole('link',{name:'Mở đơn trong CRM'}).click();
     await posPage.locator('#order-deliveries').getByText(/FIXTURE-GHN/).waitFor();
     assert.doesNotMatch(await posPage.locator('#order-deliveries').innerText(),/102.000|6.000|đối soát/i);
     assert.match(await posPage.locator('#order-payments').innerText(),/của đơn web \(chưa xác minh vận đơn\).*102\.000 đ.*6\.000 đ/);
+    await f.db.update(webStoreOrders).set({ghnStatus:'delivered'}).where(eq(webStoreOrders.id,'web-delivered'));
     await posPage.addLocatorHandler(posPage.locator('.pos-contact-reminder[open]'),async()=>{await posPage.getByRole('button',{name:'Nhắc lại sau 5 phút'}).click();});
     for(const {order,fee,code} of payouts){
       await posPage.goto(origin+'/#/orders');

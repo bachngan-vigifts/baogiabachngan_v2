@@ -59,7 +59,7 @@ test('Ship COD showroom Minh Long dùng GHN_ML_API_TOKEN và ShopId lấy đúng
   f.env.ghnMlToken = 'test-ghn-ml-token-unique';
   f.env.ghnFetch = (async (input, init) => {
     const url = String(input), headers = init?.headers as Record<string, string>; calls.push({ url, headers });
-    if (url.endsWith('/shop/all')) return Response.json({ code: 200, data: { shops: [{ id: 7000123, status: 1 }] } });
+    if (url.endsWith('/shop/all')) return Response.json({ code: 200, data: { shops: [{ _id: 7000123, status: 1 }] } });
     return Response.json({ code: 200, data: { order_code: 'GML123', total_fee: 21000 } });
   }) as typeof fetch;
   const made = await f.call('/pos/checkout', f.mgr, 'POST', f.cart(shift.id, { fulfillmentMode: 'cod', delivery: ghnDelivery }));
