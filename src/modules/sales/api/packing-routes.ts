@@ -174,13 +174,13 @@ export function registerPackingRoutes(router: Router<StaffEnv>, options: {
     // and exclude this order's reservation, without consuming holds for other orders.
     const soldAtApproval=order.channel==='crm'&&!!order.warehouseId&&await saleMovesPosted(db,order.id);
     const exemptSkus=order.warehouseId&&!soldAtApproval?await eligibleSaleStockSkus(db,order,order.warehouseId,lines.map(l=>l.sku)):new Set<string>();
-    let stockAvailability:null|{sku:string;warehouseId:string;onHand:number;reservedOther:number;available:number;stockExempt:boolean}[]=null;
+    let stockAvailability:null|{sku:string;warehouseId:string;onHand:number;reservedOther:number;available:number;stockExempt?:true}[]=null;
     if(order.channel==='crm'&&order.warehouseId&&!soldAtApproval&&!(await hiddenStockWarehouses(db,viewer(c))).has(order.warehouseId)){
       const skus=[...new Set(lines.map(l=>l.sku).filter(Boolean))];
       const [stock,reserved]=await Promise.all([readCatalogStock(db,skus),reservedBySku(db,skus,order.warehouseId,order.id)]);
       stockAvailability=skus.map(sku=>{
         const onHand=stock.find(s=>s.sku===sku&&s.warehouseId===order.warehouseId)?.quantity??0,reservedOther=reserved.get(sku)??0;
-        return {sku,stockExempt:exemptSkus.has(sku),warehouseId:order.warehouseId!,onHand,reservedOther,available:Math.max(0,onHand-reservedOther)};
+        return {sku,...(exemptSkus.has(sku)?{stockExempt:true as const}:{}),warehouseId:order.warehouseId!,onHand,reservedOther,available:Math.max(0,onHand-reservedOther)};
       });
     }
     return json({
@@ -294,7 +294,7 @@ export function registerPackingRoutes(router: Router<StaffEnv>, options: {
     const exempt=slip.status==='packed'?new Set(proof?.lines.map(l=>l.sku)||[]):order.warehouseId&&!await saleMovesPosted(c.env.db,order.id)?await eligibleSaleStockSkus(c.env.db,order,order.warehouseId,lines.map(l=>l.sku)):new Set<string>();
     return json({
       slip: { ...slip, sourceLabel: PACKING_SOURCE_LABEL[slip.source], createdByName: name(slip.createdBy), sentByName: name(slip.sentBy), packedByName: name(slip.packedBy) },
-      lines: lines.map(l => ({ ...l, stockExempt:exempt.has(l.sku), suggestion: packingSuggestion(l.qty, l.unit, { perCarton: l.perCarton, cartonWeight: l.cartonWeight }).text })), photos,
+      lines: lines.map(l => ({ ...l, ...(exempt.has(l.sku)?{stockExempt:true}:{}), suggestion: packingSuggestion(l.qty, l.unit, { perCarton: l.perCarton, cartonWeight: l.cartonWeight }).text })), photos,
       // Kho không xem được đơn: chỉ đưa thông tin cần để đóng & giao.
       order: { id: order.id, orderNo: order.orderNo, contractNo: contracts[0]?.contractNo ?? '', legalEntity: contracts[0]?.legalEntity ?? null, quoteType: order.quoteType, customerName: order.customerName, contact: order.contact, phone: order.phone, receiverName: order.receiverName, receiverPhone: order.receiverPhone, email: order.email, address: order.address,
         taxCode: order.taxCode, customerCode: cust?.code ?? '', note: order.note, expectedDeliveryDate: order.expectedDeliveryDate },

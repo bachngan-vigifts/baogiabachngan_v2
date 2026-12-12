@@ -18,6 +18,7 @@ test('Sale VIGIFTS confirms without stock, keeps proof for dispatch, replay/canc
  assert.equal((await f.db.select().from(stockMoves).where(eq(stockMoves.sku,'GIFT'))).length,0);
  assert.equal((await f.db.select().from(stockBalances).where(eq(stockBalances.sku,'GIFT'))).length,0);
  assert.equal((await stockExemptionProofs(f.db,['sale-slip'])).size,1);
+ assert.equal((await f.call('/packing/sale-slip',f.mgr)).data.lines[0].stockExempt,true);
  await assertCrmOrderCompletion(f.db,'liq-order');
  assert.equal((await crmStockFulfilment(f.db,['liq-order'],{inventoryOnly:true})).get('liq-order')?.lines[0]?.issued,0);
  // Subsequent catalogue edits cannot rewrite proof or turn an untracked issue into real stock.
@@ -38,14 +39,27 @@ test('protected brands, non-Sale/VIGIFTS/other warehouse/POS/missing product rem
  assert.equal((await eligibleSaleStockSkus(f.db,{...o!,warehouseId:'other'},'other',['GIFT'])).size,0);
  for(const data of [{type:'VIGIFTS'},{type:'B2B'},{type:'VIGIFTS',template:'sale'}]){
   await f.db.update(quotations).set({data:JSON.stringify(data)}).where(eq(quotations.id,'sale-quote'));
+  const availability=(await f.call('/orders/liq-order/packing',f.mgr)).data.stockAvailability;
+  assert.deepEqual(availability,[{sku:'GIFT',warehouseId:'vig',onHand:0,reservedOther:0,available:0}]);
+  assert.equal(Object.hasOwn((await f.call('/packing/sale-slip',f.mgr)).data.lines[0],'stockExempt'),false);
   const r=await f.confirm();assert.equal(r.status,409,JSON.stringify(r.data));assert.equal(r.data.code,'STOCK_SHORT');
  }
  assert.equal((await stockExemptionProofs(f.db,['sale-slip'])).size,0);
+ await f.db.update(quotations).set({data:JSON.stringify({type:'B2B',template:'sale'})}).where(eq(quotations.id,'sale-quote'));
+ for(const brand of ['Minh Long',"Ly’s",'Healthy Cook','Lock&Lock']){
+  await f.db.update(products).set({brand}).where(eq(products.sku,'GIFT'));
+  const response=await f.call('/orders/liq-order/packing',f.mgr);
+  assert.deepEqual(response.data.stockAvailability,[{sku:'GIFT',warehouseId:'vig',onHand:0,reservedOther:0,available:0}]);
+  assert.equal((await f.confirm()).data.code,'STOCK_SHORT');
+ }
 });
 test('mixed slip issues only managed SKU; insufficient managed stock rolls back exemption and confirmation',async()=>{
  const f=await setupSaleStock();
  await f.db.insert(salesOrderLines).values({id:'lock-order-line',orderId:'liq-order',lineNo:2,sku:'LOCK',name:'Bình',qty:11,unitPrice:100,amount:1100});
  await f.db.insert(packingSlipLines).values({id:'lock-slip-line',slipId:'sale-slip',orderLineId:'lock-order-line',sku:'LOCK',name:'Bình',qty:11});
+ const mixed=(await f.call('/orders/liq-order/packing',f.mgr)).data.stockAvailability;
+ assert.deepEqual(mixed.find((l:any)=>l.sku==='LOCK'),{sku:'LOCK',warehouseId:'vig',onHand:10,reservedOther:0,available:10});
+ assert.deepEqual(mixed.find((l:any)=>l.sku==='GIFT'),{sku:'GIFT',stockExempt:true,warehouseId:'vig',onHand:0,reservedOther:0,available:0});
  assert.equal((await f.confirm()).data.code,'STOCK_SHORT');assert.equal((await stockExemptionProofs(f.db,['sale-slip'])).size,0);
  await f.db.update(packingSlipLines).set({qty:10}).where(eq(packingSlipLines.id,'lock-slip-line'));
  assert.equal((await f.confirm()).status,200);
