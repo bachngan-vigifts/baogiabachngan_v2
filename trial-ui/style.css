@@ -1137,7 +1137,7 @@ a.flow-step:hover { border-color: var(--blue); }
 .cd-preview { display: grid; gap: 8px; align-content: start; min-width: 0; } .cd-preview p { margin: 0; }
 .cd-frame { width: 100%; height: 66vh; border: 1px solid var(--line); border-radius: var(--radius-sm); background: #edf0f5; }
 .cd-tabs { flex-wrap: wrap; }
-@media (max-width: 900px) { .cd-body { grid-template-columns: 1fr; } .cd-form { max-height: none; } }
+@media (max-width: 900px) { .cd-body { grid-template-columns: 1fr; } .cd-form { max-height: none; } .contract-docs .cd-body { grid-auto-rows: max-content; } .contract-docs .cd-form { overflow: visible; } }
 /* ---------- Công việc (tasks.js) ----------
    Ưu tiên: khẩn đỏ · cao cam · bình thường xanh dương · thấp xám. Nguồn việc: mỗi nguồn một màu nhẹ. */
 .nav .badge.danger { background: #c8212b; color: #fff; }

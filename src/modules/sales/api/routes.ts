@@ -655,7 +655,7 @@ export function registerSalesRoutes(router: Router<StaffEnv>, options: { purchas
         canIssueInvoice: canIssueInvoice(viewer(c)), canCreateSapo: !order.sapoOrderId && (canSalesCreateSapo(viewer(c), order) || editable), canEdit: editable, canCancel:cancellable,
         // Đơn Sapo đã đẩy (mã đang giữ chỗ "pending:…" khi đang đẩy thì chưa tính).
         sapoOrderCode: order.sapoOrderId ? order.sapoOrderCode : null,
-        sapoOrderUrl: order.sapoOrderId ? `${(c.env.sapoAdminBase || DEFAULT_SAPO_BASE).replace(/\/+$/, '')}/orders/${encodeURIComponent(order.sapoOrderId)}` : '' }, lines:displayedLines, contract: contract[0] ? { ...contract[0], representativeContacts, canManageTemplates: viewer(c).role === 'manager', canEditFinancial: viewer(c).role === 'manager', canEdit: editable, canCancel:cancellable, data: JSON.parse(contract[0].data) } : null,
+        sapoOrderUrl: order.sapoOrderId ? `${(c.env.sapoAdminBase || DEFAULT_SAPO_BASE).replace(/\/+$/, '')}/orders/${encodeURIComponent(order.sapoOrderId)}` : '' }, lines:displayedLines, contract: contract[0] ? { ...contract[0], representativeContacts, canManageTemplates: viewer(c).role === 'manager', canChangeDocumentVersion: viewer(c).role === 'manager', canEditFinancial: viewer(c).role === 'manager', canEdit: editable, canCancel:cancellable, data: JSON.parse(contract[0].data) } : null,
       deliveries: ships.map(s => ({ ...s,codSettlement:settlements?.get(s.id)??null,...confirmations.get(s.id),canConfirm:canConfirmDelivery(viewer(c),order),canCancel:!isWarehouseMember(viewer(c))&&canConfirmDelivery(viewer(c),order),lines: shipLines.filter(l => l.deliveryId === s.id), photos: shipPhotos.get(s.id) ?? [] })),
       // Phiếu đã huỷ vẫn trả về (hiện gạch ngang + lý do) nhưng không tính vào đã thu.
       schedules, payments: payments.map(p => ({ ...p, voidedByName: p.voidedBy ? person(p.voidedBy)?.name ?? '' : '' })),
@@ -1202,11 +1202,13 @@ export function registerSalesRoutes(router: Router<StaffEnv>, options: { purchas
           const [taken] = await tx.select({ id: salesContracts.id }).from(salesContracts).where(eq(salesContracts.contractNo, customNo)).limit(1);
           if (taken) throw new AppError(409, `Số HĐKT ${customNo} đã dùng cho HĐKT khác. Vui lòng đổi số.`, 'CONTRACT_NO_EXISTS');
         }
+        const documentData: Record<string, unknown> = body.details && typeof body.details === 'object' && !Array.isArray(body.details) ? body.details as Record<string, unknown> : {};
+        const documentDetails = documentData.details && typeof documentData.details === 'object' && !Array.isArray(documentData.details) ? documentData.details : {};
         await tx.insert(salesContracts).values({
           id, contractNo, orderId: oid, quoteId: quote.id, customerId: order!.customerId, legalEntity: entity, status: 'draft', signedDate: null,
           value: order!.total, depositRate, depositAmount: Math.round(order!.total * depositRate / 100), paymentDays,
           paymentMethod: text(body.paymentMethod, 1000), deliveryAddress: text(body.deliveryAddress, 2000) || sourceTerms.deliveryAddress || order!.address,
-          data: JSON.stringify({...(body.details && typeof body.details === 'object' && !Array.isArray(body.details) ? body.details : {}),templateSnapshot:await contractTemplateSnapshot(tx,entity)}), createdBy: me.id, createdAt: now, updatedAt: now,
+          data: JSON.stringify({...documentData,details:{...documentDetails,documentQualityVersion:1,handoverYear:vietnamDate().iso.slice(0,4)},templateSnapshot:await contractTemplateSnapshot(tx,entity)}), createdBy: me.id, createdAt: now, updatedAt: now,
         });
         // Kỳ phải thu theo HĐKT (cọc + phần còn lại) thay cho kỳ "thanh toán khi giao" mặc định.
         await tx.delete(paymentSchedules).where(eq(paymentSchedules.orderId, oid));
@@ -1272,6 +1274,32 @@ export function registerSalesRoutes(router: Router<StaffEnv>, options: { purchas
       if (body.deliveryAddress !== undefined) set.deliveryAddress = text(body.deliveryAddress, 2000);
       if (body.details !== undefined) {
         const data=body.details&&typeof body.details==='object'&&!Array.isArray(body.details)?{...body.details as Record<string,unknown>}:{};
+        // A normal draft edit must not upgrade (or implicitly downgrade) the document.
+        const previousDetails=JSON.parse(contract.data).details;
+        const previousVersion=Number(previousDetails?.documentQualityVersion)===1?1:0;
+        const incomingDetails=data.details&&typeof data.details==='object'&&!Array.isArray(data.details)?data.details as Record<string,unknown>:{};
+        const hasVersion=Object.hasOwn(incomingDetails,'documentQualityVersion');
+        const requestedVersion=hasVersion?incomingDetails.documentQualityVersion:previousVersion;
+        if(requestedVersion!==0&&requestedVersion!==1)throw new AppError(400,'Phiên bản trình bày hồ sơ không hợp lệ.');
+        if(requestedVersion!==previousVersion&&me.role!=='manager')throw new AppError(403,'Chỉ Manager được đổi phiên bản trình bày hồ sơ.','CONTRACT_DOCUMENT_VERSION_FORBIDDEN');
+        if(previousVersion===0&&requestedVersion===1){
+          // Check the current persisted source under the same transaction/lock as the upgrade.
+          // The browser separately builds DOCX: this guard verifies data, not Word rendering.
+          const sourceId=contract.quoteId??found.order.quoteId;
+          if(sourceId){
+            const [source]=await tx.select({data:quotations.data}).from(quotations).where(eq(quotations.id,sourceId)).limit(1).for('update');
+            if(!source)throw new AppError(409,'Không tìm thấy báo giá nguồn để kiểm tra phiên bản hồ sơ.');
+            const rows=(JSON.parse(source.data).rows||[]).filter((r:any)=>String(r.name||'').trim()&&Number(r.qty)>0);
+            const lines=await tx.select().from(salesOrderLines).where(eq(salesOrderLines.orderId,found.order.id));
+            const norm=(v:unknown)=>String(v||'').trim();
+            for(const line of lines){
+              const matches=rows.filter((r:any)=>norm(r.name)===norm(line.name)&&norm(r.unit)===norm(line.unit)&&(!line.sku||norm(r.sku||r.code)===norm(line.sku)));
+              const descriptions=new Set(matches.map((r:any)=>JSON.stringify([r.bundleContents||'',r.printDescription||'',r.packagingDescription||''])));
+              if(descriptions.size>1)throw new AppError(409,'Chưa thể chuyển phiên bản: các dòng báo giá trùng sản phẩm có mô tả khác nhau; cần đối chiếu trước khi lưu.','CONTRACT_DOCUMENT_AMBIGUOUS');
+            }
+          }
+        }
+        data.details={...incomingDetails,documentQualityVersion:requestedVersion};
         if(data.edits!==undefined){
           if(!data.edits||typeof data.edits!=='object'||Array.isArray(data.edits)||Object.keys(data.edits).some(k=>!['HDKT','TAM_UNG','BBNT'].includes(k)))throw new AppError(400,'Loại hồ sơ chỉnh sửa không hợp lệ.');
           data.edits=Object.fromEntries(Object.entries(data.edits).map(([key,value])=>[key,cleanWordEdits(value)]));
