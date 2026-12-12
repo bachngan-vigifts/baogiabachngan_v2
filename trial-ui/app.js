@@ -2467,8 +2467,16 @@ async function saveQuote({promptCare=false}={}) {
   saving = true; $('#save-quote').disabled = $('#save-quote-m').disabled = true;
   try {
     const customerFields = ['customer','contact','phone','email','customerTaxCode','customerAddress'].filter(k => data[k] !== (editor.base?.[k] || ''));
+    let deliveryConfirmation;
+    if (editor.document && data.customerId && data.customerId !== editor.base?.customerId) {
+      const place = String(data.notes || '').match(/^[ \t]*[-+–•]?[ \t]*Địa (?:chỉ|điểm) giao hàng[ \t]*[:：][ \t]*([^\r\n]*)/im)?.[1]?.trim()
+        || data.contractDocument?.details?.deliveryAddress || '';
+      const address = window.prompt('Xác nhận địa điểm giao hàng cho ' + data.customer + '. Để trống nếu chưa xác định. Bấm Huỷ để quay lại báo giá.',place);
+      if (address === null) return;
+      deliveryConfirmation = {buyerId:data.customerId,address};
+    }
     const saved = editor.id
-      ? await api('/quotes/' + encodeURIComponent(editor.id), 'PUT', { revision: editor.revision, data, rememberCustomer: true, customerFields })
+      ? await api('/quotes/' + encodeURIComponent(editor.id), 'PUT', { revision: editor.revision, data, rememberCustomer: true, customerFields, deliveryConfirmation })
       : await api('/quotes', 'POST', { ...data, rememberCustomer: true, customerFields });
     if (saveSequence !== editorLoadSequence || location.hash !== saveHash) { toast('Đã lưu ' + saved.data.quoteNo); loadQuotes(); return; }
     const keepApproval = !wasNew && saved.approvalStatus === 'approved' ? { approvedAt: editor.approval?.at, approvedByName: editor.approval?.by } : {};

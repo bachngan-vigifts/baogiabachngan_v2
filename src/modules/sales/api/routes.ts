@@ -493,14 +493,20 @@ async function syncPaymentSchedules(tx: Tx, order: typeof salesOrders.$inferSele
     else await tx.insert(paymentSchedules).values({ id: crypto.randomUUID(), orderId: order.id, contractId: contract?.id ?? null, ...values, createdAt: nowIso() });
   }
 }
-quoteSaveHooks.beforeSave.push(async (tx, old, member, incoming) => {
+quoteSaveHooks.beforeSave.push(async (tx, old, member, incoming, deliveryConfirmation) => {
   const order = await linkedOrder(tx, old.id);
   if (order && incoming && (incoming.customerId || null) !== order.customerId) {
     const previous = JSON.parse(old.data);
     const fields = (q: Record<string,any>) => [q.contractDocument?.details?.deliveryAddress,quoteNoteTerms(q.notes).address];
     const normalize = (v: string) => v.trim().normalize('NFC').replace(/\s+/g,' ').toLocaleLowerCase('vi');
-    const inherited = new Set([...fields(previous),previous.customerAddress,order.address,incoming.customerAddress].filter(Boolean).map(normalize));
-    const address = fields(incoming).find(v => v && !inherited.has(normalize(v))) || '';
+    const inherited = new Set([...fields(previous),previous.customerAddress,order.address].filter(Boolean).map(normalize));
+    let address = fields(incoming).find(v => v && !inherited.has(normalize(v))) || '';
+    if (deliveryConfirmation !== undefined) {
+      const confirmation = deliveryConfirmation as {buyerId?:unknown;address?:unknown} | null;
+      if (!confirmation || confirmation.buyerId !== incoming.customerId || typeof confirmation.address !== 'string' || confirmation.address.length > 2000)
+        throw new AppError(400,'Xác nhận lại nơi giao hàng cho khách đang chọn.');
+      address = confirmation.address.trim();
+    }
     Object.assign(incoming,quoteWithContractTerms(incoming,{deliveryAddress:address},true));
   }
   if (order && order.status !== 'draft' && member.role !== 'manager') throw new AppError(409, `${docRef(order.id, order.orderNo, (await contractNosOf(tx, [order.id])).get(order.id)).Label} đã duyệt. Chỉ Manager được sửa báo giá và cập nhật chứng từ liên quan.`, 'ORDER_APPROVED');

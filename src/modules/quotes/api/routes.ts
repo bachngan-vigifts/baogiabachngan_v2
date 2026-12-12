@@ -42,7 +42,7 @@ type QuoteRow = typeof quotations.$inferSelect;
  *  - `afterSave`: đồng bộ chứng từ sinh từ báo giá (đơn / HĐKT nhận số lượng, giá mới theo quyền người sửa).
  */
 export const quoteSaveHooks: {
-  beforeSave: ((tx: Tx, old: QuoteRow, viewer: { id: string; role: string }, incoming?: ReturnType<typeof cleanQuotation>) => Promise<void>)[]; afterSave: ((tx: Tx, saved: QuoteRow, viewer: { id: string; role: string }) => Promise<void>)[];
+  beforeSave: ((tx: Tx, old: QuoteRow, viewer: { id: string; role: string }, incoming?: ReturnType<typeof cleanQuotation>, deliveryConfirmation?: unknown) => Promise<void>)[]; afterSave: ((tx: Tx, saved: QuoteRow, viewer: { id: string; role: string }) => Promise<void>)[];
   /** Sau khi tạo / lưu báo giá xong (ngoài giao dịch): vd. tasks tạo ngay việc "Duyệt báo giá" + thông báo, không đợi ai mở trang Công việc. */
   afterCommit: ((env: StaffEnv) => Promise<void>)[];
 } = { beforeSave: [], afterSave: [], afterCommit: [] };
@@ -317,7 +317,7 @@ export function registerQuoteRoutes(router: Router<StaffEnv>, options: { remembe
       if (!isManager(viewer)) data = cleanQuotation(keepCosts(body.data as Record<string, unknown>, JSON.parse(old.data), true));
       // Resolve attachments before any write: storage failures cannot report failure after committing the quote.
       viewData = await withDesignImages(c.env, forViewer(viewer, data), true);
-      for (const h of quoteSaveHooks.beforeSave) await h(tx, old, viewer, data);
+      for (const h of quoteSaveHooks.beforeSave) await h(tx, old, viewer, data, body.deliveryConfirmation);
       if (data.quoteNo !== old.quoteNo) data.quoteNo = await assignQuoteNo(tx, data.quoteNo, old.id);
       if (body.rememberCustomer === true && options.rememberCustomer) customerMemory = await options.rememberCustomer(tx, data, JSON.parse(old.data), viewer, Array.isArray(body.customerFields) ? body.customerFields.filter((k: unknown): k is string => typeof k === 'string') : []);
       const next = old.revision + 1, encoded = JSON.stringify(data);
