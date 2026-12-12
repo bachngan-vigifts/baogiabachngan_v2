@@ -1,15 +1,23 @@
 import {displayQuoteNote,makeSlides,slideKey,vatLabel} from './core.js';
 
-// Match assertions about quoted prices. Merely mentioning an invoice, tax or one fee is not a price assertion.
+// Only complete, unambiguous price statements can establish a VAT claim.
+// Other tax wording requires review, except explicitly neutral document instructions.
 function priceClaim(text){
- const folded=text.normalize('NFD').replace(/[\u0300-\u036f]/g,'').replace(/[đĐ]/g,'d').toLowerCase()
-  .replace(/\bv\s*\.\s*a\s*\.\s*t\b/g,'vat').replace(/[^\S\n]+/g,' ').trim();
- const clauses=folded.split(/[.;!\n]/);
+ const folded=text.normalize('NFC').toLowerCase()
+  .replace(/(?<![\p{L}\p{N}])(?:vật|thuê)(?![\p{L}\p{N}])/gu,'neutralword')
+  .normalize('NFD').replace(/[\u0300-\u036f]/g,'').replace(/đ/g,'d')
+  .replace(/\bv\s*\.?\s*a\s*\.?\s*t\b/g,'vat')
+  .replace(/\bg\s*\.?\s*t\s*\.?\s*g\s*\.?\s*t\b/g,'gtgt')
+  .replace(/\s+/g,' ').trim();
  const claims=new Set();
- for(const clause of clauses){
-  const match=clause.trim().match(/^(?:(?:tat ca|toan bo|moi|cac)\s+)?(?:(?:cac\s+)?(?:don gia|bao gia|gia)(?:\s+(?:tren|nay|san pham|de xuat|bao))?\s*[:–-]?\s*)?(?:(chua|khong|ko|k)(?:\s+(bao gom|gom|bao|co|tinh))?|(da\s+)?(bao gom|gom|bao|co|tinh)|da)\s*(?:\d+(?:[.,]\d+)?\s*%\s*)?(?:thue\s*)?(?:vat|gtgt)\b/);
-  if(!match)continue;
-  claims.add(match[1]?(!match[2]&&match[1]!=='chua'?'no-tax':'Chưa VAT'):'Đã gồm VAT');
+ for(const part of folded.split(/[.;!]/)){
+  const clause=part.trim().replace(/\b(?:thue\s+)?(?:gia tri gia tang|gtgt|vat)\b|\bthue\b/g,'vat');
+  if(!/\bvat\b/.test(clause))continue;
+  if(clause==='co so vat cua gia de xuat duoc ghi theo tung san pham'||
+     /^(?:giao hang sau khi |vui long )?xuat hoa don vat$/.test(clause))continue;
+  const match=clause.match(/^(?:(?:tat ca|toan bo|moi|cac)\s+)?(?:(?:cac\s+)?(?:don gia|bao gia|gia)(?:\s+(?:tren|nay|san pham|de xuat))?\s*[:–-]?\s*)?(?:(chua|khong|ko|k)(?:\s+(bao gom|gom|bao|co|tinh))?|(?:da\s+)?(bao gom|gom|bao|co|tinh)|da)\s+vat$/);
+  if(!match||match[1]&&match[1]!=='chua'&&!match[2])claims.add('review');
+  else claims.add(match[1]?'Chưa VAT':'Đã gồm VAT');
  }
  return claims;
 }
@@ -23,7 +31,7 @@ export function vatNoteWarning(state,slides=makeSlides(state)){
    if(item.priceOnRequest)continue;
    const label=vatLabel(item,source);
    if([...claims].some(claim=>claim!==label)){
-    return 'Ghi chú VAT chưa khớp với '+(item.sku||item.name)+' ('+label+'). Sửa ghi chú hoặc xác nhận lại cơ sở giá trước khi xuất.'+(state.pageComposition?' Mở báo giá nguồn để sửa rồi gộp lại.':'');
+    return 'Ghi chú VAT chưa khớp với '+(item.sku||item.name)+' ('+label+'). Dùng ghi chú trung lập, ví dụ “Cơ sở VAT của giá đề xuất được ghi theo từng sản phẩm”, hoặc ghi đúng cơ sở giá trước khi xuất.'+(state.pageComposition?' Mở báo giá nguồn để sửa rồi gộp lại.':'');
    }
   }
  }

@@ -134,12 +134,22 @@ test('edited VAT claims follow each source page, while neutral notes and consist
  const s=fixture();s.settings.dividers=false;
  const entry=(p,basis)=>({basis,rate:8,kind:'list',base:p.regular,source:'',identity:vatIdentity(p)});
  s.settings.quotePolicy={...defaultQuotePolicy(),feeVat:Object.fromEntries(s.products.map(p=>[p.id,entry(p,'gross')]))};
- for(const note of ['Tất cả đơn giá đã bao gồm VAT','Giá  ĐÃ GỒM  thuế GTGT','Đã gồm V.A.T']){
+ for(const note of ['Tất cả đơn giá đã bao gồm VAT','Giá  ĐÃ GỒM  thuế GTGT','Đã gồm V.A.T','Giá đã có thuế','Đơn giá trên đã bao gồm thuế giá trị gia tăng','GIÁ ĐÃ\n GỒM G.T.G.T']){
   s.meta.note=note;assert.equal(vatNoteWarning(s),'');
   s.settings.quotePolicy.feeVat.tea.basis='net';assert.ok(vatNoteWarning(restoreState(cleanCatalogueQuote(s))));s.settings.quotePolicy.feeVat.tea.basis='gross';
  }
  for(const note of ['Giá chưa VAT','Đơn giá ko gồm VAT','Không VAT']){s.meta.note=note;assert.ok(vatNoteWarning(s));}
  s.meta.note='Giao hàng sau khi xuất hóa đơn VAT';assert.equal(vatNoteWarning(s),'');
+ for(const note of ['VAT tính theo quy định riêng','Giá đã gồm VAT nhưng chưa gồm thuế','Giá chưa bao gồm thuế giá trị gia tăng']){
+  s.meta.note=note;assert.ok(vatNoteWarning(s));
+ }
+ for(const v of Object.values(s.settings.quotePolicy.feeVat))v.basis='net';
+ s.meta.note='Đơn giá trên KHÔNG BAO GỒM THUẾ';assert.equal(vatNoteWarning(s),'');
+ s.meta.note='Không thuế';assert.ok(vatNoteWarning(s));
+ for(const note of ['Giao vật tư tại kho thuê','Giá đã bao gồm thuế VAT, chi phí in ấn và chi phí vận chuyển.']){
+  s.meta.note=note;assert.equal(vatNoteWarning(s),'');assert.equal(s.meta.note,note);
+ }
+ for(const v of Object.values(s.settings.quotePolicy.feeVat))v.basis='gross';
  const other=structuredClone(s);other.meta.note='Giá chưa VAT';
  const merged=restoreState(cleanCatalogueQuote(mergeQuoteSnapshots([{state:s},{state:other}])));assert.ok(vatNoteWarning(merged));
  delete s.settings.quotePolicy;s.meta.note='Không VAT';assert.ok(vatNoteWarning(s));
