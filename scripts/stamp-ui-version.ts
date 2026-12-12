@@ -27,7 +27,7 @@ export function stampVersion(text: string, v: string | ((ref: string) => string)
   // `loadScript('./x.js')`, `scriptAsset('x.js')`. Nhờ vậy MỌI file JS / CSS đều có URL theo phiên bản → _headers cho trình duyệt
   // giữ JS / CSS lâu dài (không phải hỏi lại máy chủ từng file mỗi lần mở app). push-sw.js giữ nguyên (service worker).
   if (kind === 'js') return text
-    .replace(new RegExp(String.raw`((?:\bfrom|\bimport\(|\bscript\()\s*)(['"])(${LOCAL})\2`, 'g'), (_m, a, q, ref) => `${a}${q}${ref}?v=${version(ref)}${q}`)
+    .replace(new RegExp(String.raw`((?:\bfrom|\bimport\(|\bimport(?=\s+['"])|\bscript\()\s*)(['"])(${LOCAL})\2`, 'g'), (_m, a, q, ref) => `${a}${q}${ref}?v=${version(ref)}${q}`)
     .replace(new RegExp(String.raw`((?:\.src\s*=|\bsrc:|\bnew URL\(|\bloadScript\(|\bscriptAsset\()\s*)(['"])(${LOCAL_NESTED})\2`, 'g'), (_m, a, q, ref) => `${a}${q}${ref}?v=${version(ref)}${q}`);
   return text.replace(new RegExp(String.raw`(<(?:script|link)\b[^>]*\b(?:src|href)=")(${LOCAL})"`, 'g'), (_m, a, ref) => `${a}${ref}?v=${version(ref)}"`);
 }
