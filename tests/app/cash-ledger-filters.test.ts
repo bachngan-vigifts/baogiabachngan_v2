@@ -35,7 +35,7 @@ test('cash ledger filters run before pagination/totals and retain cash-only defa
   const transfers = await f.call('/cash/entries' + range + '&createdBy=emp&method=transfer', f.mgr);
   assert.equal(transfers.data.entries.length, 1); assert.equal(transfers.data.entries[0].method, 'transfer'); assert.equal(transfers.data.totals.out, 0);
   const outgoing = await f.call('/cash/entries' + range + '&createdBy=emp&direction=out&method=all', f.mgr);
-  assert.equal(outgoing.data.entries.length, 1); assert.deepEqual(outgoing.data.totals, { in: 0, out: 100, net: -100 });
+  assert.equal(outgoing.data.entries.length, 1); assert.deepEqual(outgoing.data.totals, { in: 0, out: 100, disbursements:100, remitted:0, net: -100 });
   assert.ok(first.data.employees.some((e: any) => e.id === 'cashier2'), 'staff options are not limited to current page or selected creator');
   const scoped = await f.call('/cash/entries' + range + '&method=all&createdBy=cashier2', f.emp);
   assert.equal(scoped.data.entries.length, 0); assert.ok(!scoped.data.employees.some((e: any) => e.id === 'cashier2'));
@@ -44,4 +44,29 @@ test('cash ledger filters run before pagination/totals and retain cash-only defa
   assert.equal((await f.call('/cash/entries' + range + '&direction=bad', f.mgr)).status, 400);
   assert.equal((await f.call('/cash/entries' + range + '&method=all', f.ncc)).status, 403);
   assert.equal((await f.call('/cash', f.mgr)).data.balance, balanceBefore, 'read filters never affect drawer balance');
+});
+
+test('nộp quỹ dùng loại phiếu đã lưu, tách hoàn khách và phiếu đã hủy', async () => {
+  const f=await setup(), shift=await f.open(), now=new Date().toISOString();
+  const before=(await f.call('/cash',f.emp)).data.balance;
+  const seed=async(id:string,kind:string,amount:number,status='posted')=>{
+    await f.db.insert(cashEntries).values({id,entryNo:'PC-'+id,drawerId:'store',shiftId:shift.id,kind,direction:'out',amount,
+      reason:'Tên phiếu: Nộp quỹ\n\nGhi chú kiểm thử',status,approvalThresholdSnapshot:1000000,createdBy:'emp',createdAt:now,
+      updatedAt:now,requestKey:id,voidedAt:status==='voided'?now:null,voidReason:status==='voided'?'Đã hủy':''});
+  };
+  await seed('legacy','cash_out',900);
+  await seed('void','cash_out',300,'voided');
+  await seed('pending','cash_out',250,'pending');
+  await seed('expense','petty_expense',100);
+  await seed('refund','customer_refund',200);
+  const ledger=async(group:string)=>(await f.call('/cash/entries'+range+'&group='+group,f.emp)).data;
+  assert.deepEqual((await ledger('')).totals,{in:0,out:1200,net:-1200,disbursements:300,remitted:900});
+  assert.equal((await f.call('/cash/entries'+range+'&group=remittance&drawerId=other-store',f.emp)).status,403);
+  assert.equal((await f.call('/cash/entries'+range+'&group=remittance',f.ncc)).status,403);
+  const remit=await ledger('remittance');
+  assert.deepEqual(remit.entries.map((r:any)=>r.id).sort(),['legacy','pending','void']);
+  assert.equal(remit.totals.remitted,900);
+  const disb=await ledger('disbursement');
+  assert.deepEqual(disb.entries.map((r:any)=>r.id).sort(),['expense','refund']);
+  assert.equal((await f.call('/cash',f.emp)).data.balance,before-1200);
 });

@@ -223,14 +223,17 @@ export function registerCashRoutes(router: Router<StaffEnv>) {
         cursor = c.url.searchParams.get('before'),
         before = cursor ? posText(cursor, 80) : null;
       const creator = c.url.searchParams.get('createdBy') ?? '', method = c.url.searchParams.get('method') ?? 'cash', direction = c.url.searchParams.get('direction') ?? '';
-      if (!['cash', 'transfer', 'other', 'all'].includes(method) || !['', 'in', 'out'].includes(direction) || creator.length > 120) throw new AppError(400, 'Bộ lọc Sổ quỹ không hợp lệ.');
+      const group = c.url.searchParams.get('group') || '';
+      if (!['','disbursement','remittance'].includes(group) || !['cash', 'transfer', 'other', 'all'].includes(method) || !['', 'in', 'out'].includes(direction) || creator.length > 120) throw new AppError(400, 'Bộ lọc Sổ quỹ không hợp lệ.');
       const manualBase = and(entryScope(c), eq(cashEntries.drawerId, drawerId), gte(cashEntries.createdAt, start), lt(cashEntries.createdAt, end));
       const receiptBase = and(ne(customerPayments.paymentSource, 'ghn_fee_offset'), scope, eq(posShifts.cashDrawerId, drawerId), gte(customerPayments.createdAt, start), lt(customerPayments.createdAt, end));
       const manualWhere = and(
-          manualBase, creator ? eq(cashEntries.createdBy, creator) : undefined, direction ? eq(cashEntries.direction, direction) : undefined, !['cash', 'all'].includes(method) ? sql`false` : undefined,
+          manualBase, group === 'remittance' ? eq(cashEntries.kind,'cash_out') :
+            group === 'disbursement' ? and(eq(cashEntries.direction,'out'),ne(cashEntries.kind,'cash_out')) : undefined,
+          creator ? eq(cashEntries.createdBy, creator) : undefined, direction ? eq(cashEntries.direction, direction) : undefined, !['cash', 'all'].includes(method) ? sql`false` : undefined,
         ),
         receiptWhere = and(
-          receiptBase, creator ? eq(customerPayments.createdBy, creator) : undefined, method === 'all' ? undefined : eq(customerPayments.method, method as 'cash' | 'transfer' | 'other'), direction === 'out' ? sql`false` : undefined,
+          receiptBase, creator ? eq(customerPayments.createdBy, creator) : undefined, method === 'all' ? undefined : eq(customerPayments.method, method as 'cash' | 'transfer' | 'other'), direction === 'out' || group ? sql`false` : undefined,
         );
       const [manual, receipts, manualPeriod, receiptPeriod, manualPeople, paymentPeople] = await Promise.all([
         db
@@ -289,7 +292,7 @@ export function registerCashRoutes(router: Router<StaffEnv>) {
           )
           .orderBy(desc(customerPayments.createdAt), desc(customerPayments.id))
           .limit(101),
-        db.select({ direction: cashEntries.direction, amount: cashEntries.amount, status: cashEntries.status })
+        db.select({ kind: cashEntries.kind, direction: cashEntries.direction, amount: cashEntries.amount, status: cashEntries.status })
           .from(cashEntries).innerJoin(posShifts, eq(posShifts.id, cashEntries.shiftId)).where(manualWhere),
         db.select({ amount: customerPayments.amount, voidedAt: customerPayments.voidedAt })
           .from(customerPayments).innerJoin(posShifts, eq(posShifts.id, customerPayments.shiftId)).where(receiptWhere),
@@ -315,9 +318,10 @@ export function registerCashRoutes(router: Router<StaffEnv>) {
       const totalIn = postedManual.filter(x => x.direction === 'in').reduce((n, x) => n + x.amount, 0)
         + receiptPeriod.filter(x => !x.voidedAt).reduce((n, x) => n + x.amount, 0);
       const totalOut = postedManual.filter(x => x.direction === 'out').reduce((n, x) => n + x.amount, 0);
+      const remitted = postedManual.filter(x => x.kind === 'cash_out').reduce((sum,x) => sum+x.amount,0);
       return json({ entries: page, nextBefore: entries.length > 100 && last ? last.at + '|' + last.id : null,
         employees: [...new Map([...manualPeople, ...paymentPeople].map(p => [p.id, p])).values()].sort((a, b) => a.name.localeCompare(b.name)),
-        totals: { in: totalIn, out: totalOut, net: totalIn - totalOut } });
+        totals: { in: totalIn, out: totalOut, remitted, disbursements: totalOut-remitted, net: totalIn - totalOut } });
     },
     'business',
   );

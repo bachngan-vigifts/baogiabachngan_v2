@@ -52,7 +52,7 @@ export function cleanCatalogueQuote(raw:unknown){
   const state=cleanBaseCatalogueQuote(source.state),ids=new Set(state.selected);
   for(const slide of source.slides){
    if(slide.items&&(slide.items.some(id=>!ids.has(id))||new Set(slide.items).size!==slide.items.length))throw new AppError(400,'Sản phẩm trang không khớp nguồn.');
-   if(slide.type==='products'&&(!slide.items?.length||slide.band===undefined||!slide.brand||!slide.category))throw new AppError(400,'Thiếu nội dung trang sản phẩm.');
+   if(slide.type==='products'&&(!slide.items?.length||!slide.brand||!slide.category))throw new AppError(400,'Thiếu nội dung trang sản phẩm.');
    if(slide.type==='divider'&&(slide.band===undefined||slide.count===undefined))throw new AppError(400,'Thiếu nội dung trang ngân sách.');
   }
   return{...source,state};

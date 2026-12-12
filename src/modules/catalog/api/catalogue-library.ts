@@ -18,6 +18,10 @@ function cleanImportedProduct(raw:unknown){const source={...(raw as Record<strin
 const budgetSchema=z.array(z.tuple([z.number().int().min(0).max(1e10),z.number().int().min(0).max(1e10).nullable()]).refine(([min,max])=>max===null||max>=min)).min(1).max(8);
 const pricingSchema=z.object({lockDiscount:z.coerce.number().finite().min(0).max(100),minhDiscount:z.coerce.number().finite().min(0).max(100),fee:z.coerce.number().finite().min(0).max(1e8)});
 const filterKeys=['brand','category','collection','pattern','color'] as const;
+export function totalSourceStock(f:{warehouses:{onHand:number|null}[];incoming:{qty:number}|null;supplier:{qty:number}|null}){
+ if(!f.incoming||!f.supplier||!f.warehouses.length||f.warehouses.some(w=>w.onHand===null))return null;
+ return Math.round((f.warehouses.reduce((sum,w)=>sum+w.onHand!,0)+f.incoming.qty+f.supplier.qty)*1000)/1000;
+}
 export function registerCatalogueLibrary(router:Router<StaffEnv>){
  router.get('/catalogue-library/stock',async c=>{const skus=[...new Set((c.url.searchParams.get('skus')||'').split(',').map(s=>s.trim()).filter(Boolean))];if(skus.length>100||skus.some(s=>s.length>100))throw new AppError(400,'Chỉ đọc tối đa 100 mã mỗi lượt.');return json({stock:await catalogueStockFacts(c.env.db,actor(c),skus)});},'business');
  router.get('/catalogue-library',async c=>{
@@ -36,9 +40,30 @@ export function registerCatalogueLibrary(router:Router<StaffEnv>){
    filters.push(sql`coalesce((${source}->>'priceOnRequest')::boolean,false)=false`,or(...parsed.data.map(([min,max])=>max===null?sql`${amount}>=${min}`:sql`${amount}>=${min} and ${amount}<=${max}`))!);
   }
   const where=and(...filters),db=c.env.db;
-  const [[total],rows,facets]=await Promise.all([db.select({n:count()}).from(lib).where(where),db.select().from(lib).where(where).orderBy(desc(lib.updatedAt),asc(lib.id)).limit(limit).offset(offset),c.url.searchParams.get('facets')==='0'?Promise.resolve(null):Promise.all(filterKeys.map(async (key,index)=>[key,(await db.selectDistinct({value:lib[key]}).from(lib).where(and(visibility,sql`${lib[key]}<>''`,...filterKeys.slice(0,index).flatMap(parent=>{const value=c.url.searchParams.get(parent);return value?[eq(lib[parent],value)]:[]}))).orderBy(asc(lib[key])).limit(300)).map(r=>r.value)] as const))]);
+  const bounds=['stockMin','stockMax'].map(key=>{
+   const raw=c.url.searchParams.get(key);if(raw===null||raw==='')return null;
+   if(!raw.trim()||!Number.isFinite(Number(raw)))throw new AppError(400,'Khoảng tổng tồn chưa hợp lệ.');
+   return Number(raw);
+  });
+  const [min,max]=bounds;
+  if(min!=null&&max!=null&&min>max)throw new AppError(400,'Tồn từ phải nhỏ hơn hoặc bằng tồn đến.');
+  let hasUnknownStock=false;
+  let rangeIds:string[]|null=null;
+  if(bounds.some(n=>n!==null)){
+   rangeIds=[];let cursor=0;
+   for(;;){
+    const batch=await db.select({id:lib.id,sku:lib.sku}).from(lib).where(where).orderBy(desc(lib.updatedAt),asc(lib.id)).limit(100).offset(cursor);
+    const facts=await catalogueStockFacts(db,actor(c),batch.map(r=>r.sku).filter(Boolean));
+    const quantities=new Map(facts.map(f=>[f.sku,totalSourceStock(f)]));
+    for(const r of batch){const n=quantities.get(r.sku);if(n==null){hasUnknownStock=true;continue;}if((min==null||n>=min)&&(max==null||n<=max))rangeIds.push(r.id);}
+    if(batch.length<100)break;
+    cursor+=batch.length;
+   }
+  }
+  const pageIds=rangeIds?.slice(offset,offset+limit);
+  const [[total],rows,facets]=await Promise.all([rangeIds?Promise.resolve([{n:rangeIds.length}]):db.select({n:count()}).from(lib).where(where),db.select().from(lib).where(pageIds?and(where,inArray(lib.id,pageIds)):where).orderBy(desc(lib.updatedAt),asc(lib.id)).limit(limit).offset(pageIds?0:offset),c.url.searchParams.get('facets')==='0'?Promise.resolve(null):Promise.all(filterKeys.map(async (key,index)=>[key,(await db.selectDistinct({value:lib[key]}).from(lib).where(and(visibility,sql`${lib[key]}<>''`,...filterKeys.slice(0,index).flatMap(parent=>{const value=c.url.searchParams.get(parent);return value?[eq(lib[parent],value)]:[]}))).orderBy(asc(lib[key])).limit(300)).map(r=>r.value)] as const))]);
   let stock:Awaited<ReturnType<typeof catalogueStockFacts>>|null=null;let stockError='';try{if(c.url.searchParams.get('includeStock')!=='0'&&!archived)stock=await catalogueStockFacts(db,actor(c),rows.map(r=>r.sku).filter(Boolean));}catch{stockError='Chưa đọc được tồn CRM. Dữ liệu chưa được xem là hết hàng.';}
-  return json({defaultFilters,memberId:actor(c).id,products:rows.map(catalogueDto),total:total!.n,offset,limit,...(facets?{facets:Object.fromEntries(facets)}:{}),stock,stockError});
+  return json({...(rangeIds?{hasUnknownStock}:{}),defaultFilters,memberId:actor(c).id,products:rows.map(catalogueDto),total:total!.n,offset,limit,...(facets?{facets:Object.fromEntries(facets)}:{}),stock,stockError});
  },'business');
  router.post('/catalogue-library',async c=>{
   const body=await readJson(c.req,250_000);if(!Array.isArray(body.products)||body.products.length<1||body.products.length>25)throw new AppError(400,'Chia sản phẩm thành lô tối đa 25 mã.');

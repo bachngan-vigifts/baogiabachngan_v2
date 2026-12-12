@@ -34,7 +34,7 @@ export async function drawSlide(canvas,slide,state,number,total,pptSlide=null,sc
  if(slide.type==='closing'){
   text('TRÂN TRỌNG CẢM ƠN',78,145,1125,75,45,'#FFFFFF',true);text('CÔNG TY TNHH SX TM QUẢNG CÁO VIGIFTS',78,267,1120,47,25,'#D7BC7D',true);text(`Hotline / Zalo: ${state.meta.phone}${state.meta.employee?' ('+state.meta.employee+')':''}`,78,355,1120,45,27,'#FFFFFF',true);text('Văn phòng: W36 Đường số 9, KDC Cty 8, P. Cái Răng, TP. Cần Thơ\nCửa hàng: 50 Ngô Quyền, P. Ninh Kiều, TP. Cần Thơ',78,425,1120,75,20,'#E5EEE8');text('Tư vấn lựa chọn sản phẩm, in logo và đóng gói theo yêu cầu',78,553,1120,42,21,'#E5EEE8');footer();return;
  }
- text(BRAND,44,24,650,33,25,C.green,true);text('DANH MỤC QUÀ TẶNG DOANH NGHIỆP',44,60,800,20,12.5,C.red,true);text(ranges[slide.band],730,28,505,37,20,C.green,true,'right');text(state.meta.note,730,70,505,50,12,C.muted,false,'right',3);text((slide.category+' - '+slide.brand).toLocaleUpperCase('vi-VN'),44,108,1192,62,25,C.green,true,'left',2);
+ text(BRAND,44,24,650,33,25,C.green,true);text('DANH MỤC QUÀ TẶNG DOANH NGHIỆP',44,60,800,20,12.5,C.red,true);if(slide.band!==undefined)text(ranges[slide.band],730,28,505,37,20,C.green,true,'right');text(state.meta.note,730,70,505,50,12,C.muted,false,'right',3);text((slide.category+' - '+slide.brand).toLocaleUpperCase('vi-VN'),44,108,1192,62,25,C.green,true,'left',2);
  const items=slide.items;
  if(state.settings.productsPerPage===8){
  for(let i=0;i<items.length;i++){

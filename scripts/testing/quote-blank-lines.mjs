@@ -47,7 +47,7 @@ try{for(const width of [390,1280]){
  assert.equal(saved.manualDescription,'Dán logo hai mặt');assert.equal(saved.manualLine,true);assert.equal(saved.qty,350);assert.equal(saved.price,14000);assert.equal(saved.discount,0);assert.equal(saved.printFee,0);
  await page.reload();await page.locator('#line-list tr[data-i="2"]').waitFor();assert.equal(await page.locator('#line-list tr[data-i="2"] [data-k=discount],#line-list tr[data-i="2"] [data-k=printFee]').count(),0);
  if(width===1280){
-  for(const src of ['pdf-lib.min.js','fontkit.umd.min.js','hrc-pdf.js','editable-pdf.js'])await page.addScriptTag({url:origin+'/'+src});
+  for(const src of ['pdf-lib.min.js','fontkit.umd.min.js','quote-seller-identity.js','hrc-pdf.js','editable-pdf.js'])await page.addScriptTag({url:origin+'/'+src});
   for(const type of ['HRC','B2B','VIGIFTS']){
    const bytes=await page.evaluate(async ({type})=>{
     const banner=document.createElement('canvas');banner.width=400;banner.height=60;banner.getContext('2d').fillRect(0,0,400,60);

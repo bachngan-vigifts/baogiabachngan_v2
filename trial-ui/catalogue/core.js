@@ -75,7 +75,15 @@ export function makeSlides(state){
  if(state.frozenSlides){const byId=new Map(state.products.map(p=>[p.id,p]));return state.frozenSlides.map(s=>({...s,...(s.items?{items:s.items.map(id=>byId.get(id))}:{})}));}
 
  const products=sortedProducts(state),pages=[];
- for(const band of priceBandOrder){
+ if(state.settings.dividers===false&&!state.settings.mergedQuote){
+  const size=[6,8].includes(state.settings.productsPerPage)?state.settings.productsPerPage:4;
+  for(let i=0;i<products.length;i+=size){
+   const items=products.slice(i,i+size),first=items[0];
+   const brand=items.every(p=>p.brand===first.brand)?first.brand:'Nhiều thương hiệu';
+   const category=items.every(p=>p.category===first.category)?first.category:'Danh mục sản phẩm';
+   pages.push({type:'products',brand,category,layout:size,bundle10:items.every(p=>isBundle(p,state)),items});
+  }
+ }else for(const band of priceBandOrder){
   const group=products.filter(p=>quoteBudget(p,state)===band),bandPages=[];
   const brands=[...new Set(group.map(p=>p.brand))].sort((a,b)=>a==='LocknLock'?-1:b==='LocknLock'?1:a==='Minh Long'?-1:b==='Minh Long'?1:a.localeCompare(b,'vi'));
   for(const brand of brands){
@@ -151,7 +159,7 @@ export function restorePageComposition(raw){
    if(p.bundle10!==undefined){if(typeof p.bundle10!=='boolean')throw Error('Giá bộ trên trang không hợp lệ.');clean.bundle10=p.bundle10;}
    if(p.count!==undefined){if(!Number.isInteger(p.count)||p.count<0||p.count>1000)throw Error('Số sản phẩm trang không hợp lệ.');clean.count=p.count;}
    if(p.items!==undefined){if(!Array.isArray(p.items)||p.items.length>8||p.items.some(id=>!ids.has(id))||new Set(p.items).size!==p.items.length)throw Error('Sản phẩm trang không khớp nguồn.');clean.items=[...p.items];}
-   if(p.type==='products'&&(!clean.items?.length||clean.band===undefined||!clean.brand||!clean.category))throw Error('Thiếu nội dung trang sản phẩm.');
+   if(p.type==='products'&&(!clean.items?.length||!clean.brand||!clean.category))throw Error('Thiếu nội dung trang sản phẩm.');
    if(p.type==='divider'&&(clean.band===undefined||clean.count===undefined))throw Error('Thiếu nội dung trang ngân sách.');
    return clean;
   });

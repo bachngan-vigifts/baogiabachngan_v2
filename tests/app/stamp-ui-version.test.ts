@@ -9,6 +9,7 @@ test('gắn phiên bản vào JS / CSS của giao diện: import giữa các mod
   assert.equal(stampVersion(`<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=X">\n<link rel="stylesheet" href="style.css">\n<script src="excel-export.js" defer></script>\n<script type="module" src="app.js"></script>`, 'abc1234', 'html'),
     `<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=X">\n<link rel="stylesheet" href="style.css?v=abc1234">\n<script src="excel-export.js?v=abc1234" defer></script>\n<script type="module" src="app.js?v=abc1234"></script>`);
   assert.throws(() => stampVersion('', 'a"b', 'js'));
+  assert.equal(stampVersion(`import './side-effect.js';\nimport "./b.js";`, 'abc1234', 'js'), `import './side-effect.js?v=abc1234';\nimport "./b.js?v=abc1234";`, 'import chỉ để chạy module cũng có phiên bản');
 });
 
 test('lazy contract scripts receive the same release version as their UI module', () => {
