@@ -26,7 +26,7 @@ export function initDeliveryTrips({ api, root, toast, esc, money }) {
       <label class="trips-date"><span>NCC / xưởng</span><select data-f="source"><option value="">Tất cả</option></select></label>
       <label class="trips-date trips-q"><span>Tìm địa chỉ / khách / mã</span><input type="search" data-f="q" placeholder="vd: Gò Vấp, Lý Thường Kiệt, DH-…"></label>
       <button type="button" class="btn ghost small" data-clear hidden>Bỏ lọc</button></div>
-    <div data-suggest></div>
+    <section class="card"><h2>Yêu cầu Lalamove</h2><p class="muted">Yêu cầu thử nghiệm và chưa xác nhận tách khỏi chuyến thật. Không đặt lại khi chưa rõ kết quả.</p><div data-intents></div></section><div data-suggest></div>
     <div class="trips-board"><section class="card"><div class="row between wrap"><h2>Chưa xếp xe <span class="muted" data-free-count></span></h2><button type="button" class="btn primary" data-new disabled>Lập chuyến từ điểm đã chọn</button></div><div data-free></div></section>
     <section class="card"><h2>Chuyến trong ngày đã chọn</h2><div data-trips></div></section></div>`;
   const $ = s => root.querySelector(s);
@@ -69,7 +69,7 @@ export function initDeliveryTrips({ api, root, toast, esc, money }) {
     const shown = new Set(free.map(key)), sug = d.suggestions.map((g, i) => [g, i]).filter(([g]) => !filtered || g.stops.some(x => shown.has(key(x))));
     $('[data-suggest]').innerHTML = sug.length ? `<section class="card trips-suggest"><h2>Gợi ý gom chuyến</h2>${sug.map(([g, i]) => `<div class="row between wrap"><span><b>${ddmm(g.date)}</b> · ${esc(g.areaLabel)} · ${g.stops.length} điểm</span><button type="button" class="btn secondary small" data-use="${i}">Lập chuyến này</button></div>`).join('')}</section>` : '';
     $('[data-trips]').innerHTML = d.trips.length ? d.trips.map(t => `<article class="trip-card"><div class="trip-card-head"><div class="trip-title"><b>${esc(t.tripNo)}</b><span>${ddmm(t.planDate)}</span><span>${esc(t.partner)}${t.vehicle ? ' · ' + esc(t.vehicle) : ''}</span><b class="trip-cost">${money(t.cost)}</b>${t.status === 'done' ? '<span class="pill ok">Đã chạy</span>' : ''}</div>
-      <div class="trip-actions">${t.status === 'planned' ? `<button type="button" class="btn secondary small" data-add="${esc(t.id)}"${st.picked.size ? '' : ' disabled'}>Thêm điểm đã chọn</button><button type="button" class="btn secondary small" data-edit="${esc(t.id)}">Sửa</button>${st.llm && !t.booking?.active ? `<button type="button" class="btn primary small" data-book="${esc(t.id)}">Đặt Lalamove</button>` : ''}` : ''}
+      <div class="trip-actions">${t.status === 'planned' ? `<button type="button" class="btn secondary small" data-add="${esc(t.id)}"${st.picked.size ? '' : ' disabled'}>Thêm điểm đã chọn</button><button type="button" class="btn secondary small" data-edit="${esc(t.id)}">Sửa</button>${st.llm && st.llmEnv === 'production' && !t.booking?.active ? `<button type="button" class="btn primary small" data-book="${esc(t.id)}">Đặt Lalamove</button>` : ''}` : ''}
       <button type="button" class="btn secondary small" data-print="${esc(t.id)}">In lệnh chuyến</button>${t.status === 'planned' ? `<button type="button" class="btn secondary small" data-done="${esc(t.id)}">Đã chạy xong</button><button type="button" class="btn danger-outline small" data-cancel="${esc(t.id)}">Huỷ chuyến</button>` : ''}</div></div>
       ${t.booking ? bookingBlock(t) : t.driverName || t.driverPhone ? `<div class="muted">Tài xế: ${esc(t.driverName)} ${esc(t.driverPhone)}</div>` : ''}
       <ol>${t.stops.map(s => `<li>${stopLine(s, `<div class="muted">Phần tiền chuyến: ${money(s.costShare)}${s.moved ? ' · <b class="warn">Ngày giao đã bị đổi ngoài bảng xếp xe – kiểm lại</b>' : ''}${s.open ? '' : ' · đã xong / đã đóng'}</div>`)}</li>`).join('')}</ol></article>`).join('')
@@ -78,8 +78,15 @@ export function initDeliveryTrips({ api, root, toast, esc, money }) {
 
   async function load() {
     st.from = $('[data-from]').value || vnToday(); st.to = $('[data-to]').value || st.from;
-    try { st.data = await api(`/delivery-trips?from=${st.from}&to=${st.to}`); if (st.data.range) { st.from = st.data.range.from; st.to = st.data.range.to; $('[data-from]').value = st.from; $('[data-to]').value = st.to; } if (st.data.window) for (const el of [$('[data-from]'), $('[data-to]')]) { el.min = st.data.window.from; el.max = st.data.window.to; } const ok = new Set(st.data.stops.map(key)); for (const k of [...st.picked]) if (!ok.has(k)) st.picked.delete(k); render(); }
+    try { st.data = await api(`/delivery-trips?from=${st.from}&to=${st.to}`); if (st.data.range) { st.from = st.data.range.from; st.to = st.data.range.to; $('[data-from]').value = st.from; $('[data-to]').value = st.to; } if (st.data.window) for (const el of [$('[data-from]'), $('[data-to]')]) { el.min = st.data.window.from; el.max = st.data.window.to; } await loadIntents(); const ok = new Set(st.data.stops.map(key)); for (const k of [...st.picked]) if (!ok.has(k)) st.picked.delete(k); render(); }
     catch (e) { toast(e.message, 'err'); }
+  }
+
+
+  async function loadIntents() {
+    const {intents=[]} = await api('/delivery-trips/lalamove/intents');
+    const labels={prepared:'Chưa gửi',pending:'Đang chờ kết quả',unknown:'Chưa rõ kết quả — không đặt lại',rejected:'Nhà xe từ chối',confirmed:'Nhà xe đã xác nhận',applied:'Đã tạo chuyến thật'};
+    $('[data-intents]').innerHTML=intents.length?intents.map(i=>`<div class="trip-booking"><b>${i.env==='sandbox'?'Thử nghiệm':'Đặt thật'} · ${esc(i.state==='confirmed'&&i.env==='production'?'Nhà xe xác nhận · chưa tạo chuyến':labels[i.state]||i.state)}</b><div>Mã yêu cầu: ${esc(i.id)}</div>${i.quotationId?`<div>Mã báo giá Lalamove: ${esc(i.quotationId)}</div>`:''}${i.booking?.orderId?`<div>Mã Lalamove: ${esc(i.booking.orderId)}</div>`:''}${i.tripNo?`<div>Chuyến: ${esc(i.tripNo)}</div>`:''}<p>${esc(i.guidance||'')}</p><button type="button" class="btn secondary small" data-intent-refresh="${esc(i.id)}">Tra cứu kết quả</button>${i.booking?.shareLink?` <a href="${esc(i.booking.shareLink)}" target="_blank" rel="noopener">Theo dõi Lalamove</a>`:''}</div>`).join(''):'<p class="muted">Chưa có yêu cầu.</p>';
   }
 
   const stopsOf = keys => keys.map(k => st.data.stops.find(s => key(s) === k)).filter(Boolean);
@@ -93,7 +100,7 @@ export function initDeliveryTrips({ api, root, toast, esc, money }) {
       <label>Loại xe / biển số <input name="vehicle" maxlength="120"></label><label>Tiền thuê chuyến (đ) <input name="cost" inputmode="numeric" required></label>
       <label>Tài xế <input name="driverName" maxlength="120"></label><label>SĐT tài xế <input name="driverPhone" maxlength="30" inputmode="tel"></label></div>
       <label class="trip-note">Ghi chú <textarea name="note" rows="2" maxlength="1000"></textarea></label>
-      ${st.llm ? '<div class="trip-llm"><button type="button" class="btn secondary" data-llm-open>Xem giá &amp; chọn xe Lalamove</button><span class="muted"> Chọn xe xong bấm "Dùng giá này cho chuyến" để điền đối tác, loại xe, tiền thuê.</span></div>' : ''}
+      ${st.llm ? '<div class="trip-llm"><button type="button" class="btn secondary" data-llm-open>Xem giá &amp; đặt xe Lalamove</button><span class="muted"> Chọn xe, nhập liên hệ và xác nhận đặt ngay trong CRM. Chỉ tạo chuyến và ghi phí sau khi nhà xe xác nhận đặt thật. Thử nghiệm không đổi lịch giao hoặc phí.</span></div>' : ''}
       <h3>Thứ tự điểm dừng</h3><ol data-list></ol><p class="muted">Tiền chuyến chia theo cân nặng nếu mọi điểm đều có cân, không thì chia đều; phần của điểm giao khách được ghi vào phí giao.</p></div>
       <div class="modal-foot"><button type="button" class="btn secondary" data-close>Đóng</button><button class="btn primary" value="save">${trip ? 'Lưu chuyến' : 'Lập chuyến'}</button></div></form>`;
     document.body.append(dlg);
@@ -103,8 +110,15 @@ export function initDeliveryTrips({ api, root, toast, esc, money }) {
     api('/shipping-carriers').then(r => { const dl = dlg.querySelector('datalist'); for (const c of r.carriers || []) dl.append(Object.assign(document.createElement('option'), { value: c.name })); }).catch(() => {});
     dlg.querySelector('[data-llm-open]')?.addEventListener('click', () => {
       if (!list.length) return toast('Chuyến chưa có điểm nào.', 'err');
-      openLalamove({ api, toast, esc, money, kind: KIND, title: 'Báo giá Lalamove', getStops: () => [...list], planDate: f.planDate.value,
-        onUse: (q, veh) => { f.partner.value = 'Lalamove'; f.vehicle.value = veh.slice(0, 120); f.cost.value = String(q.total); toast('Đã điền đối tác, loại xe và tiền thuê từ Lalamove'); } });
+      if (trip) return toast('Lưu thay đổi chuyến, sau đó chọn Đặt Lalamove trên thẻ chuyến.', 'err');
+      const operationId = crypto.randomUUID();
+      openLalamove({ api, toast, esc, money, kind: KIND, title: 'Đặt xe Lalamove', trip, getStops: () => [...list], planDate: f.planDate.value,
+        ensureTrip: async (q, veh) => {
+          const body = { planDate: f.planDate.value, partner: 'Lalamove', vehicle: veh.slice(0, 120), cost: q.total, driverName: f.driverName.value, driverPhone: f.driverPhone.value, note: f.note.value, stops: list.map(s => ({ kind: s.kind, refId: s.refId })) };
+          const saved = await api('/delivery-trips/lalamove/intents', 'POST', { operationId, expectedEnv:q.env, plan:{...body,cost:0} });
+          dlg.close(); dlg.remove(); load().catch(err => toast(err.message, 'err')); return { intentId:saved.id };
+        },
+        onBooked: async r => { toast(r.env === 'sandbox' ? 'Đã đặt thử nghiệm; không tạo chuyến hay ghi phí thật.' : r.tripId ? 'Nhà xe đã xác nhận; đã tạo chuyến và ghi phí.' : 'Đã lưu kết quả; tra cứu yêu cầu trước khi xử lý tiếp.'); await load(); }, onClosed: load });
     });
     const draw = () => { dlg.querySelector('[data-list]').innerHTML = list.map((s, i) => `<li>${stopLine(s)}<div class="row gap"><button type="button" class="btn secondary small" data-up="${i}"${i ? '' : ' disabled'} aria-label="Lên trước">↑</button><button type="button" class="btn secondary small" data-down="${i}"${i < list.length - 1 ? '' : ' disabled'} aria-label="Xuống sau">↓</button><button type="button" class="btn danger-outline small" data-drop="${i}">Bỏ khỏi chuyến</button></div></li>`).join(''); };
     draw();
@@ -153,7 +167,7 @@ export function initDeliveryTrips({ api, root, toast, esc, money }) {
       ${b.active && b.total !== t.cost ? `<div class="warn">Tiền chuyến đang ghi ${money(t.cost)} khác giá Lalamove ${money(b.total)} – bấm Sửa để cập nhật nếu cần.</div>` : ''}
       ${b.cancelReason ? `<div class="muted">Lý do huỷ: ${esc(b.cancelReason)}</div>` : ''}
       <div class="row gap wrap">${b.shareLink ? `<a class="btn secondary small" href="${esc(b.shareLink)}" target="_blank" rel="noopener">Xem bản đồ theo dõi</a><button type="button" class="btn secondary small" data-copy="${esc(b.shareLink)}">Chép link gửi khách</button>` : ''}
-      ${b.active ? `<button type="button" class="btn secondary small" data-refresh="${esc(t.id)}">Cập nhật</button>${b.status === 'ASSIGNING_DRIVER' ? `<button type="button" class="btn secondary small" data-tip="${esc(t.id)}">Thêm tip</button>` : ''}<button type="button" class="btn danger-outline small" data-llm-cancel="${esc(t.id)}">Huỷ đơn Lalamove</button>` : ''}</div></div>`;
+      ${b.active ? `<button type="button" class="btn secondary small" data-refresh="${esc(t.id)}">Cập nhật</button>${!b.orderId?.startsWith('pending:') ? `<button type="button" class="btn danger-outline small" data-llm-cancel="${esc(t.id)}">Huỷ đơn Lalamove</button>` : '<span class="warn">Đối chiếu mã chuyến với Lalamove / hỗ trợ trước khi xử lý tiếp.</span>'}` : ''}</div></div>`;
   }
 
   /** Nhập địa chỉ từng kho một lần – dùng để chọn nhanh điểm xuất phát / điểm về và hiện "Chở về: kho – địa chỉ". */
@@ -197,6 +211,7 @@ export function initDeliveryTrips({ api, root, toast, esc, money }) {
   root.addEventListener('click', async e => {
     const b = e.target.closest('button'); if (!b || !st.data) { if (b?.dataset.reload !== undefined) load(); return; }
     const trip = id => st.data.trips.find(t => t.id === id);
+    if (b.dataset.intentRefresh) { try { await api('/delivery-trips/lalamove/intents/'+b.dataset.intentRefresh+'/refresh','POST',{}); await loadIntents(); } catch(err) { toast(err.message,'err'); } return; }
     if (b.dataset.reload !== undefined) return load();
     if (b.dataset.places !== undefined) return placesDialog();
     if (b.dataset.clear !== undefined) { st.f = { area: '', kind: '', source: '', q: '' }; $('[data-f="q"]').value = ''; $('[data-f="kind"]').value = ''; return render(); }
@@ -227,7 +242,7 @@ export function initDeliveryTrips({ api, root, toast, esc, money }) {
   });
   $('[data-from]').addEventListener('change', () => { if ($('[data-to]').value < $('[data-from]').value) $('[data-to]').value = $('[data-from]').value; });
   // Lalamove bật chưa (để hiện nút "Đặt Lalamove"); đơn đang chạy tự cập nhật mỗi 30 giây khi trang đang mở.
-  api('/delivery-trips/lalamove').then(r => { st.llm = !!r.enabled; render(); }).catch(() => {});
+  api('/delivery-trips/lalamove').then(r => { st.llm = !!r.enabled; st.llmEnv = r.env; render(); }).catch(() => {});
   setInterval(async () => {
     if (root.hidden || root.closest('[hidden]') || document.hidden || !st.data) return;
     const live = st.data.trips.filter(t => t.booking?.active);
