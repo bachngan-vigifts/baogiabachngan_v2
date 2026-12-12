@@ -17,3 +17,13 @@ Limitations: PGlite concurrent requests are not a two-connection PostgreSQL conc
 Review base: `85b50a30e2ded2b46ec109d0cfa286505f26f5e8`. Original PR head `d20c0990e04fdb6783118d8c4605a2959895ab25` was cherry-picked unchanged (range-diff `=`), then the response shape was repaired. Both stockAvailability and packing detail omit stockExempt for managed rows; only exempt rows contain stockExempt:true. UI consumers use truthiness and need no false value. No ledger, eligibility or authorization rule changes.
 
 The existing packing-own-hold-stock assertion remains untouched, including exact 542 on-hand/available values. Added strict response assertions for ordinary templates, four protected brand groups, and mixed managed/exempt lines; confirmed exempt details retain true. Re-ran exemption/unknown SKU/other warehouse/POS, rollback, concurrent/repeated confirmation, cancellation, audit and CRM-return regressions, plus real local Chromium request/confirmation on 390/1440. No changes to the #1009 branch or manual CI reruns; this candidate is for independent review only.
+
+## Mixed-order return regression
+
+Base: `9d8b1b8cc1988dbd1bd1efbf1c190c59d255e282`. Test-only follow-up, no policy change.
+
+A single confirmed mixed slip issues 10 managed LOCK units (balance 10 → 0) and fulfils 27 exempt GIFT units without stock moves. Returning only 1 LOCK unit through create → approve → receive succeeds (balance 0 → 1); replay receive returns replayed:true, retains exactly one customer_return move and never creates a GIFT balance/move.
+
+A pending request with both LOCK and GIFT marked restock is permitted by the existing request-creation workflow. Both approve and finalize (including repeated finalize) reject with HTTP 409 / RETURN_STOCK_EXEMPT. Exact before/after snapshots verify no mutation of stock balances/moves, return header/lines, customer payments, order header/lines or audit entries. The request remains pending, unapproved/unreceived with zero received/restock quantities. Thus no managed line is partially restocked. No new restriction on draft request creation was introduced to make the test pass.
+
+Validation: all six sale-stock-exemption API tests pass on local PGlite. No browser rerun was needed for this test-only change; native PostgreSQL concurrency and production documents remain untested.
