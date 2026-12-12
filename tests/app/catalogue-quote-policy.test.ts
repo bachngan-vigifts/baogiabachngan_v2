@@ -128,3 +128,19 @@ test('merged pages keep source-specific VAT labels for repeated product IDs',asy
  const labels=makeSlides(merged).filter(s=>s.type==='products').map(s=>vatLabel(s.items[0],s.sourceState));
  assert.deepEqual(labels,['Chưa VAT','Đã gồm VAT']);
 });
+test('edited VAT claims follow each source page, while neutral notes and consistent claims pass',async()=>{
+ const {vatNoteWarning}=await import('../../trial-ui/catalogue/vat-note.js');
+ const {mergeQuoteSnapshots}=await import('../../trial-ui/catalogue/quote-merge.js');
+ const s=fixture();s.settings.dividers=false;
+ const entry=(p,basis)=>({basis,rate:8,kind:'list',base:p.regular,source:'',identity:vatIdentity(p)});
+ s.settings.quotePolicy={...defaultQuotePolicy(),feeVat:Object.fromEntries(s.products.map(p=>[p.id,entry(p,'gross')]))};
+ for(const note of ['Tất cả đơn giá đã bao gồm VAT','Giá  ĐÃ GỒM  thuế GTGT','Đã gồm V.A.T']){
+  s.meta.note=note;assert.equal(vatNoteWarning(s),'');
+  s.settings.quotePolicy.feeVat.tea.basis='net';assert.ok(vatNoteWarning(restoreState(cleanCatalogueQuote(s))));s.settings.quotePolicy.feeVat.tea.basis='gross';
+ }
+ for(const note of ['Giá chưa VAT','Đơn giá ko gồm VAT','Không VAT']){s.meta.note=note;assert.ok(vatNoteWarning(s));}
+ s.meta.note='Giao hàng sau khi xuất hóa đơn VAT';assert.equal(vatNoteWarning(s),'');
+ const other=structuredClone(s);other.meta.note='Giá chưa VAT';
+ const merged=restoreState(cleanCatalogueQuote(mergeQuoteSnapshots([{state:s},{state:other}])));assert.ok(vatNoteWarning(merged));
+ delete s.settings.quotePolicy;s.meta.note='Không VAT';assert.ok(vatNoteWarning(s));
+});
