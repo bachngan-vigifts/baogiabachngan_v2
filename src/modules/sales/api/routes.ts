@@ -1225,7 +1225,7 @@ export function registerSalesRoutes(router: Router<StaffEnv>, options: { purchas
         await tx.insert(salesContracts).values({
           id, contractNo, orderId: oid, quoteId: quote.id, customerId: order!.customerId, legalEntity: entity, status: 'draft', signedDate: null,
           value: order!.total, depositRate, depositAmount: Math.round(order!.total * depositRate / 100), paymentDays,
-          paymentMethod: text(body.paymentMethod, 1000), deliveryAddress: text(body.deliveryAddress, 2000) || sourceTerms.deliveryAddress || order!.address,
+          paymentMethod: text(body.paymentMethod, 1000) || sourceTerms.paymentMethod || '', deliveryAddress: text(body.deliveryAddress, 2000) || sourceTerms.deliveryAddress || order!.address,
           data: JSON.stringify({...(body.details && typeof body.details === 'object' && !Array.isArray(body.details) ? body.details : {}),buyerSnapshot:contractBuyer(JSON.parse(quote.data)),templateSnapshot:await contractTemplateSnapshot(tx,entity)}), createdBy: me.id, createdAt: now, updatedAt: now,
         });
         // Kỳ phải thu theo HĐKT (cọc + phần còn lại) thay cho kỳ "thanh toán khi giao" mặc định.
@@ -1321,6 +1321,7 @@ export function registerSalesRoutes(router: Router<StaffEnv>, options: { purchas
           ...(set.depositRate !== undefined || set.paymentDays !== undefined ? { depositRate: set.depositRate ?? contract.depositRate } : {}),
           ...(set.paymentDays !== undefined ? { paymentDays: set.paymentDays } : {}),
           ...(set.deliveryAddress !== undefined ? { deliveryAddress: set.deliveryAddress } : {}),
+          ...(set.paymentMethod !== undefined ? { paymentMethod: set.paymentMethod } : {}),
           ...(deliveryTime !== undefined ? { deliveryTime } : {}),
         }, me);
       }

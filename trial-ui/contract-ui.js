@@ -63,7 +63,7 @@ export function contractDetails(detail) {
     paymentMethod: k?.paymentMethod || 'Chuyển khoản.', ...saved,
     // Báo giá nguồn ưu tiên; HĐKT là giá trị dự phòng cho hồ sơ cũ không có điều khoản nguồn.
     depositRate: k?.depositRate ?? 0, paymentDays: k?.paymentDays ?? 0,
-    ...Object.fromEntries(Object.entries(k?.sourceTerms || {}).filter(([, value]) => value !== undefined)),
+    ...Object.fromEntries(Object.entries(k?.sourceTerms || {}).filter(([key, value]) => value !== undefined && (key !== 'paymentMethod' || (k.status === 'draft' && !k.signedDate)))),
     signedDate: k?.signedDate || saved.signedDate || k?.sourceTerms?.signedDate || todayIso(),
   });
 }
@@ -176,6 +176,7 @@ export async function openContractDocs({ detail, api, toast, onSaved }) {
   document.body.append(dlg); dlg.showModal();
   const $d = s => dlg.querySelector(s), status = t => { $d('[data-status]').textContent = t; $d('[data-status]').hidden = !t; };
   const details = contractDetails(detail), edits = { HDKT: [], TAM_UNG: [], BBNT: [], ...(k.data?.edits || {}) };
+  let initialPaymentMethod=details.paymentMethod;
   let busy=false,previewReady=false,disposeFormat=null,formatExpanded=false;
   let master=null,pendingSource=null,sourceUncertain=false,templateMode=false,templateDirty=false,clauseState=k.data?.printingClause||null;
   const canManageTemplates=k.canManageTemplates===true;
@@ -369,12 +370,13 @@ export async function openContractDocs({ detail, api, toast, onSaved }) {
       const saved = await api('/contracts/' + encodeURIComponent(k.id), 'PUT', {
         revision: k.revision, syncQuoteTerms: !!detail.order.quoteId, quoteRevision: k.quoteRevision,
         deliveryTime: selectedDetails.deliveryTime, signedDate: selectedDetails.signedDate,
-        paymentMethod: selectedDetails.paymentMethod, deliveryAddress: selectedDetails.deliveryAddress,
+        ...(selectedDetails.paymentMethod!==initialPaymentMethod?{paymentMethod:selectedDetails.paymentMethod}:{}), deliveryAddress: selectedDetails.deliveryAddress,
         // Do not convert a quotation's free-text deadline to zero days when editing another field.
         ...(canEditFinancial && selectedDetails.depositRate !== k.depositRate ? { depositRate: selectedDetails.depositRate } : {}),
         ...(canEditFinancial && selectedDetails.paymentDays !== k.paymentDays ? { paymentDays: selectedDetails.paymentDays } : {}),
         details: { ...(k.data || {}), details: selectedDetails, edits, printingClause:clauseState },
       });
+      initialPaymentMethod=selectedDetails.paymentMethod;
       k.revision += 1;
       if (saved.quoteRevision != null) k.quoteRevision = saved.quoteRevision;
       k.data = { ...(k.data || {}), details: selectedDetails, edits };
