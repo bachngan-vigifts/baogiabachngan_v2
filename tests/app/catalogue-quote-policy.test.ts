@@ -1,4 +1,5 @@
 // @ts-nocheck
+import {vatIdentity} from '../../trial-ui/catalogue/vat-identity.js';
 import {test} from 'node:test';
 import assert from 'node:assert/strict';
 import {defaultState,validateProduct,quotePrice,restoreState,makeSlides} from '../../trial-ui/catalogue/core.js';
@@ -61,7 +62,7 @@ test('merged exports preserve each source policy, including repeated product IDs
 });
 test('quote fee VAT follows selected base, survives restore, and missing evidence cannot be saved',()=>{
  const s=fixture(),p=s.products[0];p.regular=746000;
- const v={kind:'list',base:p.regular,source:'',basis:'gross',rate:8};
+ const v={identity:vatIdentity(p),kind:'list',base:p.regular,source:'',basis:'gross',rate:8};
  const policy=s.settings.quotePolicy={...defaultQuotePolicy(),discount:48,printFee:8000,feeVat:{tea:v}};
  s.selected=['tea'];
  for(const [basis,rate,expected] of [['net',null,395920],['gross',8,396560],['gross',10,396720],['gross',0,395920]]){
@@ -91,4 +92,16 @@ test('VAT basis decision table compares the selected price list and SKU independ
    assert.equal(row.listVat.rate,8);
   }
  }
+});
+test('manual VAT follows the SKU and source of the confirmation through save and reopen',()=>{
+ const s=fixture(),p=s.products[0];s.selected=[p.id];p.regular=746000;
+ const v={identity:vatIdentity(p),basis:'gross',rate:8,kind:'list',base:p.regular,source:''};
+ s.settings.quotePolicy={...defaultQuotePolicy(),discount:48,printFee:8000,feeVat:{[p.id]:v}};
+ for(const patch of [{sku:'B'},{sku:''},{url:'https://example.org/item'},{crmSku:'B'},{listVat:{sku:p.sku,regular:p.regular,policyId:'retail',policyName:'VAT',rate:10,basis:'gross'}}]){
+  const changed={...p,...patch};assert.ok(Number.isNaN(quotePrice(changed,s)));
+  assert.throws(()=>cleanCatalogueQuote({...s,products:[changed]}),/VAT/);
+ }
+ const saved=restoreState(cleanCatalogueQuote(s));assert.equal(quotePrice(saved.products[0],saved),396560);
+ p.sku=' abc ';v.identity=vatIdentity(p);p.sku='ABC';assert.equal(quotePrice(p,s),396560);
+ p.sku='';s.settings.quotePolicy.printFee=0;assert.equal(quotePrice(p,s),387920);
 });

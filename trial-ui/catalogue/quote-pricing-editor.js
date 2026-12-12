@@ -1,3 +1,4 @@
+import {vatIdentity} from './vat-identity.js';
 import {esc,money,selectedProducts,price} from './core.js';
 import {defaultQuotePolicy,cleanQuotePolicy,policyUnitPrice} from './quote-pricing.js';
 export function quotePolicySummary(state){
@@ -17,7 +18,8 @@ export function openQuotePricing({state,dialog,onApply}){
   const cost=row.querySelector('[data-quote-cost]').value;
   const useCost=form.elements.basis.value==='cost'&&cost!=='';
   const base=useCost?Number(cost):item.regular,kind=useCost?'cost':'list',source=useCost?'':item.listVat?.policyId||'';
-  const saved=initial.feeVat?.[item.id],v=saved?.kind===kind&&saved.base===base&&saved.source===source?saved:useCost?null:item.listVat;
+  const saved=initial.feeVat?.[item.id],matches=saved&&saved.identity===vatIdentity(item)&&saved.kind===kind&&saved.base===base&&saved.source===source;
+  const v=saved?(matches?saved:null):(useCost?null:item.listVat);
   row.querySelector('[data-vat-basis]').value=v?.basis||'';
   row.querySelector('[data-vat-rate]').value=v?.rate??'';
  }
@@ -31,7 +33,7 @@ export function openQuotePricing({state,dialog,onApply}){
    if(item.priceOnRequest||!basis)return;
    const hasFees=p.printFee+p.shipping+p.gift+p.coffee>0;
    if(!hasFees&&basis==='gross'&&rate==='')return;
-   p.feeVat[item.id]={basis,rate:rate===''?null:Number(rate),kind:cost?'cost':'list',base:cost?p.costs[item.id]:item.regular,source:cost?'':item.listVat?.policyId||''};
+   p.feeVat[item.id]={identity:vatIdentity(item),basis,rate:rate===''?null:Number(rate),kind:cost?'cost':'list',base:cost?p.costs[item.id]:item.regular,source:cost?'':item.listVat?.policyId||''};
   });return cleanQuotePolicy(p);};
  const preview=()=>{try{error.textContent='';const p=read();for(const output of form.querySelectorAll('[data-quote-result]')){const item=products.find(x=>x.id===output.dataset.quoteResult);output.textContent=item.priceOnRequest?'Liên hệ':money(policyUnitPrice(item,p,price(item)))+(p.basis==='cost'&&!Object.hasOwn(p.costs,item.id)?' · thiếu giá vốn, dùng CK':'');}}catch(e){error.textContent=e.message;for(const output of form.querySelectorAll('[data-quote-result]'))output.textContent='—';}};
  form.addEventListener('input',preview);form.addEventListener('change',preview);

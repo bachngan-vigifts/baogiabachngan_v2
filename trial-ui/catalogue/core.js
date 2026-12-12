@@ -1,3 +1,4 @@
+import {normalizeVatSku} from './vat-identity.js';
 import {cleanQuotePolicy,policyUnitPrice,MissingFeeVat} from './quote-pricing.js';
 export const BRAND='VIGIFTS - BÁCH NGÂN';
 export const C={green:'#00543B',muted:'#69746F',ink:'#183B2E',red:'#C43329',frame:'#F7F9FA',line:'#E4E9E7'};
@@ -20,7 +21,7 @@ export function validateProduct(p){
  if(override!==null&&(!Number.isFinite(override)||override<0||override>1e10))throw Error('Giá tự nhập chưa hợp lệ.');
  const image=String(p.image||'');if(image&&!image.startsWith('data:image/')&&!cleanUrl(image))throw Error('Đường dẫn ảnh chưa hợp lệ.');
  const rawStock=p.crmStock,crmStock=rawStock?.source==='crm'&&Number.isFinite(Number(rawStock.available))&&Number(rawStock.available)>=0&&Number.isFinite(Date.parse(rawStock.checkedAt))?{source:'crm',sku:String(rawStock.sku||p.sku||'').slice(0,100),available:Number(rawStock.available),checkedAt:String(rawStock.checkedAt),updatedAt:rawStock.updatedAt?String(rawStock.updatedAt).slice(0,80):null}:null;
- const details={...(p.listVat&&p.listVat.sku===p.sku&&p.listVat.regular===regular?{listVat:p.listVat}:{}),crmSku:typeof p.crmSku==='string'&&p.crmSku.length<=100?p.crmSku:'',priceBand:validPriceBand(p.priceBand)?p.priceBand:null,sharedId:/^[a-f0-9]{64}$/.test(p.sharedId||'')?p.sharedId:'',sharedRevision:Number.isSafeInteger(p.sharedRevision)?p.sharedRevision:null,sharedPendingFor:typeof p.sharedPendingFor==='string'?p.sharedPendingFor.slice(0,100):'',collection:String(p.collection||'').trim().slice(0,100),pattern:String(p.pattern||'').trim().slice(0,100),color:String(p.color||'').trim().slice(0,100),createdAt:typeof p.createdAt==='string'&&Number.isFinite(Date.parse(p.createdAt))?new Date(p.createdAt).toISOString():null,createdAtSource:['web','crm'].includes(p.createdAtSource)?p.createdAtSource:null};
+ const details={...(p.listVat&&normalizeVatSku(p.listVat.sku)===normalizeVatSku(p.sku)&&p.listVat.regular===regular?{listVat:p.listVat}:{}),crmSku:typeof p.crmSku==='string'&&p.crmSku.length<=100?p.crmSku:'',priceBand:validPriceBand(p.priceBand)?p.priceBand:null,sharedId:/^[a-f0-9]{64}$/.test(p.sharedId||'')?p.sharedId:'',sharedRevision:Number.isSafeInteger(p.sharedRevision)?p.sharedRevision:null,sharedPendingFor:typeof p.sharedPendingFor==='string'?p.sharedPendingFor.slice(0,100):'',collection:String(p.collection||'').trim().slice(0,100),pattern:String(p.pattern||'').trim().slice(0,100),color:String(p.color||'').trim().slice(0,100),createdAt:typeof p.createdAt==='string'&&Number.isFinite(Date.parse(p.createdAt))?new Date(p.createdAt).toISOString():null,createdAtSource:['web','crm'].includes(p.createdAtSource)?p.createdAtSource:null};
  return {...details,id:String(p.id||crypto.randomUUID()).slice(0,80),name,category,brand,sku:String(p.sku||'').trim().slice(0,100),url:cleanUrl(p.url),image,regular,discount,fee,override,qty:Math.max(1,Math.min(1000000,Math.round(Number(p.qty)||1))),crmStock,priceOnRequest:!!p.priceOnRequest&&regular===0,fromPrice:!!p.fromPrice};
 }
 export function libraryPricing(p,settings){return {...p,discount:p.discount??(p.brand==='LocknLock'?settings.lockDiscount:p.brand==='Minh Long'?settings.minhDiscount:0),fee:p.fee??settings.fee,override:p.override??null};}
@@ -161,4 +162,15 @@ export function restorePageComposition(raw){
  const pages=raw.pages.map(p=>{if(!p||typeof p.id!=='string'||!/^page:[A-Za-z0-9_-]{1,80}$/.test(p.id)||!byId.has(p.sourceId)||!Number.isInteger(p.index)||p.index<0||p.index>=byId.get(p.sourceId).slides.length)throw Error('Tham chiếu trang nguồn không hợp lệ.');return{id:p.id,sourceId:p.sourceId,index:p.index};});
  if(new Set(pages.map(p=>p.id)).size!==pages.length)throw Error('Trùng mã trang gộp.');
  return{sources,pages};
+}
+
+export function unconfirmedVatProduct(state){
+ if(state.pageComposition){
+  for(const slide of makeSlides(state)){
+   const missing=slide.items?.find(p=>Number.isNaN(quotePrice(p,slide.sourceState)));
+   if(missing)return missing;
+  }
+  return;
+ }
+ return selectedProducts(state).find(p=>Number.isNaN(quotePrice(p,state)));
 }

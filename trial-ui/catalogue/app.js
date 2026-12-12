@@ -1,6 +1,6 @@
 import {openQuotePricing,quotePolicySummary} from './quote-pricing-editor.js';
 import {PAGE_SORTS} from './quote-merge.js';
-import {moveQuotePage} from './core.js';
+import {moveQuotePage,unconfirmedVatProduct} from './core.js';
 import {createCrmProducts} from './crm-products.js';
 import {createQuoteRecipient} from './quote-recipient.js';
 import {createCatalogueCustomerLink} from './customer-link.js';
@@ -307,7 +307,7 @@ async function refreshSelectionDetails(){
 }
 function openExportDialog(type){
  if(busy||!state.selected.length)return;
- if(!state.pageComposition){const unresolved=selectedProducts(state).find(p=>Number.isNaN(quotePrice(p,state)));if(unresolved){toast('Xác nhận VAT cho '+(unresolved.sku||unresolved.name)+' trong chính sách giá trước khi xuất.');return;}}
+ {const unresolved=unconfirmedVatProduct(state);if(unresolved){toast('Xác nhận VAT cho '+(unresolved.sku||unresolved.name)+' trong chính sách giá trước khi xuất.');return;}}
  const snapshot=structuredClone(state),slides=makeSlides(snapshot),total=slides.length,current=Math.min(page+1,total),dialog=$('#export-dialog');
  dialog.innerHTML=`<form id="export-form"><div class="modal-head"><div><h2>Xuất ${type==='pdf'?'PDF':'PowerPoint'}</h2><p>Báo giá có ${total} trang, theo số trong bản xem trước.</p></div><button type="button" class="icon-btn" data-export-close aria-label="Đóng">${icon('close')}</button></div><div class="modal-body export-options"><label><input type="radio" name="scope" value="all" checked> Tất cả ${total} trang</label><label><input type="radio" name="scope" value="current"> Trang đang xem (${current})</label><label><input type="radio" name="scope" value="custom"> Các trang tự chọn</label><label class="label" for="export-pages">Số trang hoặc khoảng trang</label><input class="input" id="export-pages" placeholder="Ví dụ: 1, 3-5" maxlength="1000" disabled><p class="hint">Gồm cả bìa, trang chia ngân sách và cảm ơn nếu có. Trang trùng được bỏ; xuất theo thứ tự và giữ số trang của bản xem trước.</p><p id="export-error" class="error" role="alert"></p></div><div class="modal-foot"><button type="button" class="btn" data-export-close>Huỷ</button><button type="submit" class="btn primary">Xuất ${type==='pdf'?'PDF':'PowerPoint'}</button></div></form>`;
  const form=dialog.querySelector('form'),input=dialog.querySelector('#export-pages');for(const button of dialog.querySelectorAll('[data-export-close]'))button.addEventListener('click',()=>dialog.close());
