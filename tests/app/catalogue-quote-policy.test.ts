@@ -82,3 +82,13 @@ test('contradictory SKU tax requires confirmation even on a VAT-labelled policy'
  const zero=crmProductFacts({...sku,taxOut:0},'retail','Bình','Giá lẻ VAT');
  assert.equal(zero.listVat.rate,0);assert.equal(zero.listVat.basis,'gross');
 });
+test('VAT basis decision table compares the selected price list and SKU independently',async()=>{
+ const {crmProductFacts}=await import('../../trial-ui/catalogue/crm-product-data.js');
+ for(const [label,policy] of [['Giá sỉ đã gồm VAT','gross'],['Giá sỉ chưa bao gồm VAT','net'],['Giá sỉ',null]]){
+  for(const [taxBasis,sku] of [['Giá đã bao gồm thuế','gross'],['Giá chưa bao gồm thuế','net'],['',null]]){
+   const row=crmProductFacts({sku:'test',taxBasis,taxable:true,taxOut:8,prices:{p:746000}},'p','Bình',label);
+   assert.equal(row.listVat.basis,policy&&sku&&policy!==sku?null:policy||sku,label+' / '+taxBasis);
+   assert.equal(row.listVat.rate,8);
+  }
+ }
+});
