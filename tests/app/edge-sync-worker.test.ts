@@ -56,14 +56,19 @@ test('Sapo request queues only; bounded pages checkpoint, survive a router resta
 
 test('GHN queue checks one waybill per step, advances unchanged/failed rows and preserves stock idempotency',async()=>{
  const f=await setup();Object.assign(f.env,{durableSyncJobs:true,sapoSyncToken:secret,ghnToken:'test-only',ghnMlToken:'test-only',ghnMlShopId:'885001'});
- await f.db.insert(webStoreOrders).values(['a','b','c'].map((id,i)=>({id:'queued-web-'+id,source:i===2?'minhlong':'lock',externalId:id,orderNo:id,registerId:f.registerId,status:'processing',ghnOrderCode:id,ghnStatus:'ready_to_pick',lines:JSON.stringify([{sku:'00123',quantity:2}]),orderedAt:'2026-11-02T00:00:00Z',updatedAt:'2026-11-02T00:00:00Z'})));
- const calls:string[]=[];f.env.ghnFetch=(async(_url,init)=>{const code=JSON.parse(String(init?.body)).order_code;calls.push(code);return code==='b'?new Response('',{status:502}):Response.json({data:{status:code==='c'?'delivered':'ready_to_pick'}});}) as typeof fetch;
- assert.equal((await f.call('/pos/ghn/sync',f.emp,'POST',{})).data.queued,true);assert.equal(calls.length,0);
- for(let i=0;i<20;i++){const previous=calls.length;await tick(f);assert(calls.length-previous<=2,'one read plus at most one retry');if((await f.db.select().from(syncJobs).where(eq(syncJobs.key,'ghn')))[0]!.status==='completed')break;}
+ const ml=await f.call('/pos/registers',f.mgr,'POST',{name:'Quầy Minh Long',warehouseId:'pos-wh',pricePolicyId:'retail-vat',secondPricePolicyId:'retail',taxRate:8});
+ assert.equal(ml.status,200);
+ await f.db.insert(webStoreOrders).values(['a','b','c'].map((id,i)=>({id:'queued-web-'+id,source:i===2?'minhlong':'lock',externalId:id,orderNo:id,registerId:i===2?ml.data.id:f.registerId,status:'processing',ghnOrderCode:id,ghnStatus:'ready_to_pick',lines:JSON.stringify([{sku:'00123',quantity:2}]),orderedAt:'2026-11-02T00:00:00Z',updatedAt:'2026-11-02T00:00:00Z'})));
+ const calls:string[]=[];f.env.ghnFetch=(async(_url,init)=>{const code=JSON.parse(String(init?.body)).order_code;calls.push(code);return code==='b'?new Response('',{status:502}):Response.json({data:{is_partial_return:false,partial_return_code:'',status:code==='c'?'delivered':'ready_to_pick'}});}) as typeof fetch;
+ assert.equal((await f.call('/pos/ghn/sync',f.mgr,'POST',{})).data.queued,true);assert.equal(calls.length,0);
+ const [queued]=await f.db.select().from(syncJobs).where(eq(syncJobs.kind,'ghn'));
+ assert.ok(queued);assert.notEqual(queued.key,'ghn');
+ assert.deepEqual(JSON.parse(queued.state).registerIds,[f.registerId,ml.data.id].sort());
+ for(let i=0;i<20;i++){const previous=calls.length;await tick(f);assert(calls.length-previous<=2,'one read plus at most one retry');if((await f.db.select().from(syncJobs).where(eq(syncJobs.key,queued.key)))[0]!.status==='completed')break;}
  assert.deepEqual(calls,['a','b','b','c']);
- const [job]=await f.db.select().from(syncJobs).where(eq(syncJobs.key,'ghn'));assert.equal(job!.status,'completed');assert.equal(JSON.parse(job!.result).checked,3);
+ const [job]=await f.db.select().from(syncJobs).where(eq(syncJobs.key,queued.key));assert.equal(job!.status,'completed');assert.equal(JSON.parse(job!.result).checked,3);
  assert.equal((await f.db.select().from(stockMoves).where(eq(stockMoves.refType,'web_order'))).length,1);
- await f.call('/pos/ghn/sync',f.emp,'POST',{});for(let i=0;i<20;i++){await tick(f);if((await f.db.select().from(syncJobs).where(eq(syncJobs.key,'ghn')))[0]!.status==='completed')break;}
+ await f.call('/pos/ghn/sync',f.mgr,'POST',{});for(let i=0;i<20;i++){await tick(f);if((await f.db.select().from(syncJobs).where(eq(syncJobs.key,queued.key)))[0]!.status==='completed')break;}
  assert.equal((await f.db.select().from(stockMoves).where(eq(stockMoves.refType,'web_order'))).length,1);
  const bad=await f.call('/integrations/sync-jobs/tick',f.emp,'POST',{});assert.equal(bad.status,401);
  assert.equal((await f.call('/admin/sync-jobs',f.emp)).status,403);

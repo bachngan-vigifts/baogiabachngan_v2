@@ -1,5 +1,5 @@
 import { sql } from 'drizzle-orm';
-import { pgTable, text, integer, doublePrecision, index, uniqueIndex, check } from 'drizzle-orm/pg-core';
+import { pgTable, text, integer, doublePrecision, boolean, index, uniqueIndex, check } from 'drizzle-orm/pg-core';
 import { employees } from '../staff/schema.ts';
 
 /**
@@ -44,4 +44,44 @@ export const deliveryTripStops = pgTable('delivery_trip_stops', {
   uniqueIndex('uq_delivery_trip_stops_ref').on(t.kind, t.refId),
   index('idx_delivery_trip_stops_trip').on(t.tripId, t.seq),
   check('chk_delivery_trip_stops_kind', sql`${t.kind} IN ('delivery','supplier_order','early_pickup','workshop_slip')`),
+]).enableRLS();
+
+/** Đặt xe đối tác (Lalamove) cho một chuyến – migration 20261210130000. `active` = đơn còn chạy; mỗi chuyến tối đa một đơn active. */
+export const deliveryTripBookings = pgTable('delivery_trip_bookings', {
+  id: text('id').primaryKey(),
+  tripId: text('trip_id').notNull().references(() => deliveryTrips.id, { onDelete: 'cascade' }),
+  provider: text('provider').notNull().default('lalamove'),
+  env: text('env').notNull(),
+  orderId: text('order_id').notNull(),
+  quotationId: text('quotation_id').notNull().default(''),
+  serviceType: text('service_type').notNull(),
+  vehicleLabel: text('vehicle_label').notNull().default(''),
+  specialRequests: text('special_requests').notNull().default('[]'),
+  status: text('status').notNull(),
+  active: boolean('active').notNull().default(true),
+  total: integer('total').notNull().default(0),
+  priorityFee: integer('priority_fee').notNull().default(0),
+  currency: text('currency').notNull().default('VND'),
+  distanceM: integer('distance_m'),
+  shareLink: text('share_link').notNull().default(''),
+  driverId: text('driver_id').notNull().default(''),
+  driverName: text('driver_name').notNull().default(''),
+  driverPhone: text('driver_phone').notNull().default(''),
+  driverPlate: text('driver_plate').notNull().default(''),
+  scheduleAt: text('schedule_at').notNull().default(''),
+  stops: text('stops').notNull().default('[]'),
+  createdBy: text('created_by').notNull().references(() => employees.id),
+  createdAt: text('created_at').notNull(),
+  updatedAt: text('updated_at').notNull(),
+  refreshedAt: text('refreshed_at').notNull().default(''),
+  cancelledBy: text('cancelled_by').references(() => employees.id),
+  cancelReason: text('cancel_reason').notNull().default(''),
+}, t => [
+  uniqueIndex('uq_trip_bookings_order').on(t.provider, t.env, t.orderId),
+  uniqueIndex('uq_trip_bookings_active').on(t.tripId).where(sql`active`),
+  index('idx_trip_bookings_trip').on(t.tripId, t.createdAt),
+  check('chk_trip_bookings_provider', sql`${t.provider} IN ('lalamove')`),
+  check('chk_trip_bookings_env', sql`${t.env} IN ('sandbox','production')`),
+  check('chk_trip_bookings_total', sql`${t.total} >= 0 AND ${t.total} <= 1000000000`),
+  check('chk_trip_bookings_tip', sql`${t.priorityFee} >= 0 AND ${t.priorityFee} <= 10000000`),
 ]).enableRLS();

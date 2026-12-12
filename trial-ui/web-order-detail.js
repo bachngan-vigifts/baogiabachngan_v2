@@ -1,3 +1,4 @@
+import {webCodReconciliation} from './ghn-order-summary.js';
 import { webOrderFinancialSummary } from './web-order-financials.js';
 
 const el = (tag, text = '', cls = '') => {
@@ -229,6 +230,7 @@ export function renderWebOrderDetail({
     : 'Còn phải thu '+money(o.total-o.paid,o.currency);
   $('#order-debt').replaceChildren(el('p', debt));
   $('#order-payments').replaceChildren(el('p', debt));
+  if(o.orderCodSettlement || o.ghnOrderCode)$('#order-payments').append(el('p',webCodReconciliation(o),'muted'));
   renderInvoice({
     ...o,
     invoiceStatus: o.invoiceStatus === 'unknown' ? 'none' : o.invoiceStatus,

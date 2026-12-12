@@ -1,3 +1,4 @@
+import {quoteSellerNotes} from './quote-seller-notes.js';
 import {approvalDateFields,mountApprovalDate,validApprovalDate} from './approval-delivery-date.js';
 import {mountOrderPaymentQr} from './order-payment-qr.js';
 import {orderOpenHref} from './pos-saved-order.js';
@@ -33,7 +34,7 @@ import { parseSkuQuantities, pasteRows } from './quote-paste.js';
 import { hasCustomerListFilters, customerListQuery, fillCustomerProvinces, fillCustomerOwners, bindCustomerListFilters, updateCustomerFilterSummary } from './customer-list-filters.js';
 import { openAppsheetCustomers } from './appsheet-customers.js';
 import {openPriceLabels} from './price-labels.js';
-import {ghnOrderSummary} from './ghn-order-summary.js';
+import {ghnOrderSummary,posCodSettlementText} from './ghn-order-summary.js';
 import {initProductDetail} from './product-detail.js';
 import { createPageBack } from './page-back.js';
 import { installChatFab } from './mobile-chat-fab.js';
@@ -70,6 +71,7 @@ import { approvalProductTable } from './approval-product-table.js';
 import { openPosOrderFlows } from './pos-order-flow.js';
 import { openPosReturns } from './pos-returns.js';
 import { openCrmReturns } from './crm-returns.js';
+import { cancelGate } from './cancel-request.js';
 import { openPosQuickCancel } from './pos-quick-cancel.js';
 import { openBarcodeImport } from './barcode-import.js';
 import { posOrderEditor, posCodReceipt, posPaymentText, posGhnEditNotice } from './pos-order-edit.js';
@@ -1274,7 +1276,7 @@ const QUOTE_NOTES = {
   B2B: '- Tổng giá trị thanh toán đã bao gồm thuế VAT theo từng sản phẩm.\n- Giá trên chỉ có hiệu lực trong 30 ngày.\n- Thời gian giao hàng: Cập nhật cụ thể sau khi thống nhất chốt đơn hàng.\n- Địa chỉ giao hàng: Theo thoả thuận.\n- Phương thức thanh toán: Chuyển khoản.\n- Đơn vị bán hàng: CÔNG TY TNHH SẢN XUẤT THƯƠNG MẠI BÁCH NGÂN\n- Mã số thuế: 1801686576\n- Số tài khoản: 579268 tại Ngân hàng TMCP Á Châu - Chi Nhánh Cần Thơ\n- Bên Mua sẽ tiến hành tạm ứng 30% trị giá hợp đồng ngay sau khi Hợp đồng ký kết.\n- 70% trị giá còn lại của hợp đồng sẽ thanh toán trước khi nhận hàng.\nHy vọng bảng chào giá đáp ứng được yêu cầu của Quý Khách hàng.\nTrân trọng kính chào.',
   VIGIFTS: '- Tổng giá trị thanh toán đã bao gồm thuế VAT theo từng sản phẩm.\n- Giá trên chỉ có hiệu lực trong vòng 7 ngày kể từ ngày gửi chào giá.\n- Thời gian giao hàng: Cập nhật cụ thể sau khi thống nhất chốt đơn hàng.\n- Địa chỉ giao hàng: Theo thoả thuận.\n- Phương thức thanh toán: Chuyển khoản.\nTài khoản: CÔNG TY TNHH SẢN XUẤT THƯƠNG MẠI QUẢNG CÁO VIGIFTS.\nSố tài khoản: 159063909 tại Ngân Hàng TMCP Á Châu, CN Cần Thơ.\n+ Bên Mua sẽ tiến hành tạm ứng 50% trị giá hợp đồng ngay sau khi Hợp đồng ký kết.\n+ 50% trị giá còn lại của hợp đồng sẽ thanh toán khi nhận đầy đủ hàng hoá và chứng từ kèm theo.\nHy vọng bảng chào giá đáp ứng được yêu cầu của Quý Khách hàng.\nTrân trọng kính chào,',
 };
-const defaultNotes = type => withPaymentNotes(QUOTE_NOTES[type] || QUOTE_NOTES.HRC, defaultPaymentTerms(type), 0, moneyWords);
+const defaultNotes = type => quoteSellerNotes(withPaymentNotes(QUOTE_NOTES[type] || QUOTE_NOTES.HRC, defaultPaymentTerms(type), 0, moneyWords),type);
 function syncPaymentNotes(total = totals(currentDoc()).total) {
   if (editor.base.paymentTerms && !editor.base.paymentNotesManual) field('notes').value = withPaymentNotes(field('notes').value, editor.base.paymentTerms, total, moneyWords);
 }
@@ -1396,7 +1398,7 @@ const blankRow = () => ({ id: uid(), name: '', sku: '', unit: '', qty: 1, price:
 function newQuoteData(extra = {}) {
   const choice = extra.type || 'B2B', type = choice === 'SALE' ? 'B2B' : choice, date = extra.date || todayIso();
   const paymentTerms = extra.paymentTerms || defaultPaymentTerms(type);
-  return { type, quoteNo: nextQuoteNo(choice, date), date, vat: 8, customer: '', owner: state.user?.name || '', ownerPhone: state.user?.phone || '', notes: withPaymentNotes(QUOTE_NOTES[type] || QUOTE_NOTES.HRC, paymentTerms, 0, moneyWords), notesVersion: 2, paymentTerms, ...extra, type, ...(choice === 'SALE' ? {template: 'sale'} : {}), rows: extra.rows || [] };
+  return { type, quoteNo: nextQuoteNo(choice, date), date, vat: 8, customer: '', owner: state.user?.name || '', ownerPhone: state.user?.phone || '', notes: quoteSellerNotes(withPaymentNotes(QUOTE_NOTES[type] || QUOTE_NOTES.HRC, paymentTerms, 0, moneyWords),type), notesVersion: 2, paymentTerms, ...extra, type, ...(choice === 'SALE' ? {template: 'sale'} : {}), rows: extra.rows || [] };
 }
 
 let editorLoadSequence = 0;
@@ -1479,9 +1481,10 @@ field('vat').addEventListener('blur', e => { const v = parseNum(e.target.value);
 function setType(choice, dirty = true) {
   const sale = choice === 'SALE', type = sale ? 'B2B' : choice, oldChoice = editorQuoteChoice();
   if (dirty && sale && !isSaleEditor() && editor.rows.length) return toast('Chọn mẫu Sale trước khi thêm sản phẩm. Tạo báo giá Sale mới để giữ nguyên giá và ảnh của báo giá hiện tại.', 'err');
-  // Ghi chú còn là mặc định của loại cũ (hoặc trống) thì đổi theo loại mới, như web cũ.
+  // Trùng nội dung mẫu không chứng minh nguồn tự sinh. Giữ số tài khoản đã có khi đổi mẫu.
   const notes = field('notes');
-  if (dirty && (!notes.value.trim() || notes.value === notesWithDeliveryDate(defaultNotes(editor.type), field('deliveryDate').value))) notes.value = defaultNotes(type);
+  if (dirty && !notes.value.trim()) notes.value = defaultNotes(type);
+  notes.value=quoteSellerNotes(notes.value,type);
   syncDeliveryNotes();
   // Báo giá chưa lưu còn số tự sinh của loại cũ thì đổi sang tiền tố của loại mới.
   const reNumber = dirty && !editor.id && isAutoQuoteNo(field('quoteNo').value.trim(), oldChoice, field('date').value);
@@ -2524,7 +2527,7 @@ async function duplicateFromList(id) {
 // Thư viện PDF + font Times New Roman (~3,6 MB) chỉ tải khi bấm tải PDF.
 // scriptAsset(): đánh dấu để bước triển khai gắn số phiên bản (scripts/stamp-ui-version.ts) – bản mới không dùng lại script cũ trong cache.
 const scriptAsset = src => src;
-const PDF_SCRIPTS = [scriptAsset('pdf-lib.min.js'), scriptAsset('fontkit.umd.min.js'), scriptAsset('hrc-pdf.js'), scriptAsset('editable-pdf.js')];
+const PDF_SCRIPTS = [scriptAsset('pdf-lib.min.js'), scriptAsset('fontkit.umd.min.js'), scriptAsset('quote-seller-identity.js'), scriptAsset('hrc-pdf.js'), scriptAsset('editable-pdf.js')];
 let pdfReady = null;
 function loadPdfTools() {
   if (pdfReady) return pdfReady;
@@ -2574,6 +2577,7 @@ function loadTemplateFonts() {
  * trình duyệt – ảnh hiển thị như in nhanh nên luôn có, kể cả ảnh chỉ xem được khi đăng nhập web cũ.
  */
 async function printQuoteTemplate(state) {
+  globalThis.QuoteSellerIdentity.assertPaymentOwner(state);
   await Promise.all([loadPdfTools(), loadTemplateFonts()]);
   const images = await Promise.all(state.rows.map(r => loadDisplayImage(r.image)));
   const banner = await loadCanvasImage(state.type === 'VIGIFTS' ? 'vigifts-letterhead.png' : 'hrc-letterhead.jpg');
@@ -2592,6 +2596,7 @@ async function downloadQuotePdf(hideDiscount) {
   if (tab) tab.document.body.innerHTML = '<p style="font:16px Arial;padding:24px">Đang tạo file PDF, vui lòng chờ…</p>';
   pdfBusy = true; toast('Đang tạo file PDF…');
   try {
+    globalThis.QuoteSellerIdentity.assertPaymentOwner(d);
     await loadPdfTools();
     const state = { ...d, ...(d.type === 'HRC' ? { hideHrcDiscountColumn: !!hideDiscount } : {}), ...(d.type === 'B2B' ? { hideB2bDiscountColumn: !!hideDiscount } : {}) };
     const images = await loadQuoteImages(d.rows);
@@ -2640,6 +2645,8 @@ $('#print-quote').addEventListener('click', () => {
   const block = approvalBlock(); if (block) return toast(block, 'err');
   const d = collectQuote();
   if (!d.rows.length) { toast('Chưa có sản phẩm để in.', 'err'); return; }
+  try { globalThis.QuoteSellerIdentity.assertPaymentOwner(d); } catch(error) { return toast(error.message, 'err'); }
+  const seller=globalThis.QuoteSellerIdentity.sellerFor(d.type);
   const doc = { type: d.type, vat: d.vat, rows: d.rows }, t = totals(doc);
   const showPrint = d.type !== 'HRC' && d.rows.some(r => Number(r.printFee) > 0);
   const showDisc = d.rows.some(r => Number(r.discount) > 0);
@@ -2648,7 +2655,7 @@ $('#print-quote').addEventListener('click', () => {
   const cols = 6 + (showImg ? 1 : 0) + (showDisc ? 1 : 0) + (showPrint ? 1 : 0) + (showTax ? 1 : 0);
   $('#print-sheet').innerHTML = `
     <div class="ps-head">
-      <div class="ps-brand"><span class="ps-mark">BN</span><div><b>BÁCH NGÂN</b><br><small>Quà tặng doanh nghiệp</small></div></div>
+      <div class="ps-brand"><div><b>${esc(seller.name)}</b><br><small>Mã số thuế: ${esc(seller.tax)}</small></div></div>
       <div class="ps-meta">Số: <b>${esc(d.quoteNo)}</b><br>Ngày: ${fmtDate(d.date)}${d.deliveryDate ? `<br>Giao dự kiến: ${fmtDate(d.deliveryDate)}` : ''}</div>
     </div>
     <h1>BẢNG BÁO GIÁ</h1>
@@ -4679,6 +4686,23 @@ $('#account-link-copy').addEventListener('click', () => { $('#account-link-url')
 
 let orderLoadRun = 0;
 const webOrderUi=initWebOrderDocument({root:$('#web-order-content'),api,toast,go,onChanged:d=>openOrder(d.document.id,d),onPrint:(html,no,kind)=>{ $('#print-sheet').innerHTML=html;printSheet({page:{size:'A4 portrait',margin:'20mm 8mm 10mm 8mm'},cls:'web-order-print',title:`${kind}-${no}`.replace(/[^\w.-]+/g,'-')}); }});
+/** Khung yêu cầu huỷ bill POS / đơn web: Manager duyệt hoặc từ chối; nhân viên gửi yêu cầu. Không tự huỷ ở đây. */
+function appendCancelRequest(targetType,targetId,status,isCurrent,reload){
+  const strip=$('#order-cancel-request');strip.replaceChildren();strip.hidden=true;
+  if(status==='cancelled'||!(isManager()||can('pos.sell')))return;
+  cancelGate({api,toast,targetType,targetId,onChanged:()=>{document.querySelector('dialog.cancel-request-modal')?.close();reload();}}).then(g=>{
+    if(!isCurrent()||!g.panel)return;
+    if(g.kind==='request'){
+      // Nhân viên: chỉ một nút gọn trên hàng thao tác; bấm mới mở hộp nhập lý do (không chen ô nhập vào hàng nút).
+      const b=document.createElement('button');b.type='button';b.className='btn secondary';b.textContent='Xin huỷ đơn';
+      b.onclick=()=>{const dlg=document.createElement('dialog');dlg.className='modal cancel-request-modal';const close=document.createElement('button');close.type='button';close.className='btn ghost';close.textContent='Đóng';close.onclick=()=>dlg.close();
+        dlg.append(g.panel,close);dlg.addEventListener('close',()=>dlg.remove(),{once:true});document.body.append(dlg);dlg.showModal();};
+      $('#order-actions').append(b);return;
+    }
+    // Chờ duyệt / Manager cần duyệt / đã duyệt: dải riêng dưới hàng thao tác.
+    strip.append(g.panel);strip.hidden=false;
+  }).catch(()=>{});
+}
 async function openOrder(id, confirmed = null) {
   id=decodeURIComponent(id);
   const run = ++orderLoadRun, session = token, route = location.hash;
@@ -4686,6 +4710,7 @@ async function openOrder(id, confirmed = null) {
   $('#order-production-files').hidden=true;$('#order-production-files').replaceChildren();
   $('#order-holds-card').hidden = true;
   $('#order-holds-card').replaceChildren();
+  $('#order-cancel-request').hidden=true;$('#order-cancel-request').replaceChildren();
   webOrderUi.invalidate();
   webDocumentMode($('#view-order'),$('#web-order-content'),false);
   $('#order-title').textContent = onContracts ? 'Đang tải HĐKT…' : 'Đang tải đơn…';
@@ -4699,6 +4724,7 @@ async function openOrder(id, confirmed = null) {
       onReload:()=>openOrder(id),onPrint:kind=>webOrderUi.print(d,kind),
       onEdit:()=>{webDocumentMode($('#view-order'),$('#web-order-content'),true);webOrderUi.edit(d);}});
     const sapoAction=orderSapoAction({order:d.document,api,chooseSapo:(ref,opts)=>sapoPush().choose(ref,opts),onSaved:()=>openOrder(id),toast});if(sapoAction)$('#order-actions').append(sapoAction);
+    if(d.document.webOrderId)appendCancelRequest('web_order',d.document.webOrderId,d.document.status,isCurrent,()=>openOrder(id));
     $('#breadcrumb').textContent=d.document.orderNo;document.title=d.document.orderNo+' · Bách Ngân';return;
   }
   sales.order = d.order; sales.detail = d;
@@ -4767,6 +4793,7 @@ async function openOrder(id, confirmed = null) {
   }
   if(o.channel==='crm'&&o.quoteId){const b=document.createElement('button');b.className='btn secondary';b.dataset.mobileInline='';b.dataset.saleAdminHandoff='';b.textContent='Sale Admin xử lý';b.onclick=async()=>{const session=token;await openSaleAdminHandoff({api,orderId:o.id,documentNo:o.orderNo,isCurrent:()=>token===session});if(token===session)openOrder(o.id);};$('#order-actions').append(b);}
   if(o.channel==='pos' && can('pos.sell')){const b=document.createElement('button');b.className='btn secondary';b.textContent='Trả / Đổi / Hoàn tiền';b.onclick=async()=>{try{const opts=await api('/pos/options');await openPosReturns({api,toast,orderId:o.id,shift:opts.current,register:opts.registers.find(r=>r.id===opts.current?.registerId),onChanged:()=>openOrder(o.id)});}catch(e){toast(e.message,'err');}};$('#order-actions').append(b);}
+  if(o.channel==='pos')appendCancelRequest('pos_order',o.id,o.status,()=>run===orderLoadRun&&session===token&&route===location.hash,()=>openOrder(o.id));
   if(o.channel==='pos'&&isManager()&&o.status!=='cancelled'){
     const b=document.createElement('button');b.type='button';b.className='btn danger-outline';b.textContent='Huỷ phiếu nhanh';
     b.onclick=async()=>{if(b.disabled)return;b.disabled=true;try{await openPosQuickCancel({api,toast,orderId:o.id,money,ghn:o.fulfillmentMode==='cod',onChanged:()=>openOrder(o.id)});}catch(e){toast(e.message,'err');}finally{b.disabled=false;}};$('#order-actions').append(b);
@@ -4818,7 +4845,7 @@ async function openOrder(id, confirmed = null) {
   // Ngày giao dự kiến chỉ xem ở đây; đổi ngày bằng "＋ Lên lịch giao" (ngày của chuyến giao thành ngày giao dự kiến của đơn).
   $('#order-deliveries').innerHTML = (shipDone ? '' : `<div class="expected-row"><span class="muted small">Ngày giao dự kiến</span>
       ${o.expectedDeliveryDate ? duePill(o.expectedDeliveryDate, { fmt: fmtDate }) : '<span class="muted">Chưa có</span>'}<small class="muted">Đổi ngày giao bằng nút "＋ Lên lịch giao".</small></div>`)
-    + (d.deliveries.length ? `<ul class="plain-list">${d.deliveries.map(x => `<li><span><b>${fmtDate(x.plannedDate)}</b> ${esc(x.timeSlot)} · <a href="#/deliveries?deliveryId=${encodeURIComponent(x.id)}">${esc(x.deliveryNo)}</a><small>${[ghnTrackingText(x), x.lines.map(l => { const line = d.lines.find(y => y.id === l.orderLineId); return `${line?.name || ''}: ${fmtNum(l.qty)}`; }).join(' · ')].filter(Boolean).map(esc).join(' · ')}</small>${deliveryConfirmation(x)}</span>${pill(DELIVERY_STATUS, x.status)}${deliveryPhotos(x)}<span class="row-gap">${deliveryButtons(x)}</span></li>`).join('')}</ul>`
+    + (d.deliveries.length ? `<ul class="plain-list">${d.deliveries.map(x => `<li><span><b>${fmtDate(x.plannedDate)}</b> ${esc(x.timeSlot)} · <a href="#/deliveries?deliveryId=${encodeURIComponent(x.id)}">${esc(x.deliveryNo)}</a><small>${[ghnTrackingText(x), posCodSettlementText(x), x.lines.map(l => { const line = d.lines.find(y => y.id === l.orderLineId); return `${line?.name || ''}: ${fmtNum(l.qty)}`; }).join(' · ')].filter(Boolean).map(esc).join(' · ')}</small>${deliveryConfirmation(x)}</span>${pill(DELIVERY_STATUS, x.status)}${deliveryPhotos(x)}<span class="row-gap">${deliveryButtons(x)}</span></li>`).join('')}</ul>`
     : '<p class="muted">Chưa có lịch giao.</p>');
   const unscheduled=d.lines.map(l=>({line:l,qty:Math.max(0,l.qty-(l.deliveredQty||0)-d.deliveries.filter(t=>['planned','in_transit'].includes(t.status)).flatMap(t=>t.lines).filter(x=>x.orderLineId===l.id).reduce((sum,x)=>sum+x.qty,0))})).filter(x=>x.qty>0.0005);
   if(!shipDone&&unscheduled.length)$('#order-deliveries').insertAdjacentHTML('beforeend',`<p class="warn small" id="order-delivery-unscheduled">Còn hàng chưa lên lịch giao: ${unscheduled.map(x=>`${esc(x.line.name)}: ${fmtNum(x.qty)} ${esc(x.line.unit||'')}`).join(' · ')}. Chọn “＋ Lên lịch giao” khi đã chốt ngày giao khách.</p>`);
@@ -6082,6 +6109,7 @@ $('#excel-quote').addEventListener('click', async () => {
   if (!globalThis.QuoteExcel) return toast('Chưa tải được bộ tạo Excel. Vui lòng tải lại trang.', 'err');
   excelBusy = true; toast('Đang tạo file Excel…');
   try {
+    globalThis.QuoteSellerIdentity.assertPaymentOwner(d);
     const images = await loadQuoteImages(d.rows);
     const banner = await loadCanvasImage(d.type === 'VIGIFTS' ? 'vigifts-letterhead.png' : 'hrc-letterhead.jpg');
     await QuoteExcel.download(d, { images, banner });
@@ -6101,13 +6129,12 @@ async function downloadSaleQuote(format) {
   try{
     const exportId=editor.id, exportRevision=editor.revision, fresh=await api('/quotes/'+encodeURIComponent(exportId));
     if(fresh.revision!==exportRevision||fresh.approvalStatus!=='approved'||editor.id!==exportId||editor.dirty)throw Error('Báo giá đã thay đổi. Mở lại và kiểm tra trước khi xuất.');
-    data=fresh.data;const problem=saleDesignProblem(data);if(problem)throw Error(problem);
+    data=fresh.data;globalThis.QuoteSellerIdentity.assertPaymentOwner(data);const problem=saleDesignProblem(data);if(problem)throw Error(problem);
     const skus=[...new Set(data.rows.map(r=>r.sku).filter(Boolean))];
     const suggestions=await fetchSaleSuggestions(api,skus);
     const prices=new Map(suggestions.map(p=>[p.sku,p.average]));data={...data,rows:data.rows.map(r=>({...r,suggestedAverage:prices.get(r.sku)??null}))};
     if(format==='pdf')await loadPdfTools();
     const module=await import('./sale-quote-export.js'),options={images:module.canvasExportImages(await loadQuoteImages(data.rows))};
-    if(format==='pdf'){const banner=await loadCanvasImage('vigifts-letterhead.png');if(!banner)throw Error('Chưa tải được tiêu đề Vigifts. Tải lại trang rồi xuất PDF Sale.');options.banner=module.canvasExportImages([banner])[0];}
     if(editor.id!==exportId||editor.revision!==exportRevision||editor.dirty)throw Error('Báo giá đang được sửa. Lưu và kiểm tra lại trước khi xuất.');
     const bytes=await (format==='pdf'?module.salePdfBytes(data,options):module.saleExcelBytes(data,options));
     const mime=format==='pdf'?'application/pdf':'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet';

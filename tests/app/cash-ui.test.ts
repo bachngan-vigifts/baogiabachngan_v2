@@ -213,7 +213,7 @@ test('Cash ledger employee/payment filters reset cursor, keep scoped options and
     root.all().find(e => e.tag === 'button' && e.textContent === 'Xem thêm')!.listeners.get('click')![0]!(); await settle(); assert.match(calls.at(-1)!, /before=/);
     await change('Nhân viên', 'other'); assert.match(calls.at(-1)!, /createdBy=other/); assert.doesNotMatch(calls.at(-1)!, /before=/);
     await change('Hình thức thanh toán', 'transfer'); assert.match(calls.at(-1)!, /method=transfer/); assert.match(root.textContent, /700 đ/);
-    root.all().find(e => e.tag === 'button' && e.textContent === 'Phiếu chi')!.listeners.get('click')![0]!(); await settle(); assert.match(calls.at(-1)!, /direction=out/);
+    root.all().find(e => e.tag === 'button' && e.textContent === 'Phiếu chi')!.listeners.get('click')![0]!(); await settle(); assert.match(calls.at(-1)!, /group=disbursement/);
     const tools = root.all().find(e => e.className === 'cash-tools cash-ledger-tools')!;
     assert.ok(tools.children.some(e => e.tag === 'button' && e.textContent === 'Xuất Excel bảng đang xem'));
     assert.ok(root.all().some(e => e.tag === 'option' && e.textContent === '<img src=x>'));

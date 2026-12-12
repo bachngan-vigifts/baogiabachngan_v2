@@ -26,7 +26,7 @@ async function fixture(){
   return (await f.db.select().from(webStoreOrders).where(eq(webStoreOrders.externalId,String(id))))[0]!;
  };
  /** GHN gọi webhook trạng thái vận đơn. */
- const hook=(code:string,status:string)=>f.call('/integrations/ghn/pos-lock/webhook?token='+'w'.repeat(40),'','POST',{OrderCode:code,Status:status});
+ const hook=(code:string,status:string)=>f.call('/integrations/ghn/pos-lock/webhook?token='+'w'.repeat(40),'','POST',{OrderCode:code,Status:status,ShopID:6096731,Type:'switch_status',Time:new Date().toISOString(),IsPartialReturn:false,PartialReturnCode:''});
  const moves=async(id:string)=>(await f.db.select().from(stockMoves).where(and(eq(stockMoves.refType,'web_order'),eq(stockMoves.refId,id)))).map(m=>[m.kind,m.qty]);
  return {...f,balance,lock,hook,moves};
 }

@@ -42,7 +42,9 @@ test('selected confirmation form requires only Minh Long, rejects whitespace, an
  }
 });
 test('manager approval exposes a required Minh Long number while save-prices remains a separate draft action',async()=>{
- const t=h();t.run(section('  async function paymentForm(', '  /**\n   * Gợi ý giá')+';paymentForm("approve");');await Promise.resolve();
+ const t=h();t.run(section('  async function paymentForm(', '  /**\n   * Gợi ý giá')+';paymentForm("approve");');
+ // Chờ bước kiểm tra nguồn giá (prefillCosts) xong: trong lúc đang tải, Lưu giá / Duyệt bị chặn có chủ đích.
+ await new Promise(r=>setTimeout(r,0));
  const form=t.made.find(n=>n.tag==='form')!,number=t.made.find((n:any)=>n.tag==='input'&&n.maxLength===100)!;
  assert(number.required);form.events.submit({preventDefault(){}});assert.equal(t.calls.length,0);
  const save=t.made.find(n=>n.tag==='button'&&n.textContent==='Lưu giá nhập')!;await save.events.click();assert.match(t.calls[0][0],/\/prices$/);

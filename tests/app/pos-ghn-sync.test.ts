@@ -3,6 +3,7 @@ import assert from 'node:assert/strict';
 import { eq } from 'drizzle-orm';
 import { setup } from '../helpers/pos-fixture.ts';
 import { customerPayments, deliveries, packingSlips, salesOrders } from '../../src/modules/sales/schema.ts';
+import { posRegisters, webStoreOrders } from '../../src/modules/sales/pos-schema.ts';
 import { postMoves } from '../../src/modules/inventory/api/ledger.ts';
 import { stockBalances, stockMoves } from '../../src/modules/inventory/schema.ts';
 import { applyGhnStatus, syncPosLockGhn } from '../../src/modules/sales/api/pos-ghn-sync.ts';
@@ -84,10 +85,10 @@ test('GHN Lock: lấy hàng trừ kho một lần; giao xong hoàn tất nhưng 
     assert.equal((init?.headers as Record<string, string>).Token, 'test-ghn-token');
     assert.equal((init?.headers as Record<string, string>).ShopId, '6096731');
     assert.deepEqual(JSON.parse(String(init?.body)), { order_code: 'ABC1234' });
-    return Response.json({ data: { order_code: 'ABC1234', status: ghnStatus, updated_date: '2026-10-22T02:00:00Z' } });
+    return Response.json({ data: { order_code: 'ABC1234', is_partial_return:false,status: ghnStatus, updated_date: '2026-10-22T02:00:00Z' } });
   }) as typeof fetch;
 
-  assert.deepEqual(await syncPosLockGhn(f.env), { ok: true, checked: 1, updated: 1, errors: [] });
+  assert.deepEqual(await syncPosLockGhn(f.env), { ok: true, checked: 1, updated: 1, errors: [], blockedOrders:[], blockedOrdersTruncated:false });
   assert.equal((await f.db.select().from(deliveries))[0]!.status, 'in_transit');
   assert.equal((await f.db.select().from(salesOrders).where(eq(salesOrders.id, made.data.id)))[0]!.status, 'delivering');
   assert.equal((await f.db.select().from(stockBalances))[0]!.qty, 8, 'trừ kho lúc GHN đã lấy hàng');
@@ -118,13 +119,28 @@ test('Webhook GHN cập nhật đúng vận đơn, xác thực token/shop và ch
   const payload = { OrderCode: 'WEBHOOK1', Status: 'picked', ShopID: 6096731, Time: '2026-10-22T04:00:00Z', Type: 'Switch_status' };
   assert.equal((await f.call('/integrations/ghn/pos-lock/webhook?token=bad', '', 'POST', payload)).status, 401);
   assert.equal((await f.call('/integrations/ghn/pos-lock/webhook?token=' + 'w'.repeat(40), '', 'POST', { ...payload, ShopID: 999 })).status, 403);
+  f.env.ghnMlShopId='7000123';
+  await f.db.insert(webStoreOrders).values({id:'other-shop',source:'minhlong',externalId:'fixture',orderNo:'WEB_FIXTURE',registerId:f.registerId,status:'processing',ghnOrderCode:'WEBHOOK1',orderedAt:payload.Time,updatedAt:payload.Time});
+  const collision=await f.call('/integrations/ghn/pos-lock/webhook?token='+'w'.repeat(40),'','POST',payload);
+  assert.equal(collision.status,403);
+  assert.equal((await f.db.select().from(stockBalances))[0]!.qty,10);
+  await f.db.delete(webStoreOrders).where(eq(webStoreOrders.id,'other-shop'));
+  const hook=(event:Record<string,unknown>)=>f.call('/integrations/ghn/pos-lock/webhook?token='+f.env.ghnWebhookToken,'','POST',{...payload,...event});
+  for(const event of [{Type:'Update_fee'},{Type:'Update_cod'},{Type:'Update_weight'},{Type:''},{IsPartialReturn:true},{PartialReturnCode:'TEST-PART'},{Status:'delivered'}]){
+    const response=await hook({Status:'delivered',...event});
+    assert.equal(response.data.ignored,true,JSON.stringify(response.data));
+  }
+  assert.equal((await f.db.select().from(stockBalances))[0]!.qty,10);
+  assert.equal((await f.db.select().from(customerPayments)).length,0);
   const picked = await f.call('/integrations/ghn/pos-lock/webhook?token=' + 'w'.repeat(40), '', 'POST', payload);
   assert.equal(picked.status, 200, JSON.stringify(picked.data));
+  assert.equal((await hook({})).data.updated,0);
+  assert.equal((await hook({Status:'picking',Time:'2026-10-22T03:00:00Z'})).data.updated,0);
   assert.equal((await f.db.select().from(deliveries))[0]!.status, 'in_transit');
   assert.equal((await f.db.select().from(stockBalances))[0]!.qty, 8);
   await f.call('/integrations/ghn/pos-lock/webhook?token=' + 'w'.repeat(40), '', 'POST', payload);
   assert.equal((await f.db.select().from(stockBalances))[0]!.qty, 8, 'GHN gửi lặp không trừ kho lần hai');
-  const delivered = { ...payload, Status: 'delivered', Time: '2026-10-22T05:00:00Z' };
+  const delivered = { ...payload, Status: 'delivered', IsPartialReturn:false, Time: '2026-10-22T05:00:00Z' };
   await f.call('/integrations/ghn/pos-lock/webhook?token=' + 'w'.repeat(40), '', 'POST', delivered);
   await f.call('/integrations/ghn/pos-lock/webhook?token=' + 'w'.repeat(40), '', 'POST', delivered);
   assert.equal((await f.db.select().from(customerPayments)).length, 0, 'webhook delivered kể cả lặp không tự ghi thu COD');
@@ -140,7 +156,7 @@ test('Đồng bộ GHN ngay trong CRM: cần quyền bán hàng nhanh, báo rõ 
   assert.equal((await f.call('/pos/ghn/sync', f.ncc, 'POST', {})).status, 403, 'NCC không được đồng bộ');
   let calls = 0;
   f.env.ghnToken = 'test-ghn-token';
-  f.env.ghnFetch = (async () => { calls++; return Response.json({ data: { status: 'delivered', updated_date: '2026-10-22T03:00:00Z' } }); }) as typeof fetch;
+  f.env.ghnFetch = (async () => { calls++; return Response.json({ data: { is_partial_return:false,status: 'delivered', updated_date: '2026-10-22T03:00:00Z' } }); }) as typeof fetch;
   const first = await f.call('/pos/ghn/sync', f.emp, 'POST', {});
   assert.equal(first.status, 200, JSON.stringify(first.data));
   assert.equal(first.data.checked, 1); assert.equal(first.data.updated, 1); assert.equal(first.data.cached, false);
@@ -157,7 +173,7 @@ test('GHN hoàn hàng (đơn chưa cọc): không huỷ thẳng; thu hồi → d
   assert.equal(made.status, 201, JSON.stringify(made.data));
   let ghnStatus = 'picked';
   f.env.ghnToken = 'test-ghn-token';
-  f.env.ghnFetch = (async () => Response.json({ data: { status: ghnStatus, updated_date: '2026-10-22T02:00:00Z' } })) as typeof fetch;
+  f.env.ghnFetch = (async () => Response.json({ data: { is_partial_return:false,status: ghnStatus, updated_date: '2026-10-22T02:00:00Z' } })) as typeof fetch;
   await syncPosLockGhn(f.env);
   assert.equal((await f.db.select().from(stockBalances))[0]!.qty, 8, 'GHN lấy hàng: trừ kho');
   ghnStatus = 'returned';
@@ -196,7 +212,7 @@ test('COD đã thu cọc, GHN hoàn hàng: không huỷ thẳng; thu hồi → d
   assert.equal(made.status, 201, JSON.stringify(made.data));
   let ghnStatus = 'picked';
   f.env.ghnToken = 'test-ghn-token';
-  f.env.ghnFetch = (async () => Response.json({ data: { status: ghnStatus, updated_date: '2026-10-22T02:00:00Z' } })) as typeof fetch;
+  f.env.ghnFetch = (async () => Response.json({ data: { is_partial_return:false,status: ghnStatus, updated_date: '2026-10-22T02:00:00Z' } })) as typeof fetch;
   await syncPosLockGhn(f.env);
   assert.equal((await f.db.select().from(stockBalances))[0]!.qty, 8, 'GHN lấy hàng: trừ kho');
   ghnStatus = 'returned'; await syncPosLockGhn(f.env);
@@ -252,3 +268,23 @@ test('GHN callback preserves historical COD receipts unchanged',async()=>{
  await applyGhnStatus(f.env,ship.id,'delivered','2026-10-22T01:00:00Z');
  assert.deepEqual(await f.db.select().from(customerPayments),before);
 });
+
+
+for(const [register,shopId] of [['LocknLock',6096731],['Showroom Minh Long',885001]] as const){
+  test(register+' POS: undated poll cannot suppress a dated GHN delivery',async()=>{
+    const f=await setup(),shift=await f.open();
+    await f.db.update(posRegisters).set({name:register}).where(eq(posRegisters.id,f.registerId));
+    const made=await f.call('/pos/checkout',f.mgr,'POST',f.cart(shift.id,{fulfillmentMode:'cod',delivery,note:'GHN-CLOCKFIX',depositAmount:0}));
+    assert.equal(made.status,201,JSON.stringify(made.data));
+    f.env.ghnToken='fixture-lock';f.env.ghnMlToken='fixture-ml';f.env.ghnMlShopId='885001';
+    f.env.ghnWebhookToken='w'.repeat(40);
+    f.env.ghnFetch=async()=>Response.json({data:{status:'picked'}});
+    const reportedAt=new Date(Date.now()-5000).toISOString();
+    const poll=await syncPosLockGhn(f.env);assert.equal(poll.updated,1,JSON.stringify(poll));
+    const [before]=await f.db.select().from(deliveries);assert.equal(before!.trackingUpdatedAt,null);
+    const result=await f.call('/integrations/ghn/pos-lock/webhook?token='+f.env.ghnWebhookToken,'','POST',{Type:'Switch_status',ShopID:shopId,OrderCode:before!.trackingCode,Status:'delivered',Time:reportedAt,IsPartialReturn:false});
+    assert.equal(result.data.updated,1,JSON.stringify(result.data));
+    const [after]=await f.db.select().from(deliveries);
+    assert.equal(after!.status,'delivered');assert.equal(after!.trackingUpdatedAt,reportedAt);
+  });
+}

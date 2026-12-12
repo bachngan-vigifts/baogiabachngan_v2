@@ -38,10 +38,10 @@ test('output corrections respect explicitly edited clauses and keep canonical by
  assert.equal(xmlOf(base),before);assert.match(text(xmlOf(output)),/91\/2015\/QH11/);assert.doesNotMatch(text(xmlOf(output)),/36\/2005\/QH11/);
 });
 test('source descriptions follow matching products after reorder and reject ambiguous duplicate descriptions',async()=>{
- const {contractProductDescription,contractDetails}=await import('../../trial-ui/contract-ui.js' as string);
+ const {contractProductDescriptions,contractDetails}=await import('../../trial-ui/contract-ui.js' as string);
  const rows=[{sku:'A',name:'A',unit:'Cái',printDescription:'In A'},{sku:'B',name:'B',unit:'Bộ',printDescription:'In B'}];
- assert.equal(contractProductDescription({sku:'B',name:'B',unit:'Bộ'},rows).print_description,'In B');
- assert.throws(()=>contractProductDescription({sku:'A',name:'A',unit:'Cái'},[...rows,{...rows[0],printDescription:'In khác'}]),/đối chiếu/);
+ assert.equal(contractProductDescriptions([{sku:'B',name:'B',unit:'Bộ'}],rows)[0].print_description,'In B');
+ assert.throws(()=>contractProductDescriptions([{sku:'A',name:'A',unit:'Cái'}],[...rows,{...rows[0],printDescription:'In khác'}]),/đối chiếu/);
  assert.equal(contractDetails({order:{},contract:{data:{details:{handoverYear:2025,issuePlace:'Đồng Tháp'}}}}).handoverYear,2025);
 });
 
@@ -50,10 +50,11 @@ test('legacy documents require explicit opt-in; source bytes and legacy unit-pri
  const output=xmlOf(await g.ContractDocument.build(options));assert.match(text(output),/91\/2015\/QH11/);assert.doesNotMatch(text(output),/36\/2005\/QH11/);assert.match(text(output),/1\.110\.000,00/);
 });
 
-test('legacy mapping retains duplicate descriptions by position; only the selected corrected version rejects ambiguity',async()=>{
+test('duplicate products with different descriptions are rejected in every document version (identity mapping from main)',async()=>{
  const {legacyQuote}=await import('../../trial-ui/contract-ui.js' as string);
  const rows=[{sku:'A',name:'Trùng',unit:'Bộ',qty:1,printDescription:'Logo thứ nhất'},{sku:'A',name:'Trùng',unit:'Bộ',qty:1,printDescription:'Logo thứ hai'}];
  const detail={order:{quoteType:'B2B'},contract:{data:{}},lines:rows};
- for(const version of [undefined,0,'0'])assert.deepEqual(legacyQuote(detail,rows,{},null,{documentQualityVersion:version}).items.map((i:any)=>i.print_description),['Logo thứ nhất','Logo thứ hai']);
- assert.throws(()=>legacyQuote(detail,rows,{},null,{documentQualityVersion:1}),/đối chiếu/);
+ for(const version of [undefined,0,'0',1])assert.throws(()=>legacyQuote(detail,rows,{},null,{documentQualityVersion:version}),/đối chiếu/);
+ const same=rows.map(r=>({...r,printDescription:'Logo chung'}));
+ assert.deepEqual(legacyQuote({...detail,lines:same},same,{},null,{documentQualityVersion:0}).items.map((i:any)=>i.print_description),['Logo chung','Logo chung']);
 });

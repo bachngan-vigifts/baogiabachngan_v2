@@ -15,7 +15,7 @@ const banner={width:1688,height:212,dataUrl:'data:image/png;base64,'+readFileSyn
 const images=Array.from({length:3},()=>({dataUrl:PNG,width:1,height:1}));
 const root=new URL('../../trial-ui/',import.meta.url);
 const c:any={Uint8Array,ArrayBuffer,TextEncoder,TextDecoder,setTimeout,clearTimeout,Buffer};
-for(const file of ['pdf-lib.min.js','fontkit.umd.min.js','exceljs.min.js','hrc-pdf.js','editable-pdf.js'])runInNewContext(readFileSync(new URL(file,root),'utf8'),c);
+for(const file of ['pdf-lib.min.js','fontkit.umd.min.js','quote-seller-identity.js','exceljs.min.js','hrc-pdf.js','editable-pdf.js'])runInNewContext(readFileSync(new URL(file,root),'utf8'),c);
 Object.assign(c,{after,discounted,SALE_LAYOUT_COLUMNS,saleDesignProblem,saleProductDescription,QuoteMath:{after,totals,manualLineDescription}});runInNewContext(readFileSync(new URL('sale-quote-export.js',root),'utf8').replace(/^import .*;\n/gm,'').replaceAll('export ','')+';globalThis.buildPdf=buildSalePdf;globalThis.buildWorkbook=buildSaleWorkbook;',c);
 const assets={PDFLib:c.PDFLib,fontkit:c.fontkit,fonts:['TimesNewRoman.ttf','TimesNewRomanBold.ttf'].map(f=>new Uint8Array(readFileSync(new URL('fonts/'+f,root))))};
 const rows=[{name:'Bình gốm tiếng Việt',qty:100,price:280556,discount:45,discountType:'percent',printFee:8000,suggestedAverage:150000,image:'https://example.invalid/image.png',sku:'SECRET_SKU',unit:'SECRET_UNIT',costPrice:321,commission:{value:123}},
@@ -79,7 +79,7 @@ test('Sale uses the exact Vigifts header geometry and original quote totals for 
   const table=sale.filter(x=>x.page===1&&x.transform[5]<=tableTop&&x.transform[5]>tableBottom).map(x=>x.str).join(' ');
   assert.doesNotMatch(table,/SECRET_|VAT|CK|ĐVT|Mã hàng/);
  }
- await assert.rejects(()=>c.buildPdf(state(),assets,{images}),/tiêu đề Vigifts/);
+ await c.buildPdf(state(),assets,{images}); // Neutral legal header does not require a foreign letterhead.
 });
 
 test('ordinary HRC, B2B and Vigifts PDF exports retain their original product columns',async()=>{
@@ -101,4 +101,25 @@ test('Sale product notes reach PDF and XLSX without adding columns, leaking priv
  for(const value of ['Chất liệu:','Thủy tinh','Thương hiệu:','Lucky Thái Lan','Mã sản phẩm:','LG-143509','Thể tích:','255ml','Chế tác:','In logo 01 màu','Đóng gói:','Hộp carton'])assert(text.includes(value),value);
  assert.doesNotMatch(text,/SECRET_|costPrice/);assert.equal(JSON.stringify(doc),before);
  const details=items.filter(x=>/Chất liệu:|Thương hiệu:|Mã sản phẩm:|Thể tích:|Chế tác:|Đóng gói:/.test(x.str));assert.equal(new Set(details.map(x=>x.transform[5])).size,6,'PDF retains separate description lines');
+});
+
+
+test('new PDF entry points use canonical legal identity, preserve saved data, and block conflicting payment owners',async()=>{
+ for(const [type,template,name,tax] of [['VIGIFTS','', 'QUẢNG CÁO VIGIFTS','1801291722'],['B2B','sale','BÁCH NGÂN','1801686576'],['B2B','','BÁCH NGÂN','1801686576']] as const) {
+  const seller=c.QuoteSellerIdentity.sellerFor(type);
+  const doc={...state(type),template,rows:rows.map(r=>({...r,designImage:true,image:PNG})),notes:'- Đơn vị bán hàng: '+seller.name+'\n- Mã số thuế: '+tax+'\n- Chủ tài khoản: '+seller.name+'\n- Số tài khoản: 123456 tại ngân hàng riêng'};
+  const reopened=JSON.parse(JSON.stringify(doc)),before=JSON.stringify(reopened);
+  const render=(value:any)=>template==='sale'?c.buildPdf(value,assets,{images,banner}):c.EditableQuotePdf.create({state:value,images,banner,resources:assets});
+  const text=(await pdfText(await render(reopened))).map(x=>x.str).join(' ');
+  assert.ok(text.includes(name));assert.ok(text.includes(tax));assert.equal(JSON.stringify(reopened),before);
+  const other=c.QuoteSellerIdentity.sellerFor(type==='VIGIFTS'?'B2B':'VIGIFTS');
+  for(const label of ['Chủ tài khoản','Tên tài khoản','Người thụ hưởng','Tài khoản']) {
+   const invalid={...doc,notes:label+': '+other.name};
+   await assert.rejects(()=>render(invalid),/chủ tài khoản/);
+   assert.throws(()=>c.HrcPdf.createPages({state:invalid}),/chủ tài khoản/,'canvas print fallback cannot bypass check');
+  }
+  // Customer names are not payment owners; unlabelled negotiated prose remains untouched.
+  c.QuoteSellerIdentity.assertPaymentOwner({...doc,notes:'Khách hàng: '+other.name+'\nGiao hàng cho '+other.name});
+  await assert.rejects(()=>render({...doc,notes:'Đơn vị bán hàng: '+other.name}),/pháp nhân/);
+ }
 });

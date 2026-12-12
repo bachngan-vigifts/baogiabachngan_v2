@@ -11,7 +11,7 @@ import {posGhnFeeHint} from '../../src/modules/sales/domain/pos-ghn-fee-hint.ts'
 
 test('POS COD: actual bank +/-100 stays a GHN difference, never changes customer receipt; replay, undo and tracking guards',async()=>{
  const f=await setupSepay(),shift=await f.open();let code='';
- f.env.ghnToken='fixture';f.env.ghnFetch=async()=>Response.json({code:200,data:{order_code:code,total_fee:5000,status:'delivered'}});
+ f.env.ghnToken='fixture';f.env.ghnFetch=async()=>Response.json({code:200,data:{order_code:code,total_fee:5000,status:'delivered',is_partial_return:false,partial_return_code:''}});
  for(const amount of [95000,94900,95100,100000]){
   code='GHN'+amount;const fee=amount===100000?0:5000;
   const made=await f.call('/pos/checkout',f.emp,'POST',f.cart(shift.id,{pricePolicyId:'retail',rows:[{sku:'00123',qty:1,discountType:'percent',discountValue:0}],fulfillmentMode:'cod',delivery:{address:'123 Test',receiverName:'Test',receiverPhone:'0901234567',plannedDate:'2026-11-27',ghnProvinceId:202,ghnDistrictId:1442,ghnWardCode:'20101',ghnWeight:800}}));
@@ -69,7 +69,11 @@ test('POS fee hint is advisory and requires the same GHN code, including zero an
 
 test('GHN delivered waits for periodic bank payout: two orders, explicit fees, atomic replay-safe settlement',async()=>{
  const f=await setupSepay(),shift=await f.open();let code='';
- f.env.ghnToken='fixture';f.env.ghnFetch=async()=>Response.json({code:200,data:{order_code:code,total_fee:5000,status:'delivered'}});
+ f.env.ghnToken='fixture';f.env.ghnFetch=async(url,init)=>{
+  const lookup=String(url).endsWith('/detail');
+  const waybill=lookup?JSON.parse(String(init?.body)).order_code:code;
+  return Response.json({code:200,data:{order_code:waybill,total_fee:5000,...(lookup?{status:'delivered',is_partial_return:false,partial_return_code:''}:{})}});
+ };
  const ids:string[]=[];
  for(let i=0;i<2;i++){
   code='PERIOD'+i;
@@ -79,7 +83,7 @@ test('GHN delivered waits for periodic bank payout: two orders, explicit fees, a
  const e=await f.incoming('CTCP DICH VU GIAO HANG NHANH-TEST periodic payout',195000),path=`/sepay/transactions/${e.id}/allocations`;
  const body={clientKey:crypto.randomUUID(),expectedRevision:0,lines:ids.map((targetId,i)=>({targetId,amount:i===0?95000:100000,ghnFee:i===0?5000:0,expectedAmount:100000,ghnCode:'PERIOD'+i,ghnPayoutConfirmed:true}))};
  assert.equal((await f.call(path,f.mgr,'POST',body)).status,409,'not delivered yet');
- await syncPosLockGhn(f.env);
+ const sync=await syncPosLockGhn(f.env);assert.deepEqual(sync.errors,[]);assert.equal(sync.updated,2);
  assert.equal((await f.db.select().from(customerPayments)).length,0,'delivery is not bank payment');
  for(const id of ids)assert.equal((await netReceivables(f.db,[id],'2026-11-27')).get(id)!.balance,100000);
  const bad=await f.incoming('Khach chuyen tien GHN',195000);

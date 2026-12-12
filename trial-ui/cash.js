@@ -19,6 +19,8 @@ const kinds = {
   customer_refund: 'Hoàn tiền khách',
 };
 const entryName = r => /^Tên phiếu: ([^\r\n]{1,120})\n\n/.exec(r.reason || '')?.[1] || kinds[r.kind] || r.kind;
+const voucherType = r => r.kind === 'cash_out' ? 'Nộp quỹ' : r.direction === 'in' ? 'Phiếu thu' : 'Phiếu chi';
+const voucherLabel = r => r.kind === 'cash_out' ? 'Nộp quỹ' : voucherType(r) + ' · ' + entryName(r);
 const states = { posted: 'Đã ghi sổ', pending: 'Chờ duyệt', voided: 'Đã huỷ', explained: 'Đã giải trình', closed: 'Đã đóng' };
 const dmy = iso => iso ? String(iso).slice(0, 10).split('-').reverse().join('/') : '';
 /** Ngày theo giờ Việt Nam của một thời điểm (thao tác 4h sáng 23/10 là 23/10, không phải 22/10 theo UTC). */
@@ -233,7 +235,7 @@ export function initCash({ root, api: request, user, toast, go, onShiftClosed = 
     const guarded = (fn) => () => summary.ownShift ? fn() : toast(needOwnShift, 'err');
     const inc = button('+ Thu tiền', guarded(() => entry('in')), 'btn primary'),
       out = button('+ Chi tiền', guarded(() => entry('out'))),
-      remit = button('Nộp quỹ', guarded(() => entry('out', false, '', true))),
+      remit = button('+ Nộp quỹ', guarded(() => entry('out', false, '', true))),
       close = button('Kết ca', guarded(() => run(closeShift)));
     if (!summary.ownShift) for (const b of [inc, out, remit, close]) b.className += ' cash-action-blocked';
     tools2.append(inc, out, remit, close);
@@ -267,7 +269,7 @@ export function initCash({ root, api: request, user, toast, go, onShiftClosed = 
   const content = () => root.querySelector('.cash-content');
   async function entries(append = false) {
     const version = ++listVersion;
-    const d = await api(`/cash/entries?from=${from}&to=${to}&createdBy=${encodeURIComponent(ledgerEmployee)}&method=${ledgerMethod}&direction=${ledgerKind}${cursor ? '&before=' + encodeURIComponent(cursor) : ''}`);
+    const d = await api(`/cash/entries?from=${from}&to=${to}&createdBy=${encodeURIComponent(ledgerEmployee)}&method=${ledgerMethod}&direction=${ledgerKind==='in'?'in':''}&group=${ledgerKind==='in'?'':ledgerKind}${cursor ? '&before=' + encodeURIComponent(cursor) : ''}`);
     if (version !== listVersion) return;
     rows = append ? [...rows, ...d.entries] : d.entries;
     periodTotals = d.totals || periodTotals;
@@ -282,8 +284,10 @@ export function initCash({ root, api: request, user, toast, go, onShiftClosed = 
     for (const [label, value, cls] of [
       ['Số dư khởi tạo', summary.drawer.openingAmount ?? 0, ''],
       ['Tổng thu', periodTotals.in, 'cash-in'],
-      ['Tổng chi', periodTotals.out, 'cash-out'],
-      ['Thu − chi', periodTotals.net, periodTotals.net < 0 ? 'cash-out' : 'cash-in'],
+      ['Nộp quỹ', periodTotals.remitted, ''],
+      ['Tổng phiếu chi', periodTotals.disbursements, 'cash-out'],
+      ['Tổng tiền ra', periodTotals.out, 'cash-out'],
+      ['Dòng tiền ròng', periodTotals.net, periodTotals.net < 0 ? 'cash-out' : 'cash-in'],
     ]) {
       const card = el('article', 'card cash-stat');
       card.append(el('span', '', label), el('strong', cls, money(value)), el('small', '', from + ' → ' + to));
@@ -300,7 +304,7 @@ export function initCash({ root, api: request, user, toast, go, onShiftClosed = 
         run(() => entries());
       });
     const kindsBar = el('div', 'cash-kind-tabs');
-    for (const [value, label] of [['', 'Tất cả'], ['in', 'Phiếu thu'], ['out', 'Phiếu chi']]) {
+    for (const [value, label] of [['', 'Tất cả'], ['in', 'Phiếu thu'], ['disbursement', 'Phiếu chi'], ['remittance', 'Nộp quỹ']]) {
       kindsBar.append(button(label, () => { ledgerKind = value; cursor = null; run(() => entries()); }, 'chip' + (ledgerKind === value ? ' active' : '')));
     }
     const people = ledgerEmployees.map(p => [p.id, p.name]);
@@ -317,10 +321,10 @@ export function initCash({ root, api: request, user, toast, go, onShiftClosed = 
             {
               name: 'Sổ quỹ',
               header: ['Giờ', 'Số phiếu', 'Loại', 'Nội dung', 'Người làm', 'Hình thức thanh toán', 'Số tiền', 'Trạng thái', 'Lý do huỷ'],
-              rows: visibleRows().map((r) => [
+              rows: rows.map((r) => [
                 time(r.at),
                 r.entryNo,
-                entryName(r),
+                voucherLabel(r),
                 r.reason,
                 r.by,
                 r.method === 'transfer' ? 'Chuyển khoản' : r.method === 'other' ? 'Khác' : 'Tiền mặt',
@@ -334,18 +338,19 @@ export function initCash({ root, api: request, user, toast, go, onShiftClosed = 
       ),
     );
     box.append(stats, controls);
-    const { t: tbl, body } = table(['Mã phiếu / thời gian', 'Loại phiếu', 'Nội dung', 'Người tạo', 'Hình thức', 'Thu', 'Chi', 'Trạng thái', '']);
-    for (const r of visibleRows()) {
+    const { t: tbl, body } = table(['Mã phiếu / thời gian', 'Loại phiếu', 'Nội dung', 'Người tạo', 'Hình thức', 'Thu', 'Phiếu chi', 'Nộp quỹ', 'Trạng thái', '']);
+    for (const r of rows) {
       const tr = el('tr', r.status === 'voided' ? 'cash-voided' : ''),
         actions = el('td', 'cash-row-actions');
       for (const [text, cls] of [
         [r.entryNo + ' · ' + time(r.at), ''],
-        [r.direction === 'in' ? 'Phiếu thu · ' + (entryName(r)) : 'Phiếu chi · ' + (entryName(r)), ''],
+        [voucherLabel(r), ''],
         [r.reason || 'Thu tiền ' + r.entryNo, ''],
         [r.by, ''],
         [r.method === 'transfer' ? 'Chuyển khoản' : r.method === 'other' ? 'Khác' : 'Tiền mặt', ''],
         [r.direction === 'in' ? money(r.amount) : '—', r.direction === 'in' ? 'cash-in right' : 'right'],
-        [r.direction === 'out' ? money(r.amount) : '—', r.direction === 'out' ? 'cash-out right' : 'right'],
+        [r.direction === 'out' && r.kind !== 'cash_out' ? money(r.amount) : '—', r.direction === 'out' ? 'cash-out right' : 'right'],
+        [r.kind === 'cash_out' ? money(r.amount) : '—', 'right'],
         [states[r.status] || r.status, ''],
       ])
         tr.append(el('td', cls, text));
@@ -374,7 +379,7 @@ export function initCash({ root, api: request, user, toast, go, onShiftClosed = 
       body.append(tr);
     }
     box.append(tbl);
-    if (!visibleRows().length) box.append(el('p', 'cash-empty', ledgerKind === 'out' ? 'Chưa có phiếu chi trong khoảng ngày này.' : ledgerKind === 'in' ? 'Chưa có phiếu thu trong khoảng ngày này.' : 'Chưa có phiếu trong khoảng ngày này.'));
+    if (!rows.length) box.append(el('p', 'cash-empty', ledgerKind === 'remittance' ? 'Chưa có phiếu nộp quỹ trong khoảng ngày này.' : ledgerKind === 'disbursement' ? 'Chưa có phiếu chi trong khoảng ngày này.' : ledgerKind === 'in' ? 'Chưa có phiếu thu trong khoảng ngày này.' : 'Chưa có phiếu trong khoảng ngày này.'));
     if (nextCursor)
       box.append(
         button('Xem thêm', () => {
@@ -383,9 +388,8 @@ export function initCash({ root, api: request, user, toast, go, onShiftClosed = 
         }),
       );
   }
-  const visibleRows = () => rows.filter(r => !ledgerKind || r.direction === ledgerKind);
   function showEntry(r) {
-    const m = dialog((r.direction === 'in' ? 'Phiếu thu ' : 'Phiếu chi ') + r.entryNo);
+    const m = dialog(voucherType(r) + ' ' + r.entryNo);
     for (const [label, value] of [
       ['Thời gian', time(r.at)], ['Loại phiếu', entryName(r)], ['Nội dung', r.reason || '—'],
       ['Người tạo', r.by || '—'], ['Hình thức thanh toán', r.method === 'transfer' ? 'Chuyển khoản' : r.method === 'other' ? 'Khác' : 'Tiền mặt'], ['Số tiền', money(r.amount)], ['Trạng thái', states[r.status] || r.status],
