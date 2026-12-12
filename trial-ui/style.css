@@ -3390,3 +3390,14 @@ body:has(.reminder-launcher:not([hidden])) .main::after{content:'';display:block
 }
 /* Bản đồ Leaflet: bỏ kích thước 18px mặc định của svg toàn trang (lớp vẽ đường nối các điểm). */
 .llb-map .leaflet-pane svg, .llb-map .leaflet-overlay-pane svg { width: auto; height: auto; flex: initial; stroke-width: initial; }
+
+/* Yêu cầu huỷ bill POS / đơn web: dải riêng dưới hàng thao tác của trang đơn, hoặc hộp thoại khi nhân viên bấm "Xin huỷ đơn". */
+.order-cancel-request { margin: 0 0 12px; }
+.order-cancel-request .cancel-request, .cancel-request-modal .cancel-request { margin: 0; display: grid; gap: 10px; padding: 14px 16px; border: 1px solid var(--line, #d9e3ed); border-radius: 12px; background: var(--card, #fff); }
+.order-cancel-request .cancel-request h3, .cancel-request-modal .cancel-request h3 { margin: 0; font-size: 15px; }
+.order-cancel-request .cancel-request p, .cancel-request-modal .cancel-request p { margin: 0; }
+.cancel-request textarea { width: 100%; box-sizing: border-box; min-height: 72px; }
+.cancel-request > .btn { justify-self: start; }
+.cancel-request-modal { padding: 16px; width: min(560px, calc(100vw - 24px)); }
+.cancel-request-modal > .btn.ghost { margin-top: 10px; }
+.cancel-request-actions { display: flex; gap: 8px; flex-wrap: wrap; }

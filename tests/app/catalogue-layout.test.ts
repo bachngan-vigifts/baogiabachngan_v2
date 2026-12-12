@@ -21,3 +21,16 @@ test('six products paginate and survive local/shared quote restore with separate
  s.selected.pop();assert.deepEqual(pages().map(p=>p.items.length),[6,6]);
 });
 
+test('unchecked budget dividers fill pages across groups in selection order',()=>{
+ const s=defaultState();
+ Object.assign(s.settings,{cover:false,closing:false,dividers:false,selectionSort:'manual'});
+ s.products=Array.from({length:9},(_,i)=>validateProduct({id:String(i),sku:String(i),name:'Bình '+i,brand:i%2?'Minh Long':'LocknLock',category:'Nhóm '+i,regular:100000*(i+1),discount:0,fee:0}));
+ for(const [size,count,expected] of [[4,7,[4,3]],[6,7,[6,1]],[8,9,[8,1]],[4,1,[1]]]){
+  s.settings.productsPerPage=size;
+  s.selected=s.products.slice(0,count).map(p=>p.id).reverse();
+  const slides=makeSlides(s);
+  assert.deepEqual(slides.map(p=>p.items.length),expected);
+  assert.deepEqual(slides.flatMap(p=>p.items.map(i=>i.id)),s.selected);
+  assert.ok(slides.every(p=>p.type==='products'&&p.band===undefined));
+ }
+});

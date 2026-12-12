@@ -21,6 +21,7 @@ import { openPosOrderFlows } from './pos-order-flow.js';
 import { openPosReturns } from './pos-returns.js';
 import { startBarcodeCamera } from './barcode-camera.js';
 import { printPos } from './pos-print.js';
+import { cancelGate } from './cancel-request.js';
 import { printPaymentQr } from './pos-payment-qr-print.js';
 const el = (tag, cls, text) => {
   const n = document.createElement(tag);
@@ -968,8 +969,22 @@ export function initPos({ api, root, toast, user, confirmBox, go, onCloseShift, 
     timer=setTimeout(refresh,15000);
     m.dlg.addEventListener('close',()=>clearTimeout(timer),{once:true});
   }
-  /** Huỷ đơn website: bắt buộc lý do (≥ 3 ký tự) – gửi website + ghi nhật ký. Form khoá trong lúc gửi; lỗi thì giữ lý do để gửi lại. */
+  /** Nhân viên: xin Manager huỷ (máy chủ chặn huỷ khi chưa được duyệt). Manager: vào thẳng form huỷ. Trả về modal ngay để người gọi gắn sự kiện. */
   function cancelWebOrder(o) {
+    if (user()?.role === 'manager') return cancelWebOrderForm(o);
+    const m = formModal('Huỷ đơn web · ' + o.orderNo), info = el('p', '', o.customerName + ' · ' + money(o.total));
+    const back = button('Quay lại', 'btn secondary', () => { m.close(); showWebOrder(o); });
+    const render = async () => {
+      try {
+        const g = await cancelGate({ api, toast, targetType: 'web_order', targetId: o.id, onChanged: render, onCancelNow: async () => { m.close(); cancelWebOrderForm(o); } });
+        m.form.replaceChildren(info, ...(g.panel ? [g.panel] : []), back);
+      } catch (e) { m.form.replaceChildren(info, el('p', 'error', e.message || 'Chưa tải được yêu cầu huỷ.'), back); }
+    };
+    m.form.append(info, el('p', 'pos-note', 'Đang tải…'), back);
+    m.show(); void render(); return m;
+  }
+  /** Huỷ đơn website: bắt buộc lý do (≥ 3 ký tự) – gửi website + ghi nhật ký. Form khoá trong lúc gửi; lỗi thì giữ lý do để gửi lại. */
+  function cancelWebOrderForm(o) {
     const m = formModal('Huỷ đơn web · ' + o.orderNo);
     const reason = el('textarea'), box = el('label', 'pos-field'), error = el('p', 'error');
     reason.rows = 3; reason.maxLength = 500; reason.required = true; reason.placeholder = 'Ví dụ: Khách đổi ý, hết hàng, trùng đơn…';

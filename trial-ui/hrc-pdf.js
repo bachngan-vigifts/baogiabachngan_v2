@@ -43,7 +43,9 @@ globalThis.HrcPdf = (() => {
     return result;
   }
   function createPages({ state, images, banner, createCanvas, width = 1240, height = 1754 }) {
-    if (!banner) throw new Error('Chưa tải được ảnh tiêu đề HRC. Anh tải lại trang rồi xuất PDF.');
+    globalThis.QuoteSellerIdentity.assertPaymentOwner(state);
+    const seller=globalThis.QuoteSellerIdentity.sellerFor(state.type);
+    if (!banner && state.type==='HRC') throw new Error('Chưa tải được ảnh tiêu đề HRC. Anh tải lại trang rồi xuất PDF.');
     // A4: top 15 mm; left, right and bottom 10 mm. All drawing uses this printable area.
     const leftMargin = width * 10 / 210, topMargin = height * 15 / 297, bottomMargin = height * 10 / 297;
     const W = width - 2 * leftMargin, H = height - topMargin - bottomMargin;
@@ -98,7 +100,8 @@ globalThis.HrcPdf = (() => {
       // letterhead, quotation title, customer summary, or continuation caption.
       if(continued){y=0;return;}
       if(isVigifts){
-        c.drawImage(banner,M+35,0,W-70,(W-70)*banner.height/banner.width);
+        text(seller.name,M+20,40,{size:18,bold:true});
+        text('Mã số thuế: '+seller.tax,M+20,70,{size:18});
         text('BẢNG CHÀO GIÁ',W/2,174,{size:30,bold:true,align:'center'});
         text(`Ngày ${(state.date||'').split('-').reverse().join('/')}`,W/2,199,{size:20,align:'center'});
         y=216;
@@ -109,7 +112,8 @@ globalThis.HrcPdf = (() => {
         return;
       }
       const bannerWidth = W - 2 * M - 120;
-      c.drawImage(banner, M + 60, 0, bannerWidth, bannerWidth * banner.height / banner.width);
+      if(isB2b){text(seller.name,M+20,40,{size:18,bold:true});text('Mã số thuế: '+seller.tax,M+20,70,{size:18});}
+      else c.drawImage(banner, M + 60, 0, bannerWidth, bannerWidth * banner.height / banner.width);
       text(isB2b ? 'BẢNG CHÀO GIÁ' : 'BẢNG BÁO GIÁ', W / 2, 216, { size: 35, bold: true, align: 'center' });
       y = 240;
       customerSummary();
