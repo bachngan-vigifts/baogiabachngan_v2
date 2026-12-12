@@ -49,12 +49,21 @@ export function initDeliveryTrips({ api, root, toast, esc, money }) {
     fillOptions(d.stops);
     const f = st.f, q = fold(f.q).trim(), free = d.stops.filter(s => (!f.area || s.area.label === f.area) && (!f.kind || s.kind === f.kind) && (!f.source || sourceOf(s) === f.source)
       && (!q || fold([s.address, s.title, s.docNo, s.orderNo, s.phone, s.area.label, s.area.wardName, s.route].join(' ')).includes(q))), groups = new Map();
-    for (const s of free) { const g = s.area.label; groups.set(g, [...(groups.get(g) || []), s]); }
+    // API maps early_pickup.date directly from the request's pickupDate.
+    // Prioritize after filtering, once per point, independently of area size.
+    const today = vnToday(), nearFrom = addDays(today, -3), nearTo = addDays(today, 3), priority = [];
+    for (const s of free) {
+      if (s.kind === 'early_pickup' && s.date && s.date >= nearFrom && s.date <= nearTo) priority.push(s);
+      else { const g = s.area.label; groups.set(g, [...(groups.get(g) || []), s]); }
+    }
     const filtered = free.length !== d.stops.length;
     $('[data-free-count]').textContent = filtered ? `(${free.length}/${d.stops.length} theo bộ lọc)` : `(${free.length})`;
     $('[data-clear]').hidden = !(f.area || f.kind || f.source || f.q);
-    $('[data-free]').innerHTML = free.length ? [...groups].sort((a, b) => b[1].length - a[1].length).map(([label, list]) => `<details open class="trip-area"><summary><b>${esc(label)}</b> · ${list.length} điểm</summary>
-      ${list.sort((a, b) => a.date.localeCompare(b.date)).map(s => `<label class="trip-pick">${`<input type="checkbox" data-pick="${esc(key(s))}"${st.picked.has(key(s)) ? ' checked' : ''}>`}${stopLine(s)}</label>`).join('')}</details>`).join('')
+    const group = (label, list, urgent = false) => `<details open class="trip-area"${urgent ? ' data-priority' : ''}><summary><b>${esc(label)}</b> · ${list.length} điểm</summary>
+      ${list.sort((a, b) => (a.date || '').localeCompare(b.date || '')).map(s => `<label class="trip-pick"><input type="checkbox" data-pick="${esc(key(s))}"${st.picked.has(key(s)) ? ' checked' : ''}>${stopLine(s)}</label>`).join('')}</details>`;
+    $('[data-free]').innerHTML = free.length ?
+      (priority.length ? group(`Ưu tiên lấy hàng trước · Hẹn ${ddmm(nearFrom)}–${ddmm(nearTo)}`, priority, true) : '') +
+      [...groups].sort((a, b) => b[1].length - a[1].length).map(([label, list]) => group(label, list)).join('')
       : `<p class="muted">${filtered ? 'Không có điểm nào khớp bộ lọc.' : 'Không còn điểm nào chưa xếp trong khoảng ngày này.'}</p>`;
     $('[data-new]').disabled = !st.picked.size;
     const shown = new Set(free.map(key)), sug = d.suggestions.map((g, i) => [g, i]).filter(([g]) => !filtered || g.stops.some(x => shown.has(key(x))));
