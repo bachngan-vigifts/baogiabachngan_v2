@@ -53,8 +53,11 @@ function representativeDetails(details) {
 /** Thông tin điền mẫu mặc định: lấy từ HĐKT + đơn; phần đã lưu trước (data.details) được giữ. */
 export function contractDetails(detail) {
   const o = detail.order, k = detail.contract, saved = k?.data?.details || {};
+  const name = saved.representativeName ?? o.contact ?? '';
+  const normalize = v => String(v || '').replace(/^(ông|bà)\s+/i, '').normalize('NFC').trim().replace(/\s+/g, ' ').toLocaleLowerCase('vi');
+  const matches = k?.status === 'draft' && !k.signedDate && name ? (k?.representativeContacts || []).filter(c => normalize(c.name) === normalize(name)) : [];
   return representativeDetails({
-    representativeName: o.contact || '', representativeTitle: '', depositRate: k?.depositRate ?? 0, paymentDays: k?.paymentDays ?? 0,
+    representativeName: o.contact || '', representativeTitle: matches.length === 1 ? matches[0].title : '', depositRate: k?.depositRate ?? 0, paymentDays: k?.paymentDays ?? 0,
     deliveryTime: o.expectedDeliveryDate ? 'Giao hàng ngày ' + dmy(o.expectedDeliveryDate) : 'Theo thỏa thuận của hai bên.', deliveryAddress: k?.deliveryAddress || o.address || '',
     paymentMethod: k?.paymentMethod || 'Chuyển khoản.', ...saved,
     // Báo giá nguồn ưu tiên; HĐKT là giá trị dự phòng cho hồ sơ cũ không có điều khoản nguồn.
@@ -69,6 +72,8 @@ export const contractPrinting = (detail,rows=[]) => typeof detail.submissionRevi
 /** Đổi đơn + HĐKT (+ dòng báo giá để lấy Bộ gồm / In ấn / Đóng gói) sang dạng báo giá mà bộ dựng của web cũ dùng. */
 function legacyQuote(detail, quoteRows, edits, clauseState) {
   const o = detail.order, k = detail.contract;
+  if (!Array.isArray(detail.lines)) throw Error('Chưa tải được chi tiết sản phẩm của đơn. Tải lại trước khi xem hoặc xuất hồ sơ.');
+  if (!detail.lines.length) throw Error('Đơn chưa có dòng sản phẩm. Không thể xuất hợp đồng chỉ có tổng tiền.');
   const rows = (quoteRows || []).filter(r => String(r.name || '').trim() && Number(r.qty) > 0);
   return {
     quote_type: k?.legalEntity === 'VG' ? 'VIGIFTS' : o.quoteType === 'VIGIFTS' ? 'B2B' : o.quoteType, quote_number: o.quoteNo, quote_date: k?.signedDate || todayIso(), notes: '',
@@ -141,6 +146,7 @@ export async function openContractDocs({ detail, api, toast, onSaved }) {
   dlg.innerHTML = `<div class="modal-head"><div><span class="eyebrow">HĐKT ${esc(k.contractNo)}</span><h2>${canEdit ? 'Xem, chỉnh sửa và tải hồ sơ HĐKT' : 'Xem và tải hồ sơ HĐKT'}</h2></div><button type="button" class="icon-btn" data-x aria-label="Đóng">×</button></div>
     <div class="modal-body cd-body">
       <aside class="cd-form"><h3>Thông tin điền mẫu</h3>
+        ${k.status === 'draft' && !k.signedDate && canEdit && k.representativeContacts?.length ? `<label><span>Chọn người đại diện bên A từ danh bạ</span><select data-contact><option value="">Chọn người liên hệ</option>${k.representativeContacts.map(c => `<option value="${esc(c.id)}">${esc(c.name)}${c.title ? ' · ' + esc(c.title) : ''}</option>`).join('')}</select></label>` : ''}
         ${FIELDS.map(([f, label, type]) => `<label><span>${label}</span>${type === 'honorific' ? `<select data-d="${f}"><option value="">Chọn danh xưng</option><option value="Ông">Ông</option><option value="Bà">Bà</option></select>` : type === 'area' ? `<textarea rows="2" data-d="${f}"></textarea>` : `<input data-d="${f}" type="${type || 'text'}" ${type === 'number' ? 'min="0"' : ''}>`}</label>`).join('')}
         <button type="button" class="btn secondary small" data-refresh>Cập nhật bản xem</button></aside>
       <section class="cd-preview"><div class="cd-tabs chips" role="tablist">${DOCS.map(([t, label], i) => `<button type="button" class="chip" role="tab" data-doc="${t}" aria-selected="${i === 0}">${label}</button>`).join('')}</div>
@@ -165,10 +171,20 @@ export async function openContractDocs({ detail, api, toast, onSaved }) {
   async function loadMaster(){const meta=await api('/contract-template-sources/'+sourceBrand+'/'+current);const legacy=current==='HDKT'&&!meta.source?await api('/contract-templates/'+sourceBrand):{edits:[],locked:[]};return {...meta,edits:legacy.edits,locked:legacy.locked,legacy};}
   let current = 'HDKT', dirty = false, quoteRows = null, quoteRowsPromise = null, renderSeq = 0;
   const ensureQuoteRows = () => quoteRowsPromise ||= (detail.order.quoteId ? api('/quotes/' + encodeURIComponent(detail.order.quoteId)).catch(e=>{quoteRowsPromise=null;throw Error('Chưa tải được báo giá nguồn để xác định điều khoản có in/không in. '+e.message);}) : Promise.resolve(null)).then(result => { quoteRows = result?.data?.rows || []; });
+  let automaticTitle = k.status === 'draft' && !k.signedDate && !Object.hasOwn(k.data?.details || {}, 'representativeTitle');
   for (const el of dlg.querySelectorAll('[data-d]')) {
     el.value = details[el.dataset.d] ?? '';
     if (!canEdit || (['depositRate', 'paymentDays'].includes(el.dataset.d) && !canEditFinancial)) { el.readOnly = true; if (el.tagName === 'SELECT') el.disabled = true; el.title = 'Theo HĐKT đã lập (khớp kỳ công nợ)'; continue; }
-    const changed = () => { details[el.dataset.d] = el.value; markDirty(); };
+    const changed = () => {
+      details[el.dataset.d] = el.value;
+      if (el.dataset.d === 'representativeTitle') automaticTitle = false;
+      if (el.dataset.d === 'representativeName' && automaticTitle) {
+        const next = contractDetails({ ...detail, contract: { ...k, data: { ...k.data, details: { representativeName: el.value } } } });
+        details.representativeTitle = next.representativeTitle;
+        $d('[data-d="representativeTitle"]').value = next.representativeTitle;
+      }
+      markDirty();
+    };
     el.addEventListener('input', changed);
     el.addEventListener('change', changed);
   }
@@ -177,6 +193,16 @@ export async function openContractDocs({ detail, api, toast, onSaved }) {
   const close = () => { if(busy)return; if ((dirty||templateDirty) && !confirm('Đóng mà không lưu các chỉnh sửa?')) return; disposeFormat?.(); dlg.close(); dlg.remove(); };
   dlg.querySelectorAll('[data-x]').forEach(b => b.addEventListener('click', close)); dlg.addEventListener('cancel', e => { e.preventDefault(); close(); });
 
+  $d('[data-contact]')?.addEventListener('change', e => {
+    const contact = k.representativeContacts.find(c => c.id === e.target.value);
+    if (!contact) return;
+    const chosen = representativeDetails({ representativeName: contact.name, representativeTitle: contact.title });
+    for (const [field, value] of Object.entries(chosen)) {
+      details[field] = value; $d(`[data-d="${field}"]`).value = value;
+    }
+    automaticTitle = true;
+    markDirty();
+  });
   const currentDetails = () => {const d=canEdit?readContractForm(dlg,details):cleanDetails(details);return {...d,deliveryProvince:customerProvince(d.deliveryAddress)?.name||''};};
   const quote = () => legacyQuote(detail, quoteRows, edits, clauseState);
   async function prepareDoc(type){
