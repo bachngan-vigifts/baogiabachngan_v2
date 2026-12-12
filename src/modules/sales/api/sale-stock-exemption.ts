@@ -6,8 +6,15 @@ import {quotations} from '../../quotes/schema.ts';
 import type {StaffEnv} from '../../staff/api/auth-routes.ts';
 type Db=StaffEnv['db']|Parameters<Parameters<StaffEnv['db']['transaction']>[0]>[0];
 export const EXEMPT_ACTION='sale-vigifts-stock-exemption-v1';
-const fold=(s:string)=>s.normalize('NFD').replace(/[\u0300-\u036f]/g,'').toLowerCase().replace(/[^a-z0-9]/g,'');
-export function protectedSaleBrand(brand:string){const b=fold(brand);return ['minhlong','lys','healthycook','lock'].some(x=>b.includes(x));}
+const fold=(s:string)=>s.normalize('NFD').replace(/[\u0300-\u036f]/g,'').toLowerCase().replace(/đ/g,'d').replace(/[^a-z0-9]/g,'');
+// Same catalogue aliases used by portal/purchasing; never classify by product name.
+const protectedBrands=new Set(['minhlong','minhlongi','minhlonglys','lys','healthycook','lock','locklock','locknlock','suduongsinh','minhlongsuduongsinh']);
+const unclassifiedBrands=new Set(['','unknown','unclassified','other','others','na','none','null','undefined','khac','hangkhac','thuonghieukhac','khongro','chuaro','chuaphanloai','chuacothuonghieu','khongcothuonghieu','khongthuonghieu','nobrand','oem','quatang']);
+export function protectedSaleBrand(brand:string){return protectedBrands.has(fold(brand));}
+function classifiedOutsideProtectedBrands(brand:string){
+ const b=fold(brand);
+ return /[a-z]/.test(b)&&!unclassifiedBrands.has(b)&&!protectedSaleBrand(brand);
+}
 /** Server-only eligibility; never infer Sale from the salesperson or quote number. */
 export async function eligibleSaleStockSkus(db:Db,order:{channel:string;quoteId:string|null;warehouseId:string|null},warehouseId:string,skus:string[]){
  const result=new Set<string>();
@@ -17,7 +24,7 @@ export async function eligibleSaleStockSkus(db:Db,order:{channel:string;quoteId:
  const [q]=await db.select({data:quotations.data,status:quotations.approvalStatus}).from(quotations).where(eq(quotations.id,order.quoteId));
  if(!q||q.status!=='approved')return result;
  const data=JSON.parse(q.data);if(data.template!=='sale'||data.type!=='B2B')return result;
- for(const p of await db.select({sku:products.sku,brand:products.brand,name:products.name}).from(products).where(inArray(products.sku,skus)))if(!protectedSaleBrand(p.brand)&&!protectedSaleBrand(p.name))result.add(p.sku);
+ for(const p of await db.select({sku:products.sku,brand:products.brand,active:products.active,approvalStatus:products.approvalStatus}).from(products).where(inArray(products.sku,skus)))if(p.active&&p.approvalStatus==='approved'&&classifiedOutsideProtectedBrands(p.brand))result.add(p.sku);
  return result;
 }
 export type ExemptLine={id:string;orderLineId:string;sku:string;qty:number};

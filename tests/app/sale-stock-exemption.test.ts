@@ -4,6 +4,7 @@ import {eq} from 'drizzle-orm';
 import {customerPayments,salesOrders,salesOrderLines,packingSlipLines} from '../../src/modules/sales/schema.ts';
 import {quotations} from '../../src/modules/quotes/schema.ts';
 import {products} from '../../src/modules/catalog/schema.ts';
+import {postMoves} from '../../src/modules/inventory/api/ledger.ts';
 import {stockMoves,stockBalances} from '../../src/modules/inventory/schema.ts';
 import {crmStockFulfilment,assertCrmOrderCompletion} from '../../src/modules/sales/api/crm-stock-lifecycle.ts';
 import {eligibleSaleStockSkus,protectedSaleBrand,stockExemptionProofs} from '../../src/modules/sales/api/sale-stock-exemption.ts';
@@ -131,4 +132,35 @@ test('mixed Sale return: approve and finalize reject both restock lines atomical
  const received=await f.db.select().from(posReturnLines);assert.ok(received.every(l=>l.restockQty===0&&l.receivedQty===0));
  assert.equal((await f.db.select().from(stockBalances)).find(l=>l.sku==='LOCK')?.qty,0);
  assert.equal((await f.db.select().from(stockMoves)).filter(l=>l.kind==='customer_return').length,0);
+});
+
+test('unclassified catalogue product fails closed despite client brand; sufficient stock is debited once',async()=>{
+ const f=await setupSaleStock();
+ for(const brand of ['', '  ', 'Chưa phân loại', 'Không rõ', 'Unknown', 'Khác', 'N/A', 'OEM']){
+  await f.db.update(products).set({brand,name:'Bình giữ nhiệt 500 ml'}).where(eq(products.sku,'GIFT'));
+  assert.equal(Object.hasOwn((await f.call('/orders/liq-order/packing',f.mgr)).data.stockAvailability[0],'stockExempt'),false);
+  const r=await f.call('/packing/sale-slip/confirm',f.mgr,'POST',{warehouseId:'vig',photos:[photo],brand:'Thiên Long',stockExempt:true});
+  assert.equal(r.status,409);assert.equal(r.data.code,'STOCK_SHORT');
+  assert.equal((await stockExemptionProofs(f.db,['sale-slip'])).size,0);
+ }
+ await f.db.update(products).set({brand:''}).where(eq(products.sku,'GIFT'));
+ await postMoves(f.db,'mgr',[{sku:'GIFT',warehouseId:'vig',qty:30,kind:'opening',refType:'opening',refId:'gift-opening'}]);
+ assert.equal((await f.confirm()).status,200);
+ assert.equal((await f.confirm()).status,409);
+ assert.equal((await f.db.select().from(stockBalances).where(eq(stockBalances.sku,'GIFT')))[0]?.qty,3);
+ assert.equal((await stockExemptionProofs(f.db,['sale-slip'])).size,0);
+});
+test('only active approved catalogue brands qualify; protected aliases ignore accents and punctuation',async()=>{
+ const f=await setupSaleStock();const [o]=await f.db.select().from(salesOrders).where(eq(salesOrders.id,'liq-order'));
+ for(const brand of ['Minh Long I','Minh Long - LYS','Sứ dưỡng sinh','Minh Long Sứ dưỡng sinh','Lock & Lock','Lock n Lock','HÉALTHY COOK']){
+  assert.ok(protectedSaleBrand(brand));
+  await f.db.update(products).set({brand}).where(eq(products.sku,'GIFT'));
+  assert.equal((await eligibleSaleStockSkus(f.db,o!,'vig',['GIFT'])).size,0);
+ }
+ await f.db.update(products).set({brand:'Thiên Long',active:false}).where(eq(products.sku,'GIFT'));
+ assert.equal((await eligibleSaleStockSkus(f.db,o!,'vig',['GIFT'])).size,0);
+ await f.db.update(products).set({active:true,approvalStatus:'pending'}).where(eq(products.sku,'GIFT'));
+ assert.equal((await eligibleSaleStockSkus(f.db,o!,'vig',['GIFT'])).size,0);
+ await f.db.update(products).set({approvalStatus:'approved'}).where(eq(products.sku,'GIFT'));
+ assert.deepEqual([...await eligibleSaleStockSkus(f.db,o!,'vig',['GIFT'])],['GIFT']);
 });

@@ -8,7 +8,7 @@ const photo='data:image/jpeg;base64,'+'A'.repeat(200);
 export async function setupSaleStock(){
  const f=await setupLiquidation();
  await f.db.insert(warehouses).values([{id:'vig',name:'KHO VIGIFTS',kind:'stock'},{id:'other',name:'Kho khác',kind:'stock'}]);
- await f.db.insert(products).values([{sku:'GIFT',name:'Quà tặng',brand:'',unit:'Cái',updatedAt:f.stamp},{sku:'LOCK',name:'Bình giữ nhiệt',brand:'Lock&Lock',unit:'Cái',updatedAt:f.stamp}]);
+ await f.db.insert(products).values([{sku:'GIFT',name:'Quà tặng',brand:'Thiên Long',unit:'Cái',updatedAt:f.stamp},{sku:'LOCK',name:'Bình giữ nhiệt',brand:'Lock&Lock',unit:'Cái',updatedAt:f.stamp}]);
  await postMoves(f.db,'mgr',[{sku:'LOCK',warehouseId:'vig',qty:10,kind:'opening',refType:'opening',refId:'opening'}]);
  await f.db.insert(quotations).values({id:'sale-quote',creatorId:'emp',quoteNo:'SALE_TEST',quoteType:'B2B',customer:'Khách giả',approvalStatus:'approved',data:JSON.stringify({type:'B2B',template:'sale',rows:[]}),createdAt:f.stamp,updatedAt:f.stamp});
  await f.db.update(salesOrders).set({quoteId:'sale-quote',quoteType:'B2B',warehouseId:'vig'}).where(eq(salesOrders.id,'liq-order'));

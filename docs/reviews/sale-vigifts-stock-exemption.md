@@ -2,7 +2,7 @@
 
 Base: 8d13c232 (main). No migration or production writes.
 
-Only approved source quotations with `template=sale`, `type=B2B`, CRM channel, and the order's exact selected active stock warehouse named KHO VIGIFTS qualify. Missing quotation/product, other templates, POS/web, or other warehouses do not. Minh Long, Ly’s/LYS, Healthy Cook, Lock/Lock&Lock aliases are protected after punctuation/accent folding. A protected product name also prevents exemption when brand metadata is blank. Existing legacy approval debits retain the original stock path.
+Only approved source quotations with `template=sale`, `type=B2B`, CRM channel, and the order's exact selected active stock warehouse named KHO VIGIFTS qualify. Missing quotation/product, other templates, POS/web, or other warehouses do not. Minh Long, Ly’s/LYS, Healthy Cook, Lock/Lock&Lock aliases are protected after punctuation/accent folding. Only active, approved catalogue records with an explicit non-placeholder brand outside the protected groups qualify. Blank/unclassified brands remain managed regardless of product name; product names and client brand inputs never grant exemption. Existing legacy approval debits retain the original stock path.
 
 At confirmation the server resolves eligibility and atomically writes an audit snapshot per packing line (line ID, order-line ID, SKU, quantity, warehouse, quote). Only managed rows enter stock availability checks and stock moves. No global negative-stock override. Packing photos, warehouse selection, staff permission, order state and duplicate-confirmation protections remain. Confirmed snapshot evidence permits dispatch/completion without pretending there was a stock debit; changes in catalogue brand after packing do not rewrite the snapshot. Cancellation reverses only real moves.
 
@@ -27,3 +27,14 @@ A single confirmed mixed slip issues 10 managed LOCK units (balance 10 → 0) an
 A pending request with both LOCK and GIFT marked restock is permitted by the existing request-creation workflow. Both approve and finalize (including repeated finalize) reject with HTTP 409 / RETURN_STOCK_EXEMPT. Exact before/after snapshots verify no mutation of stock balances/moves, return header/lines, customer payments, order header/lines or audit entries. The request remains pending, unapproved/unreceived with zero received/restock quantities. Thus no managed line is partially restocked. No new restriction on draft request creation was introduced to make the test pass.
 
 Validation: all six sale-stock-exemption API tests pass on local PGlite. No browser rerun was needed for this test-only change; native PostgreSQL concurrency and production documents remain untested.
+
+
+## Fail-closed catalogue classification follow-up
+
+Base: f9cd0237fc46838983f62c6874c23f3f2e2143b0. No schema change. Catalogue products have no inventory-exemption flag or verified brand registry; the existing approved server-side catalogue brand is the classification authority. The rule requires an active approved product and a named brand, rejecting empty/unknown/unclassified/generic placeholders (including OEM and generic gift labels). The positive fixture is an approved Thiên Long gift, not a blank-brand product. Protected aliases follow the existing portal/purchase groups, including Minh Long I, Minh Long–LYS and Sứ dưỡng sinh. No inference from a product name or client-supplied flag/brand.
+
+Limits: this validates stored catalogue classification, not the manufacturer's real-world identity; incorrect named brands in an approved catalogue cannot be independently authenticated by this code. No catalogue entries were changed outside synthetic fixtures. Legacy packing evidence is preserved rather than rewritten. No migration, production access, PR update or deployment.
+
+Regression additions: empty/placeholder brand with zero stock returns STOCK_SHORT even when client sends an exempt flag/other brand; sufficient stock debits 27 of 30 once, replay does not debit again; protected normalized aliases, inactive/pending products, and positively classified gifts. Existing exact 542 availability and mixed-return atomicity assertions remain intact. Chromium fixture checks the unclassified shortage on both viewport sizes before restoring an approved gift classification and confirming through the real packing screen.
+
+Validation result: 17/17 focused API tests passed (sale-stock-exemption, packing-own-hold-stock, crm-returns, stock-held-guard), `npm run typecheck` passed, and local Chromium 390px/1440px request/confirm fixture passed including unclassified shortage. No real PostgreSQL multi-connection or production validation in this follow-up.
