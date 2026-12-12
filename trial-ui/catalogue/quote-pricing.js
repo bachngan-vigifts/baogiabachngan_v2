@@ -1,4 +1,4 @@
-import {vatIdentity} from './vat-identity.js';
+import {vatIdentity,normalizeVatSku} from './vat-identity.js';
 /** Quote-local policy; never mutates shared product/library prices. All fees are VND per single product. */
 export const defaultQuotePolicy=()=>({enabled:true,basis:'list',discount:0,margin:20,printFee:0,shipping:0,gift:0,coffee:0,costs:{}});
 export function cleanQuotePolicy(raw){
@@ -18,15 +18,26 @@ export function cleanQuotePolicy(raw){
  }
  return out;
 }
+function confirmedVat(p,policy){
+ const v=policy.feeVat?.[p.id],cost=policy.basis==='cost'&&Object.hasOwn(policy.costs,p.id);
+ if(v&&v.identity===vatIdentity(p)&&v.kind===(cost?'cost':'list')&&v.base===(cost?policy.costs[p.id]:p.regular)&&v.source===(cost?'':p.listVat?.policyId||''))return v;
+}
+export function proposedVatBasis(p,policy){
+ if(policy?.enabled){
+  const confirmed=confirmedVat(p,policy);
+  if(confirmed)return confirmed.basis;
+  if(policy.feeVat?.[p.id]||policy.printFee+policy.shipping+policy.gift+policy.coffee>0||(policy.basis==='cost'&&Object.hasOwn(policy.costs,p.id)))return 'unknown';
+ }else if(p.override!=null||p.fee>0)return 'unknown';
+ return p.listVat&&!p.listVat.needsConfirmation&&p.listVat.regular===p.regular&&normalizeVatSku(p.listVat.sku)===normalizeVatSku(p.sku)?p.listVat.basis||'unknown':'unknown';
+}
 export class MissingFeeVat extends Error {}
 export function policyUnitPrice(p,policy,fallback){
  if(!policy?.enabled)return fallback;
  if(p.priceOnRequest)return 0;
  let fees=policy.printFee+policy.shipping+policy.gift+policy.coffee,hasCost=Object.hasOwn(policy.costs,p.id);
  if(fees&&policy.feeVat!==undefined){
-  const v=Object.hasOwn(policy.feeVat,p.id)?policy.feeVat[p.id]:null;
-  const cost=policy.basis==='cost'&&hasCost;
-  if(!v||v.identity!==vatIdentity(p)||v.kind!==(cost?'cost':'list')||v.base!==(cost?policy.costs[p.id]:p.regular)||v.source!==(cost?'':p.listVat?.policyId||''))throw new MissingFeeVat('Xác nhận VAT cho '+(p.sku||p.name)+' trong chính sách giá.');
+  const v=confirmedVat(p,policy);
+  if(!v)throw new MissingFeeVat('Xác nhận VAT cho '+(p.sku||p.name)+' trong chính sách giá.');
   if(v.basis==='gross')fees+=Math.round(fees*v.rate/100);
  }
  // Margin is profit / selling price, not markup on cost. Discount applies to the list-price branch only.

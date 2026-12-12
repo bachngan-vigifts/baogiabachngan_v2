@@ -105,3 +105,26 @@ test('manual VAT follows the SKU and source of the confirmation through save and
  p.sku=' abc ';v.identity=vatIdentity(p);p.sku='ABC';assert.equal(quotePrice(p,s),396560);
  p.sku='';s.settings.quotePolicy.printFee=0;assert.equal(quotePrice(p,s),387920);
 });
+test('mixed VAT displays separate totals after restore; custom notes survive',async()=>{
+ const {totalsByVat,vatLabel,displayQuoteNote}=await import('../../trial-ui/catalogue/core.js');
+ const s=fixture();for(const p of s.products){p.regular=100000;p.qty=1;}
+ s.products[1].regular=108000;
+ const [net,gross]=s.products;
+ const entry=(p,basis)=>({basis,rate:8,kind:'list',base:p.regular,source:'',identity:vatIdentity(p)});
+ s.settings.quotePolicy={...defaultQuotePolicy(),printFee:15000,feeVat:{tea:entry(net,'net'),cup:entry(gross,'gross')}};
+ const reopened=restoreState(cleanCatalogueQuote(s));
+ assert.deepEqual([...totalsByVat(reopened.products,reopened)],[['Chưa VAT',115000],['Đã gồm VAT',124200]]);
+ assert.equal(displayQuoteNote('Ghi chú riêng'),'Ghi chú riêng');
+ assert.doesNotMatch(displayQuoteNote('Giá đã bao gồm thuế VAT, chi phí in ấn và chi phí vận chuyển.'),/đã bao gồm/);
+ delete s.settings.quotePolicy;assert.equal(vatLabel(net,s),'Chưa rõ VAT');
+});
+test('merged pages keep source-specific VAT labels for repeated product IDs',async()=>{
+ const {mergeQuoteSnapshots}=await import('../../trial-ui/catalogue/quote-merge.js');
+ const {vatLabel}=await import('../../trial-ui/catalogue/core.js');
+ const sources=['net','gross'].map(basis=>{
+  const state=fixture();state.settings.quotePolicy={...defaultQuotePolicy(),printFee:100,feeVat:Object.fromEntries(state.products.map(p=>[p.id,{identity:vatIdentity(p),base:p.regular,source:'',kind:'list',basis,rate:8}]))};return {state};
+ });
+ const merged=restoreState(cleanCatalogueQuote(mergeQuoteSnapshots(sources)));
+ const labels=makeSlides(merged).filter(s=>s.type==='products').map(s=>vatLabel(s.items[0],s.sourceState));
+ assert.deepEqual(labels,['Chưa VAT','Đã gồm VAT']);
+});

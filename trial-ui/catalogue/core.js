@@ -1,5 +1,5 @@
 import {normalizeVatSku} from './vat-identity.js';
-import {cleanQuotePolicy,policyUnitPrice,MissingFeeVat} from './quote-pricing.js';
+import {cleanQuotePolicy,policyUnitPrice,proposedVatBasis,MissingFeeVat} from './quote-pricing.js';
 export const BRAND='VIGIFTS - BÁCH NGÂN';
 export const C={green:'#00543B',muted:'#69746F',ink:'#183B2E',red:'#C43329',frame:'#F7F9FA',line:'#E4E9E7'};
 export const limits=[350000,800000,1400000,2500000];
@@ -11,7 +11,21 @@ export const categories=['Bình giữ nhiệt','Bình nước nhựa','Bình nư
 export const money=n=>Number.isNaN(n)?'Cần xác nhận VAT':new Intl.NumberFormat('vi-VN').format(Math.round(Number(n)||0))+'đ';
 export const esc=s=>String(s??'').replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
 export function cleanUrl(value){if(!value)return '';try{const u=new URL(value);if(u.protocol!=='https:'&&u.protocol!=='http:')return '';return u.href}catch{return ''}}
-export function defaultState(){return {version:1,cloudQuote:null,customBrands:[],pageText:{},products:[],selected:[],meta:{customerId:'',customerGroup:'',title:'DANH MỤC QUÀ TẶNG DOANH NGHIỆP',customer:'',quoteNo:'BG-'+new Date().toISOString().slice(0,10).replaceAll('-',''),employee:'Châu Yến',phone:'0907 168 234',date:new Date().toLocaleDateString('en-CA'),note:'Giá đã bao gồm thuế VAT, chi phí in ấn và chi phí vận chuyển.'},settings:{productsPerPage:4,lockDiscount:40,minhDiscount:10,fee:15000,cover:true,dividers:true,closing:true,qr:true,regular:true,proposedPrice:true,sortPrice:true,selectionSort:"price",bundle10:false,bundle10Ids:[]}}}
+const defaultQuoteNote='Cơ sở VAT của giá đề xuất được ghi theo từng sản phẩm.';
+export function displayQuoteNote(note){return note==='Giá đã bao gồm thuế VAT, chi phí in ấn và chi phí vận chuyển.'?defaultQuoteNote:note;}
+export function vatLabel(p,state){
+ return {net:'Chưa VAT',gross:'Đã gồm VAT',unknown:'Chưa rõ VAT'}[proposedVatBasis(p,state.settings.quotePolicy)];
+}
+export function totalsByVat(products,state){
+ const totals=new Map();
+ for(const p of products){
+  if(p.priceOnRequest)continue;
+  const label=vatLabel(p,state);
+  totals.set(label,label==='Chưa rõ VAT'?null:(totals.get(label)??0)+quotePrice(p,state)*p.qty);
+ }
+ return totals;
+}
+export function defaultState(){return {version:1,cloudQuote:null,customBrands:[],pageText:{},products:[],selected:[],meta:{customerId:'',customerGroup:'',title:'DANH MỤC QUÀ TẶNG DOANH NGHIỆP',customer:'',quoteNo:'BG-'+new Date().toISOString().slice(0,10).replaceAll('-',''),employee:'Châu Yến',phone:'0907 168 234',date:new Date().toLocaleDateString('en-CA'),note:defaultQuoteNote},settings:{productsPerPage:4,lockDiscount:40,minhDiscount:10,fee:15000,cover:true,dividers:true,closing:true,qr:true,regular:true,proposedPrice:true,sortPrice:true,selectionSort:"price",bundle10:false,bundle10Ids:[]}}}
 export function validateProduct(p){
  const name=String(p.name||'').trim().slice(0,220),category=String(p.category||'').trim().slice(0,70),brand=String(p.brand||'LocknLock').trim().slice(0,50);
  const regular=Number(p.regular),discount=Number(p.discount),fee=Number(p.fee),override=p.override===''||p.override==null?null:Number(p.override);
