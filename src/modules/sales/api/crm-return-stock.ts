@@ -1,3 +1,4 @@
+import {exemptOrderLineIds} from './sale-stock-exemption.ts';
 import type {CrmReturnRestockSnapshot} from '../../../core/contracts/crm-return.ts';
 import {restockPortion} from '../domain/crm-return-restock.ts';
 import { and, asc, eq, inArray, isNotNull, ne, or, sql } from 'drizzle-orm';
@@ -28,9 +29,11 @@ const vnDate = (iso: string) => /^\d{4}-\d{2}-\d{2}$/.test(iso) ? iso : new Date
 export async function unprovenRestock(db: CashDb, orderId: string, returnId: string): Promise<UnprovenLine[]> {
   const lines = (await db.select().from(posReturnLines).where(eq(posReturnLines.returnId, returnId))).filter(l => l.disposition === 'restock' && l.requestedQty > 0);
   if (!lines.length) return [];
+  const exempt=await exemptOrderLineIds(db,orderId);
+  if(lines.some(l=>exempt.has(l.orderLineId)))throw new AppError(409,'Hàng Sale đã xuất không quản lý tồn: không nhập lại tồn bán. Cần đối soát cách nhận hàng trả riêng.','RETURN_STOCK_EXEMPT');
   const [ret]=await db.select({snapshot:posReturns.sourceSnapshot}).from(posReturns).where(eq(posReturns.id,returnId));
   const damaged=(JSON.parse(ret!.snapshot) as CrmReturnRestockSnapshot).unprovenDamagedByLine??{};
-  const state = (await crmStockFulfilment(db, [orderId], {gross:true})).get(orderId);
+  const state = (await crmStockFulfilment(db, [orderId], {gross:true,inventoryOnly:true})).get(orderId);
   const priorRows = await db.select({ lineId: posReturnLines.orderLineId, qty: posReturnLines.restockQty, snapshot: posReturns.sourceSnapshot })
     .from(posReturnLines).innerJoin(posReturns, eq(posReturns.id, posReturnLines.returnId))
     .where(and(eq(posReturns.orderId, orderId), isNotNull(posReturns.receivedAt), ne(posReturns.id, returnId)));

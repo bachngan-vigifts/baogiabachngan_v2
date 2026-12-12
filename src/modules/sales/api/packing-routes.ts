@@ -1,3 +1,5 @@
+import {eligibleSaleStockSkus,EXEMPT_ACTION,stockExemptionProofs} from './sale-stock-exemption.ts';
+import {auditLogs} from '../../../core/db/schema.ts';
 import {adjustPackedQuantities} from './packing-adjustment.ts';
 import {redeliveryByLine} from './crm-redelivery.ts';
 import { assertNoPendingGhnEdit } from '../domain/pos-ghn-edit.ts';
@@ -171,13 +173,14 @@ export function registerPackingRoutes(router: Router<StaffEnv>, options: {
     // New CRM orders have not issued at approval. Use the selected physical warehouse
     // and exclude this order's reservation, without consuming holds for other orders.
     const soldAtApproval=order.channel==='crm'&&!!order.warehouseId&&await saleMovesPosted(db,order.id);
-    let stockAvailability:null|{sku:string;warehouseId:string;onHand:number;reservedOther:number;available:number}[]=null;
+    const exemptSkus=order.warehouseId&&!soldAtApproval?await eligibleSaleStockSkus(db,order,order.warehouseId,lines.map(l=>l.sku)):new Set<string>();
+    let stockAvailability:null|{sku:string;warehouseId:string;onHand:number;reservedOther:number;available:number;stockExempt:boolean}[]=null;
     if(order.channel==='crm'&&order.warehouseId&&!soldAtApproval&&!(await hiddenStockWarehouses(db,viewer(c))).has(order.warehouseId)){
       const skus=[...new Set(lines.map(l=>l.sku).filter(Boolean))];
       const [stock,reserved]=await Promise.all([readCatalogStock(db,skus),reservedBySku(db,skus,order.warehouseId,order.id)]);
       stockAvailability=skus.map(sku=>{
         const onHand=stock.find(s=>s.sku===sku&&s.warehouseId===order.warehouseId)?.quantity??0,reservedOther=reserved.get(sku)??0;
-        return {sku,warehouseId:order.warehouseId!,onHand,reservedOther,available:Math.max(0,onHand-reservedOther)};
+        return {sku,stockExempt:exemptSkus.has(sku),warehouseId:order.warehouseId!,onHand,reservedOther,available:Math.max(0,onHand-reservedOther)};
       });
     }
     return json({
@@ -287,14 +290,16 @@ export function registerPackingRoutes(router: Router<StaffEnv>, options: {
     const [cust] = order.customerId ? await c.env.db.select({ code: customers.customerCode }).from(customers).where(eq(customers.id, order.customerId)).limit(1) : [];
     const name = (id: string | null) => (id ? people.find(p => p.id === id)?.name ?? '' : '');
     const manage = await canManageOrder(c, order.id);
+    const proof=(await stockExemptionProofs(c.env.db,[slip.id])).get(slip.id);
+    const exempt=slip.status==='packed'?new Set(proof?.lines.map(l=>l.sku)||[]):order.warehouseId&&!await saleMovesPosted(c.env.db,order.id)?await eligibleSaleStockSkus(c.env.db,order,order.warehouseId,lines.map(l=>l.sku)):new Set<string>();
     return json({
       slip: { ...slip, sourceLabel: PACKING_SOURCE_LABEL[slip.source], createdByName: name(slip.createdBy), sentByName: name(slip.sentBy), packedByName: name(slip.packedBy) },
-      lines: lines.map(l => ({ ...l, suggestion: packingSuggestion(l.qty, l.unit, { perCarton: l.perCarton, cartonWeight: l.cartonWeight }).text })), photos,
+      lines: lines.map(l => ({ ...l, stockExempt:exempt.has(l.sku), suggestion: packingSuggestion(l.qty, l.unit, { perCarton: l.perCarton, cartonWeight: l.cartonWeight }).text })), photos,
       // Kho không xem được đơn: chỉ đưa thông tin cần để đóng & giao.
       order: { id: order.id, orderNo: order.orderNo, contractNo: contracts[0]?.contractNo ?? '', legalEntity: contracts[0]?.legalEntity ?? null, quoteType: order.quoteType, customerName: order.customerName, contact: order.contact, phone: order.phone, receiverName: order.receiverName, receiverPhone: order.receiverPhone, email: order.email, address: order.address,
         taxCode: order.taxCode, customerCode: cust?.code ?? '', note: order.note, expectedDeliveryDate: order.expectedDeliveryDate },
       requiresWarehouseIssue: slip.source==='warehouse'||lines.some(l=>l.sku.trim()),
-      canAdjustQuantities: m.role==='manager'&&slip.status==='packed'&&order.channel==='crm'&&!['draft','cancelled'].includes(order.status),
+      canAdjustQuantities: !proof&&m.role==='manager'&&slip.status==='packed'&&order.channel==='crm'&&!['draft','cancelled'].includes(order.status),
       canOpenOrder: manage, canSend: manage && slip.status === 'draft', canCancel: manage && (slip.status === 'draft' || slip.status === 'sent'), canConfirm: canConfirm(m, slip.status),
     });
   }, 'business');
@@ -396,19 +401,22 @@ export function registerPackingRoutes(router: Router<StaffEnv>, options: {
       const soldAtApproval = order.channel === 'crm' && await saleMovesPosted(tx,order.id);
       const beforeLegacy=soldAtApproval?(await crmStockFulfilment(tx,[order.id])).get(order.id):undefined;
       await assertPosFlowFulfillable(tx,order.id);
-      if (stockWarehouseId) { await lockLedger(tx); await assertWarehousesOpened(tx, [stockWarehouseId]); }
+      if (stockWarehouseId) await lockLedger(tx);
       const done = await tx.update(packingSlips).set({ status: 'packed', packedAt: now, packedBy: m.id, packedNote: text(body.note, 1000), stockWarehouseId, updatedAt: now, revision: sql`${packingSlips.revision} + 1` })
         .where(and(eq(packingSlips.id, slip.id), eq(packingSlips.status, 'sent'))).returning({ id: packingSlips.id });
       if (!done.length) throw new AppError(409, 'Phiếu vừa được người khác xác nhận.');
       await tx.insert(packingSlipPhotos).values((photos as string[]).map(dataUrl => ({ id: crypto.randomUUID(), slipId: slip.id, dataUrl, bytes: Math.floor(dataUrl.length * 3 / 4), createdBy: m.id, createdAt: now })));
       if (stockWarehouseId) {
-        const lines = await tx.select({ sku: packingSlipLines.sku, qty: packingSlipLines.qty }).from(packingSlipLines).where(eq(packingSlipLines.slipId, slip.id));
+        const lines = await tx.select().from(packingSlipLines).where(eq(packingSlipLines.slipId, slip.id));
+        const exempt=soldAtApproval?new Set<string>():await eligibleSaleStockSkus(tx,order,stockWarehouseId,lines.map(l=>l.sku));
+        if(!lines.length||lines.some(l=>!exempt.has(l.sku)))await assertWarehousesOpened(tx,[stockWarehouseId]);
+        if(exempt.size)await tx.insert(auditLogs).values({id:crypto.randomUUID(),actorId:m.id,module:'sales',action:EXEMPT_ACTION,entityType:'packing_slips',entityId:slip.id,createdAt:now,data:JSON.stringify({version:1,warehouseId:stockWarehouseId,quoteId:order.quoteId,lines:lines.filter(l=>exempt.has(l.sku)).map(l=>({id:l.id,orderLineId:l.orderLineId,sku:l.sku,qty:l.qty}))})});
         // A legacy approval may have issued only part of the order. Consume exactly its
         // newly covered quantities; an arbitrary old sales_order move cannot exempt this whole slip.
         const afterLegacy=soldAtApproval?(await crmStockFulfilment(tx,[order.id])).get(order.id):undefined;
         const covered=new Map<string,number>();
         for(const l of afterLegacy?.lines??[])covered.set(l.sku,(covered.get(l.sku)??0)+l.issued-(beforeLegacy?.lines.find(b=>b.lineId===l.lineId)?.issued??0));
-        const grouped=new Map<string,number>();for(const l of lines)grouped.set(l.sku,(grouped.get(l.sku)??0)+l.qty);
+        const grouped=new Map<string,number>();for(const l of lines.filter(l=>!exempt.has(l.sku)))grouped.set(l.sku,(grouped.get(l.sku)??0)+l.qty);
         const moves=[...grouped].map(([sku,qty]) => ({ sku, warehouseId: stockWarehouseId!, qty: -Math.max(0,qty-Math.max(0,covered.get(sku)??0)), kind: 'issue' as const, refType: 'packing_slip' as const, refId: slip.id, refNo: slip.slipNo, note: `${order.orderNo} · ${order.customerName}` }));
         // Không xuất phần đang giữ cho đơn / báo giá khác (phần giữ của chính đơn này được dùng).
         await assertFreeStock(tx, stockWarehouseId, moves.map(mv => ({ sku: mv.sku, qty: -mv.qty })), { exceptOrderId: order.id, override: body.overrideHolds, actor: m,

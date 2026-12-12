@@ -1,3 +1,4 @@
+import {stockExemptionProofs} from './sale-stock-exemption.ts';
 import {and,eq,inArray,ne,sql} from 'drizzle-orm';
 import type {RouteContext} from '../../../core/http/router.ts';
 import {AppError} from '../../../core/errors.ts';
@@ -44,6 +45,7 @@ export async function adjustPackedQuantities(c:RouteContext<StaffEnv>,slipId:str
   await assertPosFlowFulfillable(tx,orderId);
   if(slip.revision!==body.revision)fail('Phiếu vừa thay đổi. Tải lại phiếu trước khi điều chỉnh.');
   if((await tx.select({id:posReturns.id}).from(posReturns).where(eq(posReturns.orderId,orderId)).limit(1)).length)fail('Đơn có hồ sơ trả/đổi hàng; cần đối soát trước khi sửa số lượng đóng gói.');
+  if((await stockExemptionProofs(tx,[slipId])).has(slipId))fail('Phiếu có hàng Sale không quản lý tồn: đối soát lại số lượng trước khi điều chỉnh; không tạo bút toán tồn cho các dòng này.');
   const lines=await tx.select().from(packingSlipLines).where(eq(packingSlipLines.slipId,slipId));
   if(lines.length!==wanted.size||lines.some(l=>!wanted.has(l.id)))throw new AppError(400,'Chỉ sửa số lượng các dòng hiện có, không thêm/xoá hoặc đổi sản phẩm.');
   if(lines.every(l=>l.qty===wanted.get(l.id)))throw new AppError(400,'Chưa thay đổi số lượng.');

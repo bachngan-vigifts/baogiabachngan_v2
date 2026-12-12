@@ -1,3 +1,4 @@
+import {stockExemptionProofs} from './sale-stock-exemption.ts';
 import {and,eq,inArray,sql} from 'drizzle-orm';
 import {redeliveryByLine} from './crm-redelivery.ts';
 import {AppError} from '../../../core/errors.ts';
@@ -7,7 +8,7 @@ import {salesOrders,salesOrderLines,packingSlips,packingSlipLines,deliveries,del
 type ReadDb=StaffEnv['db']|Parameters<Parameters<StaffEnv['db']['transaction']>[0]>[0];
 const key=(...parts:(string|null)[])=>JSON.stringify(parts);
 /** Physical proof, independent of approval, manual progress and delivery labels. Batched, never writes stock. */
-export async function crmStockFulfilment(db:ReadDb,ids:readonly string[],options:{gross?:boolean}={}){
+export async function crmStockFulfilment(db:ReadDb,ids:readonly string[],options:{gross?:boolean;inventoryOnly?:boolean}={}){
  const result=new Map<string,{orderId:string;orderNo:string;warehouseId:string|null;status:string;lines:{lineId:string;sku:string;needed:number;issued:number;missing:number}[];complete:boolean}>();
  if(!ids.length)return result;
  const [orders,lines,packed,plans,returned]=await Promise.all([
@@ -15,11 +16,12 @@ export async function crmStockFulfilment(db:ReadDb,ids:readonly string[],options
    .from(salesOrders).where(and(inArray(salesOrders.id,[...ids]),eq(salesOrders.channel,'crm'))),
   db.select({id:salesOrderLines.id,orderId:salesOrderLines.orderId,sku:salesOrderLines.sku,qty:salesOrderLines.qty}).from(salesOrderLines).where(inArray(salesOrderLines.orderId,[...ids])),
   db.select({orderId:packingSlips.orderId,slipId:packingSlips.id,source:packingSlips.source,warehouseId:packingSlips.stockWarehouseId,by:packingSlips.packedBy,at:packingSlips.packedAt,
-    lineId:packingSlipLines.orderLineId,sku:packingSlipLines.sku,qty:packingSlipLines.qty}).from(packingSlips).innerJoin(packingSlipLines,eq(packingSlipLines.slipId,packingSlips.id))
+    packingLineId:packingSlipLines.id,lineId:packingSlipLines.orderLineId,sku:packingSlipLines.sku,qty:packingSlipLines.qty}).from(packingSlips).innerJoin(packingSlipLines,eq(packingSlipLines.slipId,packingSlips.id))
    .where(and(inArray(packingSlips.orderId,[...ids]),eq(packingSlips.status,'packed'))).orderBy(packingSlips.id,packingSlipLines.id),
   db.select({orderId:packingSlips.orderId}).from(packingSlips).where(and(inArray(packingSlips.orderId,[...ids]),sql`${packingSlips.status}<>'cancelled'`)),
   redeliveryByLine(db,ids),
  ]);
+ const exempt=options.inventoryOnly?new Map():await stockExemptionProofs(db,[...new Set(packed.map(p=>p.slipId))]);
  const [issues,legacy]=await Promise.all([
   db.select({slipId:packingSlips.id,warehouseId:stockMoves.warehouseId,sku:stockMoves.sku,qty:sql<number>`greatest(0,-sum(${stockMoves.qty}))`.mapWith(Number)})
    .from(stockMoves).innerJoin(packingSlips,sql`${packingSlips.id}=split_part(${stockMoves.refId},'#',1)`).where(and(inArray(packingSlips.orderId,[...ids]),eq(stockMoves.refType,'packing_slip')))
@@ -41,7 +43,9 @@ export async function crmStockFulfilment(db:ReadDb,ids:readonly string[],options
    const own=key(p.slipId,p.warehouseId,p.sku),old=key(o.id,p.warehouseId,p.sku);
    const used=Math.min(p.qty,issueLeft.get(own)??0);issueLeft.set(own,(issueLeft.get(own)??0)-used);
    const oldUsed=Math.min(p.qty-used,legacyLeft.get(old)??0);legacyLeft.set(old,(legacyLeft.get(old)??0)-oldUsed);
-   const valid=used+oldUsed;
+   const proof=exempt.get(p.slipId);
+   const exemptQty=proof?.warehouseId===p.warehouseId&&proof.lines.some((l:{id:string;orderLineId:string;sku:string;qty:number})=>l.id===p.packingLineId&&l.orderLineId===p.lineId&&l.sku===p.sku&&l.qty===p.qty)?p.qty:0;
+   const valid=Math.max(used+oldUsed,exemptQty);
    line.issued=Math.min(line.needed,line.issued+valid);line.missing=Math.max(0,line.needed-line.issued);
   }
   // Old orders issued directly against sales_order before packing was introduced.
