@@ -1,4 +1,5 @@
 import {posCodSettlements} from './pos-cod-settlements.ts';
+import { contractBuyer } from '../domain/contract-buyer.ts';
 import {orderPaymentQr} from '../domain/order-payment-qr.ts';
 import {registerOrderLiquidationRoutes,assertNoOrderLiquidationHistory} from './order-liquidation.ts';
 import {assertSalePurchasing,missingSalePurchasing} from '../../quotes/domain/sale-template.ts';
@@ -429,6 +430,14 @@ export async function syncDraftOrderFromQuote(tx: Tx, quote: QuoteRow, member: {
       doc.editHistory = [...(Array.isArray(doc.editHistory) ? doc.editHistory : []), { quoteRevision: quote.revision, savedAt: now, edits: doc.edits }].slice(-10);
       delete doc.edits;
     }
+    const buyer=contractBuyer(data);
+    if(k.status==='draft'&&!k.signedDate&&buyer){
+      const previous=doc.buyerSnapshot??{id:k.customerId||'',name:order.customerName,taxCode:order.taxCode,contact:order.contact};
+      if(previous.id!==buyer.id||previous.name!==buyer.name||previous.taxCode!==buyer.taxCode||previous.contact!==buyer.contact){
+        for(const field of ['representativeName','representativeHonorific','representativeTitle'])delete doc.details?.[field];
+      }
+      doc.buyerSnapshot=buyer;
+    }
     doc.details = { ...(doc.details || {}), ...Object.fromEntries(Object.entries(linkedTerms).filter(([, v]) => v !== undefined)) };
     await tx.update(salesContracts).set({ ...financialTerms, ...(keepReviewedDelivery?{deliveryAddress:submittedReview.deliveryAddress}:linkedTerms.deliveryAddress!==undefined?{deliveryAddress:linkedTerms.deliveryAddress}:{}), value: t.total, depositAmount: Math.round(t.total * (linkedTerms.depositRate ?? k.depositRate) / 100), data: JSON.stringify(doc), updatedAt: now, revision: sql`${salesContracts.revision} + 1` }).where(eq(salesContracts.id, k.id));
   }
@@ -615,7 +624,20 @@ export function registerSalesRoutes(router: Router<StaffEnv>, options: { purchas
       db.select({ contract: salesContracts, quoteData: quotations.data, quoteRevision: quotations.revision }).from(salesContracts)
         .leftJoin(quotations, eq(quotations.id, sql`coalesce(${salesContracts.quoteId}, ${order.quoteId})`))
         .where(eq(salesContracts.orderId, order.id)).limit(1)
-        .then(rows => rows.map(({ contract, quoteData, quoteRevision }) => ({ ...contract, quoteRevision, sourceTerms: quoteData ? contractTermsFromQuote(JSON.parse(quoteData)) : undefined }))),
+        .then(rows => rows.map(({contract,quoteData,quoteRevision})=>{
+          const source=quoteData?JSON.parse(quoteData):null,doc=JSON.parse(contract.data);
+          if(source&&!doc.buyerSnapshot&&contract.status==='draft'&&!contract.signedDate){
+            const buyer=contractBuyer(source);
+            if(buyer){
+              if((contract.customerId||order.customerId||'')!==buyer.id){
+                for(const key of ['representativeName','representativeTitle','representativeHonorific'])delete doc.details?.[key];
+                delete doc.edits;
+              }
+              doc.buyerSnapshot=buyer;
+            }
+          }
+          return {...contract,data:JSON.stringify(doc),quoteRevision,sourceTerms:source?contractTermsFromQuote(source):undefined};
+        })),
       db.select().from(deliveries).where(eq(deliveries.orderId, order.id)).orderBy(asc(deliveries.plannedDate)),
       db.select().from(paymentSchedules).where(eq(paymentSchedules.orderId, order.id)).orderBy(asc(paymentSchedules.dueDate)),
       db.select().from(customerPayments).where(eq(customerPayments.orderId, order.id)).orderBy(asc(customerPayments.paidAt)),
@@ -631,8 +653,9 @@ export function registerSalesRoutes(router: Router<StaffEnv>, options: { purchas
       ? await posCodSettlements(db,viewer(c),order.id,order.shiftId) : null;
     // Cho bản in đơn đặt hàng: mã khách hàng, người phụ trách, người soạn.
     const [cust] = order.customerId ? await db.select({ code: customers.customerCode, email: customers.email }).from(customers).where(eq(customers.id, order.customerId)).limit(1) : [];
-    const representativeContacts = contract[0]?.status === 'draft' && !contract[0].signedDate && order.customerId
-      ? await db.select({id:customerContacts.id,name:customerContacts.name,title:customerContacts.title}).from(customerContacts).where(eq(customerContacts.customerId,order.customerId)) : [];
+    const contractCustomerId=contract[0]?JSON.parse(contract[0].data).buyerSnapshot?.id??order.customerId:order.customerId;
+    const representativeContacts = contract[0]?.status === 'draft' && !contract[0].signedDate && contractCustomerId
+      ? await db.select({id:customerContacts.id,name:customerContacts.name,title:customerContacts.title}).from(customerContacts).where(eq(customerContacts.customerId,contractCustomerId)) : [];
     const people = await db.select({ id: employees.id, name: employees.name, phone: employees.phone, role: employees.role }).from(employees)
       .where(inArray(employees.id, [order.ownerId, order.createdBy, order.invoiceRequestedBy, order.invoiceIssuedBy, ...payments.map(p => p.voidedBy)].filter((x): x is string => !!x)));
     const person = (id: string) => people.find(p => p.id === id);
@@ -1206,7 +1229,7 @@ export function registerSalesRoutes(router: Router<StaffEnv>, options: { purchas
           id, contractNo, orderId: oid, quoteId: quote.id, customerId: order!.customerId, legalEntity: entity, status: 'draft', signedDate: null,
           value: order!.total, depositRate, depositAmount: Math.round(order!.total * depositRate / 100), paymentDays,
           paymentMethod: text(body.paymentMethod, 1000), deliveryAddress: text(body.deliveryAddress, 2000) || sourceTerms.deliveryAddress || order!.address,
-          data: JSON.stringify({...(body.details && typeof body.details === 'object' && !Array.isArray(body.details) ? body.details : {}),templateSnapshot:await contractTemplateSnapshot(tx,entity)}), createdBy: me.id, createdAt: now, updatedAt: now,
+          data: JSON.stringify({...(body.details && typeof body.details === 'object' && !Array.isArray(body.details) ? body.details : {}),buyerSnapshot:contractBuyer(JSON.parse(quote.data)),templateSnapshot:await contractTemplateSnapshot(tx,entity)}), createdBy: me.id, createdAt: now, updatedAt: now,
         });
         // Kỳ phải thu theo HĐKT (cọc + phần còn lại) thay cho kỳ "thanh toán khi giao" mặc định.
         await tx.delete(paymentSchedules).where(eq(paymentSchedules.orderId, oid));
@@ -1278,7 +1301,14 @@ export function registerSalesRoutes(router: Router<StaffEnv>, options: { purchas
         }
         // Template choice is fixed by the server at creation, never by an edit payload.
         delete data.templateSnapshot;
-        const originalSnapshot=JSON.parse(contract.data).templateSnapshot;
+        const original=JSON.parse(contract.data);
+        delete data.buyerSnapshot;
+        if(original.buyerSnapshot)data.buyerSnapshot=original.buyerSnapshot;
+        else if(contract.status==='draft'&&!contract.signedDate&&(contract.quoteId||found.order.quoteId)){
+          const [source]=await tx.select({data:quotations.data}).from(quotations).where(eq(quotations.id,(contract.quoteId||found.order.quoteId)!)).limit(1);
+          if(source)data.buyerSnapshot=contractBuyer(JSON.parse(source.data));
+        }
+        const originalSnapshot=original.templateSnapshot;
         if(originalSnapshot)data.templateSnapshot=originalSnapshot;
         set.data=JSON.stringify(data);
       }

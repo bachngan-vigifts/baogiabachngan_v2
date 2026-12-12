@@ -53,11 +53,12 @@ function representativeDetails(details) {
 /** Thông tin điền mẫu mặc định: lấy từ HĐKT + đơn; phần đã lưu trước (data.details) được giữ. */
 export function contractDetails(detail) {
   const o = detail.order, k = detail.contract, saved = k?.data?.details || {};
-  const name = saved.representativeName ?? o.contact ?? '';
+  const contact = k?.data?.buyerSnapshot?.contact ?? o.contact;
+  const name = saved.representativeName ?? contact ?? '';
   const normalize = v => String(v || '').replace(/^(ông|bà)\s+/i, '').normalize('NFC').trim().replace(/\s+/g, ' ').toLocaleLowerCase('vi');
   const matches = k?.status === 'draft' && !k.signedDate && name ? (k?.representativeContacts || []).filter(c => normalize(c.name) === normalize(name)) : [];
   return representativeDetails({
-    representativeName: o.contact || '', representativeTitle: matches.length === 1 ? matches[0].title : '', depositRate: k?.depositRate ?? 0, paymentDays: k?.paymentDays ?? 0,
+    representativeName: contact || '', representativeTitle: matches.length === 1 ? matches[0].title : '', depositRate: k?.depositRate ?? 0, paymentDays: k?.paymentDays ?? 0,
     deliveryTime: o.expectedDeliveryDate ? 'Giao hàng ngày ' + dmy(o.expectedDeliveryDate) : 'Theo thỏa thuận của hai bên.', deliveryAddress: k?.deliveryAddress || o.address || '',
     paymentMethod: k?.paymentMethod || 'Chuyển khoản.', ...saved,
     // Báo giá nguồn ưu tiên; HĐKT là giá trị dự phòng cho hồ sơ cũ không có điều khoản nguồn.
@@ -86,7 +87,7 @@ export function contractProductDescriptions(lines, rows) {
 }
 
 /** Đổi đơn + HĐKT (+ dòng báo giá để lấy Bộ gồm / In ấn / Đóng gói) sang dạng báo giá mà bộ dựng của web cũ dùng. */
-function legacyQuote(detail, quoteRows, edits, clauseState) {
+export function legacyQuote(detail, quoteRows, edits, clauseState) {
   const o = detail.order, k = detail.contract;
   if (!Array.isArray(detail.lines)) throw Error('Chưa tải được chi tiết sản phẩm của đơn. Tải lại trước khi xem hoặc xuất hồ sơ.');
   if (!detail.lines.length) throw Error('Đơn chưa có dòng sản phẩm. Không thể xuất hợp đồng chỉ có tổng tiền.');
@@ -97,7 +98,7 @@ function legacyQuote(detail, quoteRows, edits, clauseState) {
     printing_enabled: contractPrinting(detail,quoteRows||[]),
     contract_print_clause: clauseState,
     subtotal: o.subtotal, vat_amount: o.tax, total: o.total,
-    customer: { name: o.customerName, address: o.address, tax_code: o.taxCode, contact_name: o.contact, customer_code: o.customerCode },
+    customer: k?.data?.buyerSnapshot ? { name:k.data.buyerSnapshot.name,address:k.data.buyerSnapshot.address,tax_code:k.data.buyerSnapshot.taxCode,contact_name:k.data.buyerSnapshot.contact,customer_code:k.data.buyerSnapshot.code } : { name: o.customerName, address: o.address, tax_code: o.taxCode, contact_name: o.contact, customer_code: o.customerCode },
     items: detail.lines.map((l, i) => ({ name: l.name, unit: l.unit, quantity: l.qty, price_after_discount: l.unitPrice, line_total: l.amount, tax_percent: l.taxRate,
       ...descriptions[i] })),
     contract_word_edits: edits.HDKT || [], contract_document_edits: { TAM_UNG: edits.TAM_UNG || [], BBNT: edits.BBNT || [] },
