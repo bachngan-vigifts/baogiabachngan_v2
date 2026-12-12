@@ -69,12 +69,29 @@ export function contractDetails(detail) {
 
 export const contractPrinting = (detail,rows=[]) => typeof detail.submissionReview?.printing==='boolean'?detail.submissionReview.printing:printingInfo({type:detail.order.quoteType,rows}).enabled;
 
+/** Legacy orders have no persisted quote-row ID. Only unambiguous identity may supply notes. */
+export function contractProductDescriptions(lines, rows) {
+  const text = v => String(v ?? '').trim();
+  const identity = r => JSON.stringify([text(r.sku || r.code), text(r.name), text(r.unit)]);
+  const notes = r => ({ bundle_contents: text(r.bundleContents), print_description: text(r.printDescription), packaging_description: text(r.packagingDescription) });
+  const hasNotes = rows.some(r => Object.values(notes(r)).some(Boolean));
+  return lines.map(line => {
+    const matches = rows.filter(r => identity(r) === identity(line));
+    const variants = new Map(matches.map(r => { const value = notes(r); return [JSON.stringify(value), value]; }));
+    // Multiple indistinguishable rows are safe only when their descriptions are identical.
+    if (variants.size > 1 || (!matches.length && hasNotes))
+      throw Error('Chưa xác định được ghi chú sản phẩm cho dòng ' + line.name + '. Dữ liệu nguồn thiếu định danh hoặc có dòng trùng với ghi chú khác nhau. Cần đối chiếu trước khi xem hoặc xuất hồ sơ.');
+    return variants.values().next().value || notes({});
+  });
+}
+
 /** Đổi đơn + HĐKT (+ dòng báo giá để lấy Bộ gồm / In ấn / Đóng gói) sang dạng báo giá mà bộ dựng của web cũ dùng. */
 function legacyQuote(detail, quoteRows, edits, clauseState) {
   const o = detail.order, k = detail.contract;
   if (!Array.isArray(detail.lines)) throw Error('Chưa tải được chi tiết sản phẩm của đơn. Tải lại trước khi xem hoặc xuất hồ sơ.');
   if (!detail.lines.length) throw Error('Đơn chưa có dòng sản phẩm. Không thể xuất hợp đồng chỉ có tổng tiền.');
   const rows = (quoteRows || []).filter(r => String(r.name || '').trim() && Number(r.qty) > 0);
+  const descriptions = contractProductDescriptions(detail.lines, rows);
   return {
     quote_type: k?.legalEntity === 'VG' ? 'VIGIFTS' : o.quoteType === 'VIGIFTS' ? 'B2B' : o.quoteType, quote_number: o.quoteNo, quote_date: k?.signedDate || todayIso(), notes: '',
     printing_enabled: contractPrinting(detail,quoteRows||[]),
@@ -82,7 +99,7 @@ function legacyQuote(detail, quoteRows, edits, clauseState) {
     subtotal: o.subtotal, vat_amount: o.tax, total: o.total,
     customer: { name: o.customerName, address: o.address, tax_code: o.taxCode, contact_name: o.contact, customer_code: o.customerCode },
     items: detail.lines.map((l, i) => ({ name: l.name, unit: l.unit, quantity: l.qty, price_after_discount: l.unitPrice, line_total: l.amount, tax_percent: l.taxRate,
-      bundle_contents: rows[i]?.bundleContents || '', print_description: rows[i]?.printDescription || '', packaging_description: rows[i]?.packagingDescription || '' })),
+      ...descriptions[i] })),
     contract_word_edits: edits.HDKT || [], contract_document_edits: { TAM_UNG: edits.TAM_UNG || [], BBNT: edits.BBNT || [] },
   };
 }
