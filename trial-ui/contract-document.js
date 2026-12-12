@@ -121,7 +121,18 @@ globalThis.ContractDocument = (() => {
     return Number.isFinite(price) ? price : 0;
   };
   const itemValues = (item, index) => ({'Start: [Related Chi tiết đơn hàngs]': '', End: '', '[STT]': index + 1, '[Sản phẩm].[Tên sản phẩm]': item.name || '', '[Mô tả sản phẩm]': productDescription(item), '[Số lượng]': money(item.quantity), '[đơn giá bán]': unitMoney(contractUnitPrice(item)), '[Đơn giá bán]': unitMoney(contractUnitPrice(item)), '[Thành tiền (-VAT)]': money(item.line_total), '[Thành tiền (+VAT)]': money(Number(item.line_total) * (1 + (Number(item.tax_percent) || 0) / 100)), '[Đóng gói]': packing(item)});
-  const expandItems = (source, items) => source.replace(/<w:tr\b[\s\S]*?<\/w:tr>/g, row => row.includes('Related Chi tiết đơn hàngs') ? items.map((item, index) => replaceTokens(row, itemValues(item, index))).join('') : row);
+  const expandItems = (source, items, documentType) => {
+    let found = false;
+    const result = source.replace(/<w:tr\b[\s\S]*?<\/w:tr>/g, row => {
+      // Word can split even the loop marker into multiple formatting runs.
+      if (!tokenPattern('Start: [Related Chi tiết đơn hàngs]').test(row)) return row;
+      found = true;
+      return items.map((item, index) => replaceTokens(row, itemValues(item, index))).join('');
+    });
+    if (items.length && ['HDKT', 'BBNT'].includes(documentType) && !found)
+      throw Error('Mẫu thiếu dòng lặp sản phẩm hợp lệ. Cần kiểm tra mẫu trước khi xem hoặc xuất hồ sơ.');
+    return result;
+  };
   // Presentation only, AFTER saved paragraph hashes/edits have been validated.
   // Keep the shipped DOCX bytes/manifest and canonical paragraphs unchanged so
   // old shared-template snapshots and saved document edits remain usable.
@@ -250,7 +261,7 @@ globalThis.ContractDocument = (() => {
     // Cột "Đóng gói" (mẫu biên bản Vigifts) có đoạn trống phía trên chỗ điền → chữ bị đẩy xuống: bỏ đoạn trống trong ô đó.
     source = source.replace(/<w:tc>(?:(?!<w:tc>)[\s\S])*?<\/w:tc>/g, cell => !cell.includes(token('[Đóng gói]')) ? cell
       : cell.replace(/<w:p\b(?:(?!<w:p\b)[\s\S])*?<\/w:p>/g, p => /<w:t\b/.test(p) ? p : ''));
-    let result = replaceTokens(expandItems(source, quote.items || []), values);
+    let result = replaceTokens(expandItems(source, quote.items || [], documentType), values);
     result = result.replace('Hôm nay, ngày      tháng      năm 2025, chúng tôi gồm:', `Hôm nay, ngày ${date.day} tháng ${date.month} năm ${date.year}, chúng tôi gồm:`);
     result = result.replace('TP Cần Thơ, ngày 04 tháng 06 năm 2025', `TP Cần Thơ, ngày ${date.day} tháng ${date.month} năm ${date.year}`);
     result = result.replace('ký ngày  07  tháng 05  năm 2025', `ký ngày ${date.day} tháng ${date.month} năm ${date.year}`);
@@ -373,7 +384,7 @@ globalThis.ContractDocument = (() => {
       files[path] = strToU8(strFromU8(files[path]).replace(/<w:drawing\b[\s\S]*?<\/w:drawing>/g, drawing => !drawing.includes('r:embed="rId4"') ? drawing : drawing.replace(/<(wp:extent|a:ext) cx="(\d+)" cy="\d+"\/>/g, (_, tag, width) => '<' + tag + ' cx="' + width + '" cy="' + Math.round(Number(width) * 1420 / 2048) + '"/>')));
     }
     if (!files[path]) throw new Error('Mẫu HĐKT không hợp lệ.');
-    const filledQuote = {...quote,...(details?.signedDate?{quote_date:details.signedDate}:{}), contractDetails: details || {}, customer: {...(quote.customer || {}), contact_name: details?.representativeName || quote.customer?.contact_name || quote.customer?.contact || ''}, contractTitle: details?.representativeTitle || ''};
+    const filledQuote = {...quote,...(details?.signedDate?{quote_date:details.signedDate}:{}), contractDetails: details || {}, customer: {...(quote.customer || {}), contact_name: details?.representativeName ?? quote.customer?.contact_name ?? quote.customer?.contact ?? ''}, contractTitle: details?.representativeTitle || ''};
     files[path] = strToU8(buildXml(strFromU8(files[path]), filledQuote, contractNumber, documentType));
     addWebSourceFooter(files, quote, documentType);
     const oldTypography = zipSync(files, {level: 6});
