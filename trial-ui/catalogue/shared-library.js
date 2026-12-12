@@ -8,7 +8,9 @@ const labels={brand:'Thương hiệu',category:'Danh mục',collection:'Bộ sư
 const q=n=>Number(n).toLocaleString('vi-VN',{maximumFractionDigits:3});
 const factsOf=p=>({priceBand:p.priceBand??null,name:p.name,sku:p.sku||'',brand:p.brand,category:p.category,collection:p.collection||'',pattern:p.pattern||'',color:p.color||'',unit:p.unit||'',url:p.url||'',image:p.image||'',regular:Number(p.regular),priceOnRequest:!!p.priceOnRequest,fromPrice:!!p.fromPrice,createdAt:p.createdAt||null,createdAtSource:p.createdAtSource||null});
 export function createSharedLibrary({api,identity,getProducts,getSelected,priceOf,getPricing,onPick,onPickMany,onPublished,pin,pending,savePending,removePending,getBulkPending,putBulkPending,getPricePending=async()=>[],putPricePending=async()=>{},toast}){
- let root=null,data=null,error='',loading=false,run=0,offset=0,query='',filters=Object.fromEntries(keys.map(k=>[k,''])),session='',member='',publishing=false,publishTimer,searchTimer,loadedAt=0,archived=false,inFlight=null,stockRun=0,listSignature='';
+ let root=null,data=null,error='',loading=false,run=0,offset=0,query='',filters=Object.fromEntries(keys.map(k=>[k,''])),session='',member='',publishing=false,publishTimer,searchTimer,loadedAt=0,archived=false,inFlight=null,stockRun=0,listSignature='',retryAt=0;
+ // Server-rejected items (deleted/invalid) are not resent on every edit; Làm mới retries them.
+ const blocked=new Map();
  const facetCache=new Map(),budgets=createLibraryBudget(),expanded=new Set();let defaultCategory=true;
  try{const saved=JSON.parse(localStorage.getItem('catalogue-library-category'));if(saved&&typeof saved.brand==='string'&&typeof saved.category==='string'&&saved.category){filters.brand=saved.brand.slice(0,100);filters.category=saved.category.slice(0,100);defaultCategory=false;}}catch{}
  function rememberCategory(){try{localStorage.setItem('catalogue-library-category',JSON.stringify({brand:filters.brand,category:filters.category}));}catch{}}
@@ -71,20 +73,22 @@ export function createSharedLibrary({api,identity,getProducts,getSelected,priceO
   const owner=member,who=session;const same=()=>{if(who===identity()&&owner===member)return true;if(session===who){reset();draw();}return false;};publishing=true;let changed=false;
   try{
    await priceReview.load(owner);if(!same())return;
-   let jobs=await pending(owner);const queued=new Set(jobs.map(j=>j.clientId));const candidates=getProducts().filter(p=>!p.crmSku&&!p.sharedId&&(!p.sharedPendingFor||p.sharedPendingFor===owner));
+   let jobs=(await pending(owner)).filter(j=>!blocked.has(j.clientId));const queued=new Set(jobs.map(j=>j.clientId));const candidates=getProducts().filter(p=>!p.crmSku&&!p.sharedId&&!blocked.has(p.id)&&(!p.sharedPendingFor||p.sharedPendingFor===owner));
    if(!same()||!candidates.length&&!jobs.length)return;changed=true;draw();
    for(const p of candidates){if(queued.has(p.id))continue;pin(p.id,owner);await savePending(owner,p.id,{clientId:p.id,product:factsOf(p)});}
-   jobs=await pending(owner);let failures=[];for(let i=0;i<jobs.length;i+=25){
+   jobs=(await pending(owner)).filter(j=>!blocked.has(j.clientId));let failures=[];for(let i=0;i<jobs.length;i+=25){
     if(!same())return;const candidates=jobs.slice(i,i+25),batch=[];
     for(const j of candidates){try{if(j.product.image?.startsWith('data:')){const r=await api('api/library-image','POST',{image:j.product.image});if(!same())return;j.product.image=r.imageUrl;await savePending(owner,j.clientId,j);}batch.push(j);}catch(e){failures.push(e.message);}}if(!batch.length)continue;
-    const result=await api('api/library','POST',{products:batch});if(!same())return;failures.push(...(result.errors||[]).map(e=>e.error));
+    const result=await api('api/library','POST',{products:batch});if(!same())return;failures.push(...(result.errors||[]).map(e=>e.error));for(const e of result.errors||[])if(e.clientId){blocked.set(e.clientId,e.error);await removePending(owner,e.clientId);}
     await priceReview.record(result.products);for(const row of result.products){onPublished(row);await removePending(owner,row.clientId);}
    }
-   loadedAt=0;facetCache.clear();if(root?.isConnected)await load(true);error=failures.length?failures.length+' sản phẩm chưa chia sẻ: '+failures[0]:'';
-  }catch(e){if(who===identity())error='Chưa lưu dùng chung: '+e.message+' Sản phẩm vẫn trên máy; bấm Làm mới để thử lại.';}
+   loadedAt=0;facetCache.clear();if(root?.isConnected)await load(true);error=failures.length?failures.length+' sản phẩm chưa chia sẻ: '+failures[0]+' Bấm Làm mới để thử lại.':'';retryAt=failures.length?Date.now()+300000:0;
+  }catch(e){retryAt=Date.now()+300000;if(who===identity())error='Chưa lưu dùng chung: '+e.message+' Sản phẩm vẫn trên máy; bấm Làm mới để thử lại.';}
   finally{if(who===session){publishing=false;if(changed)draw();if(member&&session===identity()&&getProducts().some(p=>!p.crmSku&&!p.sharedId&&!p.sharedPendingFor))schedulePublish();}}
  }
- function schedulePublish(){clearTimeout(publishTimer);publishTimer=setTimeout(()=>publish(),500);}
+ function hasWork(){return getProducts().some(p=>!p.crmSku&&!p.sharedId&&!blocked.has(p.id)&&(!p.sharedPendingFor||!member||p.sharedPendingFor===member));}
+ // Called on every local save: only reach CRM when an unshared product exists, and back off after a failed send.
+ function schedulePublish(){if(!hasWork()||Date.now()<retryAt)return;clearTimeout(publishTimer);publishTimer=setTimeout(()=>publish(),500);}
  function edit(row){
   if(!check())return;const owner=session,p=row.product,command=crypto.randomUUID();
   const field=(key,label,type='text')=>`<label>${label}<input class="input" name="${key}" type="${type}" value="${esc(p[key]??'')}" ${['name','category'].includes(key)?'required':''} ${type==='number'?'min="0" max="10000000000" step="1"':''} maxlength="${key==='image'?2500:key==='name'?220:100}"></label>`;
@@ -98,7 +102,7 @@ export function createSharedLibrary({api,identity,getProducts,getSelected,priceO
  }
  function mount(node){releaseCatalogueThumbnails(root);root=node;bulk.mount(node,draw);check();draw();load();schedulePublish();}
  function action(event){const before=session;if(!check()||session!==before){draw();load(true);return;}if(priceReview.click(event)||bulk.click(event))return;const b=event.target.closest('[data-lib]');if(!b||b.disabled)return;const a=b.dataset.lib;
-  if(a==='refresh'){if(data){data.stock=[];data.stockPending=new Set();}facetCache.clear();load(true).then(()=>publish());return;}if(a==='reset'){stockMin='';stockMax='';defaultCategory=false;budgets.clear();query='';offset=0;filters=Object.fromEntries(keys.map(k=>[k,'']));rememberCategory();load(true);return;}
+  if(a==='refresh'){blocked.clear();retryAt=0;if(data){data.stock=[];data.stockPending=new Set();}facetCache.clear();load(true).then(()=>publish());return;}if(a==='reset'){stockMin='';stockMax='';defaultCategory=false;budgets.clear();query='';offset=0;filters=Object.fromEntries(keys.map(k=>[k,'']));rememberCategory();load(true);return;}
   if(a==='prev'||a==='next'){offset=Math.max(0,offset+(a==='next'?60:-60));load(true);return;}
   const row=[...(data?.products||[]),...localRows()].find(r=>r.id===b.dataset.id);if(!row)return;
   if(a==='mark'){bulk.mark(row,!bulk.selected.has(row.id));return;}if(a==='pick'){onPick(row);draw();}else if(a==='edit')edit(row);
