@@ -401,7 +401,7 @@ test('document allocation queries both formats and keeps parallel DH/GH/DG creat
 test('đổi khách trên báo giá cập nhật Bên A trên hồ sơ HĐKT nháp', async()=>{
  const {db,call,mgr}=await setup();
  for(const id of ['buyer-a','buyer-b'])await db.insert(customers).values({id,name:id,contact:'',phone:'',email:'',address:'',search:'',customerCode:id,sourceVersion:0,syncedAt:''});
- const data=(id:string)=>({type:'B2B',quoteNo:'B2B_BUYER_SWITCH',customer:id,customerId:id,customerCode:id,customerAddress:'Trụ sở '+id,customerTaxCode:id==='buyer-a'?'0101234567':'0201234567',contact:'Đại diện '+id,vat:8,rows:[{name:'Ly',qty:1,price:100}]});
+ const data=(id:string)=>({type:'B2B',quoteNo:'B2B_BUYER_SWITCH',customer:id,customerId:id,customerCode:id,customerAddress:'Trụ sở '+id,customerTaxCode:id==='buyer-a'?'0101234567':'0201234567',contact:'Đại diện '+id,notes:'- Phương thức thanh toán: Tiền mặt tại quầy',vat:8,rows:[{name:'Ly',qty:1,price:100}]});
  const q=await call('/quotes',mgr,'POST',data('buyer-a'));assert.equal(q.status,201);
  const k=await call('/contracts',mgr,'POST',{quoteId:q.data.id,legalEntity:'BN',details:{details:{representativeName:'Người cũ',representativeTitle:'Chức vụ cũ'}}});assert.equal(k.status,201,JSON.stringify(k.data));
  const rev=(await call('/quotes/'+q.data.id,mgr)).data.revision;
@@ -416,4 +416,10 @@ test('đổi khách trên báo giá cập nhật Bên A trên hồ sơ HĐKT nh�
  const xml=strFromU8(unzipSync(file)['word/document.xml']!);
  for(const value of ['Trụ sở buyer-b','0201234567','Đại diện buyer-b'])assert.ok(xml.includes(value),value);
  for(const value of ['buyer-a','Người cũ','Chức vụ cũ'])assert.ok(!xml.includes(value),value);
+ assert.equal(contractDetails(detail).paymentMethod,'Tiền mặt tại quầy');
+ const save=await call('/contracts/'+k.data.id,mgr,'PUT',{revision:detail.contract.revision,quoteRevision:detail.contract.quoteRevision,syncQuoteTerms:true,paymentMethod:'Chuyển khoản sau nghiệm thu'});
+ assert.equal(save.status,200,JSON.stringify(save.data));
+ const reopened=(await call('/orders/'+k.data.orderId,mgr)).data;
+ assert.equal(contractDetails(reopened).paymentMethod,'Chuyển khoản sau nghiệm thu');
+ assert.match((await call('/quotes/'+q.data.id,mgr)).data.data.notes,/Phương thức thanh toán: Chuyển khoản sau nghiệm thu/);
 });
