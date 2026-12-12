@@ -38,3 +38,24 @@ Limits: this validates stored catalogue classification, not the manufacturer's r
 Regression additions: empty/placeholder brand with zero stock returns STOCK_SHORT even when client sends an exempt flag/other brand; sufficient stock debits 27 of 30 once, replay does not debit again; protected normalized aliases, inactive/pending products, and positively classified gifts. Existing exact 542 availability and mixed-return atomicity assertions remain intact. Chromium fixture checks the unclassified shortage on both viewport sizes before restoring an approved gift classification and confirming through the real packing screen.
 
 Validation result: 17/17 focused API tests passed (sale-stock-exemption, packing-own-hold-stock, crm-returns, stock-held-guard), `npm run typecheck` passed, and local Chromium 390px/1440px request/confirm fixture passed including unclassified shortage. No real PostgreSQL multi-connection or production validation in this follow-up.
+
+## Review blocker: no positive exemption authority (supersedes previous follow-up)
+
+Reviewed base/code head: 87c020a625a7be4943f4a53b922254f1705854a1. **NOT SAFE TO MERGE.** The previous inference that an approved named brand proves exemption is withdrawn. This follow-up records investigation only, not a complete fix or successful acceptance test.
+
+Evidence from code:
+- `src/modules/catalog/schema.ts`: product brand/category/collection are free text. No stock-management classification or reference to a verified brand registry.
+- `src/modules/catalog/api/product-admin.ts`: product creation/update accepts a free-text brand; approval activates a product, not its inventory exemption.
+- `src/modules/catalog/api/routes.ts`: `/product-brands` groups existing product strings (not an authoritative registry); catalogue import marks rows approved without validating brand identity.
+- `src/modules/catalog/domain/catalogue-data.ts`: separate catalogue-library brand/category are likewise free text.
+- Portal and purchase scope positively recognize the protected four groups; those rules do not classify any other brand as inventory-exempt. Supplier sale-admin brand is limited to Minh Long/Lock and provides no positive outside-group classification.
+
+Synthetic real-router/PGlite diagnostic on the code head: active approved GIFT, name `Bình giữ nhiệt 500 ml`, quantity 27, stock zero. `Chưa xác định`, uppercase/space and hyphen variants, `Không xác định`, slash variant, `OEM/khác`, and `OEM - khác` all incorrectly return exempt=true. `n/a`, `N.A.`, punctuation-only and numeric-only strings return false. The actual packing availability returned stockExempt=true/onHand=0/available=0 and confirmation returned HTTP 200 for `Chưa xác định`. This confirms the blocker; appending more negative labels would not establish positive authority.
+
+No application code, existing regression assertions, eligibility fixtures or historical exemption proofs changed in this investigation. The previous 17 passing tests are not evidence this blocker is fixed; the additional diagnostic disproves completeness. No UI claim, new CI run, production data read/write, migration, PR update or deployment.
+
+Decision required before implementing a safe positive rule:
+1. Recommended: explicitly approve exemption per SKU, scoped only to Sale at KHO VIGIFTS, with Manager authorization/audit and a trusted classification excluding the four protected groups; unknown classifications remain managed. This is a proposed design, not a new flag or migration implemented here.
+2. Alternatively: business supplies/approves a governed brand classification source defining outside-group eligibility and protected aliases. Free-text product brand remains insufficient. Do not invent a permitted-brand list from samples.
+
+Until that decision and implementation are reviewed, retain the normal stock checks in the deployed system and do not release #1009. Automatically exempting all nonmatching brand strings or replacing them on production is not an acceptable workaround. The existing 542-stock, correct Sale/warehouse, protected-brand, mixed-slip and mixed-return tests remain unchanged for the eventual candidate.
