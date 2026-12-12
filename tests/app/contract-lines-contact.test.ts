@@ -45,3 +45,14 @@ test('contact defaults respect exact identity, ambiguity, saved overrides, inten
  assert.equal(contractDetails({...base,contract:{...base.contract,status:'signed'}}).representativeTitle,'');
  assert.equal(contractDetails({...base,contract:{...base.contract,representativeContacts:[...base.contract.representativeContacts,{id:'c',name:'An',title:'Không rõ'}]}}).representativeTitle,'');
 });
+test('legacy descriptions follow unique full identity, not position/SKU, and reject indistinguishable conflicting notes',async()=>{
+ // @ts-ignore Browser module.
+ const {contractProductDescriptions:map}=await import('../../trial-ui/contract-ui.js');
+ const a={sku:'SAME',name:'Mẫu A',unit:'Cái',qty:2,price:100,printDescription:'In A',packagingDescription:'Hộp A'},b={...a,name:'Mẫu B',printDescription:'In B',packagingDescription:'Hộp B'};
+ assert.deepEqual(map([b,a],[a,b]).map((r:any)=>r.print_description),['In B','In A']);
+ const same={...b,name:a.name};
+ assert.throws(()=>map([a,same],[same,a]),/Cần đối chiếu/);
+ assert.throws(()=>map([{...a,name:'Không khớp'}],[a,b]),/Cần đối chiếu/);
+ assert.deepEqual(map([a,a],[a,a]).map((r:any)=>r.print_description),['In A','In A']);
+ assert.deepEqual(map([a],[]),[{bundle_contents:'',print_description:'',packaging_description:''}]);
+});

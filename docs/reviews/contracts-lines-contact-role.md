@@ -17,3 +17,16 @@ Candidate base: `2691d04e97a90f913f28e429dbcc3ae95698172f` (main). Separate from
 - Print/PDF coverage clicks the real In/Lưu PDF button with `window.print` observed, then renders that preview HTML to PDF using headless Chromium. Native OS print-dialog/save settings and visual pagination in Microsoft Word were not verified.
 
 The exact source/template of the reported production contract was not read or downloaded, so the split-run case is a demonstrated cause, not proof that it is the only cause of that particular screenshot. Existing API source/range restrictions remain; this patch does not repair historical records or broaden customer data access. No PR creation, migration, production query/write, merge or deployment.
+
+## Follow-up: reordered source descriptions
+
+Follow-up base: `65f9ef6c27b7096731dd5fcaed54fa32eb6a2103`.
+
+The CRM adapter used `quoteRows[i]` for bundle, printing and packaging notes while using order lines for product names and amounts. This could attach another product's notes after reordering. Order lines do not persist the originating quotation row ID, so the fix does not invent an ID or infer identity from position, price or quantity. It matches the complete SKU/name/unit tuple. If multiple matching source rows have different descriptions, or no identity matches while the source has descriptions, preview and new exports stop with an explicit reconciliation message. Multiple equivalent source rows are usable only when all three description fields are identical.
+
+No saved contract details, paragraph overrides, signed snapshots, template assets, money or tax are rewritten. Ambiguous historical contracts require source reconciliation before generating a new preview/Word/PDF; this change cannot reconstruct missing historical lineage. Previously issued files remain unchanged. No migration is included.
+
+Additional verification:
+- Unit cases cover reversed same-SKU rows with distinct full identities, equal SKU/name/unit/quantity/price with conflicting notes and no source IDs, unmatched identity, identical descriptions and standalone orders without quotation notes.
+- The Chromium fixture now opens the real contract document dialog with reversed synthetic source rows, checks association within individual preview and downloaded Word table rows, clicks In/Lưu PDF and renders the same preview as a headless PDF. Ambiguous legacy rows block preview/print and both Word/ZIP download actions. All eight BN/VG × draft/signed × 390/1280 combinations exercise this path.
+- Native OS print dialog, Microsoft Word pagination and the reported production document remain unverified, as above. Full PR CI and independent exact-SHA review are still required before merge.
