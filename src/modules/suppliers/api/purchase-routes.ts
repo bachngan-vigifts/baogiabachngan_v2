@@ -1,3 +1,5 @@
+import {purchasePriceBases,recordPriceBases} from './purchase-price-basis.ts';
+import { purchasePriceFallbacks } from './purchase-price-fallback.ts';
 import {assertPurchaseProducts} from './purchase-product-scope.ts';
 import {registerPurchaseAmendRoutes} from './purchase-amend.ts';
 import type {PurchaseLineInput} from '../../../core/contracts/purchase-amend.ts';
@@ -39,7 +41,7 @@ import {
 import { computeOrderTotals, purchaseUnitCost } from '../domain/order-totals.ts';
 import { isIsoDate } from '../domain/quantity.ts';
 import { canEditSuppliers, defaultRecipients } from '../domain/directory.ts';
-import { isWarehouseStaff,canSendEarlyRequest, buildSchedules, canPay, canReceive, canSeePrices, canSeePurchasePrices, canUsePurchasing, checkPurchase, validateReceipt, type PurchaseAction } from '../domain/purchasing.ts';
+import { isWarehouseStaff,canSendEarlyRequest, buildSchedules, canPay, canReceive, canApprovePurchase, canSeePrices, canSeePurchasePrices, canUsePurchasing, checkPurchase, validateReceipt, type PurchaseAction } from '../domain/purchasing.ts';
 import {assertPurchaseScope,supplierScope,assertSupplierScope, asActor, listPurchases, purchaseCounts, supplierPayables, loadPurchase, responsibleEmails, loadSourceNeed, nextNumber, orderedBySource, sourceFamilies, ensureReceiptSourceBudget, sourceCandidates, sourceWithRemaining, type Db, type Member } from './purchase-store.ts';
 
 /**
@@ -111,7 +113,9 @@ async function viewOf(c: Ctx, id: string) {
   await syncIncomingStock(c.env.db).catch(() => {});
   const v = (await loadPurchase(c.env.db, me(c), id, today())).view;
   const urls = await photoUrls(c.env.db, c.env.files, 'supplier_receipt', v.receipts.map(r => r.id));
-  return { ...v, canReturn:v.canReturn&&!c.env.supplierReturnsDisabled,canRefund:v.canRefund&&!c.env.supplierReturnsDisabled, receipts: v.receipts.map(r => ({ ...r, photos: urls.get(r.id) ?? [] })) };
+  const costs = me(c).role === 'manager' ? await purchasePriceFallbacks(c.env.db, v.lines.filter(l => l.price == null)) : new Map<string,number>();
+  const bases=canApprovePurchase(asActor(me(c)))?await purchasePriceBases(c.env.db,id):new Map();
+  return { ...v, ...(canApprovePurchase(asActor(me(c))) ? {purchasePriceBases:Object.fromEntries(v.lines.filter(l=>bases.get(l.id)?.price===l.price).map(l=>[l.id,bases.get(l.id)?.basis]))} : {}), ...(me(c).role==='manager'?{purchaseCostFallbacks:Object.fromEntries(costs)}:{}), canReturn:v.canReturn&&!c.env.supplierReturnsDisabled,canRefund:v.canRefund&&!c.env.supplierReturnsDisabled, receipts: v.receipts.map(r => ({ ...r, photos: urls.get(r.id) ?? [] })) };
 }
 const receiptViewOf=async(c:Ctx,id:string)=>{if(!isWarehouseStaff(me(c)))return viewOf(c,id);await receivingContext(c.env.db,me(c),id,today());await syncIncomingStock(c.env.db).catch(()=>{});return receivingContext(c.env.db,me(c),id,today());};
 /** Dấu nội dung yêu cầu nhận hàng (không gồm ảnh: gửi lại có thể nén ảnh khác). */
@@ -167,20 +171,22 @@ async function checkSources(db: Db, m: Member, orders: LineIn[][], exceptShipmen
   return needs;
 }
 
-async function insertLines(tx: Tx, shipmentId: string, lines: LineIn[], needs: Map<string, { no: string; customerName: string; lines: { sku: string; name: string; unit: string }[] }>,lineOffset=0) {
+async function insertLines(tx: Tx, shipmentId: string, lines: LineIn[], needs: Map<string, { no: string; customerName: string; lines: { sku: string; name: string; unit: string }[] }>,lineOffset=0,lineIds?:readonly (string|undefined)[]) {
   const names = new Map((lines.length ? await tx.select({ sku: products.sku, name: products.name, unit: products.unit }).from(products)
     .where(inArray(products.sku, lines.map(l => l.sku))) : []).map(p => [p.sku, p]));
-  const now = nowIso();
+  const now = nowIso(), insertedIds:string[]=[];
   for (const [i, l] of lines.entries()) {
     // Tên: luôn theo danh mục (dòng báo giá có thể gõ gọn, vd "Bộ trà 0.5"); mã ngoài danh mục giữ tên gửi lên / của chứng từ nguồn.
     // ĐVT trống: lấy theo danh mục, không có thì theo chứng từ nguồn.
-    const lineId = crypto.randomUUID(), p = names.get(l.sku), src = l.sources.map(s => needs.get(s.type + ':' + s.id)!.lines.find(x => x.sku.toLowerCase() === l.sku.toLowerCase())).find(Boolean);
+    const lineId = lineIds?.[i]??crypto.randomUUID(), p = names.get(l.sku), src = l.sources.map(s => needs.get(s.type + ':' + s.id)!.lines.find(x => x.sku.toLowerCase() === l.sku.toLowerCase())).find(Boolean);
+    insertedIds.push(lineId);
     await tx.insert(incomingShipmentLines).values({ id: lineId, shipmentId, lineNo: i + 1 + lineOffset, sku: l.sku, name: p?.name || l.name || src?.name || '', unit: l.unit || p?.unit || src?.unit || '', quantity: l.quantity, price: l.price, taxRate: l.taxRate, purchaseDiscount:l.purchaseDiscount??0 });
     for (const s of l.sources) {
       const n = needs.get(s.type + ':' + s.id)!;
       await tx.insert(supplierOrderSources).values({ id: crypto.randomUUID(), shipmentId, lineId, sourceType: s.type as 'quote', sourceId: s.id, sourceNo: n.no, customerName: n.customerName, sku: l.sku, quantity: s.quantity, createdAt: now });
     }
   }
+  return insertedIds;
 }
 
 async function activeSupplier(db: Db | Tx, id: unknown, lock = false) {
@@ -196,7 +202,7 @@ async function activeSupplier(db: Db | Tx, id: unknown, lock = false) {
 
 export function registerPurchaseRoutes(router: Router<StaffEnv>) {
   registerGoodsReturnRoutes(router);
-  registerPurchaseAmendRoutes(router,{cleanLines,checkSources,insertLines,view:viewOf});
+  registerPurchaseAmendRoutes(router,{cleanLines,checkSources,insertLines:async(...args)=>{await insertLines(...args);},view:viewOf});
   registerReceiptJobRoutes(router);
   // Trang Tra tồn (sổ kho) đọc hàng đang về từ đơn mua NCC.
   incomingLookup.canPurchase=canPurchaseProjection;
@@ -499,16 +505,34 @@ export function registerPurchaseRoutes(router: Router<StaffEnv>) {
       const needs = await checkSources(tx as unknown as Db, m, [lines], id);
       // Editing quantities/products must not erase saved costs, including prices hidden from the employee.
       const rawLines=body.lines as Record<string,unknown>[];
+      const bases=await purchasePriceBases(tx,id), usedIds=new Set<string>(), lineIds:(string|undefined)[]=[];
       for (const [index,l] of lines.entries()) {
-        const old=p.raw.lines.find(x=>x.sku.toLowerCase()===l.sku.toLowerCase()),raw=rawLines[index]!;
+        const raw=rawLines[index]!, suppliedId=raw.lineId??raw.id;
+        let old:typeof p.raw.lines[number]|undefined;
+        if(suppliedId!==undefined){
+          if(typeof suppliedId!=='string'||usedIds.has(suppliedId))fail(400,'ID dòng đơn mua không hợp lệ hoặc bị lặp.');
+          old=p.raw.lines.find(x=>x.id===suppliedId);
+          if(!old||old.sku.toLowerCase()!==l.sku.toLowerCase())fail(409,'Dòng hàng đã thay đổi. Tải lại đơn trước khi sửa.');
+          usedIds.add(suppliedId as string);
+        }else{
+          const candidates=p.raw.lines.filter(x=>x.sku.toLowerCase()===l.sku.toLowerCase());
+          if(candidates.length>1||candidates.some(x=>bases.get(x.id)?.basis==='purchase-net'&&bases.get(x.id)?.price===x.price))
+            throw new AppError(409,'Không xác định chắc dòng giá đã sau CK. Tải lại đơn để gửi đúng ID dòng; không ghép theo SKU.','PURCHASE_LINE_ID_REQUIRED');
+          // Legacy untagged rows retain the existing unique-SKU behaviour only.
+          old=candidates[0];
+        }
         if(!prices||!Object.hasOwn(raw,'price'))l.price=old?.price??null;
         if(!prices||!Object.hasOwn(raw,'taxRate'))l.taxRate=old?.taxRate??null;
         l.purchaseDiscount=old?.purchaseDiscount??0;
+        if(old&&bases.get(old.id)?.basis==='purchase-net'&&bases.get(old.id)?.price===l.price&&old.unit.trim().toLowerCase()!==l.unit.trim().toLowerCase())
+          fail(409,'Đổi ĐVT: cần nhập lại giá trước CK, không dùng giá nhập của đơn vị cũ.');
+        lineIds.push(old?.id);
       }
       const fromQuote = await fillPricesFromQuotes(tx, lines);
       await tx.delete(supplierOrderSources).where(eq(supplierOrderSources.shipmentId, id));
       await tx.delete(incomingShipmentLines).where(eq(incomingShipmentLines.shipmentId, id));
-      await insertLines(tx, id, lines, needs);
+      const insertedIds=await insertLines(tx, id, lines, needs,0,lineIds);
+      await recordPriceBases(tx,id,m.id,p.raw.order.revision+1,lines.map((l,i)=>({id:insertedIds[i]!,price:l.price,purchaseDiscount:l.purchaseDiscount??0})),new Map());
       await bump(tx, id, m.id, { supplierId: supplier.id, supplierName: supplier.name, supplierInternalOrderNumber: internalNo, arrivalDate, note: str(body.note, 2000), warehouse, receivingWarehouseId });
       const before = new Map(p.raw.lines.map(l => [l.sku, l.quantity])), after = new Map(lines.map(l => [l.sku, l.quantity]));
       const diff = [...new Set([...before.keys(), ...after.keys()])].filter(k => before.get(k) !== after.get(k)).map(k => `${k}: ${before.get(k) ?? 0} → ${after.get(k) ?? 0}`);
@@ -532,6 +556,7 @@ export function registerPurchaseRoutes(router: Router<StaffEnv>) {
         if (!(taxRate >= 0 && taxRate <= 100) || !(discount >= 0 && discount <= 100)) fail(400, `Thuế / chiết khấu của ${l.sku} không hợp lệ.`);
         return { id: l.id, price, taxRate, purchaseDiscount: discount };
       });
+      await recordPriceBases(tx,id,m.id,p.raw.order.revision+1,rows,input);
       for (const r of rows) await tx.update(incomingShipmentLines).set({ price: r.price, taxRate: r.taxRate, purchaseDiscount: r.purchaseDiscount }).where(eq(incomingShipmentLines.id, r.id));
       const total = computeOrderTotals({ rows: p.raw.lines.map(l => ({ ...l, ...rows.find(r => r.id === l.id)! })), depositRate: null, paidAmount: 0 }).total;
       const schedules = buildSchedules(total, (body.payment ?? {}) as Parameters<typeof buildSchedules>[1]);
@@ -578,6 +603,7 @@ export function registerPurchaseRoutes(router: Router<StaffEnv>) {
         return { id: l.id, price, taxRate, purchaseDiscount: discount };
       });
       if (!rows.length) fail(400, 'Chưa có dòng giá nào để lưu.');
+      await recordPriceBases(tx,id,m.id,p.raw.order.revision+1,rows,input);
       for (const r of rows) await tx.update(incomingShipmentLines).set({ price: r.price, taxRate: r.taxRate, purchaseDiscount: r.purchaseDiscount }).where(eq(incomingShipmentLines.id, r.id));
       await bump(tx, id, m.id);
       await event(tx, id, m.id, 'prices', `Lưu giá nhập ${rows.filter(r => r.price !== null).length}/${rows.length} dòng (chưa duyệt)`, { rows });

@@ -11,7 +11,7 @@ export async function libraryProxy(request,fetcher=fetch){
  if(!['GET','POST','PUT'].includes(request.method)||request.method==='PUT'&&!id||stock&&request.method!=='GET'||image&&request.method!=='POST'||archive&&(!id||request.method!=='POST'))return Response.json({error:'Thao tác chưa hỗ trợ.'},{status:405});
  const path=crmProducts?'/products':crmBrands?'/product-brands':customers?'/catalogue-customers':bulk?'/catalogue-library/bulk':archive?'/catalogue-quotes/'+id+'/archive':quotes?'/catalogue-quotes'+(id?'/'+id:''):image?'/product-images':stock?'/catalogue-library/stock':id?'/catalogue-library/'+id:'/catalogue-library',url=new URL(base+path);
  if(customers&&id)url.searchParams.set('id',id);
- const allowed=crm?(crmProducts?['q','brand','offset','limit']:[]):['groups','identity','defaultCategory','budgets','lockDiscount','minhDiscount','fee','q','brand','category','collection','pattern','color','offset','limit','skus','archived','includeStock','facets',...(quotes&&!id?['createdBy','employee','from','to','sort','facets']:[])];
+ const allowed=crm?(crmProducts?['q','brand','offset','limit']:[]):['groups','identity','defaultCategory','budgets','stockMin','stockMax','lockDiscount','minhDiscount','fee','q','brand','category','collection','pattern','color','offset','limit','skus','archived','includeStock','facets',...(quotes&&!id?['createdBy','employee','from','to','sort','facets']:[])];
  for(const key of allowed)if(incoming.searchParams.has(key))url.searchParams.set(key,incoming.searchParams.get(key));
  if(crmProducts)url.searchParams.set('limit','50');
  const body=request.method==='GET'?undefined:await request.text();if(body&&body.length>(quotes?2000000:image?350000:250000))return Response.json({error:'Lô dữ liệu quá lớn.'},{status:413});

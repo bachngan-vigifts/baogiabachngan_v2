@@ -17,7 +17,6 @@ function requiredImages(state,images){if(state.template==='sale'&&state.rows.som
 const cells=row=>[row.index,'',row.name,row.quantity,row.average,row.unitPrice,row.printFee,row.amount];
 export async function buildSalePdf(state,assets,{images=[],banner}={}){
  const rows=saleExportRows(state);requiredImages(state,images);
- if(!banner)throw Error('Chưa tải được tiêu đề Vigifts. Tải lại trang rồi xuất PDF Sale.');
  if(!globalThis.EditableQuotePdf)throw Error('Chưa tải được mẫu PDF. Tải lại trang rồi thử lại.');
  return globalThis.EditableQuotePdf.create({state,images,banner,saleRows:rows,saleColumns:SALE_EXPORT_COLUMNS,resources:assets});
 }
