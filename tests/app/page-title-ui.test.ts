@@ -14,6 +14,6 @@ test('Điện thoại: khối tiêu đề đầu trang lấy bề ngang theo n�
   for (const file of ['mobile-design.css', 'mobile-actions.css']) {
     const rule = read(file).match(/\.page-head > div:first-child:not\(:has\(> \.mobile-action-list\)\) \{([^}]*)\}/);
     assert.ok(rule, file);
-    assert.match(rule[1], /flex: ?1 1 auto/, file);
+    assert.match(rule[1] ?? "", /flex: ?1 1 auto/, file);
   }
 });
