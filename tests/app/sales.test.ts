@@ -1,6 +1,7 @@
 import {approveFixtureOrder} from '../helpers/approval-cost-fixture.ts';
 import {confirmWarehouseSupply} from '../helpers/confirmed-warehouse-supply.ts';
-import { salesOrders, deliveries, packingSlips } from '../../src/modules/sales/schema.ts';
+import { eq } from 'drizzle-orm';
+import { salesContracts, salesOrders, deliveries, packingSlips } from '../../src/modules/sales/schema.ts';
 import { vietnamDate } from '../../src/modules/sales/domain/sales.ts';
 import { documentDate } from '../../src/core/document-number.ts';
 import { test } from 'node:test';
@@ -405,9 +406,16 @@ test('đổi khách trên báo giá cập nhật Bên A trên hồ sơ HĐKT nh�
  const q=await call('/quotes',mgr,'POST',data('buyer-a'));assert.equal(q.status,201);
  const k=await call('/contracts',mgr,'POST',{quoteId:q.data.id,legalEntity:'BN',details:{details:{representativeName:'Người cũ',representativeTitle:'Chức vụ cũ'}}});assert.equal(k.status,201,JSON.stringify(k.data));
  const rev=(await call('/quotes/'+q.data.id,mgr)).data.revision;
- const update=await call('/quotes/'+q.data.id,mgr,'PUT',{revision:rev,data:data('buyer-b')});assert.equal(update.status,200,JSON.stringify(update.data));
+ const renamed=await call('/quotes/'+q.data.id,mgr,'PUT',{revision:rev,data:{...data('buyer-a'),customer:'Tên giao dịch mới',contact:'Liên hệ mới'}});
+ assert.equal(renamed.status,200);
+ const same=(await call('/orders/'+k.data.orderId,mgr)).data;
+ assert.equal(same.contract.data.details.representativeName,'Người cũ');
+ const revision=(await call('/quotes/'+q.data.id,mgr)).data.revision;
+ const update=await call('/quotes/'+q.data.id,mgr,'PUT',{revision,data:data('buyer-b')});assert.equal(update.status,200,JSON.stringify(update.data));
  const detail=(await call('/orders/'+k.data.orderId,mgr)).data;
  const {contractDetails,legacyQuote}=await import('../../trial-ui/contract-ui.js' as string);
+ assert.equal(detail.order.customerId,'buyer-b');
+ assert.equal(detail.contract.customerId,'buyer-b');
  const model=legacyQuote(detail,[],{},null);
  assert.deepEqual([model.customer.name,model.customer.address,model.customer.tax_code,contractDetails(detail).representativeName,contractDetails(detail).representativeTitle],['buyer-b','Trụ sở buyer-b','0201234567','Đại diện buyer-b','']);
  const {readFileSync}=await import('node:fs'),{runInThisContext}=await import('node:vm'),{unzipSync,strFromU8}=await import('fflate');
@@ -422,4 +430,32 @@ test('đổi khách trên báo giá cập nhật Bên A trên hồ sơ HĐKT nh�
  const reopened=(await call('/orders/'+k.data.orderId,mgr)).data;
  assert.equal(contractDetails(reopened).paymentMethod,'Chuyển khoản sau nghiệm thu');
  assert.match((await call('/quotes/'+q.data.id,mgr)).data.data.notes,/Phương thức thanh toán: Chuyển khoản sau nghiệm thu/);
+ const latest=(await call('/quotes/'+q.data.id,mgr)).data;
+ assert.equal((await call('/quotes/'+q.data.id,mgr,'PUT',{revision:rev,data:data('buyer-a')})).status,409);
+ await db.update(salesContracts).set({status:'signed',signedDate:'2026-11-10'}).where(eq(salesContracts.id,k.data.id));
+ const before=(await call('/orders/'+k.data.orderId,mgr)).data.contract;
+ assert.equal((await call('/quotes/'+q.data.id,mgr,'PUT',{revision:latest.revision,data:data('buyer-a')})).status,409);
+ assert.deepEqual((await call('/orders/'+k.data.orderId,mgr)).data.contract,before);
+ assert.equal((await call('/quotes/'+q.data.id,mgr)).data.revision,latest.revision);
+});
+
+test('đổi khách trùng tên theo ID, kiểm quyền khách đích và xoá trường trống của khách cũ', async()=>{
+  const {db,call,mgr}=await setup();
+  for(const [id,isRetail] of [['original',false],['restricted',true]] as const)
+    await db.insert(customers).values({id,name:'Cùng tên',isRetail,customerCode:id,contact:'',phone:'',email:'',address:'',search:'',sourceVersion:0,syncedAt:''});
+  const original={type:'B2B',quoteNo:'B2B_ACCESS_SWITCH',vat:8,customer:'Cùng tên',customerId:'original',customerTaxCode:'0101234567',customerAddress:'Trụ sở cũ',contact:'Người cũ',rows:[{name:'Ly',qty:1,price:100}]};
+  const q=await call('/quotes',mgr,'POST',original);
+  assert.equal(q.status,201,JSON.stringify(q.data));
+  const k=await call('/contracts',mgr,'POST',{quoteId:q.data.id,legalEntity:'BN'});
+  assert.equal(k.status,201,JSON.stringify(k.data));
+  const revision=(await call('/quotes/'+q.data.id,mgr)).data.revision;
+  const change={revision,data:{...original,customerId:'restricted',customerTaxCode:'0201234567',customerAddress:'',contact:''}};
+  const {quotations}=await import('../../src/modules/quotes/schema.ts');
+  const {syncDraftOrderFromQuote}=await import('../../src/modules/sales/api/routes.ts');
+  const [quote]=await db.select().from(quotations).where(eq(quotations.id,q.data.id));
+  await assert.rejects(db.transaction(tx=>syncDraftOrderFromQuote(tx,{...quote!,data:JSON.stringify(change.data)},{id:'emp',role:'employee'})),/ngoài phạm vi/);
+  assert.equal((await call('/orders/'+k.data.orderId,mgr)).data.order.customerId,'original');
+  assert.equal((await call('/quotes/'+q.data.id,mgr,'PUT',change)).status,200);
+  const buyer=(await call('/orders/'+k.data.orderId,mgr)).data.contract.data.buyerSnapshot;
+  assert.deepEqual([buyer.id,buyer.taxCode,buyer.address,buyer.contact],['restricted','0201234567','','']);
 });
