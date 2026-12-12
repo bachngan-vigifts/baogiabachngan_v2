@@ -47,6 +47,7 @@ export function registerCatalogueLibrary(router:Router<StaffEnv>){
   });
   const [min,max]=bounds;
   if(min!=null&&max!=null&&min>max)throw new AppError(400,'Tồn từ phải nhỏ hơn hoặc bằng tồn đến.');
+  let hasUnknownStock=false;
   let rangeIds:string[]|null=null;
   if(bounds.some(n=>n!==null)){
    rangeIds=[];let cursor=0;
@@ -54,7 +55,7 @@ export function registerCatalogueLibrary(router:Router<StaffEnv>){
     const batch=await db.select({id:lib.id,sku:lib.sku}).from(lib).where(where).orderBy(desc(lib.updatedAt),asc(lib.id)).limit(100).offset(cursor);
     const facts=await catalogueStockFacts(db,actor(c),batch.map(r=>r.sku).filter(Boolean));
     const quantities=new Map(facts.map(f=>[f.sku,totalSourceStock(f)]));
-    for(const r of batch){const n=quantities.get(r.sku);if(n!=null&&(min==null||n>=min)&&(max==null||n<=max))rangeIds.push(r.id);}
+    for(const r of batch){const n=quantities.get(r.sku);if(n==null){hasUnknownStock=true;continue;}if((min==null||n>=min)&&(max==null||n<=max))rangeIds.push(r.id);}
     if(batch.length<100)break;
     cursor+=batch.length;
    }
@@ -62,7 +63,7 @@ export function registerCatalogueLibrary(router:Router<StaffEnv>){
   const pageIds=rangeIds?.slice(offset,offset+limit);
   const [[total],rows,facets]=await Promise.all([rangeIds?Promise.resolve([{n:rangeIds.length}]):db.select({n:count()}).from(lib).where(where),db.select().from(lib).where(pageIds?and(where,inArray(lib.id,pageIds)):where).orderBy(desc(lib.updatedAt),asc(lib.id)).limit(limit).offset(pageIds?0:offset),c.url.searchParams.get('facets')==='0'?Promise.resolve(null):Promise.all(filterKeys.map(async (key,index)=>[key,(await db.selectDistinct({value:lib[key]}).from(lib).where(and(visibility,sql`${lib[key]}<>''`,...filterKeys.slice(0,index).flatMap(parent=>{const value=c.url.searchParams.get(parent);return value?[eq(lib[parent],value)]:[]}))).orderBy(asc(lib[key])).limit(300)).map(r=>r.value)] as const))]);
   let stock:Awaited<ReturnType<typeof catalogueStockFacts>>|null=null;let stockError='';try{if(c.url.searchParams.get('includeStock')!=='0'&&!archived)stock=await catalogueStockFacts(db,actor(c),rows.map(r=>r.sku).filter(Boolean));}catch{stockError='Chưa đọc được tồn CRM. Dữ liệu chưa được xem là hết hàng.';}
-  return json({defaultFilters,memberId:actor(c).id,products:rows.map(catalogueDto),total:total!.n,offset,limit,...(facets?{facets:Object.fromEntries(facets)}:{}),stock,stockError});
+  return json({...(rangeIds?{hasUnknownStock}:{}),defaultFilters,memberId:actor(c).id,products:rows.map(catalogueDto),total:total!.n,offset,limit,...(facets?{facets:Object.fromEntries(facets)}:{}),stock,stockError});
  },'business');
  router.post('/catalogue-library',async c=>{
   const body=await readJson(c.req,250_000);if(!Array.isArray(body.products)||body.products.length<1||body.products.length>25)throw new AppError(400,'Chia sản phẩm thành lô tối đa 25 mã.');
