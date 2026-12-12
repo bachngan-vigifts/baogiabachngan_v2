@@ -29,7 +29,7 @@ import {registerContractLiquidationRoutes,assertNoLiquidationHistory} from './co
 import { editPosOrderWithGhn } from './pos-ghn-edit.ts';
 import { pendingGhnEdit, assertNoPendingGhnEdit } from '../domain/pos-ghn-edit.ts';
 import { syncContractQuoteTerms } from './contract-quote-terms.ts';
-import { contractTermsFromQuote } from '../domain/contract-quote-terms.ts';
+import { contractTermsFromQuote, quoteWithContractTerms } from '../domain/contract-quote-terms.ts';
 import { balancePaymentDays, setBalanceDueOnDelivery, vnDay } from './payment-terms.ts';
 import { registerCrmReturnRoutes } from './crm-return-routes.ts';
 import { assertNotDispatched, recordDispatch } from './cancellation-guards.ts';
@@ -65,7 +65,7 @@ import { departmentOwner } from '../../staff/api/department.ts';
 import { seesAllAsSaleAdmin } from '../../staff/domain/roles.ts';
 import { can, canApprove, type PermissionMember } from '../../staff/domain/permissions.ts';
 import { quotationPredicate } from '../../quotes/api/department-access.ts';
-import { orderNotesFromQuote, orderDeliveryAddress } from '../domain/order-notes.ts';
+import { orderNotesFromQuote, orderDeliveryAddress, quoteNoteTerms, syncOrderDeliveryNotes } from '../domain/order-notes.ts';
 import { cleanOrderInput } from '../domain/order-input.ts';
 import { and, asc, count, desc, eq, getTableColumns, gte, inArray, isNotNull, isNull, lte, ne, or, sql, type SQL } from 'drizzle-orm';
 import type { Router, RouteContext } from '../../../core/http/router.ts';
@@ -398,6 +398,9 @@ export async function syncDraftOrderFromQuote(tx: Tx, quote: QuoteRow, member: {
     if (shipment || packing || await saleMovesPosted(tx,order.id)) throw new AppError(409,'Đơn đã phát sinh chứng từ kho hoặc giao hàng.');
     buyer.code = target.customerCode || '';
   }
+  const buyerDelivery = changedBuyer || (k && JSON.parse(k.data).deliveryBuyerId === buyerId && buyerId);
+  const explicitDelivery = contractTermsFromQuote({...data,customerAddress:''}).deliveryAddress;
+  const deliveryAddress = buyerDelivery ? explicitDelivery ?? (changedBuyer ? '' : k?.deliveryAddress ?? '') : orderDeliveryAddress(data);
   const submittedReview=readSubmissionRecord(order.submissionReview);
   const [reviewSourceHash,deliverySourceHash]=submittedReview?await Promise.all([submissionQuoteFingerprint(data),submissionDeliveryFingerprint(data)]):[null,null];
   const invalidateSubmission=order.status==='draft'&&submittedReview&&submittedReview.quoteFingerprint!==reviewSourceHash;
@@ -437,11 +440,12 @@ export async function syncDraftOrderFromQuote(tx: Tx, quote: QuoteRow, member: {
     else await tx.insert(salesOrderLines).values({ id: crypto.randomUUID(), orderId: order.id, ...values });
   }
   await ensureLineCosts(tx, order.id, 'amend', member.id);
-  await tx.update(salesOrders).set({ ...(changedBuyer ? {customerId:buyerId,invoiceEmail:'',receiverName:'',receiverPhone:''} : {}), ...((changedBuyer || invalidateSubmission)?{submittedAt:null,submissionReview:null}:{}),...t, quoteNo: quote.quoteNo, quoteType: quote.quoteType,
+  await tx.update(salesOrders).set({ ...(changedBuyer ? {customerId:buyerId,note:syncOrderDeliveryNotes(order.note,{deliveryAddress},data),invoiceEmail:'',receiverName:'',receiverPhone:''} : {}), ...((changedBuyer || invalidateSubmission)?{submittedAt:null,submissionReview:null}:{}),...t, quoteNo: quote.quoteNo, quoteType: quote.quoteType,
     customerName: text(data.customer) || quote.customer, contact: text(data.contact), phone: text(data.phone, 100), email: text(data.email, 254),
-    taxCode: text(data.customerTaxCode, 100), address: keepReviewedDelivery?submittedReview.deliveryAddress:text(orderDeliveryAddress(data),2000),
+    taxCode: text(data.customerTaxCode, 100), address: keepReviewedDelivery?submittedReview.deliveryAddress:text(deliveryAddress,2000),
     ...(keepReviewedDelivery?{expectedDeliveryDate:submittedReview.deliveryDate}:isDate(data.deliveryDate) ? { expectedDeliveryDate: data.deliveryDate } : {}), updatedAt: now, revision: sql`${salesOrders.revision} + 1` }).where(eq(salesOrders.id, order.id));
   const linkedTerms = contractTermsFromQuote(data);
+  if (buyerDelivery) linkedTerms.deliveryAddress = deliveryAddress;
   const financialTerms = { ...(linkedTerms.depositRate !== undefined ? { depositRate: linkedTerms.depositRate } : {}), ...(linkedTerms.paymentDays !== undefined ? { paymentDays: linkedTerms.paymentDays } : {}) };
   if (k) {
     // Các đoạn Word đã sửa dựa trên hàng / tổng cũ không được che dữ liệu báo giá mới.
@@ -452,6 +456,7 @@ export async function syncDraftOrderFromQuote(tx: Tx, quote: QuoteRow, member: {
     }
     if(k.status==='draft'&&!k.signedDate&&buyer){
       if(changedBuyer){
+        doc.deliveryBuyerId=buyerId;
         for(const field of ['representativeName','representativeHonorific','representativeTitle'])delete doc.details?.[field];
       }
       doc.buyerSnapshot=buyer;
@@ -488,8 +493,16 @@ async function syncPaymentSchedules(tx: Tx, order: typeof salesOrders.$inferSele
     else await tx.insert(paymentSchedules).values({ id: crypto.randomUUID(), orderId: order.id, contractId: contract?.id ?? null, ...values, createdAt: nowIso() });
   }
 }
-quoteSaveHooks.beforeSave.push(async (tx, old, member) => {
+quoteSaveHooks.beforeSave.push(async (tx, old, member, incoming) => {
   const order = await linkedOrder(tx, old.id);
+  if (order && incoming && (incoming.customerId || null) !== order.customerId) {
+    const previous = JSON.parse(old.data);
+    const fields = (q: Record<string,any>) => [q.contractDocument?.details?.deliveryAddress,quoteNoteTerms(q.notes).address];
+    const normalize = (v: string) => v.trim().normalize('NFC').replace(/\s+/g,' ').toLocaleLowerCase('vi');
+    const inherited = new Set([...fields(previous),previous.customerAddress,order.address,incoming.customerAddress].filter(Boolean).map(normalize));
+    const address = fields(incoming).find(v => v && !inherited.has(normalize(v))) || '';
+    Object.assign(incoming,quoteWithContractTerms(incoming,{deliveryAddress:address},true));
+  }
   if (order && order.status !== 'draft' && member.role !== 'manager') throw new AppError(409, `${docRef(order.id, order.orderNo, (await contractNosOf(tx, [order.id])).get(order.id)).Label} đã duyệt. Chỉ Manager được sửa báo giá và cập nhật chứng từ liên quan.`, 'ORDER_APPROVED');
 });
 quoteSaveHooks.afterSave.push(syncDraftOrderFromQuote);
@@ -648,7 +661,7 @@ export function registerSalesRoutes(router: Router<StaffEnv>, options: { purchas
             const buyer=contractBuyer(source);
             if(buyer && (buyer.id || null) === order.customerId && order.customerId === contract.customerId) doc.buyerSnapshot=buyer;
           }
-          return {...contract,data:JSON.stringify(doc),quoteRevision,sourceTerms:source?contractTermsFromQuote(source):undefined};
+          return {...contract,data:JSON.stringify(doc),quoteRevision,sourceTerms:source?contractTermsFromQuote(doc.deliveryBuyerId ? {...source,customerAddress:''} : source):undefined};
         })),
       db.select().from(deliveries).where(eq(deliveries.orderId, order.id)).orderBy(asc(deliveries.plannedDate)),
       db.select().from(paymentSchedules).where(eq(paymentSchedules.orderId, order.id)).orderBy(asc(paymentSchedules.dueDate)),
@@ -1315,6 +1328,8 @@ export function registerSalesRoutes(router: Router<StaffEnv>, options: { purchas
         delete data.templateSnapshot;
         const original=JSON.parse(contract.data);
         delete data.buyerSnapshot;
+        delete data.deliveryBuyerId;
+        if(original.deliveryBuyerId)data.deliveryBuyerId=original.deliveryBuyerId;
         if(original.buyerSnapshot)data.buyerSnapshot=original.buyerSnapshot;
         else if(contract.status==='draft'&&!contract.signedDate&&(contract.quoteId||found.order.quoteId)){
           const [source]=await tx.select({data:quotations.data}).from(quotations).where(eq(quotations.id,(contract.quoteId||found.order.quoteId)!)).limit(1);

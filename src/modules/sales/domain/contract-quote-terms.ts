@@ -44,9 +44,9 @@ export function deliveryDateFromTerm(value: string) {
   return date ? validDeliveryDate(date) : '';
 }
 /** Patch only explicitly changed terms. Products, costs, VAT, customer and unrelated notes stay intact. */
-export function quoteWithContractTerms(data: Data, changes: ContractQuoteTerms): Data {
+export function quoteWithContractTerms(data: Data, changes: ContractQuoteTerms, rewriteDeliveryAddress = false): Data {
   const next = structuredClone(data), previous = contractTermsFromQuote(data);
-  const changed = Object.fromEntries(Object.entries(changes).filter(([k, v]) => v !== undefined && v !== previous[k as keyof ContractQuoteTerms])) as ContractQuoteTerms;
+  const changed = Object.fromEntries(Object.entries(changes).filter(([k, v]) => v !== undefined && (v !== previous[k as keyof ContractQuoteTerms] || rewriteDeliveryAddress && k === 'deliveryAddress'))) as ContractQuoteTerms;
   if (!Object.keys(changed).length) return next;
   const lines = String(next.notes || '').split(/\r?\n/);
   const replace = (pattern: RegExp, label: string, value: string) => {

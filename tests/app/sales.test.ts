@@ -402,13 +402,14 @@ test('document allocation queries both formats and keeps parallel DH/GH/DG creat
 test('đổi khách trên báo giá cập nhật Bên A trên hồ sơ HĐKT nháp', async()=>{
  const {db,call,mgr}=await setup();
  for(const id of ['buyer-a','buyer-b'])await db.insert(customers).values({id,name:id,contact:'',phone:'',email:'',address:'',search:'',customerCode:id,sourceVersion:0,syncedAt:''});
- const data=(id:string)=>({type:'B2B',quoteNo:'B2B_BUYER_SWITCH',customer:id,customerId:id,customerCode:id,customerAddress:'Trụ sở '+id,customerTaxCode:id==='buyer-a'?'0101234567':'0201234567',contact:'Đại diện '+id,notes:'- Phương thức thanh toán: Tiền mặt tại quầy',vat:8,rows:[{name:'Ly',qty:1,price:100}]});
+ const data=(id:string)=>({type:'B2B',quoteNo:'B2B_BUYER_SWITCH',customer:id,customerId:id,customerCode:id,customerAddress:'Trụ sở '+id,customerTaxCode:id==='buyer-a'?'0101234567':'0201234567',contact:'Đại diện '+id,notes:'- Địa điểm giao hàng: Kho '+id+'\n- Phương thức thanh toán: Tiền mặt tại quầy',vat:8,rows:[{name:'Ly',qty:1,price:100}]});
  const q=await call('/quotes',mgr,'POST',data('buyer-a'));assert.equal(q.status,201);
  const k=await call('/contracts',mgr,'POST',{quoteId:q.data.id,legalEntity:'BN',details:{details:{representativeName:'Người cũ',representativeTitle:'Chức vụ cũ'}}});assert.equal(k.status,201,JSON.stringify(k.data));
  const rev=(await call('/quotes/'+q.data.id,mgr)).data.revision;
  const renamed=await call('/quotes/'+q.data.id,mgr,'PUT',{revision:rev,data:{...data('buyer-a'),customer:'Tên giao dịch mới',contact:'Liên hệ mới'}});
  assert.equal(renamed.status,200);
  const same=(await call('/orders/'+k.data.orderId,mgr)).data;
+ assert.equal(same.contract.deliveryAddress,'Kho buyer-a');
  assert.equal(same.contract.data.details.representativeName,'Người cũ');
  const revision=(await call('/quotes/'+q.data.id,mgr)).data.revision;
  const update=await call('/quotes/'+q.data.id,mgr,'PUT',{revision,data:data('buyer-b')});assert.equal(update.status,200,JSON.stringify(update.data));
@@ -422,7 +423,8 @@ test('đổi khách trên báo giá cập nhật Bên A trên hồ sơ HĐKT nh�
  runInThisContext(readFileSync('trial-ui/fflate.min.js','utf8'));runInThisContext(readFileSync('trial-ui/contract-document.js','utf8'));
  const file=await (globalThis as any).ContractDocument.build({quote:model,contractNumber:'TEST',details:contractDetails(detail),templateBytes:readFileSync('trial-ui/mau-hop-dong-bach-ngan-hdkt.docx')});
  const xml=strFromU8(unzipSync(file)['word/document.xml']!);
- for(const value of ['Trụ sở buyer-b','0201234567','Đại diện buyer-b'])assert.ok(xml.includes(value),value);
+ assert.equal(contractDetails(detail).deliveryAddress,'Kho buyer-b');
+ for(const value of ['Kho buyer-b','Trụ sở buyer-b','0201234567','Đại diện buyer-b'])assert.ok(xml.includes(value),value);
  for(const value of ['buyer-a','Người cũ','Chức vụ cũ'])assert.ok(!xml.includes(value),value);
  assert.equal(contractDetails(detail).paymentMethod,'Tiền mặt tại quầy');
  const save=await call('/contracts/'+k.data.id,mgr,'PUT',{revision:detail.contract.revision,quoteRevision:detail.contract.quoteRevision,syncQuoteTerms:true,paymentMethod:'Chuyển khoản sau nghiệm thu'});
@@ -443,7 +445,7 @@ test('đổi khách trùng tên theo ID, kiểm quyền khách đích và xoá t
   const {db,call,mgr}=await setup();
   for(const [id,isRetail] of [['original',false],['restricted',true]] as const)
     await db.insert(customers).values({id,name:'Cùng tên',isRetail,customerCode:id,contact:'',phone:'',email:'',address:'',search:'',sourceVersion:0,syncedAt:''});
-  const original={type:'B2B',quoteNo:'B2B_ACCESS_SWITCH',vat:8,customer:'Cùng tên',customerId:'original',customerTaxCode:'0101234567',customerAddress:'Trụ sở cũ',contact:'Người cũ',rows:[{name:'Ly',qty:1,price:100}]};
+  const original={type:'B2B',quoteNo:'B2B_ACCESS_SWITCH',vat:8,customer:'Cùng tên',customerId:'original',customerTaxCode:'0101234567',customerAddress:'Trụ sở cũ',notes:'- Địa điểm giao hàng: Kho A cũ',contact:'Người cũ',rows:[{name:'Ly',qty:1,price:100}]};
   const q=await call('/quotes',mgr,'POST',original);
   assert.equal(q.status,201,JSON.stringify(q.data));
   const k=await call('/contracts',mgr,'POST',{quoteId:q.data.id,legalEntity:'BN'});
@@ -456,6 +458,17 @@ test('đổi khách trùng tên theo ID, kiểm quyền khách đích và xoá t
   await assert.rejects(db.transaction(tx=>syncDraftOrderFromQuote(tx,{...quote!,data:JSON.stringify(change.data)},{id:'emp',role:'employee'})),/ngoài phạm vi/);
   assert.equal((await call('/orders/'+k.data.orderId,mgr)).data.order.customerId,'original');
   assert.equal((await call('/quotes/'+q.data.id,mgr,'PUT',change)).status,200);
-  const buyer=(await call('/orders/'+k.data.orderId,mgr)).data.contract.data.buyerSnapshot;
+  const reopened=(await call('/orders/'+k.data.orderId,mgr)).data;
+  const buyer=reopened.contract.data.buyerSnapshot;
+  const {contractDetails,legacyQuote}=await import('../../trial-ui/contract-ui.js' as string);
+  const details=contractDetails(reopened);
+  assert.equal(details.deliveryAddress,'');
+  const {readFileSync}=await import('node:fs'),{runInThisContext}=await import('node:vm'),{unzipSync,strFromU8}=await import('fflate');
+  runInThisContext(readFileSync('trial-ui/fflate.min.js','utf8'));
+  runInThisContext(readFileSync('trial-ui/contract-document.js','utf8'));
+  const bytes=await (globalThis as any).ContractDocument.build({quote:legacyQuote(reopened,[],{},null),contractNumber:'TEST',details,templateBytes:readFileSync('trial-ui/mau-hop-dong-bach-ngan-hdkt.docx')});
+  assert.doesNotMatch(strFromU8(unzipSync(bytes)['word/document.xml']!),/Kho A cũ|Trụ sở cũ/);
+  assert.equal(reopened.order.address,'');
+  assert.doesNotMatch((await call('/quotes/'+q.data.id,mgr)).data.data.notes,/Kho A cũ/);
   assert.deepEqual([buyer.id,buyer.taxCode,buyer.address,buyer.contact],['restricted','0201234567','','']);
 });
