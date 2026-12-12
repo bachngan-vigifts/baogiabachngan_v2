@@ -4682,9 +4682,20 @@ let orderLoadRun = 0;
 const webOrderUi=initWebOrderDocument({root:$('#web-order-content'),api,toast,go,onChanged:d=>openOrder(d.document.id,d),onPrint:(html,no,kind)=>{ $('#print-sheet').innerHTML=html;printSheet({page:{size:'A4 portrait',margin:'20mm 8mm 10mm 8mm'},cls:'web-order-print',title:`${kind}-${no}`.replace(/[^\w.-]+/g,'-')}); }});
 /** Khung yêu cầu huỷ bill POS / đơn web: Manager duyệt hoặc từ chối; nhân viên gửi yêu cầu. Không tự huỷ ở đây. */
 function appendCancelRequest(targetType,targetId,status,isCurrent,reload){
+  const strip=$('#order-cancel-request');strip.replaceChildren();strip.hidden=true;
   if(status==='cancelled'||!(isManager()||can('pos.sell')))return;
-  const holder=document.createElement('div');holder.className='order-cancel-request';$('#order-actions').append(holder);
-  cancelGate({api,toast,targetType,targetId,onChanged:reload}).then(g=>{if(isCurrent()&&g.panel)holder.append(g.panel);}).catch(()=>{});
+  cancelGate({api,toast,targetType,targetId,onChanged:()=>{document.querySelector('dialog.cancel-request-modal')?.close();reload();}}).then(g=>{
+    if(!isCurrent()||!g.panel)return;
+    if(g.kind==='request'){
+      // Nhân viên: chỉ một nút gọn trên hàng thao tác; bấm mới mở hộp nhập lý do (không chen ô nhập vào hàng nút).
+      const b=document.createElement('button');b.type='button';b.className='btn secondary';b.textContent='Xin huỷ đơn';
+      b.onclick=()=>{const dlg=document.createElement('dialog');dlg.className='modal cancel-request-modal';const close=document.createElement('button');close.type='button';close.className='btn ghost';close.textContent='Đóng';close.onclick=()=>dlg.close();
+        dlg.append(g.panel,close);dlg.addEventListener('close',()=>dlg.remove(),{once:true});document.body.append(dlg);dlg.showModal();};
+      $('#order-actions').append(b);return;
+    }
+    // Chờ duyệt / Manager cần duyệt / đã duyệt: dải riêng dưới hàng thao tác.
+    strip.append(g.panel);strip.hidden=false;
+  }).catch(()=>{});
 }
 async function openOrder(id, confirmed = null) {
   id=decodeURIComponent(id);
@@ -4693,6 +4704,7 @@ async function openOrder(id, confirmed = null) {
   $('#order-production-files').hidden=true;$('#order-production-files').replaceChildren();
   $('#order-holds-card').hidden = true;
   $('#order-holds-card').replaceChildren();
+  $('#order-cancel-request').hidden=true;$('#order-cancel-request').replaceChildren();
   webOrderUi.invalidate();
   webDocumentMode($('#view-order'),$('#web-order-content'),false);
   $('#order-title').textContent = onContracts ? 'Đang tải HĐKT…' : 'Đang tải đơn…';
