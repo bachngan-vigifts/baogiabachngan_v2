@@ -18,7 +18,7 @@ export async function openDeliveredRevenue({api,esc},month){
   render();body.hidden=false;
  };
  const store=(label,s)=>`<tr><td class="first">${esc(label)}</td><td class="right num">${money(s.old)}</td><td class="right num">${money(s.crm)}</td><td class="right num">${money(s.pos)}</td><td class="right num">${money(s.web)}</td><td class="right num strong">${money(s.delivered)}</td></tr>`;
- const eventRow=(e,i)=>`<tr><td class="first">${esc(e.date)}${e.override?`<br><small class="muted">Thực tế ${esc(e.originalDate)} · chuyển tháng: ${esc(e.override.reason)}</small>`:''}${e.estimated?'<br><small class="muted">Ngày ước tính</small>':''}</td>
+ const eventRow=(e,i)=>`<tr><td class="first">${esc(e.date)}${e.override?`<br><small class="muted">Thực tế ${esc(e.originalDate)} · chuyển tháng: ${esc(e.override.reason)}</small>`:''}${e.estimated?'<br><small class="muted">Ngày ước tính</small>':e.dateSource==='ghn-callback'?'<br><small class="muted">GHN xác nhận ngày giao</small>':''}</td>
   <td>${esc(e.orderNo)} <small class="muted">${CHANNEL[e.channel]||esc(e.channel)}</small></td><td>${esc(KIND[e.kind]||e.kind)}</td><td class="right num">${money(e.amount)}</td>
   <td class="right">${e.override?'':`<button class="btn ghost small" type="button" data-move="${i}">Chuyển tháng</button>`}</td></tr>`;
  const overrideRow=o=>`<tr><td class="first">${esc(o.orderNo)} <small class="muted">${esc(KIND[o.kind]||o.kind)}</small></td><td>${esc(o.originalDate)} → ${esc(o.targetMonth)}</td><td>${esc(o.reason)}<br><small class="muted">${esc(o.createdByName)} · ${esc(String(o.createdAt).slice(0,16).replace('T',' '))}</small></td>

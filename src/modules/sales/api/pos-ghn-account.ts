@@ -27,7 +27,7 @@ async function minhLongShopId(env: StaffEnv): Promise<string> {
   if (!response.ok || active.length !== 1) throw new AppError(503, active.length > 1
     ? 'Token GHN Minh Long có nhiều shop; cần cấu hình GHN_ML_SHOP_ID.'
     : 'Không lấy được ShopId từ token GHN Minh Long.', 'GHN_ML_SHOP_NOT_FOUND');
-  const shopId = String(active[0]!.id ?? active[0]!.shop_id ?? '').trim();
+  const shopId = String(active[0]!.shop_id ?? active[0]!._id ?? active[0]!.id ?? '').trim();
   if (!/^\d+$/.test(shopId)) throw new AppError(503, 'ShopId GHN Minh Long không hợp lệ.', 'GHN_ML_SHOP_NOT_FOUND');
   mlShopCache.set(token, shopId); return shopId;
 }

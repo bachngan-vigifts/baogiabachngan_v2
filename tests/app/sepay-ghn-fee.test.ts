@@ -1,3 +1,5 @@
+import {sepayPaymentAllocations} from '../../src/modules/sales/sepay-allocation-schema.ts';
+import {employees} from '../../src/modules/staff/schema.ts';
 import {test} from 'node:test';
 import assert from 'node:assert/strict';
 import {readFileSync} from 'node:fs';
@@ -55,14 +57,21 @@ test('GHN fee needs a GHN shipment, an integer fee and cannot exceed the debt',a
 
 test('GHN payout of a website COD order counts the withheld fee as paid',async()=>{
  const f=await setupSepay(),id='web-ghn';
- await f.db.insert(webStoreOrders).values({id,source:'lock',externalId:id,orderNo:'WEB_GHN',registerId:f.registerId,status:'completed',total:100000,currency:'VND',ghnOrderCode:'GHNW1',ghnFee:6000,orderedAt:f.stamp,updatedAt:f.stamp});
- const e=await f.incoming('GHN WEB PAYOUT',94000);
+ await f.db.insert(webStoreOrders).values({id,source:'lock',externalId:id,orderNo:'WEB_GHN',registerId:f.registerId,status:'completed',total:216000,currency:'VND',ghnOrderCode:'GHNW1',ghnFee:6000,orderedAt:f.stamp,updatedAt:f.stamp});
+ const e=await f.incoming('GHN WEB PAYOUT',210000);
  const c=(await f.call(`/sepay/transactions/${e.id}/allocation-candidates?source=ghn`,f.mgr)).data.candidates;
  assert.deepEqual(c.map((x:any)=>[x.targetId,x.ghnCode,x.ghnFeeHint]),[['web:'+id,'GHNW1',6000]]);
- const r=await post(f,e.id,[{targetId:'web:'+id,amount:94000,ghnFee:6000,expectedAmount:100000,paymentReviewed:true}]);
+ const r=await post(f,e.id,[{targetId:'web:'+id,amount:210000,ghnFee:6000,expectedAmount:216000,paymentReviewed:true}]);
  assert.equal(r.status,200,JSON.stringify(r.data));
  const doc=(await f.call('/orders/web:'+id,f.mgr)).data.document;
- assert.equal(doc.paid,100000);assert.equal(doc.outstanding,0);
+ assert.equal(doc.paid,216000);assert.equal(doc.outstanding,0);
+ assert.deepEqual(doc.orderCodSettlement,{net:210000,fee:6000});assert.equal(doc.ghnOrderCode,'GHNW1');
+ await f.db.update(webStoreOrders).set({ghnOrderCode:'GHNW2'}).where(eq(webStoreOrders.id,id));
+ const changed=(await f.call('/orders/web:'+id,f.mgr)).data.document;
+ assert.equal(changed.ghnOrderCode,'GHNW2');assert.equal(changed.codSettlement,undefined);
+ assert.deepEqual((await f.call('/orders/web:'+id,f.mgr)).data.document.orderCodSettlement,doc.orderCodSettlement);
+ await f.db.update(sepayPaymentAllocations).set({voidedAt:f.stamp,voidedBy:'mgr',voidReason:'Fixture huỷ'}).where(eq(sepayPaymentAllocations.webOrderId,id));
+ assert.equal((await f.call('/orders/web:'+id,f.mgr)).data.document.orderCodSettlement,null);
  assert.equal((await f.db.select().from(customerPayments)).length,0,'web orders keep evidence on the allocation only');
 });
 
@@ -80,15 +89,31 @@ test('GHN payout links a POS COD order to its "GHN collected" receipt without a 
  const receipts=await f.db.select().from(customerPayments);
  assert.equal(receipts.length,1);assert.equal(receipts[0]!.voidedAt,null);assert.equal(receipts[0]!.amount,100000);
  assert.equal((await netReceivables(f.db,[o.id],'2026-11-08')).get(o.id)!.balance,0);
+ const detail=()=>f.call('/orders/'+o.id,f.mgr);
+ assert.deepEqual((await detail()).data.deliveries[0].codSettlement,{net:96000,fee:4000});
+ await f.db.update(employees).set({positionId:'sales-ml'}).where(eq(employees.id,'emp'));
+ const outside=await f.call('/orders/'+o.id,f.emp);
+ assert.equal(outside.status,404,'staff at another counter cannot open this order or see its payout');
+ await ship(f,o.id,'UNRELATED',{codAmount:100000});
+ const trips=(await detail()).data.deliveries;
+ assert.equal(trips.find((d:any)=>d.trackingCode==='UNRELATED').codSettlement,null);
  const other=await f.incoming('GHN POS PAYOUT AGAIN',96000);
  assert.equal((await post(f,other.id,[{targetId:o.id,amount:96000,ghnFee:4000,expectedAmount:100000,existingPaymentId:'ghn-cod-receipt'}])).status,409,'one GHN receipt, one payout');
+ const path=`/sepay/transactions/${e.id}/allocations`;
+ const allocation=(await f.call(path,f.mgr)).data.allocations[0];
+ const undo=await f.call(path+'/'+allocation.id+'/void',f.mgr,'POST',{expectedRevision:1,reason:'Huỷ đối soát thử nghiệm'});
+ assert.equal(undo.status,200,JSON.stringify(undo.data));
+ assert.ok((await detail()).data.deliveries.every((d:any)=>d.codSettlement===null));
+ assert.equal((await f.db.select().from(customerPayments)).length,1);
+
 });
 
 test('GHN fee migration is repeatable and its read-only gate rejects a missing column',async()=>{
  const {client}=await createTestDb(),migration=readFileSync(new URL('../../migrations/postgres/20261127090000_sepay_allocation_ghn_fee.sql',import.meta.url),'utf8'),gate=readFileSync(new URL('../../scripts/sql/assert-sepay-ghn-fee.sql',import.meta.url),'utf8');
- await client.exec(migration);await client.exec('BEGIN READ ONLY');await client.exec(gate);await client.exec('ROLLBACK');
+ await client.exec(migration);await client.exec('BEGIN READ ONLY;\n'+gate+'\nROLLBACK;');
  for(const mutation of ['ALTER TABLE sepay_payment_allocations DROP COLUMN fee_payment_id','ALTER TABLE sepay_payment_allocations DROP CONSTRAINT chk_sepay_allocation_ghn_fee','DROP INDEX uq_sepay_allocation_fee_receipt']){
-  await client.exec('BEGIN');await client.exec(mutation);await client.exec('SAVEPOINT gate');await assert.rejects(client.exec(gate));await client.exec('ROLLBACK TO SAVEPOINT gate');await client.exec('ROLLBACK');
+  await assert.rejects(client.exec('BEGIN;\n'+mutation+';\n'+gate+'\nROLLBACK;'),/Run 20261127090000/);
+  await client.exec('ROLLBACK'); // PGlite retains the failed transaction; RealPgClient already rolled it back.
  }
 });
 

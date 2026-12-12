@@ -4,6 +4,7 @@ import {eq,sql} from 'drizzle-orm';
 import {fixture,ok,photo} from '../helpers/warehouse-lifecycle-fixture.ts';
 import {setup as posSetup} from '../helpers/pos-fixture.ts';
 import {deliveries,salesOrderLines} from '../../src/modules/sales/schema.ts';
+import {posRegisters} from '../../src/modules/sales/pos-schema.ts';
 import {productMovements} from '../../src/modules/catalog/schema.ts';
 import {stockMoves} from '../../src/modules/inventory/schema.ts';
 
@@ -28,14 +29,29 @@ test('ghi lịch sử lỗi → "Đã giao" rollback toàn bộ (chuyến, số 
  assert.deepEqual(hist.map(h=>h.qty).sort(),[2,3],'mỗi dòng đơn một dòng lịch sử giao');
 });
 
-test('POS Ship COD: GHN báo đã giao → có lịch sử "Giao hàng"; GHN gửi lặp không nhân đôi',async()=>{
+for(const [register,shop] of [['LocknLock',6096731],['Showroom Minh Long',885001]] as const)
+test(register+' POS Ship COD: GHN báo đã giao → có lịch sử "Giao hàng"; GHN gửi lặp không nhân đôi',async()=>{
  const f=await posSetup(),shift=await f.open();
- const made=await f.call('/pos/checkout',f.emp,'POST',f.cart(shift.id,{fulfillmentMode:'cod',delivery:{address:'123 Test',receiverName:'Khách',receiverPhone:'0901234567',plannedDate:'2026-10-22'},note:'GHN-HISTORY1',depositAmount:0}));
+ f.env.ghnMlShopId='885001';await f.db.update(posRegisters).set({name:register}).where(eq(posRegisters.id,f.registerId));
+ const made=await f.call('/pos/checkout',f.mgr,'POST',f.cart(shift.id,{fulfillmentMode:'cod',delivery:{address:'123 Test',receiverName:'Khách',receiverPhone:'0901234567',plannedDate:'2026-10-22'},note:'GHN-HISTORY1',depositAmount:0}));
  assert.equal(made.status,201,JSON.stringify(made.data));
  f.env.ghnWebhookToken='w'.repeat(40);
- const send=(Status:string)=>f.call('/integrations/ghn/pos-lock/webhook?token='+'w'.repeat(40),'','POST',{OrderCode:'HISTORY1',Status,ShopID:6096731,Time:new Date().toISOString()});
+ const send=(Status:string,Time=new Date().toISOString())=>f.call('/integrations/ghn/pos-lock/webhook?token='+'w'.repeat(40),'','POST',{Type:'Switch_status',IsPartialReturn:false,OrderCode:'HISTORY1',Status,ShopID:shop,Time});
  assert.equal((await send('picked')).status,200);
- assert.equal((await send('delivered')).status,200);assert.equal((await send('delivered')).status,200);
+ await f.db.execute(sql`create function reject_fixture_history() returns trigger language plpgsql as $$ begin raise exception 'fixture'; end $$`);
+ await f.db.execute(sql`create trigger reject_fixture_history before insert on product_movements for each row execute function reject_fixture_history()`);
+ const failed=await send('delivered');
+ const stale=await send('delivered','2026-11-30T23:58:00+07:00');
+ assert.equal(stale.data.ok,false);assert.equal(stale.data.updated,0);assert.equal(stale.data.processingErrors.length,1);
+ assert.equal(failed.status,200);assert.equal(failed.data.ok,false);assert.equal(failed.data.updated,1);assert.equal(failed.data.processingErrors.length,1);
+ const [observed]=await f.db.select().from(deliveries);
+ assert.equal(observed!.trackingStatus,'delivered');
+ assert.equal(observed!.status,'in_transit');
+ assert.ok((await f.db.select().from(salesOrderLines)).every(line=>line.deliveredQty===0));
+ await f.db.execute(sql`drop trigger reject_fixture_history on product_movements`);
+ const repaired=await send('delivered','2026-11-30T23:58:00+07:00');
+ assert.equal(repaired.data.ok,true);assert.deepEqual(repaired.data.processingErrors,[]);
+ assert.equal((await send('delivered')).data.ok,true);
  const hist=(await f.db.select().from(productMovements)).filter(m=>m.kind==='delivery');
  assert.equal(hist.length,1);assert.equal(hist[0]!.status,'Đã giao');
 });

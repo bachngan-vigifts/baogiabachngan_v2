@@ -73,7 +73,7 @@ test('GHN không giao tiếp khi COD đang thu hồi; không mở lại đơn đ
  const f=await issuedCod(),[l]=await f.db.select().from(salesOrderLines),[d]=await f.db.select().from(deliveries);
  const r=ok(await f.call('/pos/returns',f.emp,'POST',{key:crypto.randomUUID(),orderId:f.o.id,shiftId:f.s.id,reason:'Thu hồi',lines:[{orderLineId:l!.id,qty:2}]}),201);
  const detail=ok(await f.call('/pos/returns?orderId='+f.o.id,f.emp));assert.equal(detail.recoveringIssued,true);assert.equal(detail.lines[0].returnableQty,2);
- f.env.ghnFetch=(async()=>Response.json({data:{status:'delivered'}})) as typeof fetch;
+ f.env.ghnFetch=(async()=>Response.json({data:{status:'delivered',is_partial_return:false,partial_return_code:''}})) as typeof fetch;
  const result=await syncPosLockGhn(f.env);assert.equal(result.ok,false);assert.match(result.errors[0]!.message,/thu hồi/);
  assert.equal((await f.db.select().from(salesOrderLines))[0]!.deliveredQty,0);
  ok(await f.call('/deliveries/'+d!.id+'/status',f.mgr,'PUT',{status:'delivered',carrier:'Xe công ty',shippingFee:50000}),409);

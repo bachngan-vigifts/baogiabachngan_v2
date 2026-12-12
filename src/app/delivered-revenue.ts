@@ -1,9 +1,10 @@
+import {ghnDeliveryTimeSource} from '../modules/sales/domain/ghn-delivery-time.ts';
 import {and,desc,gte,inArray,isNotNull,lt,lte} from 'drizzle-orm';
 import type {AnyDb} from '../core/db/client.ts';
 import {salesOrders,salesOrderLines,deliveries,deliveryLines} from '../modules/sales/schema.ts';
 import {posShifts,posRegisters,webStoreOrders} from '../modules/sales/pos-schema.ts';
 import {deliveredRevenueOverrides} from '../modules/hr/delivered-revenue-schema.ts';
-import {webEditorModel,calculateWebCart} from '../modules/sales/domain/web-order-edit.ts';
+import {webEditorModel,calculateWebCart,readWebEdit} from '../modules/sales/domain/web-order-edit.ts';
 import {posReturns} from '../modules/sales/return-schema.ts';
 import {salesPayrollTeamSources} from '../modules/sales/team-payroll-schema.ts';
 import {employees} from '../modules/staff/schema.ts';
@@ -27,7 +28,7 @@ export type DeliveredEventKind='delivery'|'counter'|'return'|'web';
 export interface DeliveredEvent{orderId:string;orderNo:string;channel:'crm'|'pos'|'web';ownerId:string;kind:DeliveredEventKind;refId:string;
  /** Ngày tính vào doanh số (ngày đầu tháng đích nếu Manager đã chuyển tháng). */ date:string;
  /** Ngày thực tế của lần ghi nhận (ngày giao / bán / duyệt trả). */ originalDate:string;orderMonth:string;
- amount:number|null;group:'bn'|'lock'|null;estimated?:boolean;override?:{id:string;targetMonth:string;reason:string;createdBy:string;createdAt:string}}
+ amount:number|null;group:'bn'|'lock'|null;estimated?:boolean;dateSource?:'ghn-callback';override?:{id:string;targetMonth:string;reason:string;createdBy:string;createdAt:string}}
 export interface DeliveredOverride{id:string;kind:DeliveredEventKind;refId:string;orderId:string;orderNo:string;originalDate:string;targetMonth:string;reason:string;createdBy:string;createdByName:string;createdAt:string;voidedAt:string|null;voidedBy:string|null;voidReason:string}
 export interface DeliveredRevenueReport{
  month:string;fromMonth:string|null;active:boolean;
@@ -86,9 +87,9 @@ export async function deliveredRevenueAll(db:AnyDb,month:string):Promise<{report
   db.select({id:employees.id,name:employees.name,positionId:employees.positionId,deletedAt:employees.deletedAt}).from(employees),
   db.select({memberId:hrSalaryProfiles.memberId,payrollGroup:hrSalaryProfiles.payrollGroup}).from(hrSalaryProfiles).where(lte(hrSalaryProfiles.effectiveMonth,month)).orderBy(desc(hrSalaryProfiles.effectiveMonth)),
   // Đơn sau mốc, tạo trước hết tháng đang xem (đơn tạo sau tháng không thể giao trong tháng).
-  db.select({id:salesOrders.id,orderNo:salesOrders.orderNo,channel:salesOrders.channel,ownerId:salesOrders.ownerId,status:salesOrders.status,orderDate:salesOrders.orderDate,subtotal:salesOrders.subtotal,shiftId:salesOrders.shiftId})
+  db.select({id:salesOrders.id,orderNo:salesOrders.orderNo,channel:salesOrders.channel,ownerId:salesOrders.ownerId,status:salesOrders.status,orderDate:salesOrders.orderDate,subtotal:salesOrders.subtotal,posSnapshot:salesOrders.posSnapshot,shiftId:salesOrders.shiftId})
    .from(salesOrders).where(and(inArray(salesOrders.channel,['crm','pos']),gte(salesOrders.orderDate,cutFrom),lt(salesOrders.orderDate,next),inArray(salesOrders.status,[...ACTIVE,'cancelled']))),
-  db.select({id:webStoreOrders.id,orderNo:webStoreOrders.orderNo,registerId:webStoreOrders.registerId,status:webStoreOrders.status,orderedAt:webStoreOrders.orderedAt,deliveredAt:webStoreOrders.deliveredAt,deliveredAtSource:webStoreOrders.deliveredAtSource,
+  db.select({id:webStoreOrders.id,orderNo:webStoreOrders.orderNo,registerId:webStoreOrders.registerId,code:webStoreOrders.ghnOrderCode,status:webStoreOrders.status,orderedAt:webStoreOrders.orderedAt,deliveredAt:webStoreOrders.deliveredAt,deliveredAtSource:webStoreOrders.deliveredAtSource,
    lines:webStoreOrders.lines,financialSnapshot:webStoreOrders.financialSnapshot,crmEditSnapshot:webStoreOrders.crmEditSnapshot})
    .from(webStoreOrders).where(and(gte(webStoreOrders.orderedAt,dayBefore(cutFrom)),lt(webStoreOrders.orderedAt,next+'T17:00:00Z'),isNotNull(webStoreOrders.deliveredAt))),
   db.select({id:posRegisters.id,taxRate:posRegisters.taxRate}).from(posRegisters),
@@ -102,7 +103,7 @@ export async function deliveredRevenueAll(db:AnyDb,month:string):Promise<{report
  const netDetails:{id:string;ownerId:string;amount:number|null}[]=[];
  const [lines,shipments,returns,shifts]=await Promise.all([
   ids.length?db.select({id:salesOrderLines.id,orderId:salesOrderLines.orderId,qty:salesOrderLines.qty,amount:salesOrderLines.amount}).from(salesOrderLines).where(inArray(salesOrderLines.orderId,ids)):Promise.resolve([]),
-  ids.length?db.select({id:deliveries.id,orderId:deliveries.orderId,status:deliveries.status,deliveredAt:deliveries.deliveredAt}).from(deliveries).where(inArray(deliveries.orderId,ids)):Promise.resolve([]),
+  ids.length?db.select({id:deliveries.id,orderId:deliveries.orderId,status:deliveries.status,code:deliveries.trackingCode,deliveredAt:deliveries.deliveredAt}).from(deliveries).where(inArray(deliveries.orderId,ids)):Promise.resolve([]),
   ids.length?db.select({id:posReturns.id,orderId:posReturns.orderId,status:posReturns.status,approvedAt:posReturns.approvedAt,subtotal:posReturns.subtotal,requestContext:posReturns.requestContext}).from(posReturns).where(inArray(posReturns.orderId,ids)):Promise.resolve([]),
   shiftIds.length?db.select({id:posShifts.id,registerId:posShifts.registerId}).from(posShifts).where(inArray(posShifts.id,shiftIds)):Promise.resolve([]),
   crmIds.length?kpiNetRevenue(db,cutFrom,next,true,['crm'],netDetails):Promise.resolve(null),
@@ -132,15 +133,16 @@ export async function deliveredRevenueAll(db:AnyDb,month:string):Promise<{report
   const total=net===null?null:Math.round(net);
   // Chia theo lũy kế để tổng các đợt đúng bằng giá trị đơn (không lệch đồng do làm tròn) và không vượt 100%.
   let cum=0;
-  const recognise=(kind:DeliveredEventKind,refId:string,date:string,share:number)=>{
+  const recognise=(kind:DeliveredEventKind,refId:string,date:string,share:number,source?:'estimate'|'callback')=>{
    const take=Math.max(0,Math.min(share,1-cum)),amount=total===null?null:Math.round(total*Math.min(1,cum+take))-Math.round(total*cum);
-   cum+=take;push({orderId:o.id,orderNo:o.orderNo,channel,ownerId:o.ownerId,kind,refId,date,originalDate:date,orderMonth:monthOf(o.orderDate),amount,group});return take<share-1e-9;
+   cum+=take;push({orderId:o.id,orderNo:o.orderNo,channel,ownerId:o.ownerId,kind,refId,date,originalDate:date,orderMonth:monthOf(o.orderDate),amount,group,...(source==='estimate'?{estimated:true}:source==='callback'?{dateSource:'ghn-callback' as const}:{})});return take<share-1e-9;
   };
   const dated=done.flatMap(s=>{const day=vietnamDay(s.deliveredAt);if(!day){issue('Chuyến giao đã giao nhưng thiếu ngày giao.');return [];}
    // Ngày giao nhập trước ngày đơn: ghi nhận vào ngày đơn để không rơi vào tháng trước mốc hoặc tháng đã chốt.
    if(day<o.orderDate){issue(`Ngày giao ${day} trước ngày đơn ${o.orderDate}: ghi nhận vào ngày đơn.`);return [{s,day:o.orderDate}];}
    return [{s,day}];}).sort((a,b)=>a.day.localeCompare(b.day)||a.s.id.localeCompare(b.s.id));
-  let over=false;for(const {s,day} of dated)over=recognise('delivery',s.id,day,deliveredShare(own,shippedOf.get(s.id)??[]))||over;
+  const times=channel==='pos'?readWebEdit(o.posSnapshot).ghnDeliveryTimes:{};
+  let over=false;for(const {s,day} of dated)over=recognise('delivery',s.id,day,deliveredShare(own,shippedOf.get(s.id)??[]),ghnDeliveryTimeSource(times?.[s.id],s.code,s.deliveredAt))||over;
   if(over)issue('Số lượng đã giao vượt số lượng đơn: chỉ ghi nhận tối đa giá trị đơn.');
   // POS bán tại quầy: không có chuyến giao, khách nhận ngay → ngày bán.
   if(channel==='pos'&&o.status==='delivered'&&!trips.length)recognise('counter',o.id,o.orderDate,1);
@@ -164,12 +166,13 @@ export async function deliveredRevenueAll(db:AnyDb,month:string):Promise<{report
   if(day<ordered)day=ordered;
   const group:DeliveredEvent['group']=config&&w.registerId===config.bnRegisterId?'bn':config&&w.registerId===config.lockRegisterId?'lock':null;
   const amount=webGoodsNet(w,taxOf.get(w.registerId)??8);if(amount===null)issue('Đơn web không đọc được dòng hàng: chưa tính giá trị.');
-  const isEstimate=w.deliveredAtSource==='backfill';
+  const source=ghnDeliveryTimeSource(readWebEdit(w.crmEditSnapshot).ghnDeliveryTime,w.code,w.deliveredAt);
+  const isEstimate=w.deliveredAtSource==='backfill'||source==='estimate';
   const before=events.length;
-  push({orderId:w.id,orderNo:w.orderNo,channel:'web',ownerId:'',kind:'web',refId:w.id,date:day,originalDate:day,orderMonth:monthOf(ordered),amount,group,...(isEstimate?{estimated:true}:{})});
+  push({orderId:w.id,orderNo:w.orderNo,channel:'web',ownerId:'',kind:'web',refId:w.id,date:day,originalDate:day,orderMonth:monthOf(ordered),amount,group,...(isEstimate?{estimated:true}:source==='callback'?{dateSource:'ghn-callback' as const}:{})});
   if(isEstimate&&events.length>before&&!events[events.length-1]!.override)estimated++;
  }
- if(estimated)issues.push({orderId:'',orderNo:'Đơn web',reason:`${estimated} đơn web hoàn tất trước khi CRM lưu ngày hoàn tất: ngày tính là ngày cập nhật cuối (ước tính). Nếu sai tháng, Manager chuyển tháng cho đơn đó.`});
+ if(estimated)issues.push({orderId:'',orderNo:'Đơn web',reason:`${estimated} đơn web đang dùng ngày hoàn tất ước tính. Nếu sai tháng, Manager chuyển tháng cho đơn đó.`});
  // Sale: chỉ người phụ trách đơn CRM, trừ Sale Admin (giữ cách cũ).
  const [oldNet,team]=await Promise.all([kpiNetRevenue(db,from,next,true),teamPayrollBreakdown(db,month)]);
  const memberIds=new Set<string>([...oldNet.keys(),...pendingBy.keys(),...events.filter(e=>e.channel==='crm').map(e=>e.ownerId)]);

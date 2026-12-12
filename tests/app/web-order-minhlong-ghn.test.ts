@@ -65,7 +65,7 @@ test('Web Minh Long: xác nhận tạo vận đơn GHN Minh Long (COD, khối l�
 
   // Đồng bộ trạng thái GHN bằng tài khoản Minh Long: giao xong → hoàn thành.
   const { resetGhnSyncThrottle } = await import('../../src/modules/sales/api/pos-ghn-sync.ts'); resetGhnSyncThrottle();
-  respond.next = (url) => /detail$/.test(url) ? Response.json({ code: 200, data: { status: 'delivered', updated_date: '2026-10-23T10:00:00Z' } }) : Response.json({});
+  respond.next = (url) => /detail$/.test(url) ? Response.json({ code: 200, data: { is_partial_return:false,status: 'delivered', updated_date: '2026-10-23T10:00:00Z' } }) : Response.json({});
   const pulled = await f.call('/pos/ghn/sync', f.mgr, 'POST', {});
   assert.equal(pulled.status, 200, JSON.stringify(pulled.data)); assert.equal(pulled.data.updated, 1);
   assert.equal(ghn.at(-1)!.headers.ShopId, '885001');
@@ -88,8 +88,8 @@ test('Web Minh Long: huỷ đơn huỷ vận đơn GHN trước – GHN từ ch�
 
   f.env.ghnWebhookToken = 'w'.repeat(40);
   const hook = (body: Record<string, unknown>) => f.call('/integrations/ghn/pos-lock/webhook?token=' + 'w'.repeat(40), '', 'POST', body);
-  assert.equal((await hook({ OrderCode: 'GMLX02', Status: 'picked', ShopID: 6096731 })).status, 403, 'shop Lock không cập nhật đơn Minh Long');
-  assert.equal((await hook({ OrderCode: 'GMLX02', Status: 'picked', ShopID: 885001 })).status, 200);
+  assert.equal((await hook({ Type:'Switch_status',Time:new Date().toISOString(),OrderCode: 'GMLX02', Status: 'picked', ShopID: 6096731 })).status, 403, 'shop Lock không cập nhật đơn Minh Long');
+  assert.equal((await hook({ Type:'Switch_status',Time:new Date().toISOString(),OrderCode: 'GMLX02', Status: 'picked', ShopID: 885001 })).status, 200);
   assert.equal((await f.db.select().from(webStoreOrders).where(eq(webStoreOrders.id, o.id)))[0]!.ghnStatus, 'picked');
 
   respond.next = () => Response.json({ code: 200, data: [{ order_code: 'GMLX02', result: false, message: 'Đơn đã lấy hàng' }] });
@@ -122,7 +122,7 @@ test('GHN ưu tiên hơn website hoàn thành; không cho bấm hoàn thành tay
  let stored=(await f.db.select().from(webStoreOrders).where(eq(webStoreOrders.id,o.id)))[0]!;
  assert.equal(stored.ghnOrderCode,'PRIORITY599');assert.equal(stored.status,'processing');
  f.env.ghnWebhookToken='w'.repeat(40);
- const hook=(status:string)=>f.call('/integrations/ghn/pos-lock/webhook?token='+'w'.repeat(40),'','POST',{OrderCode:'PRIORITY599',Status:status,ShopID:885001});
+ const hook=(status:string)=>f.call('/integrations/ghn/pos-lock/webhook?token='+'w'.repeat(40),'','POST',{Type:'Switch_status',Time:new Date().toISOString(),IsPartialReturn:false,OrderCode:'PRIORITY599',Status:status,ShopID:885001});
  assert.equal((await hook('delivered')).status,200);
  await sync({id:599,status:'processing',meta_data:[{key:'_lnl_ghn_order_code',value:'PRIORITY599'},{key:'_lnl_ghn_last_status',value:'delivering'}]});
  stored=(await f.db.select().from(webStoreOrders).where(eq(webStoreOrders.id,o.id)))[0]!;

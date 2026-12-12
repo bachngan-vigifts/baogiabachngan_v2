@@ -35,14 +35,14 @@ async function automationActor(env: StaffEnv) {
   return m.id;
 }
 
-export async function syncWebOrderStock(env: StaffEnv, webOrderId: string, by?: string) {
+export async function syncWebOrderStock(env: StaffEnv, webOrderId: string, by?: string, expectedCode?:string) {
   const actorId = by ?? await automationActor(env), auto = by ? '' : 'Tự động theo GHN · ';
   const outcome = await env.db.transaction(async tx => {
     const [row] = await tx.select({ o: webStoreOrders, warehouseId: posRegisters.warehouseId }).from(webStoreOrders)
       .innerJoin(posRegisters, eq(posRegisters.id, webStoreOrders.registerId)).where(eq(webStoreOrders.id, webOrderId)).for('update');
-    if (!row) return null;
+    if (!row || (expectedCode!==undefined && expectedCode!==row.o.ghnOrderCode)) return null;
     const o = row.o, action = webStockAction(o.ghnStatus, o.stockStatus), now = new Date().toISOString(), refNo = ('WEB ' + o.orderNo).slice(0, 60);
-    if (action === 'none') return null;
+    if (action === 'none') return o.stockStatus==='blocked' ? {status:'blocked' as const,o,note:o.stockNote,notify:false} : null;
     if (action === 'return') {
       await reverseRef(tx, actorId, 'web_order', o.id, `${auto}GHN hoàn về shop – ${refNo}`, now);
       await tx.update(webStoreOrders).set({ stockStatus: 'returned', stockNote: '', stockUpdatedAt: now }).where(eq(webStoreOrders.id, o.id));
@@ -69,33 +69,39 @@ export async function syncWebOrderStock(env: StaffEnv, webOrderId: string, by?: 
       } catch (e) { if (!(e instanceof AppError)) throw e; note = e.message; }
     }
     if (note) {
+      note=note.slice(0,500);
       const first = o.stockStatus !== 'blocked' || o.stockNote !== note;
-      await tx.update(webStoreOrders).set({ stockStatus: 'blocked', stockNote: note.slice(0, 500), stockUpdatedAt: now }).where(eq(webStoreOrders.id, o.id));
-      return first ? { status: 'blocked' as const, o, note } : null;
+      if(!first)return {status:'blocked' as const,o,note,notify:false};
+      await tx.update(webStoreOrders).set({ stockStatus: 'blocked', stockNote: note, stockUpdatedAt: now }).where(eq(webStoreOrders.id, o.id));
+      return { status: 'blocked' as const, o, note, notify:true };
     }
     await tx.update(webStoreOrders).set({ stockStatus: 'issued', stockNote: '', stockUpdatedAt: now }).where(eq(webStoreOrders.id, o.id));
     return { status: 'issued' as const, o };
   });
-  if (outcome?.status === 'blocked')
+  if (outcome?.status === 'blocked' && outcome.notify)
     await notifyMany(env, 'managers', { eventType: 'web_order_stock_blocked', title: 'Đơn web chưa trừ được kho',
       body: `Web ${outcome.o.orderNo} (GHN ${outcome.o.ghnOrderCode || '—'}): ${outcome.note}. Kiểm mã / tồn rồi đồng bộ lại; cần thì lập phiếu điều chỉnh.`, url: '/index.html#/pos' }).catch(() => 0);
-  return outcome?.status ?? null;
+  return outcome?.status==='blocked' && !outcome.notify ? 'still_blocked' : outcome?.status ?? null;
 }
 
 /** Lưới an toàn (chạy cùng lượt đồng bộ GHN): đơn đã qua lấy hàng mà chưa trừ / bị chặn, đã hoàn mà chưa cộng lại. */
-export async function reconcileWebOrderStock(env: StaffEnv) {
+export async function reconcileWebOrderStock(env: StaffEnv, registerIds?:string[]) {
   const rows = await env.db.select({ id: webStoreOrders.id, ghn: webStoreOrders.ghnStatus, stock: webStoreOrders.stockStatus }).from(webStoreOrders)
-    .where(and(inArray(webStoreOrders.stockStatus, ['none', 'blocked', 'issued']), sql`${webStoreOrders.ghnStatus} <> ''`)).limit(500);
+    .where(and(registerIds && inArray(webStoreOrders.registerId,registerIds),inArray(webStoreOrders.stockStatus, ['none', 'blocked', 'issued']), sql`${webStoreOrders.ghnStatus} <> ''`)).limit(500);
   let done = 0;
-  for (const r of rows) if (webStockAction(r.ghn, r.stock) !== 'none' && await syncWebOrderStock(env, r.id)) done++;
+  for (const r of rows) if (webStockAction(r.ghn,r.stock)!=='none'){
+    const result=await syncWebOrderStock(env,r.id);
+    if(result && result!=='still_blocked')done++;
+  }
   return done;
 }
 
 /** Durable repair cursor: one candidate, including already-issued rows, per tick. */
-export async function reconcileWebOrderStockPage(env: StaffEnv, after: string) {
+export async function reconcileWebOrderStockPage(env: StaffEnv, after: string, registerIds?:string[]) {
   const [row] = await env.db.select({id:webStoreOrders.id,ghn:webStoreOrders.ghnStatus,stock:webStoreOrders.stockStatus}).from(webStoreOrders)
-    .where(and(gt(webStoreOrders.id,after),inArray(webStoreOrders.stockStatus,['none','blocked','issued']),sql`${webStoreOrders.ghnStatus}<>''`)).orderBy(asc(webStoreOrders.id)).limit(1);
+    .where(and(registerIds && inArray(webStoreOrders.registerId,registerIds),gt(webStoreOrders.id,after),inArray(webStoreOrders.stockStatus,['none','blocked','issued']),sql`${webStoreOrders.ghnStatus}<>''`)).orderBy(asc(webStoreOrders.id)).limit(1);
   if (!row) return { next: null, updated: 0 };
-  const updated = webStockAction(row.ghn,row.stock)!=='none' && await syncWebOrderStock(env,row.id) ? 1 : 0;
+  const result=webStockAction(row.ghn,row.stock)!=='none' ? await syncWebOrderStock(env,row.id) : null;
+  const updated=result && result!=='still_blocked' ? 1 : 0;
   return { next: row.id, updated };
 }
