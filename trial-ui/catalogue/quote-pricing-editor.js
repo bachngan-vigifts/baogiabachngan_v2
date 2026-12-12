@@ -28,7 +28,10 @@ export function openQuotePricing({state,dialog,onApply}){
   rows.forEach((row,i)=>{
    const item=products[i],basis=row.querySelector('[data-vat-basis]').value,rate=row.querySelector('[data-vat-rate]').value;
    const cost=p.basis==='cost'&&Object.hasOwn(p.costs,item.id);
-   if(basis)p.feeVat[item.id]={basis,rate:rate===''?null:Number(rate),kind:cost?'cost':'list',base:cost?p.costs[item.id]:item.regular,source:cost?'':item.listVat?.policyId||''};
+   if(item.priceOnRequest||!basis)return;
+   const hasFees=p.printFee+p.shipping+p.gift+p.coffee>0;
+   if(!hasFees&&basis==='gross'&&rate==='')return;
+   p.feeVat[item.id]={basis,rate:rate===''?null:Number(rate),kind:cost?'cost':'list',base:cost?p.costs[item.id]:item.regular,source:cost?'':item.listVat?.policyId||''};
   });return cleanQuotePolicy(p);};
  const preview=()=>{try{error.textContent='';const p=read();for(const output of form.querySelectorAll('[data-quote-result]')){const item=products.find(x=>x.id===output.dataset.quoteResult);output.textContent=item.priceOnRequest?'Liên hệ':money(policyUnitPrice(item,p,price(item)))+(p.basis==='cost'&&!Object.hasOwn(p.costs,item.id)?' · thiếu giá vốn, dùng CK':'');}}catch(e){error.textContent=e.message;for(const output of form.querySelectorAll('[data-quote-result]'))output.textContent='—';}};
  form.addEventListener('input',preview);form.addEventListener('change',preview);

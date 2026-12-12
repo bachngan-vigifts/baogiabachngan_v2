@@ -73,3 +73,12 @@ test('quote fee VAT follows selected base, survives restore, and missing evidenc
  delete policy.feeVat.tea;assert.ok(Number.isNaN(quotePrice(p,s)));assert.throws(()=>cleanCatalogueQuote(s));
  Object.assign(policy,{printFee:0,shipping:0,gift:0,coffee:0});assert.equal(quotePrice(p,s),125000);
 });
+test('contradictory SKU tax requires confirmation even on a VAT-labelled policy', async()=>{
+ const {crmProductFacts}=await import('../../trial-ui/catalogue/crm-product-data.js');
+ const sku={sku:'A',prices:{retail:746000},taxable:false,taxOut:8};
+ const facts=crmProductFacts(sku,'retail','Bình','Giá lẻ VAT');
+ assert.equal(facts.listVat.rate,null);
+ assert.equal(facts.listVat.basis,null);
+ const zero=crmProductFacts({...sku,taxOut:0},'retail','Bình','Giá lẻ VAT');
+ assert.equal(zero.listVat.rate,0);assert.equal(zero.listVat.basis,'gross');
+});
