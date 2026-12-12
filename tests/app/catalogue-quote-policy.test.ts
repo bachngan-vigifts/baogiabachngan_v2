@@ -59,3 +59,17 @@ test('merged exports preserve each source policy, including repeated product IDs
  const cupPrices=pages.flatMap(page=>page.items.filter(p=>p.id==='cup').map(p=>quotePrice(p,page.sourceState)));
  assert.deepEqual(cupPrices,[75000,116000]);
 });
+test('quote fee VAT follows selected base, survives restore, and missing evidence cannot be saved',()=>{
+ const s=fixture(),p=s.products[0];p.regular=746000;
+ const v={kind:'list',base:p.regular,source:'',basis:'gross',rate:8};
+ const policy=s.settings.quotePolicy={...defaultQuotePolicy(),discount:48,printFee:8000,feeVat:{tea:v}};
+ s.selected=['tea'];
+ for(const [basis,rate,expected] of [['net',null,395920],['gross',8,396560],['gross',10,396720],['gross',0,395920]]){
+  Object.assign(v,{basis,rate});assert.equal(quotePrice(p,s),expected);
+  const reopened=restoreState(cleanCatalogueQuote(s));assert.equal(quotePrice(reopened.products[0],reopened),expected);
+ }
+ Object.assign(policy,{basis:'cost',costs:{tea:100000},shipping:1000,gift:500,coffee:500});
+ Object.assign(v,{kind:'cost',base:100000,rate:10});assert.equal(quotePrice(p,s),138750);
+ delete policy.feeVat.tea;assert.ok(Number.isNaN(quotePrice(p,s)));assert.throws(()=>cleanCatalogueQuote(s));
+ Object.assign(policy,{printFee:0,shipping:0,gift:0,coffee:0});assert.equal(quotePrice(p,s),125000);
+});
