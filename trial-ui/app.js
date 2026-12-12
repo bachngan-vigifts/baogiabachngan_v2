@@ -1464,7 +1464,8 @@ function fillEditor(id, revision, data, meta = {}) {
   quoteDeviceDraft.offer();
 }
 const quoteDeviceDraft=bindQuoteDeviceDraft({form:qf,user:()=>state.user?.id,id:()=>editor.id,revision:()=>editor.revision,dirty:()=>editor.dirty,readData:collectQuote,restore:data=>{fillEditor(editor.id,editor.revision,data);markDirty();}});
-function markDirty() { if (!editor.dirty) { editor.dirty = true; $('#editor-dirty').hidden = false; updateQuoteActions(); } quoteDeviceDraft.schedule(); }
+let quoteEditVersion = 0;
+function markDirty() { quoteEditVersion++; if (!editor.dirty) { editor.dirty = true; $('#editor-dirty').hidden = false; updateQuoteActions(); } quoteDeviceDraft.schedule(); }
 qf.addEventListener('input', e => {
   if (e.target.name === 'notes') editor.base.paymentNotesManual = true;
   markDirty();
@@ -2468,7 +2469,23 @@ async function saveQuote({promptCare=false}={}) {
   try {
     const customerFields = ['customer','contact','phone','email','customerTaxCode','customerAddress'].filter(k => data[k] !== (editor.base?.[k] || ''));
     let deliveryConfirmation;
-    if (editor.document && data.customerId && data.customerId !== editor.base?.customerId) {
+    let linkedOrder = null;
+    if (editor.id && data.customerId !== editor.base?.customerId) {
+      const revision = editor.revision, editVersion = quoteEditVersion;
+      err.textContent = 'Đang kiểm tra đơn hàng / HĐKT liên kết trước khi lưu…';
+      linkedOrder = await (editor.documentLoading ? editor.documentPromise : refreshQuoteDocument(editor.id));
+      if (saveSequence !== editorLoadSequence || location.hash !== saveHash || editor.id !== deviceDraftId || $('#view-editor').hidden) return;
+      if (revision !== editor.revision || editVersion !== quoteEditVersion || (editor.customerId || '') !== (data.customerId || '')) {
+        err.textContent = 'Báo giá đã thay đổi trong lúc kiểm tra. Bấm Lưu để kiểm tra lại.';
+        return;
+      }
+      if (linkedOrder === undefined || editor.documentError) {
+        err.textContent = 'Chưa kiểm tra được đơn hàng / HĐKT liên kết. Bấm Lưu để thử lại.';
+        return;
+      }
+      err.textContent = '';
+    }
+    if (linkedOrder && data.customerId) {
       const place = String(data.notes || '').match(/^[ \t]*[-+–•]?[ \t]*Địa (?:chỉ|điểm) giao hàng[ \t]*[:：][ \t]*([^\r\n]*)/im)?.[1]?.trim()
         || data.contractDocument?.details?.deliveryAddress || '';
       const address = window.prompt('Xác nhận địa điểm giao hàng cho ' + data.customer + '. Để trống nếu chưa xác định. Bấm Huỷ để quay lại báo giá.',place);
@@ -5952,6 +5969,7 @@ async function loadQuoteDocument(id, request) {
   updateQuoteActions();
   try {
     const { order } = await api('/orders/by-quote/' + encodeURIComponent(id));
+    if (order !== null && !order?.id) throw Error('Dữ liệu liên kết không hợp lệ.');
     if (editor.id !== id) return undefined;
     // Trang vừa tự tải lại báo giá (sau khi duyệt / lưu / có dữ liệu mới) và gửi lượt kiểm tra mới: chờ lượt mới nhất thay vì
     // trả "bỏ qua" – trước đây cú bấm "Sinh Đơn hàng / HĐKT" rơi vào lúc này bị nuốt im lặng, phải bấm lại 2–3 lần.
@@ -5959,7 +5977,9 @@ async function loadQuoteDocument(id, request) {
     editor.document = order;
     return order;
   } catch (ex) {
-    if (editor.id === id && editor.documentRequest === request) editor.documentError = true;
+    if (editor.id !== id) return undefined;
+    if (editor.documentRequest !== request) return editor.documentPromise;
+    editor.documentError = true;
     return null;
   } finally {
     if (editor.id === id && editor.documentRequest === request) {
