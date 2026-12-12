@@ -30,3 +30,11 @@ Additional verification:
 - Unit cases cover reversed same-SKU rows with distinct full identities, equal SKU/name/unit/quantity/price with conflicting notes and no source IDs, unmatched identity, identical descriptions and standalone orders without quotation notes.
 - The Chromium fixture now opens the real contract document dialog with reversed synthetic source rows, checks association within individual preview and downloaded Word table rows, clicks In/Lưu PDF and renders the same preview as a headless PDF. Ambiguous legacy rows block preview/print and both Word/ZIP download actions. All eight BN/VG × draft/signed × 390/1280 combinations exercise this path.
 - Native OS print dialog, Microsoft Word pagination and the reported production document remain unverified, as above. Full PR CI and independent exact-SHA review are still required before merge.
+
+## Follow-up: manual quotation rows
+
+Follow-up base: `573a2423b6f38ca731839f97df0b2e1cdf24488c`; main verified at `04a2e15307be4322828bf055586d4d72dbaaa3e2`.
+
+Order creation uses `quoteStockSku`, which clears the inventory SKU for an explicitly manual row even when a legacy quote retains one. Description matching now imports that same domain helper from the generated browser bundle instead of comparing the raw quote SKU. The name/unit identity and conflicting-description guard remain; there is no positional fallback. `manualDescription` is passed as the renderer's existing `description` field and participates in ambiguity detection, preserving Mô tả phụ without changing numeric fields or saved overrides.
+
+The unit fixture builds order lines with the real `orderLinesFromQuote` function. It covers one manual row, manual plus catalog, reversed distinguishable manual rows, and conflicting duplicate manual rows. The Chromium fixture repeats these cases on signed BN/VG contracts at 390/1280, checking preview, actual DOCX download, In/Lưu PDF and headless PDF output, unchanged title and totals. Previous duplicate-SKU and ambiguity scenarios remain in the same run. The production contract and native Microsoft Word/OS printing are still outside this local verification.

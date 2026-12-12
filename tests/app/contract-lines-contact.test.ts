@@ -54,5 +54,21 @@ test('legacy descriptions follow unique full identity, not position/SKU, and rej
  assert.throws(()=>map([a,same],[same,a]),/Cần đối chiếu/);
  assert.throws(()=>map([{...a,name:'Không khớp'}],[a,b]),/Cần đối chiếu/);
  assert.deepEqual(map([a,a],[a,a]).map((r:any)=>r.print_description),['In A','In A']);
- assert.deepEqual(map([a],[]),[{bundle_contents:'',print_description:'',packaging_description:''}]);
+ assert.deepEqual(map([a],[]),[{description:'',bundle_contents:'',print_description:'',packaging_description:''}]);
+});
+
+test('manual contract identity uses order creation normalization and preserves supplemental description',async()=>{
+ const {orderLinesFromQuote}=await import('../../src/modules/sales/domain/sales.ts');
+ // @ts-ignore Browser module.
+ const {contractProductDescriptions:map}=await import('../../trial-ui/contract-ui.js');
+ const card={manualLine:true,sku:'OLD-CARD',name:'Thiệp cảm ơn',unit:'Tờ',qty:1,price:100,manualDescription:'Giấy mỹ thuật màu kem'};
+ const cup={sku:'CUP',name:'Ly',unit:'Cái',qty:1,price:100,printDescription:'In logo'};
+ for(const rows of [[card],[card,cup],[card,{...card,name:'Thiệp khác',manualDescription:'Giấy trắng'}]]){
+   const lines=orderLinesFromQuote({rows} as any).reverse();
+   const notes=map(lines,rows);
+   assert.equal(notes[lines.findIndex(l=>l.name===card.name)].description,card.manualDescription);
+   assert.equal(lines.find(l=>l.name===card.name)?.sku,'');
+ }
+ const duplicate={...card,manualDescription:'Giấy đỏ'};
+ assert.throws(()=>map(orderLinesFromQuote({rows:[card,duplicate]} as any).reverse(),[card,duplicate]),/Cần đối chiếu/);
 });

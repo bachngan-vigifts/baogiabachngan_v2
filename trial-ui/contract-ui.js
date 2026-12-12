@@ -1,6 +1,6 @@
 import {customerProvince} from './customer-province.js';
 import {MAX_TEMPLATE_BYTES} from './contract-source-policy.js';
-import {printingInfo} from './quote-math.js';
+import {printingInfo,quoteStockSku} from './quote-math.js';
 import {initContractFormatting,paragraphRuns} from './contract-format.js';
 // HĐKT theo mẫu Word của web báo giá cũ: xem trước + chỉnh sửa rồi tải.
 // Bộ tải về là 1 file .zip gồm 3 file Word: HDKT.docx (hợp đồng), TAM_UNG.docx (đề nghị tạm ứng), BBNT.docx (biên bản nghiệm thu).
@@ -72,8 +72,8 @@ export const contractPrinting = (detail,rows=[]) => typeof detail.submissionRevi
 /** Legacy orders have no persisted quote-row ID. Only unambiguous identity may supply notes. */
 export function contractProductDescriptions(lines, rows) {
   const text = v => String(v ?? '').trim();
-  const identity = r => JSON.stringify([text(r.sku || r.code), text(r.name), text(r.unit)]);
-  const notes = r => ({ bundle_contents: text(r.bundleContents), print_description: text(r.printDescription), packaging_description: text(r.packagingDescription) });
+  const identity = r => JSON.stringify([quoteStockSku(r), text(r.name), text(r.unit)]);
+  const notes = r => ({ description: text(r.manualDescription), bundle_contents: text(r.bundleContents), print_description: text(r.printDescription), packaging_description: text(r.packagingDescription) });
   const hasNotes = rows.some(r => Object.values(notes(r)).some(Boolean));
   return lines.map(line => {
     const matches = rows.filter(r => identity(r) === identity(line));
