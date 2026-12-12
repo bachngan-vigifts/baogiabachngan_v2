@@ -46,3 +46,15 @@ test('stock cards keep real available, incoming and supplier quantities separate
  const before=JSON.stringify(await f.db.select().from(stockMoves));const r=await f.call('/catalogue-library/stock?skus=031106000,missing',f.cookies.emp);assert.equal(r.status,200,JSON.stringify(r.data));const a=r.data.stock[0];assert.equal(a.available,170);assert.equal(a.supplier.qty,500);assert.equal(a.incoming.qty,20000);assert.equal(a.warehouses.length,2);assert(!JSON.stringify(r.data).includes('Kho riêng'));assert.equal(r.data.stock[1].available,null);assert.equal(JSON.stringify(await f.db.select().from(stockMoves)),before);
  const original=catalogueLibraryHooks.incoming;catalogueLibraryHooks.incoming=async()=>{throw Error('simulate incoming outage')};try{const unknown=(await f.call('/catalogue-library/stock?skus=031106000',f.cookies.emp)).data.stock[0];assert.equal(unknown.incoming,null);assert.equal(unknown.available,170);}finally{catalogueLibraryHooks.incoming=original;}
 });
+
+test('range filters the complete staff-visible list and flags incomplete stock separately',async()=>{
+ const f=await setupWarehouseWork();
+ const add=(rows:typeof product[])=>f.call('/catalogue-library',f.cookies.emp,'POST',{products:rows.map(p=>({clientId:p.sku,product:p}))});
+ await add([product]);
+ for(let i=0;i<4;i++)await add(Array.from({length:25},(_,j)=>({...product,sku:'unmatched-'+(25*i+j)})));
+ await f.db.insert(warehouses).values({id:'range-supplier',name:'Nguồn thử',kind:'supplier'});
+ await f.db.insert(productStock).values({sku:product.sku,warehouseId:'range-supplier',quantity:500,updatedAt:'2026-11-01'});
+ const read=(n:number)=>f.call('/catalogue-library?stockMin='+n+'&stockMax='+n+'&includeStock=0&limit=1',f.cookies.emp);
+ const match=await read(20700);assert.equal(match.status,200);assert.equal(match.data.total,1);assert.equal(match.data.products[0].product.sku,product.sku);assert.equal(match.data.hasUnknownStock,true);
+ const empty=await read(0);assert.equal(empty.data.total,0);assert.equal(empty.data.hasUnknownStock,true);
+});
