@@ -1,9 +1,11 @@
 /** Local browser + real CRM router/PGlite. No production orders or carrier calls. */
+import {eq} from 'drizzle-orm';
 import assert from 'node:assert/strict';
 import { createServer } from 'node:http';
 import { readFile, mkdir } from 'node:fs/promises';
 import { fileURLToPath } from 'node:url';
-import { setup } from '../../tests/helpers/pos-fixture.ts';
+import {setupSepay} from '../../tests/helpers/sepay-fixture.ts';
+import {customerPayments,deliveries} from '../../src/modules/sales/schema.ts';
 import { PASSWORD } from '../../tests/helpers/staff-fixture.ts';
 import { hashPassword } from '../../src/core/auth/password.ts';
 import { employees, credentials } from '../../src/modules/staff/schema.ts';
@@ -13,7 +15,7 @@ import { stockMoves } from '../../src/modules/inventory/schema.ts';
 const { chromium } = await import(
   process.env.PLAYWRIGHT_MODULE || 'playwright'
 );
-const f = await setup(),
+const f = await setupSepay(),
   shift = await f.open();
 await f.db.insert(employees).values({
   id: 'accountant',
@@ -46,7 +48,7 @@ await f.db.insert(webStoreOrders).values(
     phone: '0901234567',
     address: 'Cần Thơ',
     status: 'processing',
-    ghnOrderCode: status === 'delivered' ? 'FIXTURE-GHN' : '',
+    ghnOrderCode: status === 'delivered' ? 'FIXTURE-OLD' : '',
     ghnStatus: status === 'delivered' ? 'delivered' : '',
     stockStatus: status === 'delivered' ? 'issued' : 'none',
     total: 108000,
@@ -65,8 +67,25 @@ await f.db.insert(webStoreOrders).values(
     updatedAt: '2026-11-04T00:00:00Z',
   })),
 );
+const webEvent=await f.incoming('GHN WEB FIXTURE',102000);
+const webAllocation=await f.call('/sepay/transactions/'+webEvent.id+'/allocations',f.mgr,'POST',{clientKey:crypto.randomUUID(),expectedRevision:0,lines:[{targetId:'web:web-delivered',amount:102000,ghnFee:6000,expectedAmount:108000,paymentReviewed:true}]});
+assert.equal(webAllocation.status,200,JSON.stringify(webAllocation.data));
+await f.db.update(webStoreOrders).set({ghnOrderCode:'FIXTURE-GHN'}).where(eq(webStoreOrders.id,'web-delivered'));
 const sale = await f.call('/pos/checkout', f.emp, 'POST', f.cart(shift.id));
 assert.equal(sale.status, 201);
+const payouts=[];
+for(const existing of [true,false]){
+  const code=existing?'TEST-OLD':'TEST-NEW',order=await f.order('POS_'+code,{channel:'pos',fulfillmentMode:'cod',shiftId:shift.id,posSnapshot:JSON.stringify({register:{name:'LocknLock'}})});
+  const deliveryId=crypto.randomUUID();
+  await f.db.insert(deliveries).values({id:deliveryId,deliveryNo:code,orderId:order.id,plannedDate:'2026-12-11',status:'delivered',carrier:'GHN',trackingCode:code,trackingStatus:'delivered',codAmount:100000,createdBy:'mgr',createdAt:f.stamp,updatedAt:f.stamp});
+  const receipt=crypto.randomUUID(),fee=existing?4000:6000;
+  if(existing)await f.db.insert(customerPayments).values({id:receipt,deliveryId,orderId:order.id,amount:100000,method:'other',paymentSource:'ghn_cod',reference:code,paidAt:'2026-12-11',createdBy:'mgr',createdAt:f.stamp});
+  const event=await f.incoming('CTCP DICH VU GIAO HANG NHANH - FIXTURE',100000-fee);
+  const result=await f.call('/sepay/transactions/'+event.id+'/allocations',f.mgr,'POST',{clientKey:crypto.randomUUID(),expectedRevision:0,lines:[{targetId:order.id,amount:100000-fee,ghnFee:fee,expectedAmount:100000,ghnCode:code,ghnPayoutConfirmed:true,...(existing?{existingPaymentId:receipt}:{})}]});
+  assert.equal(result.status,200,JSON.stringify(result.data));
+  payouts.push({order,fee,code});
+}
+const receiptCount=(await f.db.select().from(customerPayments)).length;
 const beforeStock = await f.db.select().from(stockMoves),
   root = fileURLToPath(new URL('../../trial-ui/', import.meta.url));
 const server = createServer(async (req, res) => {
@@ -122,6 +141,62 @@ const origin = 'http://127.0.0.1:' + server.address().port,
   });
 try {
   for (const width of [390, 1280]) {
+    const source=width===390?'lock':'minhlong',shopId=width===390?6096731:885001;
+    f.env.ghnWebhookToken='w'.repeat(40);f.env.ghnMlShopId='885001';
+    await f.db.update(webStoreOrders).set({source,ghnStatus:'picked'}).where(eq(webStoreOrders.id,'web-delivered'));
+    const posContext=await browser.newContext({viewport:{width,height:940}});
+    await posContext.route('**/*',route=>route.request().url().startsWith(origin+'/')?route.continue():route.abort());
+    const manager=(await f.call('/me',f.mgr)).data.user;
+    await posContext.addInitScript(({manager,session})=>{
+      localStorage.setItem('bn-api-region-off','1');
+      localStorage.setItem('bn-v2-session',session);
+      localStorage.setItem('bn-v2-session-profile',JSON.stringify({session,user:manager}));
+    },{manager,session:f.mgr.split('=')[1]});
+    const posPage=await posContext.newPage(),writes=[];
+    posPage.on('request',r=>{if(r.method()==='POST'&&/checkout|web-orders.*action|payment/.test(r.url()))writes.push(r.url());});
+    await posPage.goto(origin+'/#/pos?webOrderId=web-delivered');
+    const modal=posPage.locator('.pos-web-order-modal[open]');
+    await modal.getByText('Mã vận đơn GHN: FIXTURE-GHN').waitFor();
+    assert.match(await modal.innerText(),/Đã lấy hàng/);
+    assert.match(await modal.innerText(),/của đơn web \(chưa xác minh vận đơn\).*102\.000 đ.*6\.000 đ/);
+    const [beforeHook]=await f.db.select().from(webStoreOrders).where(eq(webStoreOrders.id,'web-delivered'));
+    await f.db.update(webStoreOrders).set({lines:'[]',stockStatus:'none'}).where(eq(webStoreOrders.id,'web-delivered'));
+    const hook=await f.call('/integrations/ghn/pos-lock/webhook?token='+f.env.ghnWebhookToken,'','POST',{Type:'Switch_status',Status:'transporting',OrderCode:'FIXTURE-GHN',ShopID:shopId,Time:new Date().toISOString()});
+    assert.equal(hook.data.updated,1,JSON.stringify(hook.data));
+    await modal.getByText(/Trạng thái GHN: Đang vận chuyển/).waitFor({timeout:40000});
+    assert.equal(hook.data.ok,false);assert.equal(hook.data.processingErrors.length,1);
+    await modal.getByText(/Kho: chưa trừ được/).waitFor();
+    await modal.getByRole('link',{name:'Mở đơn trong CRM'}).click();
+    await posPage.locator('#order-deliveries').getByText(/FIXTURE-GHN/).waitFor();
+    assert.doesNotMatch(await posPage.locator('#order-deliveries').innerText(),/102.000|6.000|đối soát/i);
+    assert.match(await posPage.locator('#order-payments').innerText(),/của đơn web \(chưa xác minh vận đơn\).*102\.000 đ.*6\.000 đ/);
+    await f.db.update(webStoreOrders).set({source:'lock',ghnStatus:'delivered',lines:beforeHook.lines,stockStatus:beforeHook.stockStatus,stockNote:beforeHook.stockNote}).where(eq(webStoreOrders.id,'web-delivered'));
+    await posPage.addLocatorHandler(posPage.locator('.pos-contact-reminder[open]'),async()=>{await posPage.getByRole('button',{name:'Nhắc lại sau 5 phút'}).click();});
+    for(const {order,fee,code} of payouts){
+      const checkLive=code==='TEST-OLD';
+      if(checkLive)await f.db.update(deliveries).set({trackingStatus:'delivering',trackingUpdatedAt:null}).where(eq(deliveries.trackingCode,code));
+      await posPage.goto(origin+'/#/orders');
+      await posPage.getByRole('link',{name:order.orderNo,exact:true}).click();
+      const pos=posPage.locator('.pos-saved-order');
+      await pos.waitFor();
+      if(checkLive){
+        assert.equal(new URL(posPage.url()).hash,'#/pos?orderId='+encodeURIComponent(order.id));
+        await pos.getByText(/TEST-OLD · Đang giao hàng/).waitFor();
+        const delivered=await f.call('/integrations/ghn/pos-lock/webhook?token='+f.env.ghnWebhookToken,'','POST',{Type:'Switch_status',IsPartialReturn:false,OrderCode:code,ShopID:6096731,Status:'delivered',Time:new Date().toISOString()});
+        assert.equal(delivered.data.updated,1,JSON.stringify(delivered.data));
+        await pos.getByText(/TEST-OLD · Đã giao thành công/).waitFor({timeout:32000});
+      }
+      const expected='Đối soát COD · Thực nhận: '+(100000-fee).toLocaleString('vi-VN')+' đ · Phí GHN đã cấn trừ: '+fee.toLocaleString('vi-VN')+' đ';
+      assert.equal(await pos.getByText(expected,{exact:true}).count(),1);
+      assert.match(await pos.innerText(),/Còn phải thu: 0 đ/);
+      await pos.getByRole('button',{name:'Chi tiết giao hàng / chứng từ'}).click();
+      const trip=posPage.locator('#order-deliveries li').filter({hasText:code});
+      await trip.waitFor();assert.ok((await trip.innerText()).includes(expected));
+    }
+    assert.equal((await f.db.select().from(customerPayments)).length,receiptCount);
+    assert.deepEqual(writes,[]);
+    await posContext.close();
+    console.log(width,'POS → CRM: same waybill, no writes');
     const context = await browser.newContext({
       viewport: { width, height: 940 },
     });
@@ -298,6 +373,11 @@ try {
   for (const width of [390, 1280]) {
     await page.setViewportSize({ width, height: 940 });
     await page.goto(origin + '/#/pos');
+    if(width===1280){
+      await page.getByRole('button',{name:'Bán giao hàng',exact:true}).click();
+      await page.getByRole('button',{name:'Đơn website cần giao'}).click();
+      await page.locator('[data-order-status=all]').click();
+    }
     const delivered = page
       .locator('.pos-order-row')
       .filter({ hasText: '21553' });
@@ -326,6 +406,11 @@ try {
       });
     }
     await delivered.click();
+    if(width===1280){
+      const linked=page.locator('.pos-web-order-modal[open]');
+      await linked.getByText('Mã vận đơn GHN: FIXTURE-GHN').waitFor();
+      await linked.getByRole('link',{name:'Mở đơn trong CRM'}).click();
+    }
     await page
       .locator('#order-title')
       .filter({ hasText: 'Web_21553_Nang' })

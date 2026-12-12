@@ -16,7 +16,7 @@ import { bindCustomerDuplicateCheck } from './customer-duplicate-check.js';
 import { posCustomerIssue, canListRetailCustomers } from './pos-customer.js';
 import { customerFormFields } from './customer-form-fields.js';
 import { webOrderFinancialSummary } from './web-order-financials.js';
-import { ghnStatusLabel } from './ghn-order-summary.js';
+import { ghnStatusLabel, webCodReconciliation } from './ghn-order-summary.js';
 import { openPosOrderFlows } from './pos-order-flow.js';
 import { openPosReturns } from './pos-returns.js';
 import { startBarcodeCamera } from './barcode-camera.js';
@@ -123,12 +123,18 @@ export function initPos({ api, root, toast, user, confirmBox, go, onCloseShift, 
     context:()=>({userId:user()?.id,registerId:st.orderRegisterId||st.register?.id,active:!root.hidden&&(globalThis.location?.hash||'').startsWith('#/pos'),busy:dirty()||st.orderBoardLoading}),
     onGhn:id=>openReminderOrder(id,'ghn'),onCancel:id=>openReminderOrder(id,'cancel'),
   });
+  function webDeliveryOrder(d){
+    const o=d.document;
+    return {...o,id:o.webOrderId,external:true,orderNo:o.orderNo,lines:JSON.stringify(d.items),
+      bucket:o.status==='cancelled'?'cancelled':o.status==='delivered'?'completed':o.ghnOrderCode?'waiting_delivery':o.status==='draft'?'pending':'packing',
+      actionsAvailable:d.canManage,webRevision:d.revision};
+  }
   async function openReminderOrder(id,action){
     const owner=user()?.id,register=st.orderRegisterId||st.register?.id;
     const d=await api('/orders/'+encodeURIComponent('web:'+id));
     if(owner!==user()?.id||register!==(st.orderRegisterId||st.register?.id)||!location.hash.startsWith('#/pos'))return;
     if(!d.canManage)throw Error('Bạn không được xử lý đơn của cửa hàng này.');
-    const o={...d.document,id:d.document.webOrderId,external:true,orderNo:d.document.sourceOrderNo,lines:JSON.stringify(d.items),bucket:d.document.status==='draft'?'pending':d.document.status,actionsAvailable:d.canManage,ghnDirect:d.document.source==='minhlong'||d.document.edited,webRevision:d.revision,suggestedCod:d.document.paymentReviewRequired?null:d.document.paid?0:d.document.total};
+    const o=webDeliveryOrder(d);
     if(o.bucket!=='pending'||o.ghnOrderCode)throw Error('Đơn đã được xử lý hoặc đã có vận đơn GHN. Tải lại danh sách.');
     const popup=action==='ghn'?showGhnAddress(o):cancelWebOrder(o);
     popup?.dlg.addEventListener('close',()=>void contactReminder.refresh({force:true}),{once:true});
@@ -441,7 +447,13 @@ export function initPos({ api, root, toast, user, confirmBox, go, onCloseShift, 
     }
     if (st.cart.length && active()) await preview();
     const focus=new URLSearchParams((globalThis.location?.hash||'').split('?')[1]||'').get('webOrderId');
-    if(focus&&seq===st.request){try{const d=await api('/orders/'+encodeURIComponent('web:'+focus));if(seq===st.request&&location.hash.startsWith('#/pos'))showWebOrder({...d.document,id:d.document.webOrderId,external:true,orderNo:d.document.sourceOrderNo,lines:JSON.stringify(d.items),bucket:d.document.status==='cancelled'?'cancelled':d.document.status==='delivered'?'completed':d.document.ghnOrderCode?'waiting_delivery':'pending',actionsAvailable:d.canManage,ghnDirect:d.document.source==='minhlong'||d.document.edited,webRevision:d.revision,suggestedCod:d.document.paymentReviewRequired?null:d.document.paid?0:d.document.total});}catch(e){toast(e.message,'err');}}
+    if(focus&&seq===st.request){
+      const route=location.hash;
+      try{
+        const detail=await api('/orders/'+encodeURIComponent('web:'+focus));
+        if(seq===st.request&&location.hash===route&&detail.document.webOrderId===focus)showWebOrder(webDeliveryOrder(detail));
+      }catch(e){if(seq===st.request&&location.hash===route)toast(e.message,'err');}
+    }
   }
   let cartResizeObserver;
   function draw() {
@@ -844,7 +856,7 @@ export function initPos({ api, root, toast, user, confirmBox, go, onCloseShift, 
         source,
         el('span', 'pos-order-state', orderLabels[o.bucket] + (o.bucket === 'cancelled' ? '' : ' · ' + (o.paymentStatusLabel || { paid: 'Đã thanh toán', debt: 'Còn nợ', unknown: 'Chưa rõ thanh toán' }[o.paymentStatus] || ''))),
       );
-      const open = () => {if(st.orderBoardLoading)return;return go(orderOpenHref({...o,channel:o.external?'web':'pos',id:o.external?'web:'+o.id:o.id}));};
+      const open = () => {if(st.orderBoardLoading)return;if(o.external&&workspace.mode==='delivery')return go('#/pos?webOrderId='+encodeURIComponent(o.id));return go(orderOpenHref({...o,channel:o.external?'web':'pos',id:o.external?'web:'+o.id:o.id}));};
       row.addEventListener('click', open);
       row.addEventListener('keydown', e => { if (e.key === 'Enter' || e.key === ' ') { e.preventDefault(); open(); } });
       if (o.external && o.actionsAvailable && o.bucket === 'pending' && !o.ghnOrderCode) {
@@ -901,14 +913,15 @@ export function initPos({ api, root, toast, user, confirmBox, go, onCloseShift, 
     m.body.append(webOrderFinancialSummary(o.financials, o.currency || 'VND'));
     m.body.append(el('p', 'pos-note', 'Phương thức: ' + (o.paymentMethod || 'Chưa cập nhật')));
     if(o.paymentStatusLabel)m.body.append(el('p','pos-note',o.paymentStatusLabel));
+    if(o.orderCodSettlement || o.ghnOrderCode)m.body.append(el('p','pos-note',webCodReconciliation(o)));
     if (o.ghnOrderCode) m.body.append(
       el('p', '', 'Mã vận đơn GHN: ' + o.ghnOrderCode),
-      el('p', 'pos-note', 'Trạng thái GHN: ' + (o.ghnStatus || 'Đã tạo vận đơn') + (o.ghnFee ? ' · Phí: ' + money(o.ghnFee) : '')),
+      el('p', 'pos-note', 'Trạng thái GHN: ' + ghnStatusLabel(o.ghnStatus) + (o.ghnFee ? ' · Phí: ' + money(o.ghnFee) : '')),
       ghnPortalLink(o.ghnOrderCode),
     );
     m.dlg.classList.add('pos-web-order-modal');
     // Nút chính (tạo vận đơn khi chờ xử lý, hoàn thành khi đang giao) chiếm cả dòng; Hoàn thành / Huỷ / Đóng chia đều dòng dưới.
-    const actions = el('div', 'pos-actions pos-web-actions'), open = o.actionsAvailable && !['completed', 'cancelled'].includes(o.bucket), ghn = open && o.bucket === 'pending';
+    const actions = el('div', 'pos-actions pos-web-actions'), open = o.actionsAvailable && !['completed', 'cancelled'].includes(o.bucket), ghn = open && o.bucket === 'pending' && !o.ghnOrderCode;
     // Sổ kho đơn web theo GHN (web-order-stock.ts): đã lấy hàng → tự trừ kho quầy; đã hoàn về shop → tự cộng lại.
     const stockText={none:'Kho: chưa trừ – tự trừ kho quầy khi GHN báo đã lấy hàng.',issued:'Kho: đã trừ kho quầy (GHN đã lấy hàng).',returned:'Kho: đã cộng lại kho quầy (GHN đã hoàn về shop).',
       blocked:'Kho: chưa trừ được – cần đối soát. '+(o.stockNote||''),legacy:'Kho: đơn trước khi ghi sổ kho đơn web – đối soát theo hồ sơ.'}[o.stockStatus];
@@ -922,9 +935,39 @@ export function initPos({ api, root, toast, user, confirmBox, go, onCloseShift, 
       }));
       actions.append(button('Huỷ đơn', 'btn danger-outline', () => { m.close(); cancelWebOrder(o); }));
     }
-    actions.append(button('Đóng', 'btn secondary', m.close));
+    const documentLink=el('a','btn secondary','Mở đơn trong CRM');documentLink.href='#/orders/'+encodeURIComponent('web:'+o.id);documentLink.addEventListener('click',m.close);actions.append(documentLink,button('Đóng','btn secondary',m.close));
     m.body.append(actions);
     m.show();
+    const route=location.hash, owner=user()?.id, register=st.register?.id;
+    const current=()=>m.dlg.open && location.hash===route && user()?.id===owner && st.register?.id===register;
+    const syncNote=el('p','pos-note','Trạng thái được đọc lại từ CRM mỗi 15 giây.');
+    m.body.insertBefore(syncNote,actions);
+    let timer;
+    async function refresh(){
+      if(!current())return;
+      if(!document.hidden && !m.dlg.dataset.busy){
+        try{
+          const detail=await api('/orders/'+encodeURIComponent('web:'+o.id),'GET',undefined,{fresh:true});
+          if(!current())return;
+          if(m.dlg.dataset.busy){timer=setTimeout(refresh,15000);return;}
+          if(detail.document.webOrderId!==o.id){m.close();return;}
+          const next=webDeliveryOrder(detail);
+          if(JSON.stringify(next)!==JSON.stringify(o)){
+            m.close();
+            showWebOrder(next);
+            return;
+          }
+          syncNote.textContent='Đã kiểm tra CRM lúc '+new Date().toLocaleTimeString('vi-VN')+'.';
+        }catch(error){
+          if(!current())return;
+          if(error.status===401 || error.status===403 || error.status===404){m.close();return;}
+          syncNote.textContent='Chưa cập nhật được từ CRM. Đang hiển thị dữ liệu lần trước.';
+        }
+      }
+      if(current())timer=setTimeout(refresh,15000);
+    }
+    timer=setTimeout(refresh,15000);
+    m.dlg.addEventListener('close',()=>clearTimeout(timer),{once:true});
   }
   /** Nhân viên: xin Manager huỷ (máy chủ chặn huỷ khi chưa được duyệt). Manager: vào thẳng form huỷ. Trả về modal ngay để người gọi gắn sự kiện. */
   function cancelWebOrder(o) {
@@ -1033,7 +1076,7 @@ export function initPos({ api, root, toast, user, confirmBox, go, onCloseShift, 
       }
       m.lock(false, submit); m.close(); toast('Đã lưu địa chỉ và tạo vận đơn GHN.', 'ok');
       const done = modal('Đã tạo vận đơn GHN');
-      const crmLink=el('a','btn secondary','Mở đơn trong CRM');crmLink.href='#/orders/'+encodeURIComponent('web:'+o.id);
+      const crmLink=el('a','btn secondary','Mở đơn trong CRM');crmLink.href='#/orders/'+encodeURIComponent('web:'+o.id);crmLink.addEventListener('click',done.close);
       done.body.append(crmLink,
         el('p', '', 'Mã vận đơn: ' + (result.ghnOrderCode || 'Đã tạo thành công')),
         ghnPortalLink(result.ghnOrderCode || ''),

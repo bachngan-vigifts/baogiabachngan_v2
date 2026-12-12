@@ -75,7 +75,8 @@ export function mountPosReference({page, head, left, right, board, searchRow, no
   const normalFooter = el('div','pos-ref-normal-footer'), normalPay = el('button','btn primary','THANH TOÁN'); normalPay.type = 'button'; normalPay.addEventListener('click',onCheckout); normalFooter.append(normalPay); right.append(normalFooter);
   const closePayment = el('button','pos-ref-close-payment','← Danh mục sản phẩm'); closePayment.type = 'button'; closePayment.addEventListener('click',()=>page.classList.remove('pos-reference-checkout')); right.querySelector('.pos-checkout-scroll').prepend(closePayment);
   const carrier = el('section','pos-card pos-ref-carrier'), carrierTitle = el('h2','pos-ref-carrier-title'); carrierTitle.append(referenceIcon(doc,'truck'),el('span','','Cổng GHN'));
-  const carrierNote = el('p','pos-ref-carrier-note','Chọn địa chỉ chuẩn GHN, kiểm tra người nhận và tiền COD trước khi xác nhận tạo vận đơn.');
+  const ghnNote = (register?.name ? 'Quầy gửi: '+register.name+'. ' : '')+'Chọn địa chỉ chuẩn GHN, kiểm tra người nhận và tiền COD trước khi xác nhận tạo vận đơn.';
+  const carrierNote = el('p','pos-ref-carrier-note',ghnNote);
   const sources = el('div','pos-ref-delivery-sources'), web = btn('Đơn website cần giao', 'bag', action.web); web.classList.add('pos-ref-web-orders');
   const webCount=el('span','pos-ref-web-count','…');webCount.id='pos-ref-web-pending-count';web.setAttribute('aria-describedby',webCount.id);web.append(el('span','','Đơn website'),webCount);
   sources.append(el('strong','','Đơn giao tại quầy'), web); const formHost = el('div','pos-ref-delivery-form');
@@ -92,7 +93,7 @@ export function mountPosReference({page, head, left, right, board, searchRow, no
   for(const [label,value] of [['Đã cọc',counterHost],['Còn lại',counterBalance]]){const row=el('div','pos-total-row');row.append(el('span','',label),value);counterSummary.append(row);}
   onCounterDeposit({depositHost:counterHost,onDeposit:({remaining})=>counterBalance.textContent=remaining});
   const onDeposit=({paid,remaining})=>{if(!deposited.querySelector('input'))deposited.textContent=paid;balance.textContent=remaining;};
-  const onCarrier=label=>{carrierTitle.replaceChildren(referenceIcon(doc,'truck'),el('span','','Cổng '+label));carrierNote.textContent=label==='GHN'?'Chọn địa chỉ chuẩn GHN, kiểm tra người nhận và tiền COD trước khi xác nhận tạo vận đơn.':'Lưu đơn giao thủ công. Liên hệ đơn vị giao và nhập mã vận đơn nếu có; CRM không tự gửi đơn sang hãng.';};
+  const onCarrier=label=>{carrierTitle.replaceChildren(referenceIcon(doc,'truck'),el('span','','Cổng '+label));carrierNote.textContent=label==='GHN'?ghnNote:'Lưu đơn giao thủ công. Liên hệ đơn vị giao và nhập mã vận đơn nếu có; CRM không tự gửi đơn sang hãng.';};
   const restoreTotals=()=>{const scroll=right.querySelector('.pos-checkout-scroll');scroll.insertBefore(nodes.totals,nodes.methods);scroll.insertBefore(due,nodes.methods);};
   function setMode(id) {
     if (workspace.mode !== id && !onMode(id)) return;

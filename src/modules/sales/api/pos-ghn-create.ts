@@ -64,7 +64,7 @@ export async function createGhnShipment(env: StaffEnv, deliveryId: string): Prom
       ({ orderCode, status: trackingStatus, fee } = existing);
     }
     const now = new Date().toISOString(), expectedDelivery = text(data.expected_delivery_time, 60);
-    await tx.update(deliveries).set({ trackingCode: orderCode, carrier: 'GHN', trackingStatus, trackingUpdatedAt: now, updatedAt: now }).where(eq(deliveries.id, deliveryId));
+    await tx.update(deliveries).set({ trackingCode: orderCode, carrier: 'GHN', trackingStatus, trackingUpdatedAt: null, updatedAt: now }).where(eq(deliveries.id, deliveryId));
     snapshot.ghn = { ...ship, orderCode, fee, expectedDelivery, sortCode: text(data.sort_code, 50), createdAt: now };
     await tx.update(salesOrders).set({ posSnapshot: JSON.stringify(snapshot) }).where(eq(salesOrders.id, row.order.id));
     return { orderCode, fee, expectedDelivery, existing: false };
