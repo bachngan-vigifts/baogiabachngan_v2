@@ -12,7 +12,7 @@ class Element{
 }
 async function setup(){
  const made:Element[]=[],calls:any[]=[];const make=(tag:string)=>{const e=new Element(tag);made.push(e);return e;};
- const current={id:'draft',ticketNumber:'DMH-DEMO',supplier:{id:'s'},revision:3,warehouse:'Kho',lines:[{sku:'001',name:'Cũ',unit:'Cái',quantity:5,sources:[{type:'quote',id:'q1',no:'BG1',quantity:5}]}]};
+ const current={id:'draft',ticketNumber:'DMH-DEMO',supplier:{id:'s'},revision:3,warehouse:'Kho',lines:[{id:'line-001',sku:'001',name:'Cũ',unit:'Cái',quantity:5,sources:[{type:'quote',id:'q1',no:'BG1',quantity:5}]}]};
  const ctx:any={document:{createElement:make,createTextNode:(text:string)=>({textContent:text})},current,options:async()=>({suppliers:[{id:'s',name:'NCC'}]}),frame:()=>make('frame'),back(){},errorBox:()=>make('error'),foot:(...nodes:Element[])=>{const e=make('footer');e.append(...nodes);return e;},num:String,requiresSupplierOrderNumber:()=>false,run:(_b:any,_e:any,fn:Function)=>fn(),api:(...a:any[])=>{calls.push(a);return Promise.resolve({});},bindManualProductLookup:()=>({reset(){},dispose(){}}),disposeLookup:null,drawer:{hidden:false}};
  runInNewContext(section('const el =','const dmy =')+section('  const qtyInput =','  async function editForm()')+section('  async function editForm()','  /** Duyệt (giá + lịch trả)')+'\nglobalThis.edit=editForm;',ctx);
  await ctx.edit();const form=made.find(e=>e.tag==='form')!,error=made.find(e=>e.tag==='error')!;
@@ -24,7 +24,7 @@ test('draft editor adds/removes items and saves exact SKU while retaining links 
  const f=await setup();f.input('Mã hàng (SKU)').value='0002';f.input('Tìm tên hàng').value='Thêm';f.input('ĐVT').value='Bộ';
  f.made.find(e=>e.attrs['aria-label']==='Số lượng thêm')!.value='2';f.click('Thêm sản phẩm');
  const qty=f.made.filter(e=>e.attrs['aria-label']==='Số lượng 001').at(-1)!;qty.value='3';qty.events.input!();f.submit();
- let body=f.calls.at(-1)[2];assert.deepEqual(JSON.parse(JSON.stringify(body.lines)),[{sku:'001',name:'Cũ',unit:'Cái',quantity:3,sources:[{type:'quote',id:'q1',quantity:3}]},{sku:'0002',name:'Thêm',unit:'Bộ',quantity:2,sources:[]}]);
+ let body=f.calls.at(-1)[2];assert.deepEqual(JSON.parse(JSON.stringify(body.lines)),[{lineId:'line-001',sku:'001',name:'Cũ',unit:'Cái',quantity:3,sources:[{type:'quote',id:'q1',quantity:3}]},{sku:'0002',name:'Thêm',unit:'Bộ',quantity:2,sources:[]}]);
  f.made.filter(e=>e.attrs['aria-label']==='Bỏ sản phẩm 001').at(-1)!.events.click!();f.submit();body=f.calls.at(-1)[2];assert.equal(body.lines.length,1);assert.equal(body.lines[0].sku,'0002');assert.equal(f.current.lines.length,1);assert.equal(f.current.lines[0]!.quantity,5,'local draft does not mutate loaded detail');
 });
 test('duplicate SKU, fractional quantity and empty drafts cannot be saved',async()=>{
