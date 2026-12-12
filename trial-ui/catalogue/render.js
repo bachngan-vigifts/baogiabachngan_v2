@@ -1,4 +1,4 @@
-import {BRAND,C,slideKey,money,ranges,price,quotePrice,isBundle,selectedProducts,makeSlides} from './core.js';
+import {vatLabel,displayQuoteNote,BRAND,C,slideKey,money,ranges,price,quotePrice,isBundle,selectedProducts,makeSlides} from './core.js';
 export const PAGE_HEIGHT=1280*210/297, PAGE_INCH_WIDTH=297/25.4, PAGE_INCH_HEIGHT=210/25.4;
 const UNIT=1280/PAGE_INCH_WIDTH;
 const images=new Map();
@@ -34,7 +34,7 @@ export async function drawSlide(canvas,slide,state,number,total,pptSlide=null,sc
  if(slide.type==='closing'){
   text('TRÂN TRỌNG CẢM ƠN',78,145,1125,75,45,'#FFFFFF',true);text('CÔNG TY TNHH SX TM QUẢNG CÁO VIGIFTS',78,267,1120,47,25,'#D7BC7D',true);text(`Hotline / Zalo: ${state.meta.phone}${state.meta.employee?' ('+state.meta.employee+')':''}`,78,355,1120,45,27,'#FFFFFF',true);text('Văn phòng: W36 Đường số 9, KDC Cty 8, P. Cái Răng, TP. Cần Thơ\nCửa hàng: 50 Ngô Quyền, P. Ninh Kiều, TP. Cần Thơ',78,425,1120,75,20,'#E5EEE8');text('Tư vấn lựa chọn sản phẩm, in logo và đóng gói theo yêu cầu',78,553,1120,42,21,'#E5EEE8');footer();return;
  }
- text(BRAND,44,24,650,33,25,C.green,true);text('DANH MỤC QUÀ TẶNG DOANH NGHIỆP',44,60,800,20,12.5,C.red,true);if(slide.band!==undefined)text(ranges[slide.band],730,28,505,37,20,C.green,true,'right');text(state.meta.note,730,70,505,50,12,C.muted,false,'right',3);text((slide.category+' - '+slide.brand).toLocaleUpperCase('vi-VN'),44,108,1192,62,25,C.green,true,'left',2);
+ text(BRAND,44,24,650,33,25,C.green,true);text('DANH MỤC QUÀ TẶNG DOANH NGHIỆP',44,60,800,20,12.5,C.red,true);if(slide.band!==undefined)text(ranges[slide.band],730,28,505,37,20,C.green,true,'right');text(displayQuoteNote(state.meta.note),730,70,505,50,12,C.muted,false,'right',3);text((slide.category+' - '+slide.brand).toLocaleUpperCase('vi-VN'),44,108,1192,62,25,C.green,true,'left',2);
  const items=slide.items;
  if(state.settings.productsPerPage===8){
  for(let i=0;i<items.length;i++){
@@ -42,6 +42,7 @@ export async function drawSlide(canvas,slide,state,number,total,pptSlide=null,sc
  box(x,y,280,300,C.frame,C.line,10);
  const im=await loadImage(item.image);if(im)photo(im,x+12,y+10,256,174);else text('CHƯA CÓ ẢNH',x+12,y+80,256,20,11,C.muted,false,'center');
  if(state.settings.proposedPrice!==false){
+ if(!item.priceOnRequest)text(vatLabel(item,state),x+12,y+210,90,14,10,C.muted);
  text(bundle?'Giá / bộ 10 SP':'Giá đề xuất',x+12,y+195,90,18,10,C.ink);
  const amount=item.priceOnRequest?'Liên hệ':(item.fromPrice?'Từ ':'')+money(quotePrice(item,state));ctx.font='700 20px Montserrat';const size=Math.min(20,20*160/Math.max(160,ctx.measureText(amount).width));text(amount,x+108,y+190,160,27,size,C.green,true,'right');
  }
@@ -61,6 +62,7 @@ export async function drawSlide(canvas,slide,state,number,total,pptSlide=null,sc
   text('Mã: '+(item.sku||'—')+(item.qty>1?'  /  SL: '+item.qty:''),tx,y+(six?116:93),six?180:218,24,six?10:12.3,C.muted,false,'left',1,fieldKey(93));
   if(state.settings.regular)text((bundle?'Niêm yết / bộ: ':item.fromPrice?'Niêm yết từ: ':'Niêm yết: ')+(item.priceOnRequest?'Liên hệ':money(item.regular*(bundle?10:1))),tx,y+(six?144:125),six?180:218,25,six?10:bundle?12:14,C.muted,false,'left',1,fieldKey(125));
   if(state.settings.proposedPrice!==false){
+  if(!item.priceOnRequest)text(vatLabel(item,state),tx,y+211,tw,17,10,C.muted);
   text(bundle?'Giá / bộ 10 SP':'Giá đề xuất',tx,y+(six?188:176),six?70:110,24,six?10:bundle?12:14,C.ink,false,'left',1,fieldKey(165));const amount=item.priceOnRequest?'Liên hệ':(item.fromPrice?'Từ ':'')+money(quotePrice(item,state)),amountWidth=six?104:200,baseSize=six?18:23;ctx.font=`700 ${baseSize}px Montserrat, Arial`;const amountSize=Math.min(baseSize,baseSize*amountWidth/Math.max(amountWidth,ctx.measureText(amount).width));text(amount,tx+(six?76:111),y+(six?188:169),amountWidth,31,amountSize,C.green,true,six?'right':'left',1,fieldKey(188));
   }
 

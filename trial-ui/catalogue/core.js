@@ -1,4 +1,5 @@
-import {cleanQuotePolicy,policyUnitPrice} from './quote-pricing.js';
+import {normalizeVatSku} from './vat-identity.js';
+import {cleanQuotePolicy,policyUnitPrice,proposedVatBasis,MissingFeeVat} from './quote-pricing.js';
 export const BRAND='VIGIFTS - BÁCH NGÂN';
 export const C={green:'#00543B',muted:'#69746F',ink:'#183B2E',red:'#C43329',frame:'#F7F9FA',line:'#E4E9E7'};
 export const limits=[350000,800000,1400000,2500000];
@@ -7,10 +8,24 @@ export const priceBandOrder=[0,6,7,1,2,3,4,5];
 export const validPriceBand=n=>Number.isInteger(n)&&n>=0&&n<ranges.length&&n!==5;
 export function priceBandField(value=null,name='priceBand',disabled=false){return `<label class="price-band-field">Khoảng giá phân trang<select class="input" name="${esc(name)}" ${disabled?'disabled':''}><option value="">Tự động theo giá đề xuất</option>${priceBandOrder.filter(n=>n!==5).map(n=>`<option value="${n}" ${value===n?'selected':''}>${ranges[n]}</option>`).join('')}</select></label>`;}
 export const categories=['Bình giữ nhiệt','Bình nước nhựa','Bình nước để bàn','Ly, cốc','Chén cơm','Bộ đồ ăn','Bình hoa','Cân điện tử','Chăm sóc răng miệng','Máy sấy tóc','Bàn ủi','Máy hút bụi','Máy lọc không khí','Máy tiệt trùng','Quạt máy'];
-export const money=n=>new Intl.NumberFormat('vi-VN').format(Math.round(Number(n)||0))+'đ';
+export const money=n=>Number.isNaN(n)?'Cần xác nhận VAT':new Intl.NumberFormat('vi-VN').format(Math.round(Number(n)||0))+'đ';
 export const esc=s=>String(s??'').replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
 export function cleanUrl(value){if(!value)return '';try{const u=new URL(value);if(u.protocol!=='https:'&&u.protocol!=='http:')return '';return u.href}catch{return ''}}
-export function defaultState(){return {version:1,cloudQuote:null,customBrands:[],pageText:{},products:[],selected:[],meta:{customerId:'',customerGroup:'',title:'DANH MỤC QUÀ TẶNG DOANH NGHIỆP',customer:'',quoteNo:'BG-'+new Date().toISOString().slice(0,10).replaceAll('-',''),employee:'Châu Yến',phone:'0907 168 234',date:new Date().toLocaleDateString('en-CA'),note:'Giá đã bao gồm thuế VAT, chi phí in ấn và chi phí vận chuyển.'},settings:{productsPerPage:4,lockDiscount:40,minhDiscount:10,fee:15000,cover:true,dividers:true,closing:true,qr:true,regular:true,proposedPrice:true,sortPrice:true,selectionSort:"price",bundle10:false,bundle10Ids:[]}}}
+const defaultQuoteNote='Cơ sở VAT của giá đề xuất được ghi theo từng sản phẩm.';
+export function displayQuoteNote(note){return note==='Giá đã bao gồm thuế VAT, chi phí in ấn và chi phí vận chuyển.'?defaultQuoteNote:note;}
+export function vatLabel(p,state){
+ return {net:'Chưa VAT',gross:'Đã gồm VAT',unknown:'Chưa rõ VAT'}[proposedVatBasis(p,state.settings.quotePolicy)];
+}
+export function totalsByVat(products,state){
+ const totals=new Map();
+ for(const p of products){
+  if(p.priceOnRequest)continue;
+  const label=vatLabel(p,state);
+  totals.set(label,label==='Chưa rõ VAT'?null:(totals.get(label)??0)+quotePrice(p,state)*p.qty);
+ }
+ return totals;
+}
+export function defaultState(){return {version:1,cloudQuote:null,customBrands:[],pageText:{},products:[],selected:[],meta:{customerId:'',customerGroup:'',title:'DANH MỤC QUÀ TẶNG DOANH NGHIỆP',customer:'',quoteNo:'BG-'+new Date().toISOString().slice(0,10).replaceAll('-',''),employee:'Châu Yến',phone:'0907 168 234',date:new Date().toLocaleDateString('en-CA'),note:defaultQuoteNote},settings:{productsPerPage:4,lockDiscount:40,minhDiscount:10,fee:15000,cover:true,dividers:true,closing:true,qr:true,regular:true,proposedPrice:true,sortPrice:true,selectionSort:"price",bundle10:false,bundle10Ids:[]}}}
 export function validateProduct(p){
  const name=String(p.name||'').trim().slice(0,220),category=String(p.category||'').trim().slice(0,70),brand=String(p.brand||'LocknLock').trim().slice(0,50);
  const regular=Number(p.regular),discount=Number(p.discount),fee=Number(p.fee),override=p.override===''||p.override==null?null:Number(p.override);
@@ -20,13 +35,16 @@ export function validateProduct(p){
  if(override!==null&&(!Number.isFinite(override)||override<0||override>1e10))throw Error('Giá tự nhập chưa hợp lệ.');
  const image=String(p.image||'');if(image&&!image.startsWith('data:image/')&&!cleanUrl(image))throw Error('Đường dẫn ảnh chưa hợp lệ.');
  const rawStock=p.crmStock,crmStock=rawStock?.source==='crm'&&Number.isFinite(Number(rawStock.available))&&Number(rawStock.available)>=0&&Number.isFinite(Date.parse(rawStock.checkedAt))?{source:'crm',sku:String(rawStock.sku||p.sku||'').slice(0,100),available:Number(rawStock.available),checkedAt:String(rawStock.checkedAt),updatedAt:rawStock.updatedAt?String(rawStock.updatedAt).slice(0,80):null}:null;
- const details={crmSku:typeof p.crmSku==='string'&&p.crmSku.length<=100?p.crmSku:'',priceBand:validPriceBand(p.priceBand)?p.priceBand:null,sharedId:/^[a-f0-9]{64}$/.test(p.sharedId||'')?p.sharedId:'',sharedRevision:Number.isSafeInteger(p.sharedRevision)?p.sharedRevision:null,sharedPendingFor:typeof p.sharedPendingFor==='string'?p.sharedPendingFor.slice(0,100):'',collection:String(p.collection||'').trim().slice(0,100),pattern:String(p.pattern||'').trim().slice(0,100),color:String(p.color||'').trim().slice(0,100),createdAt:typeof p.createdAt==='string'&&Number.isFinite(Date.parse(p.createdAt))?new Date(p.createdAt).toISOString():null,createdAtSource:['web','crm'].includes(p.createdAtSource)?p.createdAtSource:null};
+ const details={...(p.listVat&&normalizeVatSku(p.listVat.sku)===normalizeVatSku(p.sku)&&p.listVat.regular===regular?{listVat:p.listVat}:{}),crmSku:typeof p.crmSku==='string'&&p.crmSku.length<=100?p.crmSku:'',priceBand:validPriceBand(p.priceBand)?p.priceBand:null,sharedId:/^[a-f0-9]{64}$/.test(p.sharedId||'')?p.sharedId:'',sharedRevision:Number.isSafeInteger(p.sharedRevision)?p.sharedRevision:null,sharedPendingFor:typeof p.sharedPendingFor==='string'?p.sharedPendingFor.slice(0,100):'',collection:String(p.collection||'').trim().slice(0,100),pattern:String(p.pattern||'').trim().slice(0,100),color:String(p.color||'').trim().slice(0,100),createdAt:typeof p.createdAt==='string'&&Number.isFinite(Date.parse(p.createdAt))?new Date(p.createdAt).toISOString():null,createdAtSource:['web','crm'].includes(p.createdAtSource)?p.createdAtSource:null};
  return {...details,id:String(p.id||crypto.randomUUID()).slice(0,80),name,category,brand,sku:String(p.sku||'').trim().slice(0,100),url:cleanUrl(p.url),image,regular,discount,fee,override,qty:Math.max(1,Math.min(1000000,Math.round(Number(p.qty)||1))),crmStock,priceOnRequest:!!p.priceOnRequest&&regular===0,fromPrice:!!p.fromPrice};
 }
 export function libraryPricing(p,settings){return {...p,discount:p.discount??(p.brand==='LocknLock'?settings.lockDiscount:p.brand==='Minh Long'?settings.minhDiscount:0),fee:p.fee??settings.fee,override:p.override??null};}
 export function price(p){if(p.priceOnRequest)return 0;return p.override!==null&&p.override!==undefined&&p.override!==''?Math.round(Number(p.override)):Math.round(Number(p.regular)*(1-Number(p.discount)/100)+Number(p.fee))}
 export function isBundle(p,state){return !!state.settings.bundle10&&Array.isArray(state.settings.bundle10Ids)&&state.settings.bundle10Ids.includes(p.id)}
-export function quotePrice(p,state){return policyUnitPrice(p,state.settings.quotePolicy,price(p))*(isBundle(p,state)?10:1)}
+export function quotePrice(p,state){
+ try{return policyUnitPrice(p,state.settings.quotePolicy,price(p))*(isBundle(p,state)?10:1)}
+ catch(e){if(e instanceof MissingFeeVat)return NaN;throw e;}
+}
 export function quoteBudget(p,state){return budget({...p,override:quotePrice(p,state)})}
 export function budget(p){if(p.priceOnRequest)return 5;if(validPriceBand(p.priceBand))return p.priceBand;const n=price(p);const b=limits.findIndex(l=>n<=l);return b<0?4:b}
 export function selectedProducts(state){const byId=new Map(state.products.map(p=>[p.id,p]));return [...new Set(state.selected)].map(id=>byId.get(id)).filter(Boolean)}
@@ -166,4 +184,15 @@ export function restorePageComposition(raw){
  const pages=raw.pages.map(p=>{if(!p||typeof p.id!=='string'||!/^page:[A-Za-z0-9_-]{1,80}$/.test(p.id)||!byId.has(p.sourceId)||!Number.isInteger(p.index)||p.index<0||p.index>=byId.get(p.sourceId).slides.length)throw Error('Tham chiếu trang nguồn không hợp lệ.');return{id:p.id,sourceId:p.sourceId,index:p.index};});
  if(new Set(pages.map(p=>p.id)).size!==pages.length)throw Error('Trùng mã trang gộp.');
  return{sources,pages};
+}
+
+export function unconfirmedVatProduct(state){
+ if(state.pageComposition){
+  for(const slide of makeSlides(state)){
+   const missing=slide.items?.find(p=>Number.isNaN(quotePrice(p,slide.sourceState)));
+   if(missing)return missing;
+  }
+  return;
+ }
+ return selectedProducts(state).find(p=>Number.isNaN(quotePrice(p,state)));
 }
