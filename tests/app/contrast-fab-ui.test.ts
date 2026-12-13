@@ -24,5 +24,21 @@ test('cuối trang chừa đủ chỗ cho nút chat / nhắc việc nổi; trên
   const css = read('style.css');
   const h = Number(css.match(/body:has\(:is\(\.chat-launcher,\.reminder-launcher\):not\(\[hidden\]\)\) \.main::after\{[^}]*height:(\d+)px/)?.[1]);
   assert.ok(h >= 56 + 22 + 8, `khoảng đệm ${h}px phải ≥ nút 56px + cách đáy 22px + khe`);
-  assert.match(read('mobile-design.css'), /body\.chat-fab-tucked \.reminder-launcher \{[^}]*pointer-events:none/);
+  assert.match(css, /body\.chat-fab-tucked \.reminder-launcher \{[^}]*pointer-events:none/);
+});
+
+test('mọi khổ màn hình: 2 nút nổi ẩn khi cuộn xuống, không chỉ trên điện thoại; tôn trọng giảm chuyển động', () => {
+  const css = read('style.css'), js = read('mobile-chat-fab.js');
+  assert.doesNotMatch(js, /max-width: 850px/, 'cơ chế không còn giới hạn ở điện thoại');
+  assert.match(js, /addEventListener\('scroll',onScroll,\{capture:true,passive:true\}\)/);
+  assert.match(js, /requestAnimationFrame/);
+  assert.match(js, /inert=tucked/);
+  assert.match(js, /dialog\[open\]/, 'không ẩn khi hộp nhắc việc / khung chat đang mở');
+  assert.match(css, /@media \(prefers-reduced-motion: reduce\) \{[^\n]*chat-fab-tucked[^\n]*transform:none/);
+  // @ts-ignore Browser module, pure helper only.
+  return import('../../trial-ui/mobile-chat-fab.js').then(({ chatFabDirection }) => {
+    const page = { top: 0, bottom: 2000 };
+    assert.equal(chatFabDirection(0, 60, page), 'show', 'chưa quá 80px: vẫn hiện');
+    assert.equal(chatFabDirection(60, 120, page), 'hide', 'cuộn xuống quá 80px: ẩn');
+  });
 });
