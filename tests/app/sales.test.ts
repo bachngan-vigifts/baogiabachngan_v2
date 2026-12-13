@@ -538,8 +538,20 @@ test('điều khoản xác nhận lúc sinh HĐKT đi cùng đơn, hồ sơ, Wor
     if(address){const approval=await approveFixtureOrder({db,call},'/orders/'+k.data.orderId+'/status',mgr,'PUT',{status:'confirmed',verified:true,costWarningsReviewed:true});assert.equal(approval.status,200);}
     const approved=await read();
     const tripBody={orderId:k.data.orderId,plannedDate:'2027-02-21',lines:[{orderLineId:approved.lines[0].id,qty:1}]};
+    for (const extra of [
+      {address:'Theo thỏa thuận.',shippingFee:0},
+      {address:'THEO - THOA THUAN…',carrier:'Xe công ty'},
+      {address:'Theo thỏa thuận của hai bên.'},
+      {address:'Theo thoả thuận'.normalize('NFD'),carrier:'Giao hộ khách tự lấy sau'},
+      {address:'',carrier:'Khách tự lấy',ghnOrderCode:'TEST123'}
+    ]) assert.equal((await call('/deliveries',mgr,'POST',{...tripBody,...extra})).status,409);
+    const pickup=await call('/deliveries',mgr,'POST',{...tripBody,address:'',carrier:'Khách tự lấy',shippingFee:0});
+    assert.equal(pickup.status,201,JSON.stringify(pickup.data));
+    const pickupRow=(await read()).deliveries.find((row:any)=>row.id===pickup.data.id);
+    assert.deepEqual([pickupRow.address,pickupRow.carrier,pickupRow.shippingFee],['','Khách tự lấy',0]);
     assert.equal((await call('/deliveries',mgr,'POST',{...tripBody,address:''})).status,409);
-    const trip=await call('/deliveries',mgr,'POST',tripBody);
+    const tripAddress = entity === 'VG' ? 'Kho nhận của chuyến VG' : 'Kho C';
+    const trip=await call('/deliveries',mgr,'POST',{...tripBody,shippingFee:0,...(entity==='VG'?{address:tripAddress}:{})});
     assert.equal(trip.status,201,JSON.stringify(trip.data));
     // Emulate a carrier already handling this fixture trip; no carrier API is called.
     await db.update(deliveries).set({status:'in_transit'}).where(eq(deliveries.id,trip.data.id));
@@ -547,7 +559,7 @@ test('điều khoản xác nhận lúc sinh HĐKT đi cùng đơn, hồ sơ, Wor
     const race=await Promise.all(['Kho D','Kho E'].map(deliveryAddress=>call('/contracts/'+k.data.id,mgr,'PUT',{revision:beforeEdit.contract.revision,deliveryAddress})));
     assert.deepEqual(race.map(r=>r.status).sort(),[200,409]);
     const afterEdit=await read();
-    assert.equal(afterEdit.deliveries.find((r:any)=>r.id===trip.data.id).address,'Kho C');
+    assert.equal(afterEdit.deliveries.find((r:any)=>r.id===trip.data.id).address,tripAddress);
     for (const signedDate of [undefined, null, '', '2027-02-31']) {
       const refused = await call('/contracts/'+k.data.id,mgr,'PUT',{status:'signed',signedDate});
       assert.equal(refused.status,400);

@@ -1300,7 +1300,8 @@
       <label>Người nhận<input name="receiverName"></label>
       <label>Điện thoại<input name="receiverPhone" inputmode="tel"></label>
       <label class="span-2">Địa chỉ<input name="address"></label>
-      <label>Đơn vị giao<input name="carrier" placeholder="Xe công ty, Lalamove…"></label>
+      <label>Đơn vị giao<input name="carrier" list="delivery-carrier-options" placeholder="Chọn hoặc nhập đơn vị giao"></label>
+      <datalist id="delivery-carrier-options"><option value="Xe công ty"><option value="Lalamove"><option value="Khách tự lấy"></datalist>
       <label>Phí giao (đ)<input name="shippingFee" inputmode="numeric" data-money="1"></label>
       <div class="span-2"><span class="field-label">Số lượng giao</span><div class="table-wrap"><table class="data-table"><thead><tr><th>Sản phẩm</th><th class="right">Còn lại</th><th class="right">Giao lần này</th></tr></thead><tbody id="delivery-lines"></tbody></table></div></div>
       <label class="span-2">Ghi chú<input name="note"></label>
