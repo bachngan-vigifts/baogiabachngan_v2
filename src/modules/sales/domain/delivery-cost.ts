@@ -2,7 +2,11 @@ import { AppError } from '../../../core/errors.ts';
 import { fold } from '../../../core/text/fold.ts';
 
 /** Khách tự đến lấy (cửa hàng / kho / nhà máy): không phát sinh chi phí chở, được nhập 0 đ. */
-export const isCustomerPickup = (carrier: string) => /\bkhach\b.*\blay\b|\btu lay\b/.test(fold(carrier));
+export function isCustomerPickup(carrier: string) {
+  const name = fold(carrier);
+  if (/\b(ghn|ghtk|lalamove|grab|viettel post|xe cong ty|chanh xe|giao ho|giao hang|van chuyen)\b/.test(name)) return false;
+  return /\bkhach\b.*\blay\b|\btu lay\b/.test(name);
+}
 
 /**
  * Bắt buộc khi xác nhận "Đã giao" (trừ vận đơn GHN – phí lấy từ hãng): ai chở và chi phí thực tế của chuyến.

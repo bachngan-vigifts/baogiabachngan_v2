@@ -493,7 +493,7 @@ test('điều khoản xác nhận lúc sinh HĐKT đi cùng đơn, hồ sơ, Wor
   for(const f of ['fflate.min.js','contract-document.js'])runInThisContext(readFileSync('trial-ui/'+f,'utf8'));
   for(const entity of ['BN','VG']){
     const address=entity==='BN'?'':'Kho nguồn';
-    const data={type:'B2B',quoteNo:'B2B_TERMS_'+entity,customer:'Buyer TEST',customerCode:'TEST',customerTaxCode:'1234567890',customerAddress:'Trụ sở A',notes:'- Địa điểm giao hàng: Kho nguồn\n- Phương thức thanh toán: Tiền mặt',vat:8,rows:[{name:'Ly',sku:'TEST',qty:2,price:20000}]};
+    const data={type:'B2B',quoteNo:'B2B_TERMS_'+entity,customer:'Buyer TEST',customerCode:'TEST',customerTaxCode:'1234567890',customerAddress:'Trụ sở A',notes:'- Địa điểm giao hàng: Kho nguồn\n- Phương thức thanh toán: Tiền mặt',vat:8,rows:[{name:'Ly',sku:'TEST',qty:4,price:20000}]};
     const quote=await call('/quotes',mgr,'POST',data);
     const method=entity==='VG'?'Chuyển khoản theo đợt':'Tiền mặt';
     const k=await call('/contracts',mgr,'POST',{quoteId:quote.data.id,legalEntity:entity,plannedSigningDate:'2027-02-10',depositRate:30,...(entity==='BN'?{deliveryAddress:''}:{}),...(entity==='VG'?{paymentMethod:method}:{})});
@@ -543,12 +543,16 @@ test('điều khoản xác nhận lúc sinh HĐKT đi cùng đơn, hồ sơ, Wor
       {address:'THEO - THOA THUAN…',carrier:'Xe công ty'},
       {address:'Theo thỏa thuận của hai bên.'},
       {address:'Theo thoả thuận'.normalize('NFD'),carrier:'Giao hộ khách tự lấy sau'},
-      {address:'',carrier:'Khách tự lấy',ghnOrderCode:'TEST123'}
+      {address:'',carrier:'Khách ghé lấy',ghnOrderCode:'TEST123'},
+      {address:'',carrier:'Lalamove - khách tự lấy'},
+      {address:'',note:'Khách lên NM lấy',shippingFee:0}
     ]) assert.equal((await call('/deliveries',mgr,'POST',{...tripBody,...extra})).status,409);
-    const pickup=await call('/deliveries',mgr,'POST',{...tripBody,address:'',carrier:'Khách tự lấy',shippingFee:0});
-    assert.equal(pickup.status,201,JSON.stringify(pickup.data));
-    const pickupRow=(await read()).deliveries.find((row:any)=>row.id===pickup.data.id);
-    assert.deepEqual([pickupRow.address,pickupRow.carrier,pickupRow.shippingFee],['','Khách tự lấy',0]);
+    for (const carrier of ['Khách tự lấy','Khách ghé lấy','Khách lên NM lấy']) {
+      const pickup=await call('/deliveries',mgr,'POST',{...tripBody,address:'',carrier,shippingFee:0});
+      assert.equal(pickup.status,201,JSON.stringify(pickup.data));
+      const pickupRow=(await read()).deliveries.find((row:any)=>row.id===pickup.data.id);
+      assert.deepEqual([pickupRow.address,pickupRow.carrier,pickupRow.shippingFee],['',carrier,0]);
+    }
     assert.equal((await call('/deliveries',mgr,'POST',{...tripBody,address:''})).status,409);
     const tripAddress = entity === 'VG' ? 'Kho nhận của chuyến VG' : 'Kho C';
     const trip=await call('/deliveries',mgr,'POST',{...tripBody,shippingFee:0,...(entity==='VG'?{address:tripAddress}:{})});

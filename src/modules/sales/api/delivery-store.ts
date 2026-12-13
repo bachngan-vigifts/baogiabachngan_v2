@@ -2,6 +2,7 @@ import { fold } from '../../../core/text/fold.ts';
 import { auditLogs } from '../../../core/db/schema.ts';
 import { documentNumberPatterns } from '../../../core/document-number.ts';
 import { orderRecipient } from '../domain/order-notes.ts';
+import { isCustomerPickup } from '../domain/delivery-cost.ts';
 import { saleFlowOf } from '../domain/pos-order-flow.ts';
 import { and, eq, inArray, ne, or, sql } from 'drizzle-orm';
 import { AppError } from '../../../core/errors.ts';
@@ -41,7 +42,7 @@ export async function createScheduledDelivery(tx: Tx, orderId: string, body: Rec
       .where(and(eq(salesContracts.orderId,order.id),ne(salesContracts.status,'cancelled'))).limit(1);
     if (contract && JSON.parse(contract.data).confirmedTermsVersion === 1) {
       // Only the explicit carrier choice represents pickup. GHN evidence takes precedence.
-      if (trackingCode || fold(carrier) !== 'khach tu lay')
+      if (trackingCode || !isCustomerPickup(carrier))
         throw new AppError(409,'Nhập địa chỉ giao hàng trước khi xếp chuyến.');
       address = '';
     }
