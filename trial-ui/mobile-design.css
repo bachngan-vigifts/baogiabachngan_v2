@@ -44,7 +44,8 @@
  /* Nút "Thêm/Tạo" đầu trang: chữ xanh dương như máy tính, cao 44px (rà đồng bộ đợt 4, V7). */
  .page-head .btn-add:not([hidden]) { width:auto!important;align-items:center;gap:6px;padding:0 14px;border-radius:12px;background:var(--blue);font-size:14px;white-space:nowrap; }
  .page-head .head-actions,.page-head .row-gap { width:auto!important;display:flex!important;flex:none;gap:6px; }
- .page-head > div:first-child:not(:has(> .mobile-action-list)) { flex:1;min-width:0; }
+ /* Tiêu đề lấy bề ngang theo nội dung; không đủ chỗ thì nhóm nút xuống hàng dưới, không ép tiêu đề thành cột hẹp 3–4 dòng. */
+ .page-head > div:first-child:not(:has(> .mobile-action-list)) { flex:1 1 auto;min-width:0; }
  .btn { border-radius:12px;min-height:44px;font-size:14px; }
  input:not([type=checkbox]):not([type=radio]),select,textarea { border-radius:10px;font-size:16px!important;min-height:44px; }
  label,.field-label,.sup-form label,.care-form label { font-size:14px;font-weight:600; }

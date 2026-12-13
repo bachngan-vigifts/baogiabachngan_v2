@@ -275,6 +275,9 @@ table { width: 100%; border-collapse: collapse; }
 .editor-actions { display: flex; gap: 8px; }
 /* Trang đơn có nhiều nút (in, phiếu, duyệt, Sapo, lịch sử): xuống dòng thay vì tràn khuất trên điện thoại. */
 #order-actions { flex-wrap: wrap; }
+/* Số đơn là thông tin chính: tiêu đề giữ đủ bề ngang theo nội dung, hàng nút xuống dòng dưới; trên màn hẹp số đơn xuống dòng dưới nút quay lại thay vì bị cắt "…". */
+#view-order .editor-title { flex: 1 1 auto; flex-wrap: wrap; row-gap: 6px; }
+#view-order .editor-title h1 { flex: 0 1 auto; min-width: 0; }
 .editor-grid { display: grid; grid-template-columns: 1fr 1fr; gap: 16px; margin-bottom: 16px; }
 .editor-bottom { display: grid; grid-template-columns: minmax(0, 1fr); gap: 12px; margin-top: 16px; }
 .picker-label { margin-bottom: 14px; }
