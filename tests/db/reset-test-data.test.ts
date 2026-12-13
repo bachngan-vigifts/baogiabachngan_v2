@@ -42,7 +42,7 @@ test('file SQL xoá dữ liệu chạy thử: xoá đúng bảng, giữ dữ li�
   assert.equal((await call(`/quotes/${q.data.id}`, emp, 'PUT', { revision: 1, data: { type: 'B2B', quoteNo: 'B2B_BG20261006_001', customer: 'Công ty Hoàng Long', customerId: '1001', vat: 8,
     rows: [{ name: 'Bình giữ nhiệt', sku: 'LHC', unit: 'cái', qty: 120, price: 200000, taxRate: 8 }] } })).status, 200);
   assert.equal((await call(`/quotes/${q.data.id}/approve`, mgr, 'POST', { revision: 2 })).status, 200);
-  const k = await call('/contracts', emp, 'POST', { quoteId: q.data.id, legalEntity: 'BN', depositRate: 30, paymentDays: 15, signedDate: '2026-10-06' }); assert.equal(k.status, 201, JSON.stringify(k.data));
+  const k = await call('/contracts', emp, 'POST', { quoteId: q.data.id, legalEntity: 'BN', depositRate: 30, deliveryAddress: 'Kho nhận hàng thử nghiệm', paymentDays: 15, signedDate: '2026-10-06' }); assert.equal(k.status, 201, JSON.stringify(k.data));
   const o = { data: { id: k.data.orderId as string } };
   const approved = await approveFixtureOrder({db,call},`/orders/${o.data.id}/status`,mgr,'PUT',{ status: 'confirmed', verified: true, costWarningsReviewed: true }); // Manager đã xem cảnh báo CK khách / cước.
   assert.equal(approved.status, 200, JSON.stringify(approved.data));
