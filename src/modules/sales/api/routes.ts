@@ -1,6 +1,8 @@
 import { customerDirectoryVisibility } from '../../customers/api/visibility.ts';
 import {posCodSettlements} from './pos-cod-settlements.ts';
 import { contractBuyer } from '../domain/contract-buyer.ts';
+import {sepayTransactions} from '../../integrations/schema.ts';
+import {contractNumberForSigningDay,contractPeriod} from '../domain/document-number-date.ts';
 import {orderPaymentQr} from '../domain/order-payment-qr.ts';
 import {registerOrderLiquidationRoutes,assertNoOrderLiquidationHistory} from './order-liquidation.ts';
 import {assertSalePurchasing,missingSalePurchasing} from '../../quotes/domain/sale-template.ts';
@@ -43,7 +45,7 @@ import { sha256Hex } from '../../staff/domain/session.ts';
 import { autoHoldExpiry, holdOrderStock, lockHolds, releaseOrderHolds, retimeAutoHolds } from './order-hold-store.ts';
 import { ensurePackingSchedule } from './delivery-store.ts';
 import { saveQuoteStockPlan, assertPlannedDispatch } from './quote-sourcing-routes.ts';
-import { documentNumberPatterns } from '../../../core/document-number.ts';
+import { documentNumberPatterns, documentSequence } from '../../../core/document-number.ts';
 import { cancelGhnShipments } from './pos-ghn-cancel.ts';
 import { approvalDebt, assertApprovalDebt, approvalCosts,assertOrderCostSource,orderCostReview } from './approval-preflight.ts';
 import { invoiceTasksChanged } from './invoice-task-hooks.ts';
@@ -78,7 +80,7 @@ import { quotations } from '../../quotes/schema.ts';
 import { quoteSaveHooks } from '../../quotes/api/routes.ts';
 import { employees } from '../../staff/schema.ts';
 import { notify, notifyMany } from '../../notifications/api/routes.ts';
-import { contractCounters } from '../../contracts/schema.ts';
+import { contractCounters, contractStatuses, contractTransfers, contractDocumentNumbers } from '../../contracts/schema.ts';
 import { customerPayments, deliveries, deliveryLines, paymentSchedules, salesContracts, salesOrderLines, salesOrders, packingSlipLines, packingSlips, stockHolds, orderStockHolds } from '../schema.ts';
 import { recordMovements, removeMovements } from '../../catalog/api/product-history.ts';
 import { docRef } from '../domain/doc-ref.ts';
@@ -355,6 +357,7 @@ export async function createOrderFromQuote(db: StaffEnv['db'], quote: QuoteRow, 
       ownerId: quote.assigneeId ?? quote.creatorId, createdBy: o.createdBy, warehouseId: o.warehouseId ?? null, orderDate,
       expectedDeliveryDate: o.deliveryDate === null ? null : isDate(o.deliveryDate) ? o.deliveryDate : isDate(data.deliveryDate) ? data.deliveryDate : null, status: o.status, approvedAt: o.status === 'confirmed' ? nowIso() : null, submittedAt: o.submitted === false ? null : now, ...t, note: text(o.note ?? orderNotesFromQuote(data), 20000), createdAt: now, updatedAt: now,
     });
+    await tx.insert(auditLogs).values({id:crypto.randomUUID(),actorId:o.createdBy,module:'sales',action:'number-tracking-start',entityType:'sales_orders',entityId:id,data:'{}',createdAt:now});
     await tx.insert(salesOrderLines).values(lines.map(l => ({ id: crypto.randomUUID(), orderId: id, ...l })));
     await ensureLineCosts(tx, id, 'create', o.createdBy); // giá vốn lúc bán (snapshot)
     // Chưa có HĐKT: phải thu toàn bộ, hạn khi giao xong.
@@ -732,7 +735,78 @@ export function registerSalesRoutes(router: Router<StaffEnv>, options: { purchas
   router.get('/orders/:id/payment-qr',async c=>{
     const d=await orderDetail(c,c.params.id!);
     if(isWarehouseMember(viewer(c)))throw new AppError(403,'Không có quyền tạo QR thanh toán.');
-    return json(orderPaymentQr({channel:d.order.channel,status:d.order.status,quoteType:d.order.quoteType,orderNo:d.order.orderNo,contract:d.contract,balance:d.receivable.balance,held:d.cashHeld}));
+    const qr = orderPaymentQr({channel:d.order.channel,status:d.order.status,quoteType:d.order.quoteType,orderNo:d.order.orderNo,contract:d.contract,balance:d.receivable.balance,held:d.cashHeld});
+    await c.env.db.transaction(async tx => {
+      const [locked] = await tx.select().from(salesOrders).where(eq(salesOrders.id,d.order.id)).for('update');
+      const [contract] = await tx.select().from(salesContracts).where(eq(salesContracts.orderId,d.order.id));
+      if (!locked || (contract?.contractNo || locked.orderNo) !== qr.reference)
+        throw new AppError(409,'Số chứng từ đã đổi. Mở lại hồ sơ trước khi tạo QR.');
+      await tx.insert(auditLogs).values({id:crypto.randomUUID(),actorId:viewer(c).id,module:'sales',action:'payment-qr-issued',entityType:'sales_orders',entityId:locked.id,data:JSON.stringify({reference:qr.reference}),createdAt:nowIso()});
+    });
+    return json(qr);
+  },'business');
+  router.put('/orders/:id/document-number', async c => {
+    const me = viewer(c);
+    if (me.role !== 'manager') throw new AppError(403,'Chỉ Manager được đổi số chứng từ.');
+    const body = await readJson(c.req,4000);
+    const number = typeof body.number === 'string' ? body.number.trim() : '';
+    if (!number || number.length > 120 || /[<>\u0000-\u001f]/u.test(number))
+      throw new AppError(400,'Số chứng từ không hợp lệ.');
+    if (body.confirmUnissued !== true) throw new AppError(400,'Cần xác nhận chứng từ chưa phát hành.');
+    try {
+      await c.env.db.transaction(async tx => {
+        await cashLock(tx);
+        const [o] = await tx.select().from(salesOrders).where(and(eq(salesOrders.id,c.params.id!),orderScope(c))).for('update');
+        if (!o) throw new AppError(404,'Không tìm thấy đơn.');
+        const [k] = await tx.select().from(salesContracts).where(eq(salesContracts.orderId,o.id)).for('update');
+        if (body.revision !== o.revision || (k?.revision ?? null) !== body.contractRevision)
+          throw new AppError(409,'Hồ sơ đã thay đổi. Mở lại trước khi sửa số.');
+        if (o.channel !== 'crm' || !o.quoteId || (k ? k.status !== 'draft' || k.signedDate || !['draft','confirmed'].includes(o.status) : o.status !== 'draft') ||
+            o.invoiceStatus !== 'none' || o.invoiceNo || o.invoiceRequestedAt || o.sapoOrderId || o.sapoOrderCode || o.sapoPushedAt)
+          throw new AppError(409,'Chứng từ đã ký, phát hành hoặc liên kết ra ngoài.');
+        const events = await tx.select({action:auditLogs.action}).from(auditLogs).where(and(eq(auditLogs.entityType,'sales_orders'),eq(auditLogs.entityId,o.id),inArray(auditLogs.action,['number-tracking-start','payment-qr-issued'])));
+        if (!events.some(e=>e.action==='number-tracking-start') || events.some(e=>e.action==='payment-qr-issued'))
+          throw new AppError(409,'Hồ sơ đã cấp QR hoặc chưa có lịch sử để xác minh việc cấp QR.');
+        await assertCanCancelDocument(tx,o.id);
+        await assertNoLiquidationHistory(tx,o.id);
+        await assertNoOrderLiquidationHistory(tx,o.id);
+        const related = await Promise.all([
+          tx.select({id:deliveries.id}).from(deliveries).where(eq(deliveries.orderId,o.id)).limit(1),
+          tx.select({id:packingSlips.id}).from(packingSlips).where(eq(packingSlips.orderId,o.id)).limit(1),
+          tx.select({id:customerPayments.id}).from(customerPayments).where(eq(customerPayments.orderId,o.id)).limit(1),
+          tx.select({id:cashCollections.id}).from(cashCollections).where(eq(cashCollections.orderId,o.id)).limit(1),
+          tx.select({id:sepayTransactions.id}).from(sepayTransactions).where(eq(sepayTransactions.orderId,o.id)).limit(1)
+        ]);
+        if (related.some(rows=>rows.length)) throw new AppError(409,'Hồ sơ đã phát sinh giao hàng hoặc thu tiền.');
+        const published = await Promise.all([
+          tx.select({id:contractTransfers.quoteNumber}).from(contractTransfers).where(eq(contractTransfers.quoteNumber,o.quoteNo)).limit(1),
+          tx.select({id:contractStatuses.quoteNumber}).from(contractStatuses).where(eq(contractStatuses.quoteNumber,o.quoteNo)).limit(1),
+          tx.select({id:contractDocumentNumbers.quoteNumber}).from(contractDocumentNumbers).where(eq(contractDocumentNumbers.quoteNumber,o.quoteNo)).limit(1)
+        ]);
+        if (published.some(rows=>rows.length)) throw new AppError(409,'Báo giá đã có số hoặc hồ sơ liên kết ngoài.');
+        const before = k?.contractNo || o.orderNo;
+        if (before === number) return;
+        if (k) {
+          const period = contractPeriod(number,k.legalEntity);
+          if (!period || (contractNumberForSigningDay(before,period.date) && number.split('/').pop() !== before.split('/').pop()))
+            throw new AppError(400,'Kiểm tra ngày, số thứ tự, pháp nhân và mã khách hàng trên số HĐKT.');
+          await tx.insert(contractCounters).values({id:period.counterId,type:'HDKT',year:period.year,month:period.month,legalEntity:k.legalEntity,lastSequence:period.sequence,updatedAt:nowIso()})
+            .onConflictDoUpdate({target:contractCounters.id,set:{lastSequence:sql`greatest(${contractCounters.lastSequence}, ${period.sequence})`,updatedAt:nowIso()}});
+          await tx.update(salesContracts).set({contractNo:number,revision:k.revision+1,updatedAt:nowIso()}).where(eq(salesContracts.id,k.id));
+        } else {
+          const day = o.orderDate.split('-').reverse().join('');
+          if (!number.endsWith('_'+day) || !documentSequence(number,'DH',o.orderDate)) throw new AppError(400,'Số đơn cần đúng mẫu DH và ngày đặt đơn.');
+          await tx.execute(sql`select pg_advisory_xact_lock(hashtext(${'order-number:'+o.orderDate}))`);
+          await tx.update(salesOrders).set({orderNo:number,revision:o.revision+1,updatedAt:nowIso()}).where(eq(salesOrders.id,o.id));
+        }
+        await tx.insert(auditLogs).values({id:crypto.randomUUID(),actorId:me.id,module:'sales',action:'document-number-changed',entityType:'orders',entityId:o.id,data:JSON.stringify({before,after:number,contractId:k?.id}),createdAt:nowIso()});
+      });
+    } catch(error) {
+      const pg = error as {code?:string;cause?:{code?:string}};
+      if ((pg.code ?? pg.cause?.code) === '23505') throw new AppError(409,'Số chứng từ đã được sử dụng.');
+      throw error;
+    }
+    return json({ok:true});
   },'business');
   // A successful write remains successful if its optional read projection fails.
   async function confirmedDetail(c: Ctx, id: string) { try { return await orderDetail(c,id); } catch { return undefined; } }
@@ -1331,6 +1405,9 @@ export function registerSalesRoutes(router: Router<StaffEnv>, options: { purchas
         if (body.status !== 'signed' || contract.status !== 'draft')
           throw new AppError(409,'Chỉ ghi ngày ký khi xác nhận ký hợp đồng nháp đã được duyệt.');
         if (!isDate(body.signedDate)) throw new AppError(400,'Ngày ký không hợp lệ.');
+        const expected = contractNumberForSigningDay(contract.contractNo,String(body.signedDate));
+        if (expected && expected !== contract.contractNo)
+          throw new AppError(409,'Ngày trong số HĐKT khác ngày ký. Kiểm tra và sửa số trước khi ký. Số gợi ý: '+expected,'CONTRACT_NUMBER_DATE');
         set.signedDate = String(body.signedDate);
       }
       if (body.depositRate !== undefined) {

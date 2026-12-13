@@ -61,7 +61,7 @@ test('luồng bán hàng: báo giá → đơn đặt hàng → HĐKT → lịch 
   assert.equal((await call('/quotes/' + quote.data.id + '/approve', mgr, 'POST', { revision: 1 })).status, 200);
   // HĐKT lập THẲNG từ báo giá (luồng độc lập với Đơn hàng): cấp số kiểu web cũ, kỳ phải thu = cọc 30% + phần còn lại.
   assert.equal((await call('/contracts', emp, 'POST', { quoteId: quote.data.id, legalEntity: 'xyz' })).status, 400);
-  const k = await call('/contracts', emp, 'POST', { quoteId: quote.data.id, legalEntity: 'BN', deliveryAddress: '1 Lê Lợi', depositRate: 30, paymentDays: 15, signedDate: '2026-10-06' });
+  const k = await call('/contracts', emp, 'POST', { quoteId: quote.data.id, legalEntity: 'BN', contractNo:'10-01/06102026/HĐKT/BN-HL01', deliveryAddress: '1 Lê Lợi', depositRate: 30, paymentDays: 15, signedDate: '2026-10-06' });
   assert.equal(k.status, 201, JSON.stringify(k.data)); assert.match(k.data.contractNo, /^\d{2}-01\/\d{8}\/HĐKT\/BN-HL01$/);
   const o = { data: { id: k.data.orderId as string } };
   assert.equal((await call('/contracts', emp, 'POST', { quoteId: quote.data.id, legalEntity: 'BN' })).data.code, 'ORDER_EXISTS');
@@ -312,7 +312,7 @@ test('đơn / HĐKT sinh từ báo giá luôn là nháp chờ Manager duyệt; c
     rows: [{ name: 'Bộ trà 0.8 L', sku: '01803808903', unit: 'Bộ', qty, price, taxRate: 8 }] });
   const q = await call('/quotes', mgr, 'POST', doc(140, 2_130_000)); assert.equal(q.status, 201);
   // Manager lập HĐKT cũng là nháp.
-  const k = await call('/contracts', mgr, 'POST', { quoteId: q.data.id, legalEntity: 'BN', depositRate: 30, paymentDays: 15, signedDate: '2026-10-08' });
+  const k = await call('/contracts', mgr, 'POST', { quoteId: q.data.id, legalEntity: 'BN', contractNo:'HD-OLD-TERMS', depositRate: 30, paymentDays: 15, signedDate: '2026-10-08' });
   assert.equal(k.status, 201, JSON.stringify(k.data));
   const o = { data: { id: k.data.orderId as string } };
   let d = (await call(`/orders/${o.data.id}`, mgr)).data;
@@ -496,7 +496,7 @@ test('điều khoản xác nhận lúc sinh HĐKT đi cùng đơn, hồ sơ, Wor
     const data={type:'B2B',quoteNo:'B2B_TERMS_'+entity,customer:'Buyer TEST',customerCode:'TEST',customerTaxCode:'1234567890',customerAddress:'Trụ sở A',notes:'- Địa điểm giao hàng: Kho nguồn\n- Phương thức thanh toán: Tiền mặt',vat:8,rows:[{name:'Ly',sku:'TEST',qty:2,price:20000}]};
     const quote=await call('/quotes',mgr,'POST',data);
     const method=entity==='VG'?'Chuyển khoản theo đợt':'Tiền mặt';
-    const k=await call('/contracts',mgr,'POST',{quoteId:quote.data.id,legalEntity:entity,plannedSigningDate:'2027-02-10',depositRate:30,...(entity==='BN'?{deliveryAddress:''}:{}),...(entity==='VG'?{paymentMethod:method}:{})});
+    const k=await call('/contracts',mgr,'POST',{quoteId:quote.data.id,legalEntity:entity,contractNo:'02-01/11022027/HĐKT/'+entity+'-TEST',plannedSigningDate:'2027-02-10',depositRate:30,...(entity==='BN'?{deliveryAddress:''}:{}),...(entity==='VG'?{paymentMethod:method}:{})});
     assert.equal(k.status,201,JSON.stringify(k.data));
     const read=async()=>(await call('/orders/'+k.data.orderId,mgr)).data;
     const d=await read(),v=contractDetails(d);
@@ -574,4 +574,68 @@ test('điều khoản xác nhận lúc sinh HĐKT đi cùng đơn, hồ sơ, Wor
     assert.deepEqual(historicalAfter.contract,historical.contract);
     assert.deepEqual(historicalAfter.schedules,historical.schedules);
   }
+});
+
+test('Manager đổi số trước ký, giữ lịch thu và khóa khi đã ký hoặc đã tạo QR',async()=>{
+  const {db,call,mgr,emp}=await setup();
+  const create = async (name:string) => {
+    const q = await call('/quotes',mgr,'POST',{type:'B2B',quoteNo:name,customer:'Buyer',customerCode:'T1',customerTaxCode:'1234567890',vat:8,rows:[{name:'Ly',sku:'TEST',qty:2,price:20000}]});
+    const k = await call('/contracts',mgr,'POST',{quoteId:q.data.id,legalEntity:'BN',depositRate:30});
+    assert.equal(k.status,201,JSON.stringify(k.data));
+    return k.data;
+  };
+  const k = await create('B2B_TEST_NO_1');
+  const path='/orders/'+k.orderId;
+  await approveFixtureOrder({db,call},path+'/status',mgr,'PUT',{status:'confirmed',verified:true,costWarningsReviewed:true});
+  const d=(await call(path,mgr)).data;
+  const number='03-17/18032028/HĐKT/'+k.contractNo.split('/').pop();
+  const body={revision:d.order.revision,contractRevision:d.contract.revision,number,confirmUnissued:true};
+  const sign=()=>call('/contracts/'+k.id,mgr,'PUT',{status:'signed',signedDate:'2028-03-18'});
+  assert.equal((await sign()).data.code,'CONTRACT_NUMBER_DATE');
+  assert.equal((await call(path+'/document-number',emp,'PUT',body)).status,403);
+  const races=await Promise.all([1,2].map(()=>call(path+'/document-number',mgr,'PUT',body)));
+  assert.deepEqual(races.map(r=>r.status).sort(),[200,409],JSON.stringify(races));
+  const changed=(await call(path,mgr)).data;
+  assert.equal(changed.contract.contractNo,number);
+  assert.ok((await call('/contracts?q='+encodeURIComponent(number),mgr)).data.contracts.some((row:any)=>row.id===k.id));
+  const {contractDetails,legacyQuote}=await import('../../trial-ui/contract-ui.js' as string);
+  const {readFileSync}=await import('node:fs'), {runInThisContext}=await import('node:vm');
+  const {unzipSync,strFromU8}=await import('fflate');
+  for(const file of ['fflate.min.js','contract-document.js'])runInThisContext(readFileSync('trial-ui/'+file,'utf8'));
+  const word=await (globalThis as any).ContractDocument.build({quote:legacyQuote(changed,[],{},null),details:contractDetails(changed),contractNumber:changed.contract.contractNo,templateBytes:readFileSync('trial-ui/mau-hop-dong-bach-ngan-hdkt.docx')});
+  assert.ok(strFromU8(unzipSync(word)['word/document.xml']!).includes(number));
+  assert.deepEqual(changed.schedules,d.schedules);
+  assert.equal((await sign()).status,200);
+  const signed=(await call(path,mgr)).data;
+  assert.equal((await call(path+'/document-number',mgr,'PUT',{...body,contractRevision:signed.contract.revision})).status,409);
+  const k2=await create('B2B_TEST_NO_2');
+  const path2='/orders/'+k2.orderId;
+  const d2=(await call(path2,mgr)).data;
+  assert.equal((await call(path2+'/payment-qr',mgr)).status,200);
+  assert.equal((await call(path2+'/document-number',mgr,'PUT',{...body,revision:d2.order.revision,contractRevision:d2.contract.revision})).status,409);
+});
+
+test('Số đơn theo ngày đặt, kiểm trùng, giữ lịch sử trong hồ sơ',async()=>{
+  const {call,mgr}=await setup();
+  async function create(tag:string) {
+    const q=await call('/quotes',mgr,'POST',{type:'B2B',quoteNo:'B2B_RENUMBER_'+tag,customer:'Buyer',customerCode:'TEST',vat:0,rows:[{name:'Ly',qty:1,price:100000}]});
+    const o=await call('/orders',mgr,'POST',{quoteId:q.data.id,orderDate:'2026-12-18'});
+    assert.equal(o.status,201,JSON.stringify(o.data));
+    return (await call('/orders/'+o.data.id,mgr)).data;
+  }
+  const a=await create('A'),b=await create('B');
+  const url='/orders/'+a.order.id+'/document-number';
+  const save=(number:string)=>call(url,mgr,'PUT',{number,revision:a.order.revision,contractRevision:null,confirmUnissued:true});
+  assert.equal((await save('DH_002_19122026')).status,400);
+  assert.equal((await save(b.order.orderNo)).status,409);
+  const number='DH_099_18122026';
+  assert.equal((await save(number)).status,200);
+  const reopened=(await call('/orders/'+a.order.id,mgr)).data;
+  assert.equal(reopened.order.orderNo,number);
+  assert.equal(reopened.order.quoteId,a.order.quoteId);
+  assert.deepEqual(reopened.schedules,a.schedules);
+  assert.ok((await call('/orders?q='+number,mgr)).data.orders.some((o:any)=>o.id===a.order.id));
+  const history=(await call('/audit?entityType=orders&entityId='+a.order.id,mgr)).data.entries;
+  const change=history.find((e:any)=>e.action==='document-number-changed');
+  assert.deepEqual([change.actorId,change.data.before,change.data.after],['mgr',a.order.orderNo,number]);
 });

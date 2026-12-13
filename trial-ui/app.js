@@ -1,3 +1,4 @@
+import {mountDocumentNumber} from './edit-document-number.js';
 import {quoteSellerNotes} from './quote-seller-notes.js';
 import {approvalDateFields,mountApprovalDate,validApprovalDate} from './approval-delivery-date.js';
 import {mountOrderPaymentQr} from './order-payment-qr.js';
@@ -4790,6 +4791,9 @@ async function openOrder(id, confirmed = null) {
     + ((isManager() || (o.status === 'draft' && o.canEdit !== false && o.canCancel !== false)) && o.status !== 'cancelled' && !d.payments.some(p => !p.voidedAt) && shipped === 0 ? `<button class="btn ghost" id="order-cancel">Huỷ ${what}</button>` : '')
     + (isManager() && o.status === 'cancelled' && !d.payments.length && shipped === 0 ? `<button class="btn ghost danger-text" id="order-delete" title="Xoá hẳn ${what} đã huỷ khỏi danh sách">Xoá ${what}</button>` : '')
     + (isManager() ? '<button class="btn ghost" id="order-history" title="Ai tạo / duyệt / giao / thu tiền, lúc nào">Lịch sử</button>' : '');
+  if (isManager() && o.channel === 'crm' && (isK ? d.contract.status === 'draft' : o.status === 'draft')) {
+    mountDocumentNumber({host:$('#order-actions'),order:o,contract:d.contract,api,confirmBox,toast,refresh:()=>openOrder(id)});
+  }
   if (o.channel === 'pos' && o.status === 'cancelled' && can('pos.sell')) {
     const box = document.createElement('span'); $('#order-actions').append(box);
     // Chỉ đọc số hàng còn xuất; không tự nhập kho khi mở đơn đã huỷ.
@@ -5628,7 +5632,7 @@ document.addEventListener('click', async e => {
     try { await api(`/orders/${encodeURIComponent(sales.order.id)}`, 'DELETE'); toast('Đã xoá ' + w + '.'); go(k ? '#/contracts' : '#/orders'); } catch (ex) { toast(ex.message, 'err'); }
   }
   const sign = e.target.closest('[data-contract-sign]');
-  if (sign) { const id=sales.order.id,session=token,route=location.hash;try { const result=await api('/contracts/' + encodeURIComponent(sign.dataset.contractSign), 'PUT', { status: 'signed', signedDate: todayIso(), returnDetail:true }); if(session===token&&route===location.hash)openOrder(id,result.detail); } catch (ex) { if(session===token&&route===location.hash)toast(ex.message, 'err'); } }
+  if (sign) { const id=sales.order.id,session=token,route=location.hash;try { const result=await api('/contracts/' + encodeURIComponent(sign.dataset.contractSign), 'PUT', { status: 'signed', signedDate: new Date().toLocaleDateString('sv-SE',{timeZone:'Asia/Ho_Chi_Minh'}), revision:sales.detail.contract.revision, returnDetail:true }); if(session===token&&route===location.hash)openOrder(id,result.detail); } catch (ex) { if(session===token&&route===location.hash)toast(ex.message, 'err'); } }
 });
 /**
  * Lập HĐKT THẲNG TỪ BÁO GIÁ (luồng độc lập với Đơn hàng – không sinh đơn hàng trước): điền pháp nhân, cọc, hạn thanh toán…

@@ -4,6 +4,7 @@ const when = iso => new Date(iso).toLocaleString('vi-VN', { hour: '2-digit', min
 
 /** Tên dễ hiểu cho từng thao tác (route). Thao tác chưa có tên thì hiện nguyên route. */
 const ACTIONS = {
+  'document-number-changed': 'Đổi số chứng từ',
   'adjust_packed_quantities':'Điều chỉnh số lượng đã đóng', 'POST /packing/:id/adjust-quantities':'Yêu cầu điều chỉnh số lượng',
   'PUT /orders/:id/pos': 'Sửa đơn POS', 'amend-pos-order': 'Sửa đơn POS (trước / sau)',
   'POST /quotes': 'Tạo báo giá', 'PUT /quotes/:id': 'Sửa báo giá', 'POST /quotes/:id/approve': 'Duyệt báo giá', 'POST /quotes/:id/submit': 'Gửi duyệt báo giá', 'POST /quotes/:id/reject': 'Trả lại báo giá', 'DELETE /quotes/:id': 'Xoá báo giá',
@@ -18,6 +19,7 @@ const STATUS = { confirmed: 'Đã duyệt', cancelled: 'Đã huỷ', delivered: 
 
 /** Tóm tắt ngắn nội dung thao tác (trạng thái mới, số tiền, ngày…) thay vì in cả thân yêu cầu. */
 function detail(e) {
+  if (e.action === 'document-number-changed') return e.data.before + ' → ' + e.data.after;
   if(e.action==='adjust_packed_quantities'){
     const d=e.data||{},before=new Map((d.before||[]).map(l=>[l.id,l.qty]));
     const changes=(d.after||[]).filter(l=>l.qty!==before.get(l.id)).map(l=>`${l.sku||l.id}: ${before.get(l.id)} → ${l.qty}`);
