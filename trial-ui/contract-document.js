@@ -237,7 +237,7 @@ globalThis.ContractDocument = (() => {
   const buildXml = (source, quote, contractNumber, documentType = 'HDKT') => {
     const lines = noteLines(quote.notes), payment = paymentDetails(quote, quote.contractDetails), date = dateParts(quote.quote_date);
     const deliveryTime = quote.contractDetails?.deliveryTime || noteValue(lines, 'Thời gian giao hàng') || noteValue(lines, 'Giao hàng') || 'Theo thỏa thuận của hai bên.';
-    const deliveryPlace = quote.contractDetails?.deliveryAddress || noteValue(lines, 'Địa điểm giao hàng') || 'Theo thỏa thuận của hai bên.';
+    const deliveryPlace = (quote.contractDetails?.deliveryAddress ?? noteValue(lines, 'Địa điểm giao hàng')) || 'Theo thỏa thuận của hai bên.';
     const paymentMethod = quote.contractDetails?.paymentMethod || noteValue(lines, 'Phương thức thanh toán') || 'Chuyển khoản.';
     const customer = quote.customer || {};
     const paymentText = paymentClause(payment);

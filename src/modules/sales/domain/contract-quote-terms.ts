@@ -2,7 +2,7 @@ import { AppError } from '../../../core/errors.ts';
 import { validDeliveryDate } from '../../quotes/domain/quotation-schema.ts';
 import { quoteNoteTerms } from './order-notes.ts';
 
-export interface ContractQuoteTerms { signedDate?: string; depositRate?: number; paymentDays?: number; deliveryTime?: string; deliveryAddress?: string }
+export interface ContractQuoteTerms { signedDate?: string; depositRate?: number; paymentDays?: number; deliveryTime?: string; deliveryAddress?: string; paymentMethod?: string }
 type Data = Record<string, any>;
 const nonempty = (v: unknown) => typeof v === 'string' && v.trim() ? v.trim() : undefined;
 /** Prefer current quotation terms; historical quotes can still use their document fields / notes. */
@@ -20,7 +20,9 @@ export function contractTermsFromQuote(data: Data): ContractQuoteTerms {
   const days = paymentDaysOfTerm(term);
   const date = validDeliveryDate(saved.deliveryDate) || validDeliveryDate(data.deliveryDate || data.delivery_date);
   const signedDate = validDeliveryDate(saved.signedDate);
+  const method=nonempty(saved.paymentMethod)||nonempty(notes.method);
   return {
+    ...(method?{paymentMethod:method}:{}),
     ...(signedDate ? { signedDate } : {}),
     ...(typeof rate === 'number' && Number.isFinite(rate) && rate >= 0 && rate <= 100 ? { depositRate: rate } : {}),
     ...(days !== undefined && days <= 3650 ? { paymentDays: days } : {}),
@@ -42,9 +44,9 @@ export function deliveryDateFromTerm(value: string) {
   return date ? validDeliveryDate(date) : '';
 }
 /** Patch only explicitly changed terms. Products, costs, VAT, customer and unrelated notes stay intact. */
-export function quoteWithContractTerms(data: Data, changes: ContractQuoteTerms): Data {
+export function quoteWithContractTerms(data: Data, changes: ContractQuoteTerms, rewriteDeliveryAddress = false): Data {
   const next = structuredClone(data), previous = contractTermsFromQuote(data);
-  const changed = Object.fromEntries(Object.entries(changes).filter(([k, v]) => v !== undefined && v !== previous[k as keyof ContractQuoteTerms])) as ContractQuoteTerms;
+  const changed = Object.fromEntries(Object.entries(changes).filter(([k, v]) => v !== undefined && (v !== previous[k as keyof ContractQuoteTerms] || rewriteDeliveryAddress && k === 'deliveryAddress'))) as ContractQuoteTerms;
   if (!Object.keys(changed).length) return next;
   const lines = String(next.notes || '').split(/\r?\n/);
   const replace = (pattern: RegExp, label: string, value: string) => {
@@ -74,6 +76,7 @@ export function quoteWithContractTerms(data: Data, changes: ContractQuoteTerms):
     if (date) next.deliveryDate = date; else delete next.deliveryDate;
     delete next.delivery_date;
   }
+  if (changed.paymentMethod !== undefined) replace(/^\s*[-+–•]?\s*Phương thức thanh toán\s*[:：]/i,'Phương thức thanh toán',changed.paymentMethod);
   if (changed.deliveryAddress !== undefined) replace(/^\s*[-+–•]?\s*Địa (?:chỉ|điểm) giao hàng\s*[:：]/i, 'Địa chỉ giao hàng', changed.deliveryAddress);
   next.notes = lines.join('\n');
   if (next.notes.length > 20000) throw new AppError(400, 'Ghi chú báo giá vượt 20.000 ký tự sau khi cập nhật điều khoản. Vui lòng rút gọn ghi chú báo giá.');

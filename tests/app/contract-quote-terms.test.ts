@@ -9,13 +9,13 @@ const quote = () => ({ paymentTerms: { depositRate: 40, balanceTerm: '12 ngày' 
   notes: '- Thời gian giao hàng: Ngày cũ\n- Địa chỉ giao hàng: Kho khách\nTầng 2\n- Thanh toán: Điều khoản cũ\n- Phương thức thanh toán: Chuyển khoản\n- Ghi chú: Đóng gói riêng\nTrân trọng!',
   rows: [{ sku: 'A', qty: 5, price: 100000, costPrice: 50000, discount: 10 }], vat: 8 });
 test('resolve source terms, including zero; keep a textual deadline distinct from zero days', () => {
-  assert.deepEqual(contractTermsFromQuote(quote()), { depositRate: 40, paymentDays: 12, deliveryTime: 'Giao hàng ngày 06/11/2026', deliveryAddress: 'Kho khách Tầng 2' });
+  assert.deepEqual(contractTermsFromQuote(quote()), { paymentMethod:'Chuyển khoản', depositRate: 40, paymentDays: 12, deliveryTime: 'Giao hàng ngày 06/11/2026', deliveryAddress: 'Kho khách Tầng 2' });
   assert.equal(contractTermsFromQuote({ paymentTerms: { depositRate: 0, balanceTerm: '0' } }).paymentDays, 0);
   assert.equal(contractTermsFromQuote({ paymentTerms: { depositRate: 0, balanceTerm: 'Thanh toán trước khi giao hàng' } }).paymentDays, undefined);
 });
 test('explicit quotation document fields take precedence, including zero', () => {
   const details = { signedDate: '2026-11-01', depositRate: 0, paymentDays: 0, deliveryTime: 'Sau duyệt mẫu', deliveryAddress: 'Kho B' };
-  assert.deepEqual(contractTermsFromQuote({ ...quote(), contractDocument: { details } }), details);
+  assert.deepEqual(contractTermsFromQuote({ ...quote(), contractDocument: { details } }), {...details,paymentMethod:'Chuyển khoản'});
 });
 test('historical quote reads explicit deposit and days from payment notes without guessing a vague agreement', () => {
   const legacy = contractTermsFromQuote({ notes: '- Thanh toán: Bên A thanh toán 30% giá trị hợp đồng ngay sau khi ký hợp đồng. Thanh toán 70% giá trị còn lại trong vòng 15 ngày kể từ ngày giao hàng.' });
@@ -25,7 +25,7 @@ test('historical quote reads explicit deposit and days from payment notes withou
 test('four fields round trip without changing products, VAT, billing address or other notes', () => {
   const old = quote(), changes = { depositRate: 50, paymentDays: 15, deliveryTime: 'Giao hàng ngày 10/11/2026', deliveryAddress: 'Kho mới' };
   const next = quoteWithContractTerms(old, changes);
-  assert.deepEqual(contractTermsFromQuote(next), changes);
+  assert.deepEqual(contractTermsFromQuote(next), {...changes,paymentMethod:'Chuyển khoản'});
   assert.deepEqual(next.rows, old.rows); assert.equal(next.vat, 8); assert.equal(next.customerAddress, old.customerAddress);
   assert.match(next.notes, /Chuyển khoản/); assert.match(next.notes, /Đóng gói riêng/); assert.match(next.notes, /Trân trọng!/);
   assert.doesNotMatch(next.notes, /Tầng 2|Điều khoản cũ/); assert.equal(next.deliveryDate, '2026-11-10');
@@ -79,4 +79,12 @@ test('stale/missing revision and unauthorized approved quote edits are rejected;
   const race = store(3, 'approved', true);
   await assert.rejects(syncContractQuoteTerms(race.tx, 'q', 'k', 3, { paymentDays: 15 }, member), (e: any) => e.status === 409);
   assert.equal(race.writes.length, 1); // failed CAS; no revision/audit inserted
+});
+test('phương thức thanh toán theo mẫu hoặc ghi chú, cập nhật hai chiều độc lập với tỷ lệ cọc',()=>{
+ const old=quote();
+ const next=quoteWithContractTerms(old,{paymentMethod:'Tiền mặt tại quầy'});
+ assert.equal(contractTermsFromQuote(next).paymentMethod,'Tiền mặt tại quầy');
+ assert.deepEqual(next.paymentTerms,old.paymentTerms);
+ assert.doesNotMatch(next.notes,/Chuyển khoản/);
+ assert.deepEqual(quoteWithContractTerms(next,{paymentMethod:'Tiền mặt tại quầy'}),next);
 });
