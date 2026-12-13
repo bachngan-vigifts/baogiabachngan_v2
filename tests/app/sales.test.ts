@@ -548,6 +548,13 @@ test('điều khoản xác nhận lúc sinh HĐKT đi cùng đơn, hồ sơ, Wor
     assert.deepEqual(race.map(r=>r.status).sort(),[200,409]);
     const afterEdit=await read();
     assert.equal(afterEdit.deliveries.find((r:any)=>r.id===trip.data.id).address,'Kho C');
+    for (const signedDate of [undefined, null, '', '2027-02-31']) {
+      const refused = await call('/contracts/'+k.data.id,mgr,'PUT',{status:'signed',signedDate});
+      assert.equal(refused.status,400);
+      const unchanged = await read();
+      assert.deepEqual(unchanged.contract,afterEdit.contract);
+      assert.deepEqual(unchanged.schedules,afterEdit.schedules);
+    }
     assert.equal((await call('/contracts/'+k.data.id,mgr,'PUT',{status:'signed',signedDate:'2027-02-11'})).status,200);
     const signed=await read();assert.equal(signed.contract.signedDate,'2027-02-11');assert.equal(signed.schedules.find((s:any)=>s.kind==='deposit').dueDate,'2027-02-14');
     const printSigned=async(record:any)=> {

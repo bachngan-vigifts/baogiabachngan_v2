@@ -1324,6 +1324,8 @@ export function registerSalesRoutes(router: Router<StaffEnv>, options: { purchas
       const set: Partial<typeof salesContracts.$inferInsert> = { updatedAt: nowIso() };
       if (body.status !== undefined) { if (!CONTRACT_STATUSES.includes(body.status as never)) throw new AppError(400, 'Trạng thái HĐKT không hợp lệ.'); set.status = body.status as never; }
       if ((body.status === 'signed' || body.status === 'completed') && found.order.status === 'draft') throw new AppError(409, 'HĐKT chưa được Manager duyệt (đơn đang chờ duyệt), chưa đánh dấu ký được.', 'ORDER_NOT_APPROVED');
+      if (body.status === 'signed' && contract.status !== 'signed' && (!isDate(body.signedDate) || new Date(String(body.signedDate) + 'T00:00:00Z').toISOString().slice(0,10) !== body.signedDate))
+        throw new AppError(400, 'Cần nhập ngày ký hợp lệ để xác nhận ký HĐKT.');
       if(body.status==='completed')await assertCrmOrderCompletion(tx,found.order.id);
       if (body.signedDate !== undefined) {
         if (body.status !== 'signed' || contract.status !== 'draft')
