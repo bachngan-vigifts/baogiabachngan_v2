@@ -1240,7 +1240,7 @@ export function registerSalesRoutes(router: Router<StaffEnv>, options: { purchas
     if (!Number.isInteger(paymentDays) || paymentDays < 0 || paymentDays > 3650) throw new AppError(400, 'Số ngày thanh toán không hợp lệ.');
     // Older creation forms called the proposed date signedDate. Signing is a separate action.
     const plannedSigningDate = body.plannedSigningDate ?? body.signedDate ?? sourceTerms.signedDate ?? vietnamDate().iso;
-    if (!isDate(plannedSigningDate)) throw new AppError(400,'Ngày dự kiến ký không hợp lệ.');
+    if (typeof plannedSigningDate !== 'string' || !isDate(plannedSigningDate)) throw new AppError(400,'Ngày dự kiến ký không hợp lệ.');
     const data = JSON.parse(quote.data);
     const customerCode = await contractCustomerCode(c.env.db, quote);
     if (!customerCode) throw new AppError(400, 'Báo giá chưa có mã khách hàng hoặc MST để cấp số HĐKT.');
