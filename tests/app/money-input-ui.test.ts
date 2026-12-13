@@ -33,6 +33,17 @@ test('các ô tiền còn sót đã bật data-money="1": phiếu thu, phí giao
   assert.doesNotMatch(html, /name="depositRate"[^>]*data-money/);
 });
 
+test('popup Duyệt đơn: ô Đơn giá nhập và Chi phí in/khắc có dấu chấm, giữ số lẻ; ô CK % không bật', () => {
+  const js = read('approval-preflight.js');
+  assert.match(js, /const moneyAttrs='data-money="1" data-money-decimal="1"';/);
+  assert.match(js, /field\('purchase-'\+index,'Đơn giá nhập dòng '\+\(index\+1\),cost,moneyAttrs\+' required'/);
+  assert.match(js, /field\('printing-total','Tổng chi phí in \/ khắc cả đơn',doc\.printing\.totalCost,moneyAttrs\+' required'\)/);
+  assert.match(js, /r\.printing\?\.unitPrice,moneyAttrs\+' required'\)/);
+  assert.doesNotMatch(js, /field\('purchase-discount-'[^)]*moneyAttrs/, 'ô CK mua vào (%) không phải ô tiền');
+  // Giá trị gửi lên vẫn đọc từ ô gốc như trước.
+  assert.match(js, /value:Number\(result\[mode==='discount'\?'purchase-discount-'\+index:'purchase-'\+index\]\)/);
+});
+
 test('ô nhập, ô chọn, nút cùng hàng dùng chung chiều cao (PC 42px, điện thoại 44px), nạp sau cùng', () => {
   const html = read('index.html'), css = read('control-sizes.css');
   const links = [...html.matchAll(/<link rel="stylesheet" href="([^"]+)">/g)].map(m => m[1]);

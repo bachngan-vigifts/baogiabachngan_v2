@@ -82,6 +82,18 @@ try{
  assert.equal(await page.evaluate(()=>Number(document.getElementById('ship-extra').value)),35000,'Number(ô gốc) đúng số');
  await page.evaluate(()=>{document.getElementById('ship-extra').value=1250.5;});assert.equal(await extra.inputValue(),'1250.5','giá trị lẻ có sẵn giữ nguyên, không nhân lên');
  assert.equal(await page.evaluate(()=>document.getElementById('ship-extra').value),'1250.5');
+ // Popup Duyệt đơn (approval-preflight.js): ô Đơn giá nhập / Chi phí in/khắc giống hệt field() trong app; ô CK % không bật.
+ await page.evaluate(()=>{const attrs='data-money="1" data-money-decimal="1"';const field=(name,label,value,extra='')=>`<label class="verify-field"><span>${label}</span><input type="number" name="${name}" min="0" max="1000000000000" step="any" ${extra} value="${value}"></label>`;
+  document.querySelector('#f').insertAdjacentHTML('beforeend',field('purchase-discount-0','CK mua vào dòng 1',12.5,'')+field('purchase-0','Đơn giá nhập dòng 1','',attrs+' required')+field('purchase-1','Đơn giá nhập dòng 2',98765.43,attrs+' required readonly')+field('printing-0','Chi phí in / khắc mỗi sản phẩm · Bình','',attrs+' required'));});
+ await page.evaluate(()=>new Promise(r=>requestAnimationFrame(()=>requestAnimationFrame(r))));
+ const fd=name=>page.evaluate(n=>new FormData(document.querySelector('#f')).get(n),name);
+ assert.equal(await page.evaluate(()=>!!document.querySelector('[name="purchase-discount-0"]').previousElementSibling?.dataset?.moneyProxy),false,'ô CK % không có dấu chấm');
+ const cost=page.getByLabel('Đơn giá nhập dòng 1',{exact:true});await cost.click();await page.keyboard.type('1234567');await cost.blur();
+ assert.equal(await cost.inputValue(),'1.234.567','Đơn giá nhập có dấu chấm');assert.equal(await fd('purchase-0'),'1234567','gửi lên số chưa định dạng như trước');
+ await cost.click();await page.keyboard.press('ControlOrMeta+a');await page.keyboard.type('1500,5');await cost.blur();assert.equal(await cost.inputValue(),'1.500,5');assert.equal(await fd('purchase-0'),'1500.5','số lẻ không bị nhân lên');
+ const locked=page.getByLabel('Đơn giá nhập dòng 2',{exact:true});assert.equal(await locked.inputValue(),'98.765,43','giá lẻ có sẵn hiển thị đúng');assert.equal(await fd('purchase-1'),'98765.43','giá lẻ có sẵn giữ nguyên');assert.equal(await locked.evaluate(n=>n.readOnly),true,'ô đã khoá vẫn chỉ đọc');
+ await page.evaluate(()=>{document.querySelector('[name="purchase-0"]').value='250000';});assert.equal(await cost.inputValue(),'250.000','code tính lại từ CK → ô hiển thị cập nhật');
+ const print=page.getByLabel('Chi phí in / khắc mỗi sản phẩm · Bình',{exact:true});await print.click();await page.keyboard.type('15000');await print.blur();assert.equal(await print.inputValue(),'15.000');assert.equal(await page.evaluate(()=>Number(document.querySelector('[name="printing-0"]').value)),15000);
  assert.equal(await pay.getAttribute('inputmode'),'numeric','bàn phím số trên điện thoại');
  if(width===390)assert.equal(await pay.evaluate(n=>getComputedStyle(n).fontSize),'16px','ô nhập 16px trên điện thoại');
  console.log('ok money-input '+width);await page.close();

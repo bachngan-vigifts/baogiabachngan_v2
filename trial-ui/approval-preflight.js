@@ -42,6 +42,8 @@ export async function reviewOrderCosts({review,api,isManager,verifyBox,esc,toast
  const printed=printingInfo(doc).enabled?rows.map((r,index)=>({r,index})).filter(({r})=>Number(r.qty)>0&&requiresPrinting(r)):[];
  const totalMode=printed.length>0&&!rows.some(r=>Number.isFinite(r.printing?.unitPrice))&&Number.isFinite(doc.printing?.totalCost);
  const field=(name,label,value,attrs='')=>`<label class="verify-field"><span>${esc(label)}</span><input type="number" name="${name}" min="0" max="1000000000000" step="any" ${attrs} value="${Number.isFinite(value)?value:''}"></label>`;
+ // Ô tiền (giá nhập, chi phí in/khắc) có dấu chấm nhóm nghìn; giữ số lẻ (data-money-decimal), ô gốc vẫn là số chưa định dạng. Ô CK % không bật.
+ const moneyAttrs='data-money="1" data-money-decimal="1"';
  const purchase=rows.map((r,index)=>({r,index})).filter(({r})=>Number(r.qty)>0);
  const locked = index => review.purchaseCosts?.some(c => c.index === index && c.source === 'manual');
  const purchaseFields=purchase.map(({r,index})=>{
@@ -53,11 +55,11 @@ export async function reviewOrderCosts({review,api,isManager,verifyBox,esc,toast
    <td data-label="Giá niêm yết">${Number.isFinite(r.price)?money(r.price):'Chưa có'}</td>
    <td data-label="Cách nhập"><label><span class="sr-only">Cách nhập dòng ${index+1}</span><select name="purchase-mode-${index}" ${isLocked?'disabled':''}><option value="discount" ${mode==='discount'?'selected':''}>Nhập CK mua vào</option><option value="manual" ${mode==='manual'?'selected':''}>Nhập đơn giá</option></select></label></td>
    <td data-label="CK mua vào (%)">${field('purchase-discount-'+index,'CK mua vào dòng '+(index+1),r.purchaseDiscount,isLocked?'readonly':'')}</td>
-   <td data-label="Đơn giá nhập">${field('purchase-'+index,'Đơn giá nhập dòng '+(index+1),cost,'required'+(isLocked?' readonly':''))}</td>
+   <td data-label="Đơn giá nhập">${field('purchase-'+index,'Đơn giá nhập dòng '+(index+1),cost,moneyAttrs+' required'+(isLocked?' readonly':''))}</td>
    <td data-label="SL">${esc(String(r.qty))} ${esc(r.unit||'')}</td><td data-label="Thành tiền" data-purchase-total>${Number.isFinite(cost)?money(cost*Number(r.qty)):'—'}</td></tr>`;
  }).join('');
  let fields='<section class="approval-cost-section approval-purchase-table"><h3>Giá nhập từng sản phẩm (chưa VAT)</h3><div class="table-wrap"><table class="data-table"><thead><tr><th>Sản phẩm</th><th>Giá niêm yết</th><th>Cách nhập</th><th>CK mua vào (%)</th><th>Đơn giá nhập</th><th>SL</th><th>Thành tiền</th></tr></thead><tbody>'+purchaseFields+'</tbody></table></div><p>Tổng giá nhập (chưa VAT): <strong data-purchase-grand-total></strong></p>'+(review.purchaseCosts?.some(c=>c.source==='manual')?'<p class="muted small">Giá vốn đã điều chỉnh được giữ nguyên. Muốn đổi khoản này, Manager điều chỉnh tại Phân tích lợi nhuận.</p>':'')+'</section>';
- if(printed.length)fields+='<section class="approval-cost-section"><h3>Chi phí mua dịch vụ in / khắc</h3>'+(totalMode?field('printing-total','Tổng chi phí in / khắc cả đơn',doc.printing.totalCost,'required'):printed.map(({r,index})=>field('printing-'+index,'Chi phí in / khắc mỗi sản phẩm · '+(r.name||r.sku||'Sản phẩm'),r.printing?.unitPrice,'required')).join(''))+'</section>';
+ if(printed.length)fields+='<section class="approval-cost-section"><h3>Chi phí mua dịch vụ in / khắc</h3>'+(totalMode?field('printing-total','Tổng chi phí in / khắc cả đơn',doc.printing.totalCost,moneyAttrs+' required'):printed.map(({r,index})=>field('printing-'+index,'Chi phí in / khắc mỗi sản phẩm · '+(r.name||r.sku||'Sản phẩm'),r.printing?.unitPrice,moneyAttrs+' required')).join(''))+'</section>';
  const payer=doc.shipping?.payer;
  fields+=`<section class="approval-cost-section"><h3>Vận chuyển</h3>${Number.isFinite(review.shippingFee)?`<p>Phí giao hàng nhân viên đã xác nhận: <strong>${money(review.shippingFee)}</strong> · ${review.shippingPayer==='sender'?'Công ty chịu phí':'Khách trả / tự nhận'}</p>`:''}<label class="verify-field"><span>Bên chịu phí vận chuyển *</span><select name="shipping-payer" required><option value="">Chọn rõ bên thanh toán</option><option value="receiver" ${payer==='receiver'?'selected':''}>Khách trả / khách tự nhận (công ty không chịu)</option><option value="sender" ${payer==='sender'?'selected':''}>Công ty chịu phí</option></select></label><div data-company-shipping>${field('shipping-cost','Tổng chi phí vận chuyển công ty chịu (chưa VAT) *',doc.shipping?.cost)}</div></section>`;
  const valid=v=>typeof v==='string'&&v.trim()!==''&&Number.isFinite(Number(v))&&Number(v)>=0&&Number(v)<=1e12;
