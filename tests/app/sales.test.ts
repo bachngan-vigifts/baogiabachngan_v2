@@ -545,6 +545,8 @@ test('điều khoản xác nhận lúc sinh HĐKT đi cùng đơn, hồ sơ, Wor
       {address:'Theo thoả thuận'.normalize('NFD'),carrier:'Giao hộ khách tự lấy sau'},
       {address:'',carrier:'Khách ghé lấy',ghnOrderCode:'TEST123'},
       {address:'',carrier:'Lalamove - khách tự lấy'},
+      {address:'',carrier:'Xe khách đến lấy hàng',shippingFee:0},
+      {address:'',carrier:'Khách không tự lấy',shippingFee:0},
       {address:'',note:'Khách lên NM lấy',shippingFee:0}
     ]) assert.equal((await call('/deliveries',mgr,'POST',{...tripBody,...extra})).status,409);
     for (const carrier of ['Khách tự lấy','Khách ghé lấy','Khách lên NM lấy']) {
@@ -581,6 +583,18 @@ test('điều khoản xác nhận lúc sinh HĐKT đi cùng đơn, hồ sơ, Wor
     assert.ok(signedXml.includes(signed.contract.deliveryAddress));
     assert.equal((await call('/contracts/'+k.data.id,mgr,'PUT',{revision:signed.contract.revision,deliveryAddress:'Sai kho'})).status,409);
     assert.equal(await printSigned(await read()),signedXml);
+    await confirmWarehouseSupply(db,call,mgr,k.data.orderId);
+    for (const carrier of ['Khách tự lấy','Khách ghé lấy','Khách lên NM lấy']) {
+      const row=signed.deliveries.find((r:any)=>r.carrier===carrier);
+      const confirm=(name:string)=>call('/deliveries/'+row.id+'/status',mgr,'PUT',{status:'delivered',carrier:name,shippingFee:0});
+      for(const invalid of ['Xe khách đến lấy hàng','Khách không tự lấy']) {
+        const rejected=await confirm(invalid);
+        assert.equal(rejected.data.code,'DELIVERY_COST_REQUIRED',JSON.stringify(rejected.data));
+      }
+      const delivered=await confirm(carrier);
+      assert.equal(delivered.status,200,JSON.stringify(delivered.data));
+      assert.equal((await confirm('Xe khách đến lấy hàng')).status,409);
+    }
     // Historical drafts without the newer terms marker get the same signing guard.
     const legacy={...signed.contract.data};delete legacy.confirmedTermsVersion;delete legacy.plannedSigningDate;
     await db.update(salesContracts).set({status:'draft',signedDate:null,data:JSON.stringify(legacy)}).where(eq(salesContracts.id,k.data.id));

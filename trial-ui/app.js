@@ -363,7 +363,7 @@ function photoBox({ title, text = '', min = 1, max = 3, ok = 'Lưu', cost = null
     const done = v => { dlg.close(); dlg.remove(); resolve(v); };
     okBtn.onclick = () => {
       if (!cost) return done([...photos]);
-      const carrier = carrierInput.value.trim(), fee = Number(feeInput.value.replace(/[^\d]/g, '')), pickup = /kh[aá]ch.*l[aấ]y|t[uự] l[aấ]y/i.test(carrier);
+      const carrier = carrierInput.value.trim(), fee = Number(feeInput.value.replace(/[^\d]/g, '')), pickup = ['khach tu lay','khach ghe lay','khach len nm lay'].includes(carrier.normalize('NFD').replace(/\p{M}/gu,'').toLowerCase().replace(/\s+/g,' '));
       if (!carrier) { toast('Nhập ai chở chuyến này.', 'err'); carrierInput.focus(); return; }
       // Để trống: máy chủ giữ chi phí đã nhập lúc lên lịch (nếu có), chưa có thì báo bắt buộc nhập.
       if (feeInput.value.trim() !== '' && !(fee > 0 || pickup && fee === 0)) { toast(pickup ? 'Nhập chi phí (0 nếu khách tự lấy).' : 'Chi phí chuyến giao phải lớn hơn 0.', 'err'); feeInput.focus(); return; }

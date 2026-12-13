@@ -3,9 +3,7 @@ import { fold } from '../../../core/text/fold.ts';
 
 /** Khách tự đến lấy (cửa hàng / kho / nhà máy): không phát sinh chi phí chở, được nhập 0 đ. */
 export function isCustomerPickup(carrier: string) {
-  const name = fold(carrier);
-  if (/\b(ghn|ghtk|lalamove|grab|viettel post|xe cong ty|chanh xe|giao ho|giao hang|van chuyen)\b/.test(name)) return false;
-  return /\bkhach\b.*\blay\b|\btu lay\b/.test(name);
+  return ['khach tu lay', 'khach ghe lay', 'khach len nm lay'].includes(fold(carrier));
 }
 
 /**
