@@ -4,6 +4,7 @@ const when = iso => new Date(iso).toLocaleString('vi-VN', { hour: '2-digit', min
 
 /** Tên dễ hiểu cho từng thao tác (route). Thao tác chưa có tên thì hiện nguyên route. */
 const ACTIONS = {
+  'number-review-note': 'Ghi nhận đối chiếu số chứng từ',
   'document-number-changed': 'Đổi số chứng từ',
   'adjust_packed_quantities':'Điều chỉnh số lượng đã đóng', 'POST /packing/:id/adjust-quantities':'Yêu cầu điều chỉnh số lượng',
   'PUT /orders/:id/pos': 'Sửa đơn POS', 'amend-pos-order': 'Sửa đơn POS (trước / sau)',
@@ -19,6 +20,7 @@ const STATUS = { confirmed: 'Đã duyệt', cancelled: 'Đã huỷ', delivered: 
 
 /** Tóm tắt ngắn nội dung thao tác (trạng thái mới, số tiền, ngày…) thay vì in cả thân yêu cầu. */
 function detail(e) {
+  if (e.action === 'number-review-note') return e.data.note;
   if (e.action === 'document-number-changed') return e.data.before + ' → ' + e.data.after;
   if(e.action==='adjust_packed_quantities'){
     const d=e.data||{},before=new Map((d.before||[]).map(l=>[l.id,l.qty]));

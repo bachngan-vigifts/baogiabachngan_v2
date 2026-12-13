@@ -745,6 +745,43 @@ export function registerSalesRoutes(router: Router<StaffEnv>, options: { purchas
     });
     return json(qr);
   },'business');
+  async function numberEvidence(db: StaffEnv['db'] | Tx, orderId:string) {
+    const rows = await db.select({action:auditLogs.action}).from(auditLogs).where(and(
+      eq(auditLogs.entityType,'sales_orders'),eq(auditLogs.entityId,orderId),
+      inArray(auditLogs.action,['number-tracking-start','payment-qr-issued'])));
+    if (rows.some(row=>row.action==='payment-qr-issued')) return 'qr_issued';
+    if (!rows.some(row=>row.action==='number-tracking-start')) return 'history_unknown';
+    return 'tracked';
+  }
+  router.get('/orders/:id/document-number-review',async c=>{
+    if (viewer(c).role !== 'manager') throw new AppError(403,'Chỉ Manager được đối chiếu số chứng từ.');
+    const o=await loadOrder(c,c.params.id!);
+    const evidence=await numberEvidence(c.env.db,o.id);
+    const [latest]=await c.env.db.select({at:auditLogs.createdAt,data:auditLogs.data}).from(auditLogs)
+      .where(and(eq(auditLogs.entityType,'orders'),eq(auditLogs.entityId,o.id),eq(auditLogs.action,'number-review-note')))
+      .orderBy(desc(auditLogs.createdAt),desc(auditLogs.id)).limit(1);
+    return json({evidence,latest:latest?{at:latest.at,note:JSON.parse(latest.data).note}:null});
+  },'business');
+  router.post('/orders/:id/document-number-review',async c=>{
+    const me=viewer(c);
+    if(me.role!=='manager') throw new AppError(403,'Chỉ Manager được ghi nhận đối chiếu.');
+    const body=await readJson(c.req,6000);
+    const note=typeof body.note==='string'?body.note.trim():'';
+    if(note.length<3 || note.length>1000) throw new AppError(400,'Nhập căn cứ đối chiếu từ 3 đến 1.000 ký tự.');
+    await c.env.db.transaction(async tx=>{
+      const [o]=await tx.select().from(salesOrders).where(and(eq(salesOrders.id,c.params.id!),orderScope(c))).for('update');
+      if(!o) throw new AppError(404,'Không tìm thấy đơn.');
+      const [k]=await tx.select().from(salesContracts).where(eq(salesContracts.orderId,o.id)).for('update');
+      if(o.channel!=='crm'||o.revision!==body.revision||(k?.revision??null)!==body.contractRevision||
+        (k ? k.status!=='draft'||k.signedDate||!['draft','confirmed'].includes(o.status) : o.status!=='draft'))
+        throw new AppError(409,'Hồ sơ đã thay đổi hoặc đã đóng. Mở lại để kiểm tra.');
+      const evidence=await numberEvidence(tx,o.id);
+      if(evidence==='tracked') throw new AppError(409,'Hồ sơ đã có theo dõi QR từ lúc tạo.');
+      await tx.insert(auditLogs).values({id:crypto.randomUUID(),actorId:me.id,module:'sales',action:'number-review-note',
+        entityType:'orders',entityId:o.id,data:JSON.stringify({note,evidence,reference:k?.contractNo||o.orderNo}),createdAt:nowIso()});
+    });
+    return json({ok:true});
+  },'business');
   router.put('/orders/:id/document-number', async c => {
     const me = viewer(c);
     if (me.role !== 'manager') throw new AppError(403,'Chỉ Manager được đổi số chứng từ.');
@@ -764,9 +801,9 @@ export function registerSalesRoutes(router: Router<StaffEnv>, options: { purchas
         if (o.channel !== 'crm' || !o.quoteId || (k ? k.status !== 'draft' || k.signedDate || !['draft','confirmed'].includes(o.status) : o.status !== 'draft') ||
             o.invoiceStatus !== 'none' || o.invoiceNo || o.invoiceRequestedAt || o.sapoOrderId || o.sapoOrderCode || o.sapoPushedAt)
           throw new AppError(409,'Chứng từ đã ký, phát hành hoặc liên kết ra ngoài.');
-        const events = await tx.select({action:auditLogs.action}).from(auditLogs).where(and(eq(auditLogs.entityType,'sales_orders'),eq(auditLogs.entityId,o.id),inArray(auditLogs.action,['number-tracking-start','payment-qr-issued'])));
-        if (!events.some(e=>e.action==='number-tracking-start') || events.some(e=>e.action==='payment-qr-issued'))
-          throw new AppError(409,'Hồ sơ đã cấp QR hoặc chưa có lịch sử để xác minh việc cấp QR.');
+        const evidence=await numberEvidence(tx,o.id);
+        if(evidence==='qr_issued') throw new AppError(409,'Đã cấp QR theo số hiện tại. Cần đối chiếu nội dung chuyển khoản.','NUMBER_QR_ISSUED');
+        if(evidence==='history_unknown') throw new AppError(409,'Thiếu lịch sử cấp QR. Manager ghi căn cứ tại mục Đối chiếu số chứng từ.','NUMBER_REVIEW_REQUIRED');
         await assertCanCancelDocument(tx,o.id);
         await assertNoLiquidationHistory(tx,o.id);
         await assertNoOrderLiquidationHistory(tx,o.id);
@@ -1406,8 +1443,13 @@ export function registerSalesRoutes(router: Router<StaffEnv>, options: { purchas
           throw new AppError(409,'Chỉ ghi ngày ký khi xác nhận ký hợp đồng nháp đã được duyệt.');
         if (!isDate(body.signedDate)) throw new AppError(400,'Ngày ký không hợp lệ.');
         const expected = contractNumberForSigningDay(contract.contractNo,String(body.signedDate));
-        if (expected && expected !== contract.contractNo)
-          throw new AppError(409,'Ngày trong số HĐKT khác ngày ký. Kiểm tra và sửa số trước khi ký. Số gợi ý: '+expected,'CONTRACT_NUMBER_DATE');
+        if (expected && expected !== contract.contractNo) {
+          const evidence=await numberEvidence(tx,found.order.id);
+          const next=evidence==='tracked'?'Kiểm tra và sửa số trước khi ký. Số gợi ý: '+expected
+            : evidence==='qr_issued'?'Số hiện tại đã cấp QR. Manager ghi nhận đối chiếu trong hồ sơ.'
+            :'Thiếu lịch sử cấp QR. Manager ghi căn cứ tại mục đối chiếu số chứng từ trong hồ sơ.';
+          throw new AppError(409,'Ngày trong số HĐKT khác ngày ký. '+next,'CONTRACT_NUMBER_DATE');
+        }
         set.signedDate = String(body.signedDate);
       }
       if (body.depositRate !== undefined) {

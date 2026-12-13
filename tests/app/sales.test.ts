@@ -1,6 +1,8 @@
 import {approveFixtureOrder} from '../helpers/approval-cost-fixture.ts';
 import {confirmWarehouseSupply} from '../helpers/confirmed-warehouse-supply.ts';
-import { eq } from 'drizzle-orm';
+import { and, eq } from 'drizzle-orm';
+import { auditLogs } from '../../src/core/db/schema.ts';
+import { sepayTransactions } from '../../src/modules/integrations/schema.ts';
 import { salesContracts, salesOrders, deliveries, packingSlips } from '../../src/modules/sales/schema.ts';
 import { vietnamDate } from '../../src/modules/sales/domain/sales.ts';
 import { documentDate } from '../../src/core/document-number.ts';
@@ -611,8 +613,32 @@ test('Manager đổi số trước ký, giữ lịch thu và khóa khi đã ký 
   const k2=await create('B2B_TEST_NO_2');
   const path2='/orders/'+k2.orderId;
   const d2=(await call(path2,mgr)).data;
+  const review=path2+'/document-number-review';
+  assert.equal((await call(review,mgr)).data.evidence,'tracked');
+  assert.equal((await call(review,emp)).status,403);
   assert.equal((await call(path2+'/payment-qr',mgr)).status,200);
   assert.equal((await call(path2+'/document-number',mgr,'PUT',{...body,revision:d2.order.revision,contractRevision:d2.contract.revision})).status,409);
+  assert.equal((await call(review,mgr)).data.evidence,'qr_issued');
+  const old=await create('B2B_TEST_OLD_NO');
+  const oldPath='/orders/'+old.orderId;
+  await db.delete(auditLogs).where(and(eq(auditLogs.entityId,old.orderId),eq(auditLogs.action,'number-tracking-start')));
+  await approveFixtureOrder({db,call},oldPath+'/status',mgr,'PUT',{status:'confirmed',verified:true,costWarningsReviewed:true});
+  const before=(await call(oldPath,mgr)).data;
+  const version={revision:before.order.revision,contractRevision:before.contract.revision};
+  const oldReview=oldPath+'/document-number-review';
+  assert.equal((await call(oldReview,mgr)).data.evidence,'history_unknown');
+  const note='Đang đối chiếu sổ giao chứng từ thử nghiệm';
+  assert.equal((await call(oldReview,mgr,'POST',{note,...version})).status,200);
+  assert.equal((await call(oldReview,mgr)).data.latest.note,note);
+  assert.equal((await call(oldPath+'/document-number',mgr,'PUT',{...body,...version})).data.code,'NUMBER_REVIEW_REQUIRED');
+  assert.equal((await call('/contracts/'+old.id,mgr,'PUT',{status:'signed',signedDate:'2028-03-18'})).data.code,'CONTRACT_NUMBER_DATE');
+  const after=(await call(oldPath,mgr)).data;
+  assert.deepEqual([after.contract,after.schedules],[before.contract,before.schedules]);
+  const bank=await create('B2B_TEST_BANK');
+  await db.insert(sepayTransactions).values({id:'fixture-bank',providerId:'fixture-bank',orderId:bank.orderId,transferType:'in',amount:100,transactionAt:'2026-12-10',status:'review',payload:'{}',receivedAt:'2026-12-10'});
+  const bankDoc=(await call('/orders/'+bank.orderId,mgr)).data;
+  assert.equal((await call('/orders/'+bank.orderId+'/document-number',mgr,'PUT',{...body,number:number.replace('03-17','03-18'),revision:bankDoc.order.revision,contractRevision:bankDoc.contract.revision})).status,409);
+
 });
 
 test('Số đơn theo ngày đặt, kiểm trùng, giữ lịch sử trong hồ sơ',async()=>{
