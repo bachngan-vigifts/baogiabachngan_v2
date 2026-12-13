@@ -5639,7 +5639,7 @@ async function openContractForm(t) {
   contractTarget = t;
   const f = $('#contract-form'); f.reset(); $('#contract-error').textContent = '';
   $('#contract-order-no').textContent = `báo giá ${t.quoteNo}${t.customer ? ' · ' + t.customer : ''}`;
-  f.signedDate.value = todayIso(); f.deliveryAddress.value = t.address || ''; f.legalEntity.value = t.quoteType === 'VIGIFTS' ? 'VG' : 'BN';
+  f.signedDate.value = todayIso(); f.deliveryAddress.value = ''; f.legalEntity.value = t.quoteType === 'VIGIFTS' ? 'VG' : 'BN';
   f.contractNo.value = ''; f.contractNo.dataset.auto = '';
   $('#contract-dialog').showModal();
   const submit=f.querySelector('.modal-foot .btn.primary');submit.disabled=true;t.sourcing=null;
@@ -5659,7 +5659,7 @@ async function previewContractNo() {
     // Cọc / số ngày theo báo giá (ô còn trống thì máy chủ cũng tự lấy theo báo giá khi lập).
     f.paymentMethod.placeholder = r.terms?.paymentMethod || 'Chuyển khoản';
     if (r.terms?.signedDate && f.signedDate.value === todayIso()) f.signedDate.value = r.terms.signedDate;
-    if (r.terms?.deliveryAddress && f.deliveryAddress.value === (t.address || '')) f.deliveryAddress.value = r.terms.deliveryAddress;
+    if (r.terms?.deliveryAddress && !f.deliveryAddress.value) f.deliveryAddress.value = r.terms.deliveryAddress;
     if (r.terms?.depositRate != null && !f.depositRate.value.trim()) f.depositRate.value = String(r.terms.depositRate);
     if (r.terms?.paymentDays != null && !f.paymentDays.value.trim()) f.paymentDays.value = String(r.terms.paymentDays);
   } catch (ex) { input.placeholder = 'Nhập số HĐKT'; }

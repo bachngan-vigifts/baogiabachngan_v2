@@ -61,7 +61,7 @@ test('luồng bán hàng: báo giá → đơn đặt hàng → HĐKT → lịch 
   assert.equal((await call('/quotes/' + quote.data.id + '/approve', mgr, 'POST', { revision: 1 })).status, 200);
   // HĐKT lập THẲNG từ báo giá (luồng độc lập với Đơn hàng): cấp số kiểu web cũ, kỳ phải thu = cọc 30% + phần còn lại.
   assert.equal((await call('/contracts', emp, 'POST', { quoteId: quote.data.id, legalEntity: 'xyz' })).status, 400);
-  const k = await call('/contracts', emp, 'POST', { quoteId: quote.data.id, legalEntity: 'BN', depositRate: 30, paymentDays: 15, signedDate: '2026-10-06' });
+  const k = await call('/contracts', emp, 'POST', { quoteId: quote.data.id, legalEntity: 'BN', deliveryAddress: '1 Lê Lợi', depositRate: 30, paymentDays: 15, signedDate: '2026-10-06' });
   assert.equal(k.status, 201, JSON.stringify(k.data)); assert.match(k.data.contractNo, /^\d{2}-01\/\d{8}\/HĐKT\/BN-HL01$/);
   const o = { data: { id: k.data.orderId as string } };
   assert.equal((await call('/contracts', emp, 'POST', { quoteId: quote.data.id, legalEntity: 'BN' })).data.code, 'ORDER_EXISTS');

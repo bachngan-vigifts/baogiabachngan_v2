@@ -1215,7 +1215,7 @@ export function registerSalesRoutes(router: Router<StaffEnv>, options: { purchas
     if (!quote) throw new AppError(404, 'Không tìm thấy báo giá.');
     const customerCode = await contractCustomerCode(c.env.db, quote);
     // Điều khoản theo báo giá để điền sẵn hộp lập HĐKT (cọc, số ngày thanh toán phần còn lại).
-    const source = contractTermsFromQuote(JSON.parse(quote.data));
+    const source = contractTermsFromQuote({...JSON.parse(quote.data),customerAddress:''});
     const terms = { ...source, depositRate: source.depositRate ?? null, paymentDays: source.paymentDays ?? await balancePaymentDays(c.env.db, quoteTermsSource(quote)) };
     if (!customerCode) return json({ contractNo: '', terms, error: 'Báo giá chưa có mã khách hàng hoặc MST để cấp số HĐKT.' });
     const { year, month } = vietnamDate();
@@ -1232,7 +1232,7 @@ export function registerSalesRoutes(router: Router<StaffEnv>, options: { purchas
     assertSalePurchasing(JSON.parse(quote.data));
     const entity = legalCode(body.legalEntity);
     if (!entity) throw new AppError(400, 'Chọn pháp nhân bên bán: Bách Ngân (BN), Vigifts (VG) hoặc QTV.');
-    const sourceTerms = contractTermsFromQuote(JSON.parse(quote.data));
+    const sourceTerms = contractTermsFromQuote({...JSON.parse(quote.data),customerAddress:''});
     // Không gửi = theo báo giá (đơn không HĐKT cũng tính cùng quy tắc: báo giá → điều khoản khách → 0).
     const depositRate = Number(body.depositRate ?? sourceTerms.depositRate ?? 0);
     const paymentDays = Number(body.paymentDays ?? sourceTerms.paymentDays ?? await balancePaymentDays(c.env.db, quoteTermsSource(quote)));
