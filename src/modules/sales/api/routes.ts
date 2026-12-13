@@ -1254,7 +1254,7 @@ export function registerSalesRoutes(router: Router<StaffEnv>, options: { purchas
     let contractNo = '', sapo: SapoPushOutcome = null;
     let orderId = '';
     try {
-      const deliveryAddress = text(body.deliveryAddress,2000) || sourceTerms.deliveryAddress || '';
+      const deliveryAddress = body.deliveryAddress === undefined ? sourceTerms.deliveryAddress ?? '' : text(body.deliveryAddress,2000);
       orderId = await createOrderFromQuote(c.env.db, quote, { createdBy: me.id, status: 'draft', debtWarningAccepted: body.debtWarningAccepted === true, submitted: me.role === 'manager', warehouseId, deliveryAddress, note:text([syncOrderDeliveryNotes(orderNotesFromQuote(data),{deliveryAddress},data),text(body.note,20000)].filter(Boolean).join('\n\n'),20000), inTx: async (tx, oid) => {
         await saveQuoteStockPlan(tx,oid,me.id,body.stockPlan); await bindProductionFiles(tx,c,quote,oid,body.productionFileIds);
         const [order] = await tx.select().from(salesOrders).where(eq(salesOrders.id, oid)).limit(1);
@@ -1325,9 +1325,12 @@ export function registerSalesRoutes(router: Router<StaffEnv>, options: { purchas
       if (body.status !== undefined) { if (!CONTRACT_STATUSES.includes(body.status as never)) throw new AppError(400, 'Trạng thái HĐKT không hợp lệ.'); set.status = body.status as never; }
       if ((body.status === 'signed' || body.status === 'completed') && found.order.status === 'draft') throw new AppError(409, 'HĐKT chưa được Manager duyệt (đơn đang chờ duyệt), chưa đánh dấu ký được.', 'ORDER_NOT_APPROVED');
       if(body.status==='completed')await assertCrmOrderCompletion(tx,found.order.id);
-      if (body.syncQuoteTerms && body.status === undefined && body.signedDate !== undefined)
-        throw new AppError(409,'Tải lại giao diện hồ sơ trước khi lưu để giữ riêng ngày dự kiến và ngày ký.');
-      if (body.signedDate !== undefined) { if (body.signedDate && !isDate(body.signedDate)) throw new AppError(400, 'Ngày ký không hợp lệ.'); set.signedDate = (body.signedDate as string) || null; }
+      if (body.signedDate !== undefined) {
+        if (body.status !== 'signed' || contract.status !== 'draft')
+          throw new AppError(409,'Chỉ ghi ngày ký khi xác nhận ký hợp đồng nháp đã được duyệt.');
+        if (!isDate(body.signedDate)) throw new AppError(400,'Ngày ký không hợp lệ.');
+        set.signedDate = String(body.signedDate);
+      }
       if (body.depositRate !== undefined) {
         const rate = Number(body.depositRate);
         if (!Number.isFinite(rate) || rate < 0 || rate > 100) throw new AppError(400, 'Tỷ lệ đặt cọc phải từ 0 đến 100%.');

@@ -492,17 +492,26 @@ test('điều khoản xác nhận lúc sinh HĐKT đi cùng đơn, hồ sơ, Wor
   const {readFileSync}=await import('node:fs'),{runInThisContext}=await import('node:vm'),{unzipSync,strFromU8}=await import('fflate');
   for(const f of ['fflate.min.js','contract-document.js'])runInThisContext(readFileSync('trial-ui/'+f,'utf8'));
   for(const entity of ['BN','VG']){
-    const data={type:'B2B',quoteNo:'B2B_TERMS_'+entity,customer:'Buyer TEST',customerCode:'TEST',customerTaxCode:'1234567890',customerAddress:'Trụ sở A',notes:'- Địa điểm giao hàng: Theo thỏa thuận\n- Phương thức thanh toán: Tiền mặt',vat:8,rows:[{name:'Ly',sku:'TEST',qty:2,price:20000}]};
+    const address=entity==='BN'?'':'Kho nguồn';
+    const data={type:'B2B',quoteNo:'B2B_TERMS_'+entity,customer:'Buyer TEST',customerCode:'TEST',customerTaxCode:'1234567890',customerAddress:'Trụ sở A',notes:'- Địa điểm giao hàng: Kho nguồn\n- Phương thức thanh toán: Tiền mặt',vat:8,rows:[{name:'Ly',sku:'TEST',qty:2,price:20000}]};
     const quote=await call('/quotes',mgr,'POST',data);
     const method=entity==='VG'?'Chuyển khoản theo đợt':'Tiền mặt';
-    const k=await call('/contracts',mgr,'POST',{quoteId:quote.data.id,legalEntity:entity,plannedSigningDate:'2027-02-10',depositRate:30,deliveryAddress:'Kho B',...(entity==='VG'?{paymentMethod:method}:{})});
+    const k=await call('/contracts',mgr,'POST',{quoteId:quote.data.id,legalEntity:entity,plannedSigningDate:'2027-02-10',depositRate:30,...(entity==='BN'?{deliveryAddress:''}:{}),...(entity==='VG'?{paymentMethod:method}:{})});
     assert.equal(k.status,201,JSON.stringify(k.data));
     const read=async()=>(await call('/orders/'+k.data.orderId,mgr)).data;
     const d=await read(),v=contractDetails(d);
-    assert.deepEqual([d.order.address,d.contract.deliveryAddress,v.deliveryAddress,d.contract.paymentMethod,v.paymentMethod,v.signedDate,d.contract.signedDate],['Kho B','Kho B','Kho B',method,method,'2027-02-10',null]);
+    assert.deepEqual([d.order.address,d.contract.deliveryAddress,v.deliveryAddress,d.contract.paymentMethod,v.paymentMethod,v.signedDate,d.contract.signedDate],[address,address,address,method,method,'2027-02-10',null]);
     const bytes=await (globalThis as any).ContractDocument.build({quote:legacyQuote(d,[],{},null),details:v,contractNumber:k.data.contractNo,templateBytes:readFileSync('trial-ui/mau-hop-dong-'+(entity==='VG'?'vigifts':'bach-ngan')+'-hdkt.docx')});
     const xml=strFromU8(unzipSync(bytes)['word/document.xml']!).replace(/<[^>]+>/g,'');
-    assert.ok(xml.includes('Kho B'));assert.ok(xml.includes(method));
+    assert.equal(xml.includes('Kho nguồn'),Boolean(address));
+    assert.equal(d.order.note.includes('Kho nguồn'),Boolean(address));
+    const badSign=await call('/contracts/'+k.data.id,mgr,'PUT',{signedDate:'2027-02-22',revision:d.contract.revision});
+    assert.equal(badSign.status,409);
+    const unchanged=await read();
+    assert.deepEqual(unchanged.contract,d.contract);
+    assert.deepEqual(unchanged.schedules,d.schedules);
+    assert.equal(unchanged.order.revision,d.order.revision);
+    assert.ok(xml.includes(method));
     const saved=await call('/contracts/'+k.data.id,mgr,'PUT',{revision:d.contract.revision,quoteRevision:d.contract.quoteRevision,syncQuoteTerms:true,details:{...d.contract.data,details:{...v,representativeTitle:'Chức vụ TEST'}}});
     assert.equal(saved.status,200,JSON.stringify(saved.data));
     const updated=await read();
@@ -512,14 +521,50 @@ test('điều khoản xác nhận lúc sinh HĐKT đi cùng đơn, hồ sơ, Wor
     const amended=await call('/quotes/'+quote.data.id,mgr,'PUT',{revision:source.revision,data:{...source.data,contact:'Liên hệ mới'}});
     assert.equal(amended.status,200,JSON.stringify(amended.data));
     const amendedDoc=await read();
-    assert.equal(amendedDoc.order.address,'Kho B');
+    assert.equal(amendedDoc.order.address,address);
     assert.equal(contractDetails(amendedDoc).paymentMethod,method);
-    const patch={revision:amendedDoc.contract.revision,quoteRevision:amendedDoc.contract.quoteRevision,syncQuoteTerms:true,deliveryAddress:'Kho C'};
+    if(!address){
+      const accepted=await approveFixtureOrder({db,call},'/orders/'+k.data.orderId+'/status',mgr,'PUT',{status:'confirmed',verified:true,costWarningsReviewed:true});
+      assert.equal(accepted.status,200);
+      const emptyTrip=await call('/deliveries',mgr,'POST',{orderId:k.data.orderId,plannedDate:'2027-02-20'});
+      assert.equal(emptyTrip.status,409);
+      assert.equal((await read()).deliveries.length,0);
+    }
+    const editBase=await read();
+    const patch={revision:editBase.contract.revision,quoteRevision:editBase.contract.quoteRevision,syncQuoteTerms:true,deliveryAddress:'Kho C'};
     assert.equal((await call('/contracts/'+k.data.id,mgr,'PUT',patch)).status,200);
     assert.equal((await call('/contracts/'+k.data.id,mgr,'PUT',{...patch,deliveryAddress:'Kho D'})).status,409);
     assert.equal((await read()).order.address,'Kho C');
-    const approval=await approveFixtureOrder({db,call},'/orders/'+k.data.orderId+'/status',mgr,'PUT',{status:'confirmed',verified:true,costWarningsReviewed:true});assert.equal(approval.status,200);
+    if(address){const approval=await approveFixtureOrder({db,call},'/orders/'+k.data.orderId+'/status',mgr,'PUT',{status:'confirmed',verified:true,costWarningsReviewed:true});assert.equal(approval.status,200);}
+    const approved=await read();
+    const tripBody={orderId:k.data.orderId,plannedDate:'2027-02-21',lines:[{orderLineId:approved.lines[0].id,qty:1}]};
+    assert.equal((await call('/deliveries',mgr,'POST',{...tripBody,address:''})).status,409);
+    const trip=await call('/deliveries',mgr,'POST',tripBody);
+    assert.equal(trip.status,201,JSON.stringify(trip.data));
+    // Emulate a carrier already handling this fixture trip; no carrier API is called.
+    await db.update(deliveries).set({status:'in_transit'}).where(eq(deliveries.id,trip.data.id));
+    const beforeEdit=await read();
+    const race=await Promise.all(['Kho D','Kho E'].map(deliveryAddress=>call('/contracts/'+k.data.id,mgr,'PUT',{revision:beforeEdit.contract.revision,deliveryAddress})));
+    assert.deepEqual(race.map(r=>r.status).sort(),[200,409]);
+    const afterEdit=await read();
+    assert.equal(afterEdit.deliveries.find((r:any)=>r.id===trip.data.id).address,'Kho C');
     assert.equal((await call('/contracts/'+k.data.id,mgr,'PUT',{status:'signed',signedDate:'2027-02-11'})).status,200);
     const signed=await read();assert.equal(signed.contract.signedDate,'2027-02-11');assert.equal(signed.schedules.find((s:any)=>s.kind==='deposit').dueDate,'2027-02-14');
+    const printSigned=async(record:any)=> {
+      const doc=await (globalThis as any).ContractDocument.build({quote:legacyQuote(record,[],{},null),details:contractDetails(record),contractNumber:k.data.contractNo,templateBytes:readFileSync('trial-ui/mau-hop-dong-'+(entity==='VG'?'vigifts':'bach-ngan')+'-hdkt.docx')});
+      return strFromU8(unzipSync(doc)['word/document.xml']!);
+    };
+    const signedXml=await printSigned(signed);
+    assert.ok(signedXml.includes(signed.contract.deliveryAddress));
+    assert.equal((await call('/contracts/'+k.data.id,mgr,'PUT',{revision:signed.contract.revision,deliveryAddress:'Sai kho'})).status,409);
+    assert.equal(await printSigned(await read()),signedXml);
+    // Historical drafts without the newer terms marker get the same signing guard.
+    const legacy={...signed.contract.data};delete legacy.confirmedTermsVersion;delete legacy.plannedSigningDate;
+    await db.update(salesContracts).set({status:'draft',signedDate:null,data:JSON.stringify(legacy)}).where(eq(salesContracts.id,k.data.id));
+    const historical=await read();
+    assert.equal((await call('/contracts/'+k.data.id,mgr,'PUT',{revision:historical.contract.revision,signedDate:'2027-02-22'})).status,409);
+    const historicalAfter=await read();
+    assert.deepEqual(historicalAfter.contract,historical.contract);
+    assert.deepEqual(historicalAfter.schedules,historical.schedules);
   }
 });
