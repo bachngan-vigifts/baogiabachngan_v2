@@ -32,7 +32,7 @@ export function createCrmProducts({api,identity,getSettings,getProducts,getSelec
  }
  async function pick(skus){
   if(picking||loading||session!==identity())return;const who=session,seq=run;
-  try{picking=true;const products=await Promise.all((data?.products||[]).filter(p=>skus.includes(p.sku)).map(p=>crmCatalogueProduct(p,policy,category,getSettings())));if(who!==identity()||seq!==run)return;if(!products.length)return;onPick(products);}
+  try{picking=true;const products=await Promise.all((data?.products||[]).filter(p=>skus.includes(p.sku)).map(p=>crmCatalogueProduct(p,policy,category,getSettings(),data.policies.find(x=>x.id===policy)?.name)));if(who!==identity()||seq!==run)return;if(!products.length)return;onPick(products);}
   catch(e){if(who===identity())toast(e.message);}finally{picking=false;draw();}
  }
  function onInput(e){const t=e.target;if(t.matches('[data-crm-search]')){query=t.value;offset=0;clearTimeout(timer);run++;loading=true;data=null;marked.clear();draw();timer=setTimeout(load,250);}if(t.matches('[data-crm-category]'))category=t.value;}

@@ -8,6 +8,7 @@ export function mergeQuoteSnapshots(documents,{title='BÁO GIÁ TỔNG HỢP',so
  const inputs=documents.map(d=>restoreState(d.state));
  if(inputs.reduce((n,s)=>n+selectedProducts(s).length,0)>1000)throw Error('Bản gộp tối đa 1.000 sản phẩm. Hãy giảm số báo giá đã chọn.');
  const result=defaultState();result.settings={...inputs[0].settings,mergedQuote:true,pageSort:sort,pageOrder:[]};
+ delete result.settings.quotePolicy; // Each frozen page uses its own source policy and product IDs.
  result.meta={...inputs[0].meta,title:String(title).trim().slice(0,160)||'BÁO GIÁ TỔNG HỢP',customer:'',customerId:'',customerGroup:'',quoteNo:'BG-GOP-'+crypto.randomUUID().slice(0,8).toUpperCase()};
  result.pageComposition={sources:[],pages:[]};
  const descriptor=slide=>{const out={type:slide.type};for(const key of ['band','brand','category','bundle10','layout','count'])if(slide[key]!==undefined)out[key]=slide[key];if(slide.items)out.items=slide.items.map(p=>p.id);return out;};
