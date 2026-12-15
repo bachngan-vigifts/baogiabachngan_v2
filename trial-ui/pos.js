@@ -1995,11 +1995,33 @@ export function initPos({ api, root, toast, user, confirmBox, go, onCloseShift, 
       row.append(el('strong', '', `${entry.label}: ${number(entry.qty)} ${p.unit || ''}`), el('p', 'pos-note', entry.explanation));
       m.body.append(row);
     }
+    if (Number(p.reserved) > 0) m.body.append(stockHoldersSection(p));
     renderIncomingOrders(m.body,p.stockSources.incoming.orders,id=>{m.close();go('#/purchases/'+encodeURIComponent(id));});
     m.body.append(el('p', 'pos-note', 'Hàng đang về đã có đơn mua. Muốn lấy trước: mở đơn để làm việc với Sale Admin/Manager, tránh tạo đơn mua trùng.'));
     const actions = el('div', 'pos-stock-actions');
     actions.append(button('Xin hàng', 'btn primary', () => { m.close(); requestProductStock(p, key === 'supplier'); }), button('Đóng', 'btn secondary', m.close));
     m.body.append(actions); m.show();
+  }
+  /** Ai đang giữ hàng ở kho bán của quầy: cùng số "đang giữ" POS trừ khi tính có thể bán. */
+  function stockHoldersSection(p) {
+    const box = el('section', 'pos-stock-detail pos-stock-holders');
+    box.append(el('strong', '', `Đang giữ: ${number(p.reserved)} ${p.unit || ''}`), el('p', 'pos-note', 'Đang tải danh sách giữ hàng…'));
+    const registerId = st.register?.id;
+    api('/pos/stock-holders?registerId=' + encodeURIComponent(registerId || '') + '&sku=' + encodeURIComponent(p.sku)).then(d => {
+      if (!box.isConnected || st.register?.id !== registerId) return;
+      const kind = { quote: 'Báo giá treo tồn', order: 'Đơn / HĐKT chưa giao', pos: 'Bill POS đang giữ chỗ' };
+      const line = h => el('li', '', `${kind[h.kind] || 'Giữ hàng'} ${h.ref}${h.customer ? ' · ' + h.customer : ''}: ${number(h.qty)}${h.expiresAt ? ' · hết hạn ' + new Date(h.expiresAt).toLocaleString('vi-VN') : ''}`);
+      const parts = [];
+      if (d.here.length) { const ul = el('ul', 'pos-stock-holder-list'); ul.append(...d.here.map(line)); parts.push(el('p', 'pos-note', 'Giữ tại kho này:'), ul); }
+      if (d.shared.length) {
+        const ul = el('ul', 'pos-stock-holder-list'); ul.append(...d.shared.map(line));
+        parts.push(el('p', 'pos-note', `Giữ chung trên tổng tồn mọi kho (chưa chọn kho): ${number(d.sharedTotal)}. Kho này phải gánh ${number(d.sharedHere)} vì các kho khác không còn đủ hàng trống.`), ul);
+      }
+      if (!parts.length) parts.push(el('p', 'pos-note', 'Không còn dòng giữ hàng nào. Số "đang giữ" có thể đã cũ: tải lại tồn để cập nhật.'));
+      else if (Math.abs(Number(d.total) - Number(p.reserved)) > 0.0005) parts.push(el('p', 'pos-note', `Hiện tính được đang giữ ${number(d.total)} (khác số trên màn hình): tải lại tồn để cập nhật.`));
+      box.replaceChildren(el('strong', '', `Đang giữ: ${number(p.reserved)} ${p.unit || ''}`), ...parts);
+    }).catch(e => { if (box.isConnected) box.lastChild.textContent = 'Chưa tải được danh sách giữ hàng: ' + (e.message || 'lỗi không rõ'); });
+    return box;
   }
   async function requestProductStock(p, fromSupplier = false) {
     const d = p.stockSources, m = formModal('Xin hàng · ' + p.sku);

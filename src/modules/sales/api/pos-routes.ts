@@ -2,6 +2,7 @@ import { requireCancelApproval, markCancelApprovalUsed } from './cancel-request-
 import { canReconcileSepay } from '../domain/sepay-page.ts';
 import { posSepayDepositCandidates } from './pos-sepay-deposit.ts';
 import {registerPosQrDisplayRoutes,qrView} from './pos-qr-display.ts';
+import {registerPosStockHolderRoutes} from './pos-stock-holders.ts';
 import {qrBank} from '../domain/pos-qr-display.ts';
 import { directlyAssignedCustomer } from '../../customers/api/visibility.ts';
 import {webOrderPayment} from '../domain/web-order-payment.ts';
@@ -177,6 +178,7 @@ async function minhLongWebAction(c: RouteContext<StaffEnv>, m: ReturnType<typeof
 }
 export function registerPosRoutes(router: Router<StaffEnv>) {
   registerPosQrDisplayRoutes(router);
+  registerPosStockHolderRoutes(router);
   router.post('/integrations/woocommerce/:source/order', async c => {
     const source = c.params.source === 'lock' ? 'lock' : c.params.source === 'minhlong' ? 'minhlong' : '';
     if (!source) throw new AppError(404, 'Nguồn website không hợp lệ.');
