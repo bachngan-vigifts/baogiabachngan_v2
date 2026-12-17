@@ -19,7 +19,7 @@ test('phone layout rules: compact back arrow, two-line page title, full-width pr
  assert.match(mobile,/\.topbar \.page-back \{[^}]*font-size:0/);assert.match(mobile,/\.topbar \.page-back::before \{ content:'‹'/);
  assert.match(mobile,/\.topbar #breadcrumb \{[^}]*-webkit-line-clamp:2/);
  assert.match(mobile,/\.pf-filters > select \{ flex:1 1 100%; \}/);
- assert.match(mobile,/body\.chat-fab-tucked \.chat-launcher \{[^}]*pointer-events:none/);
+ assert.match(read('style.css'),/body\.chat-fab-tucked \.chat-launcher \{[^}]*pointer-events:none/);
  assert.match(pos,/\.pos-scan-actions \{ display:flex;flex-wrap:wrap;gap:10px/);
  assert.match(posJs,/scanActions\.append\(button\('Nhập mã thủ công'/);
  assert.match(app,/installChatFab\(\);/);

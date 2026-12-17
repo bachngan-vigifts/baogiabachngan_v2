@@ -3096,6 +3096,11 @@ body:has(#view-home:not([hidden])) .topbar { padding-left:24px; }
 .reminder-launcher:focus-visible{outline:3px solid #93c5fd;outline-offset:3px}
 /* Chừa cuối trang = nút nổi 56px + cách đáy 22px + khe 12px: cuộn hết trang thì dòng cuối không bị nút chat / nhắc việc che. */
 body:has(:is(.chat-launcher,.reminder-launcher):not([hidden])) .main::after{content:'';display:block;flex:none;height:90px}
+/* Mọi khổ màn hình: cuộn xuống → 2 nút nổi trượt xuống + mờ dần (không bấm được); cuộn lên / đầu / cuối trang → hiện lại (mobile-chat-fab.js). */
+:is(.chat-launcher,.reminder-launcher) { transition:transform .2s ease, opacity .2s ease; }
+body.chat-fab-tucked .chat-launcher { transform:translateY(calc(100% + 120px));opacity:0;pointer-events:none; }
+body.chat-fab-tucked .reminder-launcher { transform:translateY(calc(100% + 120px));opacity:0;pointer-events:none; }
+@media (prefers-reduced-motion: reduce) { :is(.chat-launcher,.reminder-launcher) { transition:opacity .01s linear; } body.chat-fab-tucked :is(.chat-launcher,.reminder-launcher) { transform:none; } }
 @media(max-width:860px){.reminder-launcher{right:82px;bottom:calc(var(--nav-h,calc(62px + env(safe-area-inset-bottom))) + 12px)}body:has(#view-editor:not([hidden])) .reminder-launcher{bottom:calc(var(--nav-h,calc(62px + env(safe-area-inset-bottom))) + var(--savebar-h,68px) + 12px)}body:has(#view-pos:not([hidden])) .reminder-launcher{bottom:calc(var(--nav-h,calc(62px + env(safe-area-inset-bottom))) + 66px)}}
 @media(min-width:851px){body:has(#view-pos:not([hidden])) .reminder-launcher{left:88px;right:auto;bottom:18px}body:has(#view-pos:not([hidden]) .pos-show-menu) .reminder-launcher{left:328px}}
 
