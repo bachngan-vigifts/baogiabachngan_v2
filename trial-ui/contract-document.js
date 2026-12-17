@@ -269,7 +269,7 @@ globalThis.ContractDocument = (() => {
     if(documentType==='HDKT')result=result.replace(/<w:p\b[\s\S]*?<\/w:p>/g, paragraph=>{
       const text=[...paragraph.matchAll(/<w:t\b[^>]*>([^<]*)<\/w:t>/g)].map(m=>m[1]).join('');
       const value=/^\s*Hôm nay,\s*ngày/i.test(text)?`Hôm nay, ngày ${date.day} tháng ${date.month} năm ${date.year}, chúng tôi gồm:`
-        :/^\s*5\.2\s*Địa điểm giao hàng\s*:/i.test(text)?`5.2   Địa điểm giao hàng: ${deliveryPlace}`:null;
+        :/^\s*5\.2\s*Địa điểm giao hàng\s*:/i.test(text)?`5.2   Địa điểm giao hàng: ${deliveryPlace}`:quote.confirmedContractTerms && /^\s*6\.1\s*Phương thức thanh toán bằng\s*:/i.test(text)?`6.1   Phương thức thanh toán bằng: ${paymentMethod}`:null;
       if(value===null)return paragraph;
       let first=true;return paragraph.replace(/(<w:t\b[^>]*>)[^<]*(<\/w:t>)/g,(_,a,b)=>{const v=first?xml(value):'';first=false;return a+v+b;});
     });

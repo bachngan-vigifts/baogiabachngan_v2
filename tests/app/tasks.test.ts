@@ -58,14 +58,15 @@ test('bảng công việc: việc tự sinh từ báo giá / đơn / HĐKT tự 
   const done = (await call('/tasks?view=all&status=done&refresh=1', mgr)).data.tasks.find((t: any) => t.id === approveTask.id);
   assert.equal(done.status, 'done');
   // Lập HĐKT thẳng từ báo giá (luồng độc lập với đơn hàng) → Manager duyệt → việc "Lên lịch giao" + "Ký HĐKT", mở trang HĐKT.
-  const k = await call('/contracts', emp, 'POST', { quoteId: quote.data.id, legalEntity: 'BN', depositRate: 30 }); assert.equal(k.status, 201, JSON.stringify(k.data));
+  const k = await call('/contracts', emp, 'POST', { quoteId: quote.data.id, legalEntity: 'BN', depositRate: 30, deliveryAddress: 'Kho nhận hàng thử nghiệm' }); assert.equal(k.status, 201, JSON.stringify(k.data));
   const o = { data: { id: k.data.orderId as string } };
   await approveFixtureOrder({db,call},`/orders/${o.data.id}/status`,mgr,'PUT',{ status: 'confirmed', verified: true, costWarningsReviewed: true });
   let mine = (await call('/tasks?refresh=1', emp)).data.tasks;
   const plan = mine.find((t: any) => t.source === 'delivery');
   assert.ok(plan && plan.link === `#/contracts/${o.data.id}` && plan.title.includes(k.data.contractNo) && !plan.title.includes('DH_'), JSON.stringify(mine));
   // Lên lịch giao → việc lên lịch tự xong; còn ký HĐKT và xác nhận phiếu giao.
-  await call('/deliveries', emp, 'POST', { orderId: o.data.id, plannedDate: '2030-01-10' });
+  const trip = await call('/deliveries', emp, 'POST', { orderId: o.data.id, plannedDate: '2030-01-10' });
+  assert.equal(trip.status, 201, JSON.stringify(trip.data));
   mine = (await call('/tasks?refresh=1', emp)).data.tasks;
   assert.deepEqual(mine.map((t: any) => t.source).sort(), ['contract','delivery']);
   assert.ok(mine.some((t:any)=>t.dailyKind==='delivery'&&t.completionFromSource));

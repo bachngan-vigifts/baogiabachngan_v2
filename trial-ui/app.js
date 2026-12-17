@@ -363,7 +363,7 @@ function photoBox({ title, text = '', min = 1, max = 3, ok = 'Lưu', cost = null
     const done = v => { dlg.close(); dlg.remove(); resolve(v); };
     okBtn.onclick = () => {
       if (!cost) return done([...photos]);
-      const carrier = carrierInput.value.trim(), fee = Number(feeInput.value.replace(/[^\d]/g, '')), pickup = /kh[aá]ch.*l[aấ]y|t[uự] l[aấ]y/i.test(carrier);
+      const carrier = carrierInput.value.trim(), fee = Number(feeInput.value.replace(/[^\d]/g, '')), pickup = ['khach tu lay','khach ghe lay','khach len nm lay'].includes(carrier.normalize('NFD').replace(/\p{M}/gu,'').toLowerCase().replace(/\s+/g,' '));
       if (!carrier) { toast('Nhập ai chở chuyến này.', 'err'); carrierInput.focus(); return; }
       // Để trống: máy chủ giữ chi phí đã nhập lúc lên lịch (nếu có), chưa có thì báo bắt buộc nhập.
       if (feeInput.value.trim() !== '' && !(fee > 0 || pickup && fee === 0)) { toast(pickup ? 'Nhập chi phí (0 nếu khách tự lấy).' : 'Chi phí chuyến giao phải lớn hơn 0.', 'err'); feeInput.focus(); return; }
@@ -5639,7 +5639,7 @@ async function openContractForm(t) {
   contractTarget = t;
   const f = $('#contract-form'); f.reset(); $('#contract-error').textContent = '';
   $('#contract-order-no').textContent = `báo giá ${t.quoteNo}${t.customer ? ' · ' + t.customer : ''}`;
-  f.signedDate.value = todayIso(); f.deliveryAddress.value = t.address || ''; f.legalEntity.value = t.quoteType === 'VIGIFTS' ? 'VG' : 'BN';
+  f.signedDate.value = todayIso(); f.deliveryAddress.value = ''; f.legalEntity.value = t.quoteType === 'VIGIFTS' ? 'VG' : 'BN';
   f.contractNo.value = ''; f.contractNo.dataset.auto = '';
   $('#contract-dialog').showModal();
   const submit=f.querySelector('.modal-foot .btn.primary');submit.disabled=true;t.sourcing=null;
@@ -5657,12 +5657,14 @@ async function previewContractNo() {
     if (untouched || !input.value.trim()) input.value = r.contractNo || '';
     input.dataset.auto = r.contractNo || '';
     // Cọc / số ngày theo báo giá (ô còn trống thì máy chủ cũng tự lấy theo báo giá khi lập).
+    f.paymentMethod.placeholder = r.terms?.paymentMethod || 'Chuyển khoản';
     if (r.terms?.signedDate && f.signedDate.value === todayIso()) f.signedDate.value = r.terms.signedDate;
-    if (r.terms?.deliveryAddress && f.deliveryAddress.value === (t.address || '')) f.deliveryAddress.value = r.terms.deliveryAddress;
+    if (r.terms?.deliveryAddress && !t.deliveryAddressEdited && !f.deliveryAddress.value) f.deliveryAddress.value = r.terms.deliveryAddress;
     if (r.terms?.depositRate != null && !f.depositRate.value.trim()) f.depositRate.value = String(r.terms.depositRate);
     if (r.terms?.paymentDays != null && !f.paymentDays.value.trim()) f.paymentDays.value = String(r.terms.paymentDays);
   } catch (ex) { input.placeholder = 'Nhập số HĐKT'; }
 }
+$('#contract-form').deliveryAddress.addEventListener('input',()=>{if(contractTarget)contractTarget.deliveryAddressEdited=true;});
 $('#contract-form').legalEntity.addEventListener('change', previewContractNo);
 $('#contract-form').addEventListener('submit', async e => {
   e.preventDefault(); const f = e.target, err = $('#contract-error'); err.textContent = '';
@@ -5672,7 +5674,7 @@ $('#contract-form').addEventListener('submit', async e => {
   if (rateText && !(rate >= 0 && rate <= 100)) { err.textContent = 'Tỷ lệ đặt cọc phải từ 0 đến 100%.'; return; }
   if (daysText && (!/^\d+$/.test(daysText) || +daysText > 3650)) { err.textContent = 'Hạn thanh toán còn lại phải là số ngày (0–3650).'; return; }
   const body = { quoteId: target.quoteId, debtWarningAccepted: target.debtWarningAccepted === true, legalEntity: f.legalEntity.value, depositRate: rate, paymentDays: daysText ? +daysText : undefined,
-    signedDate: f.signedDate.value || undefined, paymentMethod: f.paymentMethod.value, deliveryAddress: f.deliveryAddress.value };
+    plannedSigningDate: f.signedDate.value || undefined, paymentMethod: f.paymentMethod.value.trim() || undefined, deliveryAddress: target.deliveryAddressEdited || f.deliveryAddress.value ? f.deliveryAddress.value : undefined };
   // Giữ số tự sinh → máy chủ cấp số kế tiếp lúc lập (tránh trùng nếu người khác vừa lấy số); đã sửa → gửi số đã sửa.
   const no = f.contractNo.value.trim();
   if (no && no !== f.contractNo.dataset.auto) body.contractNo = no;
