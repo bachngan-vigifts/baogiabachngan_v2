@@ -36,3 +36,11 @@ test('supplier picker writes plain text (name, contact, phone) into the existing
   assert.equal(supplierInfoText({id:'s2',name:'Gốm Sứ Bình Dương',phone:'0274222222'}),'Gốm Sứ Bình Dương · ĐT: 0274222222');
   assert.equal(supplierInfoText({id:'s3',name:'NCC chỉ có tên'},[]),'NCC chỉ có tên');
 });
+
+test('Healthy Cook: chỉ gợi ý CK vốn mới, giữ nguyên giá bán và vốn đã lưu',()=>{
+  const rows=[{name:'Healthycook',price:1000000},{name:'Healthy Cook',price:1000000,purchaseDiscount:15,costPrice:850000},
+    {name:'Healthy Cook',price:1000000,costMode:'manual',costPrice:820000}];
+  const before=structuredClone(rows);
+  assert.deepEqual(purchaseCostReviewRows(rows).map((r:{value:number})=>r.value),[25,15,820000]);
+  assert.deepEqual(rows,before);
+});

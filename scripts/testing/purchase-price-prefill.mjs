@@ -1,4 +1,4 @@
-// Local CRM + PGlite only; browser writes are intercepted for payload assertions.
+// Local CRM + PGlite only; only save/approve the fixture order.
 import assert from 'node:assert/strict';
 import {createServer} from 'node:http';
 import {readFile,mkdir} from 'node:fs/promises';
@@ -18,9 +18,10 @@ const user=(await f.call('/me',f.cookies.mgr)).data.user,writes=[];
 const server=createServer(async(req,res)=>{try{
   const u=new URL(req.url,'http://localhost'),path=u.pathname;
   if(path.startsWith('/api/staff/')){
-    if(req.method!=='GET'){writes.push(path);res.writeHead(409,{'content-type':'application/json'}).end(JSON.stringify({error:'Read-only browser check'}));return;}
+    if(req.method!=='GET'&&!/^\/api\/staff\/purchase-orders\/a1\/(prices|approve)$/.test(path)){res.writeHead(409,{'content-type':'application/json'}).end(JSON.stringify({error:'Unexpected fixture write'}));return;}
+    let body; if(req.method!=='GET'){let raw='';for await(const chunk of req)raw+=chunk;body=JSON.parse(raw);writes.push(path);}
     const bearer=req.headers.authorization?.replace(/^Bearer /,'')||'';
-    const r=await f.call(path.slice('/api/staff'.length)+u.search,bearer?'__Host-bn-session='+bearer:'');
+    const r=await f.call(path.slice('/api/staff'.length)+u.search,bearer?'__Host-bn-session='+bearer:'',req.method,body);
     res.writeHead(r.status,{'content-type':'application/json'}).end(JSON.stringify(r.data));return;
   }
   let data=await readFile(root+(path==='/'?'index.html':path));
@@ -32,7 +33,11 @@ const origin='http://127.0.0.1:'+server.address().port;
 const browser=await chromium.launch({executablePath:'/usr/bin/chromium',args:['--no-sandbox']});
 const dir=process.env.PURCHASE_PRICE_SCREENSHOT_DIR||'/workspace/artifacts/purchase-price-prefill';await mkdir(dir,{recursive:true});
 try{
-  for(const width of [1280,430]){
+  for(const width of [1280,430])for(const [brand,existing] of [['Healthycook',null],['Healthy Cook',null],['Healthy Cook',15]]){
+    const discount=existing??25;
+    await f.db.update(products).set({brand}).where(eq(products.sku,'LINK-DEMO'));
+    await f.db.update(incomingShipments).set({approvalStatus:'pending',submittedAt:new Date().toISOString()}).where(eq(incomingShipments.id,'a1'));
+    await f.db.update(incomingShipmentLines).set({price:existing?1000000:null,purchaseDiscount:existing,taxRate:existing?8:null}).where(eq(incomingShipmentLines.id,'line-a1'));
     const context=await browser.newContext({viewport:{width,height:900}});
     await context.route('**/*',r=>r.request().url().startsWith(origin+'/')?r.continue():r.abort());
     await context.addInitScript(({token,user})=>{
@@ -48,17 +53,31 @@ try{
       console.log(await dialog.innerText());await page.screenshot({path:dir+'/failure-'+width+'.png'});throw e;
     });
     const fields=dialog.locator('tbody input');
-    assert.equal(await fields.nth(1).inputValue(),'15');assert.equal(await fields.nth(2).inputValue(),'8');
+    assert.equal(await fields.nth(1).inputValue(),String(discount));assert.equal(await fields.nth(2).inputValue(),'8');
     await dialog.getByText(/Giá mua là đơn giá trước CK/).waitFor();
-    await fields.nth(0).fill('900000');await fields.nth(1).fill('10');
-    const saved=page.waitForRequest(r=>r.url().endsWith('/prices')&&r.method()==='POST');
+    const saved=page.waitForResponse(r=>r.url().endsWith('/prices')&&r.request().method()==='POST');
     await dialog.getByRole('button',{name:'Lưu giá nhập',exact:true}).click();
-    const payload=(await saved).postDataJSON();assert.equal(payload.lines[0].price,900000);assert.equal(payload.lines[0].purchaseDiscount,10);
-    await dialog.getByText('Read-only browser check',{exact:true}).waitFor();
+    const response=await saved;
+    assert.equal(response.status(),200);
+    const payload=response.request().postDataJSON();
+    assert.equal(payload.lines[0].price,1000000);
+    assert.equal(payload.lines[0].purchaseDiscount,discount);
+    await page.reload();await approve.waitFor({state:'attached'});
+    if(!await approve.isVisible())await approve.evaluate(n=>n.closest('[popover]')?.showPopover());
+    await approve.click();
+    await dialog.getByText(/Giá mua là đơn giá trước CK/).waitFor();
+    assert.equal(await fields.nth(0).inputValue(),'1000000');
+    assert.equal(await fields.nth(1).inputValue(),String(discount));
     const footer=dialog.getByRole('button',{name:'Lưu giá nhập',exact:true});await footer.scrollIntoViewIfNeeded();
     const box=await footer.boundingBox();assert(box&&box.x>=0&&box.x+box.width<=width&&box.y+box.height<=900);
     await page.screenshot({path:dir+'/purchase-price-'+width+'.png'});
-    assert.deepEqual(errors,[]);await context.close();console.log(JSON.stringify({width,price:1000000,discount:15,tax:8,footerVisible:true}));
+    const confirmed=page.waitForResponse(r=>r.url().endsWith('/approve')&&r.request().method()==='POST');
+    await dialog.getByRole('button',{name:'Duyệt đơn',exact:true}).click();
+    assert.equal((await confirmed).status(),200);
+    const final=await f.call('/purchase-orders/a1',f.cookies.mgr);
+    assert.equal(final.data.lines[0].purchaseDiscount,discount);
+    assert.equal(final.data.totals.total,existing?918000:810000);
+    assert.deepEqual(errors,[]);await context.close();console.log(JSON.stringify({width,brand,discount,total:final.data.totals.total}));
   }
-  assert.deepEqual(writes,['/api/staff/purchase-orders/a1/prices','/api/staff/purchase-orders/a1/prices']);
+  assert.equal(writes.length,12);
 }finally{await browser.close();server.close();await f.client.close();}
