@@ -74,7 +74,8 @@ export async function openMobileQuoteCapture({doc,canExport=()=>null}){
  const close=document.createElement('button');close.type='button';close.className='btn secondary';close.textContent='Đóng';close.onclick=()=>dialog.close();
  const share=document.createElement('button');share.type='button';share.className='btn primary';share.textContent='Chụp / Chia sẻ';share.disabled=true;
  const error=document.createElement('p');error.className='quote-capture-error';error.setAttribute('role','alert');const hint=document.createElement('p');hint.className='quote-capture-hint';hint.textContent='Đang chuẩn bị ảnh…';
- footer.append(close,share);dialog.append(hint,gallery,error,footer);document.body.append(dialog);dialog.showModal();
+ const head=document.createElement('div');head.className='modal-head quote-capture-head';const title=document.createElement('h2');title.textContent='Chụp báo giá';const x=document.createElement('button');x.type='button';x.className='icon-btn';x.setAttribute('aria-label','Đóng');x.textContent='×';x.onclick=()=>dialog.close();head.append(title,x);
+ footer.append(close,share);dialog.append(head,hint,gallery,error,footer);document.body.append(dialog);dialog.showModal();
  const urls=[],files=[];let closed=false;
  dialog.addEventListener('close',()=>{closed=true;urls.forEach(url=>URL.revokeObjectURL(url));dialog.remove();},{once:true});
  try{

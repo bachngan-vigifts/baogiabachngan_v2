@@ -153,3 +153,12 @@ body dialog[open]:not(.order-compose,.verify-page) {
   .cash-field :is(input, select, textarea) { border-radius:10px; }
   body:has(.sup-drawer:not([hidden])) :is(.crm-mobile-nav, #reminder-launcher, #chat-launcher, #approval-launcher) { display:none !important; }
 }
+
+/* Popup nhỏ còn lệch khuôn (rà lại T4, đợt H): tiêu đề cùng màu .modal-head h2, chân căn phải, nút chân cỡ thường. */
+@media screen {
+  .pur-mode-head h2, .crm-filter-sheet .crm-sheet-head h2 { color:var(--brand-navy); }
+  dialog.ww-dialog .modal-foot, .ww-assignment-dialog .ww-assignment-foot { justify-content:flex-end; }
+  dialog.ww-dialog .modal-foot > .error { margin-right:auto; }
+  .quote-capture-dialog > .quote-capture-head { flex:none; align-items:center; padding:12px 12px 0 16px; }
+  .quote-capture-head h2 { margin:0; font-size:18px; }
+}

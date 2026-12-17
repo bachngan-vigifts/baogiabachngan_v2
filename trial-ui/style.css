@@ -1888,13 +1888,13 @@ tr.care-overdue td:first-child { box-shadow: inset 3px 0 0 var(--red); }
 @media (max-width: 850px) {
   #view-editor { font-size: var(--text-caption); }
   #view-editor .editor-head { min-height: 56px; padding-block: 6px; }
-  #view-editor .editor-head .back { width: 38px; min-width: 38px; min-height: 44px; }
+  #view-editor .editor-head .back { width: 44px; min-width: 44px; min-height: 44px; }
   #view-editor .editor-title h1 { font-size: var(--text-body); }
   #view-editor .editor-title .pill { padding: 2px 7px; font-size: var(--text-caption); }
-  #view-editor .quote-mobile-more { width: 40px; min-width: 40px; height: 38px; border-radius: 10px; font-size: var(--text-heading); }
-  #view-editor .quote-actions .btn, #view-editor .editor .quote-actions .btn.primary { min-height: 44px; padding: 7px 10px; font-size: var(--text-caption); }
+  #view-editor .quote-mobile-more { width: 44px; min-width: 44px; height: 44px; border-radius: 10px; font-size: var(--text-heading); }
+  #view-editor .quote-actions .btn, #view-editor .editor .quote-actions .btn.primary { min-height: 44px; padding: 7px 10px; font-size: 14px; }
   #view-editor .quote-mobile-steps { top: 56px; gap: 5px; margin-bottom: 8px; padding-block: 6px; }
-  #view-editor .quote-mobile-steps button { min-height: 38px; gap: 4px; padding: 4px 6px; border-radius: 10px; font-size: var(--text-caption); }
+  #view-editor .quote-mobile-steps button { min-height: 44px; gap: 4px; padding: 4px 6px; border-radius: 10px; font-size: var(--text-caption); }
   #view-editor .quote-mobile-steps button span { width: 18px; height: 18px; font-size: var(--text-caption); }
   #view-editor .card { padding: 11px; border-radius: 12px; }
   #view-editor .card-title { font-size: var(--text-small); }
@@ -1902,15 +1902,15 @@ tr.care-overdue td:first-child { box-shadow: inset 3px 0 0 var(--red); }
   #view-editor .form-grid.cols-2 { gap: 8px; }
   #view-editor .form-grid input, #view-editor .form-grid select, #view-editor .form-grid textarea,
   #view-editor #line-list input, #view-editor #line-list select { min-height: 44px; padding: 6px 8px; font-size: 16px !important; } /* 16px: Safari iOS không tự phóng to khi chạm ô */
-  #view-editor .type-pick button { min-height: 44px; padding: 6px; font-size: var(--text-caption); }
+  #view-editor .type-pick button { min-height: 44px; padding: 6px; font-size: 14px; }
   #view-editor .quote-mobile-panel button, #view-editor .quote-mobile-panel .btn,
-  #view-editor [data-quote-panel='products'] > .card-title-row .btn { min-height: 44px; padding: 7px 9px; font-size: var(--text-caption); }
+  #view-editor [data-quote-panel='products'] > .card-title-row .btn { min-height: 44px; padding: 7px 9px; font-size: 14px; }
   #view-editor #line-list .name-input { min-height: 44px; font-size: 16px !important; }
   #view-editor #line-list .line-actions .icon-btn { width: 44px; height: 44px; min-height: 44px; }
   #view-editor #line-list .line-total { font-size: var(--text-small); }
   #view-editor .totals-card .grand dd { font-size: var(--text-heading); }
   #view-editor .mobile-savebar { gap: 6px; padding: 7px 10px; }
-  #view-editor .mobile-savebar .btn { min-width: 72px; min-height: 44px; padding: 6px 9px; font-size: var(--text-caption); }
+  #view-editor .mobile-savebar .btn { min-width: 72px; min-height: 44px; padding: 6px 9px; font-size: 14px; }
   #view-editor .mobile-quote-summary small, #view-editor .mobile-quote-summary span { font-size: var(--text-caption); }
   #view-editor .mobile-quote-summary strong { font-size: var(--text-small); }
 }
