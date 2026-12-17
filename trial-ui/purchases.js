@@ -1092,7 +1092,7 @@ export function initPurchases({ api, root, toast, confirmBox, money, go, today, 
   /**
    * Gợi ý giá cho dòng chưa có giá và CK mua cho cả dòng đã lưu – cùng quy tắc "Cập nhật CK mua vào" ở báo giá:
    * Giá mua = giá niêm yết (Giá bán lẻ, quy về chưa thuế; thiếu thì dùng giá nhập gần nhất) và CK % theo thương hiệu
-   * (Healthy Cook 15, Lys 19, Lock&Lock 58, Minh Long 25) → giá nhập = giá niêm yết × (1 − CK). Manager vẫn sửa được trước khi duyệt.
+   * (Healthy Cook 25, Lys 19, Lock&Lock 58, Minh Long 25) → giá nhập = giá niêm yết × (1 − CK). Manager vẫn sửa được trước khi duyệt.
    */
   async function prefillCosts(price, hint) {
     const rows = [...price.values()];

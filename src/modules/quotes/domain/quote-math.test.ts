@@ -37,7 +37,7 @@ test('giá vốn mặc định theo chiết khấu mua vào của từng thươn
   assert.equal(M.defaultCostPrice({ brand: 'LocknLock' }, 100000), 42000);
   assert.equal(M.defaultCostPrice({ brand: 'MINH LONG' }, 100000), 75000);
   assert.equal(M.defaultCostPrice({ brand: 'MINH LONG - LYS' }, 100000), 81000);
-  assert.equal(M.defaultCostPrice({ name: 'Nồi Healthy Cook' }, 100000), 85000);
+  assert.equal(M.defaultCostPrice({ name: 'Nồi Healthy Cook' }, 100000), 75000);
   assert.equal(M.defaultCostPrice({ brand: 'Khác' }, 100000), 0);
 });
 

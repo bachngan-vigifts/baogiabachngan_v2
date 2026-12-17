@@ -20,14 +20,14 @@ async function fill(rows:any[],products:any[],pref='retail',fail=false){
   return{hint:hint.textContent,calls};
 }
 
-test('linked Healthycook and existing Healthy Cook share the established 15% rule',async()=>{
+test('linked Healthycook and existing Healthy Cook share the established 25% rule',async()=>{
   for(const brand of ['Healthycook','HEALTHY COOK','healthy  cook']){
     const row=line();await fill([row],[product({brand})]);
-    assert.deepEqual([row.p.value,row.dc.value,row.tx.value],['1000000','15','8']);
+    assert.deepEqual([row.p.value,row.dc.value,row.tx.value],['1000000','25','8']);
   }
   assert.equal(defaultCostDiscount({brand:'Unhealthycook',name:'Nồi'}),null);
   assert.equal(defaultCostDiscount({brand:'Healthycookware',name:'Nồi'}),null);
-  assert.equal(defaultCostDiscount({brand:'Minh Long',name:'Nồi Healthycook'}),15,'specific range wins over manufacturer');
+  assert.equal(defaultCostDiscount({brand:'Minh Long',name:'Nồi Healthycook'}),25,'specific range wins over manufacturer');
 });
 test('VAT-inclusive reference is converted once; non-taxable reference stays unchanged',async()=>{
   const row=line();await fill([row],[product({prices:[{policyId:'vat',price:1080000}]})],'vat');assert.equal(row.p.value,'1000000');
@@ -39,7 +39,7 @@ test('saved purchase prices and discounts are not overwritten with catalogue sug
   let suggested:number|null=null;
   const result=await fill([{...row,suggestDiscount:(value:number|null)=>{suggested=value;}}],[product()]);
   assert.deepEqual(result.calls,['/products?skus=LINK-1']);
-  assert.equal(suggested,15);
+  assert.equal(suggested,25);
   assert.deepEqual([row.p.value,row.dc.value],['900000','0']);
 });
 test('unsaved manual price and nonzero discount survive an in-flight catalogue response',async()=>{
@@ -66,7 +66,7 @@ test('failed catalogue request leaves fields editable and explains manual entry'
 });
 
 test('saved zero and nonzero discounts are preserved; discounted fallback cannot take another discount',async()=>{
- for(const discount of [0,58]){
+ for(const discount of [0,15,58]){
   const row=line({l:{sku:'LINK-1',price:null,taxRate:null,purchaseDiscount:discount},dc:{value:String(discount)}});
   await fill([row],[product()]);assert.equal(row.dc.value,String(discount));
   const fallback=line({l:{sku:'LINK-1',price:null,purchaseDiscount:discount},dc:{value:String(discount)},fallbackCost:420000});

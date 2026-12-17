@@ -34,7 +34,7 @@ const doc = () => ({
   ...(R() < 0.5 ? { printing: { totalCost: pick([0, 60000, -1, undefined, 'x']) } } : {}),
 });
 
-test('đối chiếu bản cũ ↔ bản mới trên 5.000 báo giá ngẫu nhiên (kết quả phải giống hệt từng bit)', () => {
+test('đối chiếu bản cũ ↔ bản mới trên 5.000 báo giá ngẫu nhiên (ngoại trừ CK mua Healthy Cook đổi từ 15% lên 25%)', () => {
   for (let i = 0; i < 5000; i++) {
     const d: any = doc(), fee = pick([null, 0, 25000, -4, NaN, 30000]);
     assert.deepStrictEqual(M.totals(d), L.totals(d), `totals #${i} ${JSON.stringify(d)}`);
@@ -47,8 +47,10 @@ test('đối chiếu bản cũ ↔ bản mới trên 5.000 báo giá ngẫu nhi�
       assert.deepStrictEqual(M.after(r, d), L.after(r, d), `after #${i}`);
       assert.deepStrictEqual(M.discounted(r), L.discounted(r), `discounted #${i}`);
       assert.deepStrictEqual(M.rate(r, d), L.rate(r, d), `rate #${i}`);
-      assert.deepStrictEqual(M.defaultCostDiscount(r), L.defaultCostDiscount(r), `defaultCostDiscount #${i}`);
-      assert.deepStrictEqual(M.defaultCostPrice(r, r.price), L.defaultCostPrice(r, r.price), `defaultCostPrice #${i}`);
+      // Trong bộ mẫu cũ, chỉ Healthy Cook có CK mua 15%.
+      const healthyCook = L.defaultCostDiscount(r) === 15 && /healthy cook/i.test([r.brand,r.name].join(' '));
+      assert.deepStrictEqual(M.defaultCostDiscount(r), healthyCook ? 25 : L.defaultCostDiscount(r), `defaultCostDiscount #${i}`);
+      assert.deepStrictEqual(M.defaultCostPrice(r, r.price), healthyCook ? L.purchasePrice(r.price, 25) : L.defaultCostPrice(r, r.price), `defaultCostPrice #${i}`);
       assert.deepStrictEqual(M.purchasePrice(r.price, r.discount), L.purchasePrice(r.price, r.discount), `purchasePrice #${i}`);
       const included = R() < 0.5;
       assert.deepStrictEqual(M.netPrice(r.price as number, r.taxRate as number, included), L.netPrice(r.price, r.taxRate, included), `netPrice #${i}`);

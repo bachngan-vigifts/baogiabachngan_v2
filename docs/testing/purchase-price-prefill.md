@@ -2,7 +2,7 @@
 
 The link preview fills catalogue selling prices, not a supplier-confirmed acquisition cost. The approval form reads `/products?skus=…`, selects the browser's `bn-price-policy` (or the first returned policy), converts a VAT-inclusive reference to pre-VAT, and applies the shared brand discount suggestion only to lines without a saved purchase price.
 
-`Healthycook` from a website was not recognized by `defaultCostDiscount`, which only accepted `Healthy Cook`. Even with catalogue prices available, the form skipped both price and discount. The shared server/browser rule now recognizes these aliases with word boundaries, preserving the established 15% rate. No database normalization or price backfill is required. Unknown brands still require manual entry; failed lookups do not become zero purchase prices.
+`Healthycook` from a website was not recognized by `defaultCostDiscount`, which only accepted `Healthy Cook`. Even with catalogue prices available, the form skipped both price and discount. The shared server/browser rule now recognizes these aliases with word boundaries, using the updated 25% rate. No database normalization or price backfill is required. Unknown brands still require manual entry; failed lookups do not become zero purchase prices.
 
 The form's `Giá mua` is a unit reference **before purchase discount and before VAT**. Net unit acquisition cost is `price × (1 − purchaseDiscount/100)`, plus a separately recorded printing fee when applicable. `computeOrderTotals` applies VAT after the discount and printing fee; a supplier-confirmed discount takes precedence when present. These suggestions remain reviewable by the Manager and are distinct from confirmed supplier prices and recorded inventory costs.
 
@@ -10,7 +10,7 @@ The hint now distinguishes a missing product, a missing selected-policy price an
 
 ## Verification
 
-On the previous generated module, a synthetic `{brand:'Healthycook',name:'Nồi Ceres'}` returns `null`; on the repaired module it returns `15`. Existing `Healthy Cook` remains `15`.
+On the current generated module, a synthetic `{brand:'Healthycook',name:'Nồi Ceres'}` returns `25`. The spaced spelling `Healthy Cook` also returns `25`. Saved discounts of 15% remain unchanged.
 
 ```sh
 npm run ui:build

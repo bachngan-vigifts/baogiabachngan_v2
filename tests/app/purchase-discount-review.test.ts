@@ -8,7 +8,7 @@ test('Hoàng Cung / Đài Các mặc định 27%, nhận tên có/không dấu v
   for(const p of [{brand:'MINH LONG',name:'Bộ trà Hoàng Cung'},{brand:'MINH LONG',name:'Bộ trà 1.3 L Đài các T.tri hoa'},{name:'DAI CAC'},{pattern:'HOANG CUNG'},{name:'Đài Các - Trắng'}])assert.equal(defaultCostDiscount(p),27,JSON.stringify(p));
   assert.equal(defaultCostDiscount({brand:'MINH LONG',name:'Bộ trà thông thường'}),25);
   assert.equal(defaultCostDiscount({brand:'LocknLock'}),58);
-  assert.equal(defaultCostDiscount({brand:'Healthy Cook'}),15);
+  assert.equal(defaultCostDiscount({brand:'Healthy Cook'}),25);
   assert.equal(defaultCostDiscount({brand:'Minh Long - Lys'}),19);
   assert.equal(defaultCostDiscount({name:'Đại Cát'}),null);
 });
