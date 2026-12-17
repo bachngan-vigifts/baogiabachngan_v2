@@ -156,12 +156,41 @@ test('legacy đã xuất trực tiếp đầy đủ, chưa dùng packing: công 
  assert.equal(await f.balance(),0);
 });
 
-test('HĐKT cũng không được hoàn tất khi chưa đủ xuất, không đổi revision/tài chính khi bị chặn',async()=>{
+async function signedContractFixture(){
  const f=await fixture(),at=new Date().toISOString();
  await f.db.insert(salesContracts).values({id:'contract-stock',contractNo:'HĐKT-STOCK',orderId:f.order.id,legalEntity:'BN',status:'signed',createdBy:'mgr',createdAt:at,updatedAt:at});
- const denied=await f.call('/contracts/contract-stock',f.cookies.mgr,'PUT',{status:'completed',revision:1,paymentDays:10});
- assert.equal(denied.data.code,'STOCK_NOT_PACKED');const [unchanged]=await f.db.select().from(salesContracts);assert.equal(unchanged!.status,'signed');assert.equal(unchanged!.revision,1);assert.equal(unchanged!.paymentDays,0);
- await postMoves(f.db,'mgr',[{sku,warehouseId:'vig',qty:5,kind:'opening',refType:'opening',refId:'contract-stock-opening'}]);
- for(const i of [0,1]){const p=await f.pack(i,'supplier');ok(await f.call('/packing/'+p.id+'/confirm',f.cookies.kho,'POST',{warehouseId:'vig',photos:[photo]}));}
- ok(await f.call('/contracts/contract-stock',f.cookies.mgr,'PUT',{status:'completed',revision:1}));
-});
+ const read=async()=>(await f.db.select().from(salesContracts).where(eq(salesContracts.id,'contract-stock')))[0]!;
+ const before=await read();
+ assert.equal(before.status,'signed');
+ const complete={status:'completed',revision:before.revision};
+ return {f,read,before,complete};
+}
+
+test('HĐKT: Hoàn tất kèm đổi hạn thanh toán bị khóa trên hồ sơ đã ký',async()=>{
+  const {f,read,before,complete}=await signedContractFixture();
+  const denied=await f.call('/contracts/contract-stock',f.cookies.mgr,'PUT',{...complete,paymentDays:10});
+  assert.equal(denied.status,409);
+  assert.equal(denied.data.code,'CONTRACT_DOCUMENT_LOCKED');
+  assert.deepEqual(await read(),before);
+ });
+
+test('HĐKT: Thiếu hàng xuất, lệnh hoàn tất bị chặn tại bước kiểm tra kho',async()=>{
+  const {f,read,before,complete}=await signedContractFixture();
+  const denied=await f.call('/contracts/contract-stock',f.cookies.mgr,'PUT',complete);
+  assert.equal(denied.status,409);
+  assert.equal(denied.data.code,'STOCK_NOT_PACKED');
+  assert.deepEqual(await read(),before);
+ });
+
+test('HĐKT: Xuất đủ hàng cho phép hoàn tất và giữ nguyên điều khoản',async()=>{
+  const {f,read,before,complete}=await signedContractFixture();
+  await postMoves(f.db,'mgr',[{sku,warehouseId:'vig',qty:5,kind:'opening',refType:'opening',refId:'contract-stock-opening'}]);
+  for(const i of [0,1]){const p=await f.pack(i,'supplier');ok(await f.call('/packing/'+p.id+'/confirm',f.cookies.kho,'POST',{warehouseId:'vig',photos:[photo]}));}
+  ok(await f.call('/contracts/contract-stock',f.cookies.mgr,'PUT',complete));
+  const after=await read();
+  assert.equal(after.status,'completed');
+  assert.equal(after.revision,before.revision+1);
+  assert.equal(after.paymentDays,before.paymentDays);
+  assert.equal(after.depositRate,before.depositRate);
+  assert.equal(after.data,before.data);
+ });
