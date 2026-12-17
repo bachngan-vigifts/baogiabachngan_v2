@@ -3194,7 +3194,7 @@ body:has(:is(.chat-launcher,.reminder-launcher):not([hidden])) .main::after{cont
 .approval-shared-sources { margin-top:12px; padding:12px; border:1px solid var(--line); border-radius:8px; }
 .approval-shared-sources > div + div { margin-top:10px; }
 .approval-shared-sources small { display:block; overflow-wrap:anywhere; }
-.order-payment-qr-dialog{width:min(440px,calc(100vw - 32px));max-height:90dvh;overflow:auto;padding:20px;border:1px solid var(--line);border-radius:12px;text-align:center;overflow-wrap:anywhere}
+.order-payment-qr-dialog{max-height:90dvh;overflow:auto;overflow-wrap:anywhere}.order-payment-qr-dialog .modal-body>*{margin:0}.order-payment-qr-dialog .modal-body>*+*{margin-top:6px}.order-payment-qr-amount{display:block;font-size:var(--text-heading);color:var(--ink)}.order-payment-qr-dialog .modal-body>.order-payment-qr-image{display:block;width:300px;max-width:100%;margin:12px auto}
 .order-payment-qr-dialog::backdrop{background:#0006}
 /* Nhãn phường / xã của địa chỉ giao (Lịch giao) – bấm để chọn / sửa. */
 .area-chip { display: inline-block; margin-top: 4px; padding: 2px 10px; font-size: var(--text-small); min-height: 0; }
