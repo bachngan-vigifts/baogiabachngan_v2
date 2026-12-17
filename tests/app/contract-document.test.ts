@@ -113,3 +113,20 @@ test('địa danh biên bản lấy tỉnh giao hàng: Đồng Tháp, tên cũ, 
   }
  }
 });
+
+test('VG draft: reconcile repeated SKU by complete unique quantities and render notes in Word', async () => {
+  const {legacyQuote} = await import(new URL('../../trial-ui/contract-ui.js', import.meta.url).href);
+  const rows = [1,2].map(qty => ({sku:'LHC4274NVY', name:'Bình giữ nhiệt', unit:'Cái', qty, printDescription:'Logo số '+qty}));
+  const lines = rows.map(({sku,name,unit,qty}) => ({sku,name:name.normalize('NFD').replace(' ','  '),unit,qty:String(qty),unitPrice:100,amount:100*qty,taxRate:8})).reverse();
+  const detail = {contract:{legalEntity:'VG',status:'draft'},order:{customerName:'Khách thử',subtotal:300,tax:24,total:324},lines};
+  assert.throws(()=>legacyQuote({...detail,contract:{...detail.contract,status:'signed'}},rows,{}),/Cần đối chiếu/);
+  const quote = legacyQuote(detail,rows,{});
+  assert.deepEqual(quote.items.map((i:{print_description:string})=>i.print_description),['Logo số 2','Logo số 1']);
+  const bytes = await g.ContractDocument.build({quote,contractNumber:'TEST',details:{depositRate:30,paymentDays:5},
+    templateBytes:readFileSync(join(ui,'mau-hop-dong-vigifts-hdkt.docx'))});
+  const xml = g.fflate.strFromU8(g.fflate.unzipSync(bytes)['word/document.xml']!);
+  assert.match(xml,/Logo số 2[\s\S]*Logo số 1/);
+  for (const changed of [[lines[0]], [lines[0],lines[0]], [lines[0],{...lines[1],qty:'3'}]]) {
+    assert.throws(()=>legacyQuote({...detail,lines:changed},rows,{}),/Cần đối chiếu/);
+  }
+});
