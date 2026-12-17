@@ -30,3 +30,16 @@
 @media (max-width: 850px) {
   dialog :is(.modal-head, .pur-mode-head) > .icon-btn, dialog .icon-btn:is([data-close], [data-x]) { box-sizing: border-box; flex: none; width: 44px; height: 44px; min-width: 44px; min-height: 44px; }
 }
+/* Rà lại đợt E (V6–V8): trên điện thoại nút / tab / link hành động ngoài bảng có vùng bấm 44px và chữ 14px.
+   Nút nhỏ nằm trong bảng, dòng danh sách, thẻ dạng dòng giữ cỡ cũ (trừ các nút báo cáo nêu tên bên dưới). */
+@media (max-width: 850px) {
+  :is(main, dialog, [popover], .sup-drawer) :is(.btn, .chip, .crm-filter-trigger, .buy-filter-toggle):not(table *, .task-row *) { font-size: 14px; }
+  #view-editor .quote-actions .btn, #view-editor .mobile-savebar .btn, #view-editor .btn:not(table *), body #view-editor [data-quote-panel] .card-title-row .btn, .ww-tabs > button, .dc-grid .dc-day-number { font-size: 14px; }
+  :is(main, dialog, [popover]) :is(.chip, .care-tabs > button, .ww-tabs > button, .pf-tabs > button, .crm-filter-trigger, .progress-quick-actions > .btn, #order-payments li .btn, .dc-tools > .btn, .ac-actions > button, .ac-filters > .btn):not(table *) { box-sizing: border-box; min-height: 44px; min-width: 44px; }
+  main tr .crm-card-details > .btn { box-sizing: border-box; min-height: 44px; font-size: 14px; }
+  main details > summary:not(table *, #view-stocktake *) { box-sizing: border-box; min-height: 44px; align-content: center; font-size: 14px; }
+  .dc-grid .dc-day-number { min-width: 44px; min-height: 44px; }
+  #view-payroll .pr-quick-value:not([type=checkbox]) { box-sizing: border-box; height: 44px; min-height: 44px; }
+  .perm-hit { min-width: 44px; min-height: 44px; } /* nhãn bọc ô tick Phân quyền / Kho bán */
+  .perm-table .perm-scope select { box-sizing: border-box; height: 44px; min-height: 44px; }
+}

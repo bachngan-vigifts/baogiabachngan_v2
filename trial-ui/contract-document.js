@@ -266,6 +266,25 @@ globalThis.ContractDocument = (() => {
     result = result.replace('TP Cần Thơ, ngày 04 tháng 06 năm 2025', `TP Cần Thơ, ngày ${date.day} tháng ${date.month} năm ${date.year}`);
     result = result.replace('ký ngày  07  tháng 05  năm 2025', `ký ngày ${date.day} tháng ${date.month} năm ${date.year}`);
     result = result.replace('Phương thức thanh toán: Chuyển khoản.', () => xml(`Phương thức thanh toán: ${paymentMethod}`));
+    if(documentType==='TAM_UNG'){
+      const request=quote.contractDetails?.advanceRequestDate;
+      const actual=quote.contractStatus==='draft'?null:quote.actualSignedDate;
+      const issued=request?dateParts(request):null;
+      let added=false;
+      result=result.replace(/<w:p\b[\s\S]*?<\/w:p>/g,p=>{
+        const text=[...p.matchAll(/<w:t\b[^>]*>([^<]*)<\/w:t>/g)].map(m=>m[1]).join('');
+        if(issued&&!added&&/Độc lập\s*[–-]\s*Tự do\s*[–-]\s*Hạnh phúc/.test(text)){
+          added=true;
+          return p+'<w:p><w:pPr><w:jc w:val="right"/></w:pPr><w:r><w:t>'+xml(`Ngày lập đề nghị: ${issued.day}/${issued.month}/${issued.year}`)+'</w:t></w:r></w:p>';
+        }
+        if(actual||!quote.contractStatus||(['signed','completed'].includes(quote.contractStatus)&&quote.archivedSigningLabel))return p;
+        const clause=quote.contractStatus==='draft'?'dự thảo chưa ký':'chưa xác định ngày ký';
+        const changed=text.replace(/ký ngày\s+.*?\s*giữa/i,clause+' giữa');
+        if(changed===text)return p;
+        let first=true;
+        return p.replace(/(<w:t\b[^>]*>)[^<]*(<\/w:t>)/g,(_,a,b)=>{const v=first?changed:'';first=false;return a+v+b;});
+      });
+    }
     if(documentType==='HDKT')result=result.replace(/<w:p\b[\s\S]*?<\/w:p>/g, paragraph=>{
       const text=[...paragraph.matchAll(/<w:t\b[^>]*>([^<]*)<\/w:t>/g)].map(m=>m[1]).join('');
       const value=/^\s*Hôm nay,\s*ngày/i.test(text)?`Hôm nay, ngày ${date.day} tháng ${date.month} năm ${date.year}, chúng tôi gồm:`
@@ -384,7 +403,7 @@ globalThis.ContractDocument = (() => {
       files[path] = strToU8(strFromU8(files[path]).replace(/<w:drawing\b[\s\S]*?<\/w:drawing>/g, drawing => !drawing.includes('r:embed="rId4"') ? drawing : drawing.replace(/<(wp:extent|a:ext) cx="(\d+)" cy="\d+"\/>/g, (_, tag, width) => '<' + tag + ' cx="' + width + '" cy="' + Math.round(Number(width) * 1420 / 2048) + '"/>')));
     }
     if (!files[path]) throw new Error('Mẫu HĐKT không hợp lệ.');
-    const filledQuote = {...quote,...(details?.signedDate?{quote_date:details.signedDate}:{}), contractDetails: details || {}, customer: {...(quote.customer || {}), contact_name: details?.representativeName ?? quote.customer?.contact_name ?? quote.customer?.contact ?? ''}, contractTitle: details?.representativeTitle || ''};
+    const filledQuote = {...quote,...(details?.signedDate?{quote_date:details.signedDate}:{}),...(documentType==='TAM_UNG'&&quote.contractStatus!=='draft'&&(quote.actualSignedDate||quote.archivedSigningLabel)?{quote_date:quote.actualSignedDate||quote.archivedSigningLabel}:{}), contractDetails: details || {}, customer: {...(quote.customer || {}), contact_name: details?.representativeName ?? quote.customer?.contact_name ?? quote.customer?.contact ?? ''}, contractTitle: details?.representativeTitle || ''};
     files[path] = strToU8(buildXml(strFromU8(files[path]), filledQuote, contractNumber, documentType));
     addWebSourceFooter(files, quote, documentType);
     const oldTypography = zipSync(files, {level: 6});

@@ -109,3 +109,11 @@
 @media(max-width:760px){#view-home .home-head{flex-wrap:wrap}#view-home .home-head>.home-head-actions{flex-basis:100%;width:100%}#view-home .home-head .home-head-actions>a{flex:1;min-width:0;max-width:none;padding:9px 12px;font-size:12px}}
 
 #view-home .home-head-actions{flex-wrap:wrap}
+/* Điện thoại (đợt H): ô KPI, lối tắt và nút/link hành động ở Trang chủ chữ 14px, vùng bấm 44px. Số lớn trong ô KPI giữ cỡ cũ. */
+@media(max-width:850px) {
+ #view-home .home-kpi { font-size:14px; }
+ #view-home .home-kpi small { font-size:12px; }
+ #view-home .home-group nav a { min-height:44px;align-items:center;font-size:14px; }
+ #view-home :is(.home-actions button,.home-tabs button),#view-home .home-head .home-head-actions > a { font-size:14px; }
+ #view-home :is(.home-meta,.home-section-head,.home-stock-value) .link-btn,#view-home .home-section-head>a { box-sizing:border-box;display:inline-flex;align-items:center;min-height:44px;min-width:44px;font-size:14px; }
+}

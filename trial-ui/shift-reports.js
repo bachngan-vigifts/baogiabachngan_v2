@@ -188,7 +188,7 @@ export function initShiftReports({ api, root, go }) {
       submit = el("button", "btn primary", "Xem báo cáo");
     submit.type = "submit";
     actions.append(
-      button("Xóa bộ lọc", () => visit(new URLSearchParams())),
+      button("Xoá bộ lọc", () => visit(new URLSearchParams())),
       submit,
     );
     const error = el("p", "error");

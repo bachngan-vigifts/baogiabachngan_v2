@@ -512,9 +512,7 @@
  .pf-filters > select { flex:1 1 100%; }
 }
 @media (max-width: 850px) {
- /* Nút tin nhắn lùi xuống khi đang cuộn xuống đọc trang; cuộn lên / đầu trang / cuối trang thì hiện lại. */
- .chat-launcher { transition:transform .2s ease, opacity .2s ease; }
- body.chat-fab-tucked .chat-launcher { transform:translateY(calc(100% + 120px));opacity:0;pointer-events:none; }
+ /* Nút nổi ẩn khi cuộn xuống: quy tắc chung cho mọi khổ nằm ở style.css (.chat-fab-tucked). */
  body:has(.chat-launcher:not([hidden])) .main::after { height:88px; }
 }
 

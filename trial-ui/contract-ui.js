@@ -35,7 +35,7 @@ const loadBuilder = () => builderTask ||= (async () => {
 const loadPreview = async () => { await script('jszip.min.js'); await script('docx-preview.min.js'); };
 
 export const DOCS = [['HDKT', 'Hợp đồng kinh tế'], ['TAM_UNG', 'Đề nghị tạm ứng'], ['BBNT', 'Biên bản bàn giao & nghiệm thu']];
-const FIELDS = [['representativeHonorific', 'Danh xưng người đại diện bên A', 'honorific'], ['representativeName', 'Người đại diện bên A'], ['representativeTitle', 'Chức vụ'], ['signedDate', 'Ngày ký', 'date'], ['depositRate', 'Tỷ lệ tạm ứng / đặt cọc (%)', 'number'],
+const FIELDS = [['representativeHonorific', 'Danh xưng người đại diện bên A', 'honorific'], ['representativeName', 'Người đại diện bên A'], ['representativeTitle', 'Chức vụ'], ['signedDate', 'Ngày ký', 'date'], ['advanceRequestDate', 'Ngày lập đề nghị tạm ứng', 'date'], ['depositRate', 'Tỷ lệ tạm ứng / đặt cọc (%)', 'number'],
   ['paymentDays', 'Số ngày thanh toán phần còn lại', 'number'], ['deliveryTime', 'Thời gian giao hàng', 'area'], ['deliveryAddress', 'Địa điểm giao hàng', 'area'], ['paymentMethod', 'Phương thức thanh toán', 'area']];
 
 const dmy = iso => iso ? String(iso).slice(0, 10).split('-').reverse().join('/') : '';
@@ -53,18 +53,19 @@ function representativeDetails(details) {
 /** Thông tin điền mẫu mặc định: lấy từ HĐKT + đơn; phần đã lưu trước (data.details) được giữ. */
 export function contractDetails(detail) {
   const o = detail.order, k = detail.contract, saved = k?.data?.details || {};
+  const issued = k?.status !== 'draft' && k?.data?.collectionChanges?.[0]?.before || k;
   const contact = k?.data?.buyerSnapshot?.contact ?? o.contact;
   const name = saved.representativeName ?? contact ?? '';
   const normalize = v => String(v || '').replace(/^(ông|bà)\s+/i, '').normalize('NFC').trim().replace(/\s+/g, ' ').toLocaleLowerCase('vi');
   const matches = k?.status === 'draft' && !k.signedDate && name ? (k?.representativeContacts || []).filter(c => normalize(c.name) === normalize(name)) : [];
   return representativeDetails({
-    representativeName: contact || '', representativeTitle: matches.length === 1 ? matches[0].title : '', depositRate: k?.depositRate ?? 0, paymentDays: k?.paymentDays ?? 0,
+    representativeName: contact || '', representativeTitle: matches.length === 1 ? matches[0].title : '', depositRate: issued?.depositRate ?? 0, paymentDays: issued?.paymentDays ?? 0,
     deliveryTime: o.expectedDeliveryDate ? 'Giao hàng ngày ' + dmy(o.expectedDeliveryDate) : 'Theo thỏa thuận của hai bên.', deliveryAddress: k?.deliveryAddress || o.address || '',
     paymentMethod: k?.paymentMethod || 'Chuyển khoản.', ...saved,
     // Báo giá nguồn ưu tiên; HĐKT là giá trị dự phòng cho hồ sơ cũ không có điều khoản nguồn.
-    depositRate: k?.depositRate ?? 0, paymentDays: k?.paymentDays ?? 0,
+    depositRate: issued?.depositRate ?? 0, paymentDays: issued?.paymentDays ?? 0,
     ...Object.fromEntries(Object.entries(k?.sourceTerms || {}).filter(([key, value]) => value !== undefined && (key !== 'paymentMethod' || (k.status === 'draft' && !k.signedDate)))),
-    ...(k?.data?.confirmedTermsVersion === 1 ? {depositRate:k.depositRate,paymentDays:k.paymentDays,deliveryAddress:k.deliveryAddress,paymentMethod:k.paymentMethod || 'Chuyển khoản.'} : {}),
+    ...(k?.data?.confirmedTermsVersion === 1 ? {depositRate:issued.depositRate,paymentDays:issued.paymentDays,deliveryAddress:k.deliveryAddress,paymentMethod:k.paymentMethod || 'Chuyển khoản.'} : {}),
     signedDate: k?.signedDate || k?.data?.plannedSigningDate || saved.signedDate || k?.sourceTerms?.signedDate || todayIso(),
   });
 }
@@ -72,13 +73,35 @@ export function contractDetails(detail) {
 export const contractPrinting = (detail,rows=[]) => typeof detail.submissionReview?.printing==='boolean'?detail.submissionReview.printing:printingInfo({type:detail.order.quoteType,rows}).enabled;
 
 /** Legacy orders have no persisted quote-row ID. Only unambiguous identity may supply notes. */
-export function contractProductDescriptions(lines, rows) {
+export function contractProductDescriptions(lines, rows, draft = false, choices = new Map()) {
   const text = v => String(v ?? '').trim();
-  const identity = r => JSON.stringify([quoteStockSku(r), text(r.name), text(r.unit)]);
+  const label = v => !draft ? text(v) : text(v).normalize('NFC').replace(/\s+/gu, ' ');
+  const identity = r => JSON.stringify([quoteStockSku(r), label(r.name), label(r.unit)]);
+  const group = r => JSON.stringify([quoteStockSku(r), label(r.unit)]);
   const notes = r => ({ description: text(r.manualDescription), bundle_contents: text(r.bundleContents), print_description: text(r.printDescription), packaging_description: text(r.packagingDescription) });
   const hasNotes = rows.some(r => Object.values(notes(r)).some(Boolean));
   return lines.map(line => {
-    const matches = rows.filter(r => identity(r) === identity(line));
+    let matches = rows.filter(r => identity(r) === identity(line));
+    if (draft && quoteStockSku(line) && hasNotes) {
+      const candidates = rows.filter(r => group(r) === group(line));
+      const peers = lines.filter(l => group(l) === group(line));
+      const needsChoice = peers.some(l => {
+        const exact = candidates.filter(r => identity(r) === identity(l));
+        return !exact.length || new Set(exact.map(r => JSON.stringify(notes(r)))).size > 1 ||
+          peers.filter(p => identity(p) === identity(l)).length > exact.length;
+      });
+      if (needsChoice && candidates.length) {
+        if (peers.length !== candidates.length)
+          throw Error('Cần đối chiếu số dòng giữa đơn và báo giá cho mã ' + quoteStockSku(line) + '.');
+        const selected = peers.map(l => choices.get(l));
+        if (!selected.every(r => candidates.includes(r)) || new Set(selected).size !== peers.length) {
+          const error = Error('Cần đối chiếu ghi chú cho ' + quoteStockSku(line) + '. Chọn riêng từng dòng báo giá rồi cập nhật bản xem.');
+          error.noteConflict = {peers, candidates, notes};
+          throw error;
+        }
+        matches = [choices.get(line)];
+      }
+    }
     const variants = new Map(matches.map(r => { const value = notes(r); return [JSON.stringify(value), value]; }));
     // Multiple indistinguishable rows are safe only when their descriptions are identical.
     if (variants.size > 1 || (!matches.length && hasNotes))
@@ -88,14 +111,18 @@ export function contractProductDescriptions(lines, rows) {
 }
 
 /** Đổi đơn + HĐKT (+ dòng báo giá để lấy Bộ gồm / In ấn / Đóng gói) sang dạng báo giá mà bộ dựng của web cũ dùng. */
-export function legacyQuote(detail, quoteRows, edits, clauseState) {
+export function legacyQuote(detail, quoteRows, edits, clauseState, choices) {
   const o = detail.order, k = detail.contract;
   if (!Array.isArray(detail.lines)) throw Error('Chưa tải được chi tiết sản phẩm của đơn. Tải lại trước khi xem hoặc xuất hồ sơ.');
   if (!detail.lines.length) throw Error('Đơn chưa có dòng sản phẩm. Không thể xuất hợp đồng chỉ có tổng tiền.');
   const rows = (quoteRows || []).filter(r => String(r.name || '').trim() && Number(r.qty) > 0);
-  const descriptions = contractProductDescriptions(detail.lines, rows);
+  const descriptions = contractProductDescriptions(detail.lines, rows, k?.status === 'draft' && !k.signedDate, k?.canEdit === true ? choices : undefined);
   return {
     confirmedContractTerms: k?.data?.confirmedTermsVersion === 1,
+    // Only reprint an archived date. Never promote it to the signing event.
+    archivedSigningLabel: ['signed','completed'].includes(k?.status) && !k.signedDate && !k.data?.confirmedTermsVersion
+      ? k.data?.details?.signedDate || k.sourceTerms?.signedDate : undefined,
+    contractStatus:k?.status, actualSignedDate:k?.status==='draft'?null:k?.signedDate,
     quote_type: k?.legalEntity === 'VG' ? 'VIGIFTS' : o.quoteType === 'VIGIFTS' ? 'B2B' : o.quoteType, quote_number: o.quoteNo, quote_date: k?.signedDate || todayIso(), notes: '',
     printing_enabled: contractPrinting(detail,quoteRows||[]),
     contract_print_clause: clauseState,
@@ -161,14 +188,22 @@ function readContractForm(form, details) {
  */
 export async function openContractDocs({ detail, api, toast, onSaved }) {
   const k = detail.contract; if (!k) return;
-  const canEdit = k.canEdit === true, canEditFinancial = k.canEditFinancial === true;
+  const canEdit = k.canEdit === true && k.status === 'draft' && !k.signedDate, canEditFinancial = k.canEditFinancial === true;
   const dlg = document.createElement('dialog'); dlg.className = 'modal xwide contract-docs';
   dlg.innerHTML = `<div class="modal-head"><div><span class="eyebrow">HĐKT ${esc(k.contractNo)}</span><h2>${canEdit ? 'Xem, chỉnh sửa và tải hồ sơ HĐKT' : 'Xem và tải hồ sơ HĐKT'}</h2></div><button type="button" class="icon-btn" data-x aria-label="Đóng">×</button></div>
     <div class="modal-body cd-body">
-      <aside class="cd-form"><h3>Thông tin điền mẫu</h3>
+      <aside class="cd-form">
+        ${canEditFinancial && k.status==='signed' ? `<fieldset data-collection>
+          <legend>Điều chỉnh lịch thu</legend>
+          <p class="small">Chỉ cập nhật công nợ. Hồ sơ Word đã ký giữ nguyên.</p>
+          <label>Cọc (%)<input type="number" min="0" max="100" step="any" required data-rate value="${esc(k.depositRate)}"></label>
+          <label>Hạn thanh toán (ngày)<input type="number" min="0" max="3650" required data-days value="${esc(k.paymentDays)}"></label>
+          <button type="button" class="btn secondary small" data-update-collection>Lưu lịch thu</button>
+        </fieldset>` : ''}
+        <h3>Thông tin điền mẫu</h3>
         ${k.status === 'draft' && !k.signedDate && canEdit && k.representativeContacts?.length ? `<label><span>Chọn người đại diện bên A từ danh bạ</span><select data-contact><option value="">Chọn người liên hệ</option>${k.representativeContacts.map(c => `<option value="${esc(c.id)}">${esc(c.name)}${c.title ? ' · ' + esc(c.title) : ''}</option>`).join('')}</select></label>` : ''}
         ${FIELDS.map(([f, label, type]) => `<label><span>${f==='signedDate' && !k.signedDate?'Ngày dự kiến ký':label}</span>${type === 'honorific' ? `<select data-d="${f}"><option value="">Chọn danh xưng</option><option value="Ông">Ông</option><option value="Bà">Bà</option></select>` : type === 'area' ? `<textarea rows="2" data-d="${f}"></textarea>` : `<input data-d="${f}" type="${type || 'text'}" ${type === 'number' ? 'min="0"' : ''}>`}</label>`).join('')}
-        <button type="button" class="btn secondary small" data-refresh>Cập nhật bản xem</button></aside>
+        <div data-notes></div><button type="button" class="btn secondary small" data-refresh>Cập nhật bản xem</button></aside>
       <section class="cd-preview"><div class="cd-tabs chips" role="tablist">${DOCS.map(([t, label], i) => `<button type="button" class="chip" role="tab" data-doc="${t}" aria-selected="${i === 0}">${label}</button>`).join('')}</div>
         <p class="muted small" data-printing hidden></p><p class="muted small" data-status role="status" aria-live="polite">Đang dựng bản xem…</p>
         <div class="cd-tools" role="group" aria-label="Thao tác với hồ sơ đang xem"><span class="small cd-current" data-current></span><div class="row-gap"><button type="button" class="btn secondary" data-template hidden>Mẫu HĐKT gốc</button><button type="button" class="btn secondary" data-source-download hidden>Tải file mẫu gốc</button><button type="button" class="btn secondary" data-source-upload hidden>Upload file mẫu (.docx)</button><input type="file" data-source-file accept=".docx" hidden><button type="button" class="btn secondary" data-format-toggle aria-expanded="false" aria-controls="contract-format-panel">Định dạng văn bản</button><button type="button" class="btn secondary" data-print>In / Lưu PDF</button><button type="button" class="btn primary" data-one>Tải Word (.docx)</button><button type="button" class="btn ghost small" data-rebuild title="Bỏ các chỗ sửa trực tiếp của hồ sơ này, dựng lại từ thông tin điền mẫu">Đặt lại theo mẫu</button></div></div><div class="cd-format" id="contract-format-panel" data-format hidden></div>
@@ -225,7 +260,37 @@ export async function openContractDocs({ detail, api, toast, onSaved }) {
     markDirty();
   });
   const currentDetails = () => {const d=canEdit?readContractForm(dlg,details):cleanDetails(details);return {...d,deliveryProvince:customerProvince(d.deliveryAddress)?.name||''};};
-  const quote = () => legacyQuote(detail, quoteRows, edits, clauseState);
+  // Old orders carry no stable source row ID. Bind choices to the objects in this
+  // loaded snapshot only. Reopening must not reuse a mapping from a different revision.
+  const choices = new Map();
+  const quote = () => legacyQuote(detail, quoteRows, edits, clauseState, choices);
+  function showNoteConflict({peers, candidates, notes}) {
+    const panel = $d('[data-notes]');
+    if (panel.querySelector('[data-line="'+detail.lines.indexOf(peers[0])+'"]')) return;
+    if (!panel.childElementCount) panel.innerHTML = '<strong>Đối chiếu ghi chú</strong><p class="small">Chọn mỗi dòng báo giá một lần. Lựa chọn chỉ dùng cho lần mở này.</p>';
+    for (const line of peers) {
+      const label = document.createElement('label'), select = document.createElement('select');
+      select.dataset.line = detail.lines.indexOf(line);
+      label.textContent = 'Đơn #' + (detail.lines.indexOf(line)+1) + ' · ' + line.name + ' · SL ' + line.qty + ' · Đơn giá ' + line.unitPrice;
+      select.add(new Option('Chọn dòng báo giá…',''));
+      candidates.forEach((r,i) => {
+        const description = Object.values(notes(r)).filter(Boolean).join(' · ') || 'Không ghi chú';
+        select.add(new Option('BG #' + (quoteRows.indexOf(r)+1) + ' · ' + r.name + ' · SL ' + r.qty + ' · Giá gốc ' + (r.price ?? '—') + ' · ' + description, String(i)));
+      });
+      const summary = document.createElement('small');
+      select.onchange = () => {
+        choices.delete(line);
+        if (select.value !== '') choices.set(line, candidates[Number(select.value)]);
+        summary.textContent = select.value === '' ? '' : select.selectedOptions[0].textContent;
+        previewReady = false;
+        $d('[data-print]').disabled = true;
+        $d('.cd-frame').contentDocument.body.replaceChildren();
+        status('Bấm Cập nhật bản xem để kiểm tra ghi chú.');
+      };
+      label.append(select,summary); panel.append(label);
+    }
+    panel.scrollIntoView({block:'nearest'});
+  }
   async function prepareDoc(type){
     if(templateMode){
       const templates=await templatesFor(quote(),null,master.source?{[current]:master.source}:{});
@@ -257,6 +322,18 @@ export async function openContractDocs({ detail, api, toast, onSaved }) {
   async function action(button,label,run){
     if(busy)return;lockUi(true,button,label);try{await run();}catch(e){toast(e.message,'err');}finally{lockUi(false,button);}
   }
+  $d('[data-update-collection]')?.addEventListener('click',e=>action(e.currentTarget,'Đang lưu…',async()=>{
+    const rate=$d('[data-rate]'), days=$d('[data-days]');
+    if (!rate.reportValidity() || !days.reportValidity()) return;
+    const depositRate=rate.valueAsNumber, paymentDays=days.valueAsNumber;
+    if (depositRate===k.depositRate && paymentDays===k.paymentDays) return;
+    const saved=await api('/contracts/'+encodeURIComponent(k.id),'PUT',{revision:k.revision,depositRate,paymentDays,returnDetail:true});
+    const updated=saved.detail?.contract;
+    if (!updated || updated.id!==k.id) throw Error('Mở lại hồ sơ để kiểm tra lịch thu.');
+    Object.assign(k,updated);
+    toast('Đã cập nhật lịch thu. Hồ sơ đã ký giữ nguyên.');
+    onSaved?.();
+  }));
   function recordParagraph(p){
     const index=Number(p.dataset.wordIndex),info=p._wordInfo;if(!(templateMode?inlineMaster():canEdit)||!info)return;
     const runs=paragraphRuns(p),text=runs.map(r=>r.text).join('');
@@ -304,7 +381,7 @@ export async function openContractDocs({ detail, api, toast, onSaved }) {
       previewReady=true;
       if(templateMode?inlineMaster():canEdit){$d('[data-format]').hidden=!formatExpanded;disposeFormat=initContractFormatting({host:$d('[data-format]'),doc,record:recordParagraph,onError:m=>toast(m,'err')});}
       status('');
-    } catch (e) { if (seq === renderSeq) status(e.message); }finally{if(seq===renderSeq)lockUi(false);}
+    } catch (e) { if (seq === renderSeq) { status(e.message); if (canEdit && e.noteConflict) showNoteConflict(e.noteConflict); } }finally{if(seq===renderSeq)lockUi(false);}
   }
   dlg.querySelectorAll('[data-doc]').forEach(b => b.addEventListener('click', () => {
     if(busy)return;current = b.dataset.doc; dlg.querySelectorAll('[data-doc]').forEach(x => x.setAttribute('aria-selected', String(x === b))); render();
