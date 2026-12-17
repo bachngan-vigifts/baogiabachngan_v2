@@ -1,11 +1,13 @@
+import { fold } from '../../../core/text/fold.ts';
 import { auditLogs } from '../../../core/db/schema.ts';
 import { documentNumberPatterns } from '../../../core/document-number.ts';
 import { orderRecipient } from '../domain/order-notes.ts';
+import { isCustomerPickup } from '../domain/delivery-cost.ts';
 import { saleFlowOf } from '../domain/pos-order-flow.ts';
 import { and, eq, inArray, ne, or, sql } from 'drizzle-orm';
 import { AppError } from '../../../core/errors.ts';
 import type { StaffEnv } from '../../staff/api/auth-routes.ts';
-import { deliveries, deliveryLines, packingSlips, packingSlipLines, salesOrderLines, salesOrders } from '../schema.ts';
+import { deliveries, deliveryLines, packingSlips, packingSlipLines, salesContracts, salesOrderLines, salesOrders } from '../schema.ts';
 import { nextDocNo, vietnamDate } from '../domain/sales.ts';
 
 type Tx = Parameters<Parameters<StaffEnv['db']['transaction']>[0]>[0];
@@ -29,6 +31,22 @@ export async function createScheduledDelivery(tx: Tx, orderId: string, body: Rec
   const date = text(body.plannedDate, 100);
   if (!/^\d{4}-\d{2}-\d{2}$/.test(date) || !Number.isFinite(Date.parse(date + 'T00:00:00Z')) || new Date(date + 'T00:00:00Z').toISOString().slice(0, 10) !== date)
     throw new AppError(400, 'Chọn ngày giao hợp lệ.');
+  const trackingCode = text(body.ghnOrderCode, 100).toUpperCase().replace(/^GHN[-:#\s]*/i, '') || ghnCodeOf(body.note) || ghnCodeOf(order.note);
+  const carrier = text(body.carrier,200);
+  const requestedAddress = text(body.address,2000);
+  let address = requestedAddress || order.address;
+  const destination = body.address === undefined ? order.address : requestedAddress;
+  const normalized = fold(destination).replace(/[^\p{L}\p{N}]+/gu,'');
+  if (!normalized || ['theothoathuan','theothoathuancuahaiben','chuaco','chuanhap','capnhatsau'].includes(normalized)) {
+    const [contract] = await tx.select({data:salesContracts.data}).from(salesContracts)
+      .where(and(eq(salesContracts.orderId,order.id),ne(salesContracts.status,'cancelled'))).limit(1);
+    if (contract && JSON.parse(contract.data).confirmedTermsVersion === 1) {
+      // Only the explicit carrier choice represents pickup. GHN evidence takes precedence.
+      if (trackingCode || !isCustomerPickup(carrier))
+        throw new AppError(409,'Nhập địa chỉ giao hàng trước khi xếp chuyến.');
+      address = '';
+    }
+  }
   const shippingFee = Number(body.shippingFee ?? 0);
   if (!Number.isFinite(shippingFee) || shippingFee < 0 || shippingFee > 1e13) throw new AppError(400, 'Phí giao hàng không hợp lệ.');
   if (body.lines !== undefined && (!Array.isArray(body.lines) || body.lines.length > 500)) throw new AppError(400, 'Danh sách hàng giao không hợp lệ.');
@@ -54,11 +72,10 @@ export async function createScheduledDelivery(tx: Tx, orderId: string, body: Rec
   await tx.execute(sql`select pg_advisory_xact_lock(hashtext(${'delivery-number:' + date}))`);
   const used = await tx.select({ no: deliveries.deliveryNo }).from(deliveries).where(or(...documentNumberPatterns('GH', date).map(pattern => sql`${deliveries.deliveryNo} LIKE ${pattern}`)));
   const id = crypto.randomUUID(), now = new Date().toISOString();
-  const trackingCode = text(body.ghnOrderCode, 100).toUpperCase().replace(/^GHN[-:#\s]*/i, '') || ghnCodeOf(body.note) || ghnCodeOf(order.note);
   await tx.insert(deliveries).values({ id, deliveryNo: nextDocNo('GH', date, used.map(r => r.no)), orderId, plannedDate: date,
-    timeSlot: text(body.timeSlot, 100), address: text(body.address, 2000) || order.address,
+    timeSlot: text(body.timeSlot, 100), address,
     ...orderRecipient(order, { receiverName: text(body.receiverName, 500), receiverPhone: text(body.receiverPhone, 100) }),
-    carrier: trackingCode ? 'GHN' : text(body.carrier, 200), trackingCode, shippingFee: Math.round(shippingFee), status: 'planned',
+    carrier: trackingCode ? 'GHN' : carrier, trackingCode, shippingFee: Math.round(shippingFee), status: 'planned',
     assigneeId: body.assigneeId ? text(body.assigneeId, 80) : null, note: text(body.note, 2000), clientKey: request?.clientKey ?? null, requestHash: request?.requestHash ?? null,
     createdBy: actorId, createdAt: now, updatedAt: now });
   await tx.insert(deliveryLines).values([...quantities].map(([orderLineId, qty]) => ({ deliveryId: id, orderLineId, qty })));

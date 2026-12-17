@@ -24,7 +24,7 @@ async function person(f: Fixture, id: string, positionId: string) {
 async function order(f: Fixture, no: string, contract = false) {
   const q = ok(await f.call('/quotes', f.emp, 'POST', { type: 'HRC', quoteNo: no, customer: no, customerTaxCode: '0101234567', vat: 8, rows: [{ sku: '00123', name: 'Ly sứ', qty: 2, price: 100000, taxRate: 8 }] }), 201);
   ok(await f.call(`/quotes/${q.id}/approve`, f.mgr, 'POST', { revision: 1 }));
-  const o = contract ? ok(await f.call('/contracts', f.emp, 'POST', { quoteId: q.id, legalEntity: 'BN', depositRate: 30 }), 201) : ok(await f.call('/orders', f.emp, 'POST', { quoteId: q.id }), 201);
+  const o = contract ? ok(await f.call('/contracts', f.emp, 'POST', { quoteId: q.id, legalEntity: 'BN', depositRate: 30, deliveryAddress: 'Kho nhận hàng thử nghiệm' }), 201) : ok(await f.call('/orders', f.emp, 'POST', { quoteId: q.id }), 201);
   const id = contract ? o.orderId : o.id;
   ok(await approveFixtureOrder(f,`/orders/${id}/status`,f.mgr,'PUT',{ status: 'confirmed', verified: true, costWarningsReviewed: true }));
   return id as string;

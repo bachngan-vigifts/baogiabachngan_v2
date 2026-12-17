@@ -35,7 +35,7 @@ const loadBuilder = () => builderTask ||= (async () => {
 const loadPreview = async () => { await script('jszip.min.js'); await script('docx-preview.min.js'); };
 
 export const DOCS = [['HDKT', 'Hợp đồng kinh tế'], ['TAM_UNG', 'Đề nghị tạm ứng'], ['BBNT', 'Biên bản bàn giao & nghiệm thu']];
-const FIELDS = [['representativeHonorific', 'Danh xưng người đại diện bên A', 'honorific'], ['representativeName', 'Người đại diện bên A'], ['representativeTitle', 'Chức vụ'], ['signedDate', 'Ngày ký', 'date'], ['depositRate', 'Tỷ lệ tạm ứng / đặt cọc (%)', 'number'],
+const FIELDS = [['representativeHonorific', 'Danh xưng người đại diện bên A', 'honorific'], ['representativeName', 'Người đại diện bên A'], ['representativeTitle', 'Chức vụ'], ['signedDate', 'Ngày ký', 'date'], ['advanceRequestDate', 'Ngày lập đề nghị tạm ứng', 'date'], ['depositRate', 'Tỷ lệ tạm ứng / đặt cọc (%)', 'number'],
   ['paymentDays', 'Số ngày thanh toán phần còn lại', 'number'], ['deliveryTime', 'Thời gian giao hàng', 'area'], ['deliveryAddress', 'Địa điểm giao hàng', 'area'], ['paymentMethod', 'Phương thức thanh toán', 'area']];
 
 const dmy = iso => iso ? String(iso).slice(0, 10).split('-').reverse().join('/') : '';
@@ -64,7 +64,8 @@ export function contractDetails(detail) {
     // Báo giá nguồn ưu tiên; HĐKT là giá trị dự phòng cho hồ sơ cũ không có điều khoản nguồn.
     depositRate: k?.depositRate ?? 0, paymentDays: k?.paymentDays ?? 0,
     ...Object.fromEntries(Object.entries(k?.sourceTerms || {}).filter(([key, value]) => value !== undefined && (key !== 'paymentMethod' || (k.status === 'draft' && !k.signedDate)))),
-    signedDate: k?.signedDate || saved.signedDate || k?.sourceTerms?.signedDate || todayIso(),
+    ...(k?.data?.confirmedTermsVersion === 1 ? {depositRate:k.depositRate,paymentDays:k.paymentDays,deliveryAddress:k.deliveryAddress,paymentMethod:k.paymentMethod || 'Chuyển khoản.'} : {}),
+    signedDate: k?.signedDate || k?.data?.plannedSigningDate || saved.signedDate || k?.sourceTerms?.signedDate || todayIso(),
   });
 }
 
@@ -116,6 +117,8 @@ export function legacyQuote(detail, quoteRows, edits, clauseState, choices) {
   const rows = (quoteRows || []).filter(r => String(r.name || '').trim() && Number(r.qty) > 0);
   const descriptions = contractProductDescriptions(detail.lines, rows, k?.status === 'draft' && !k.signedDate, k?.canEdit === true ? choices : undefined);
   return {
+    confirmedContractTerms: k?.data?.confirmedTermsVersion === 1,
+    contractStatus:k?.status, actualSignedDate:k?.status==='draft'?null:k?.signedDate,
     quote_type: k?.legalEntity === 'VG' ? 'VIGIFTS' : o.quoteType === 'VIGIFTS' ? 'B2B' : o.quoteType, quote_number: o.quoteNo, quote_date: k?.signedDate || todayIso(), notes: '',
     printing_enabled: contractPrinting(detail,quoteRows||[]),
     contract_print_clause: clauseState,
@@ -187,7 +190,7 @@ export async function openContractDocs({ detail, api, toast, onSaved }) {
     <div class="modal-body cd-body">
       <aside class="cd-form"><h3>Thông tin điền mẫu</h3>
         ${k.status === 'draft' && !k.signedDate && canEdit && k.representativeContacts?.length ? `<label><span>Chọn người đại diện bên A từ danh bạ</span><select data-contact><option value="">Chọn người liên hệ</option>${k.representativeContacts.map(c => `<option value="${esc(c.id)}">${esc(c.name)}${c.title ? ' · ' + esc(c.title) : ''}</option>`).join('')}</select></label>` : ''}
-        ${FIELDS.map(([f, label, type]) => `<label><span>${label}</span>${type === 'honorific' ? `<select data-d="${f}"><option value="">Chọn danh xưng</option><option value="Ông">Ông</option><option value="Bà">Bà</option></select>` : type === 'area' ? `<textarea rows="2" data-d="${f}"></textarea>` : `<input data-d="${f}" type="${type || 'text'}" ${type === 'number' ? 'min="0"' : ''}>`}</label>`).join('')}
+        ${FIELDS.map(([f, label, type]) => `<label><span>${f==='signedDate' && !k.signedDate?'Ngày dự kiến ký':label}</span>${type === 'honorific' ? `<select data-d="${f}"><option value="">Chọn danh xưng</option><option value="Ông">Ông</option><option value="Bà">Bà</option></select>` : type === 'area' ? `<textarea rows="2" data-d="${f}"></textarea>` : `<input data-d="${f}" type="${type || 'text'}" ${type === 'number' ? 'min="0"' : ''}>`}</label>`).join('')}
         <div data-notes></div><button type="button" class="btn secondary small" data-refresh>Cập nhật bản xem</button></aside>
       <section class="cd-preview"><div class="cd-tabs chips" role="tablist">${DOCS.map(([t, label], i) => `<button type="button" class="chip" role="tab" data-doc="${t}" aria-selected="${i === 0}">${label}</button>`).join('')}</div>
         <p class="muted small" data-printing hidden></p><p class="muted small" data-status role="status" aria-live="polite">Đang dựng bản xem…</p>
@@ -198,7 +201,7 @@ export async function openContractDocs({ detail, api, toast, onSaved }) {
   document.body.append(dlg); dlg.showModal();
   const $d = s => dlg.querySelector(s), status = t => { $d('[data-status]').textContent = t; $d('[data-status]').hidden = !t; };
   const details = contractDetails(detail), edits = { HDKT: [], TAM_UNG: [], BBNT: [], ...(k.data?.edits || {}) };
-  let initialPaymentMethod=details.paymentMethod;
+  let initialPaymentMethod=details.paymentMethod, initialDate=details.signedDate, initialAddress=details.deliveryAddress;
   let busy=false,previewReady=false,disposeFormat=null,formatExpanded=false;
   let master=null,pendingSource=null,sourceUncertain=false,templateMode=false,templateDirty=false,clauseState=k.data?.printingClause||null;
   const canManageTemplates=k.canManageTemplates===true;
@@ -421,14 +424,18 @@ export async function openContractDocs({ detail, api, toast, onSaved }) {
       const selectedDetails = currentDetails();
       const saved = await api('/contracts/' + encodeURIComponent(k.id), 'PUT', {
         revision: k.revision, syncQuoteTerms: !!detail.order.quoteId, quoteRevision: k.quoteRevision,
-        deliveryTime: selectedDetails.deliveryTime, signedDate: selectedDetails.signedDate,
-        ...(selectedDetails.paymentMethod!==initialPaymentMethod?{paymentMethod:selectedDetails.paymentMethod}:{}), deliveryAddress: selectedDetails.deliveryAddress,
+        deliveryTime: selectedDetails.deliveryTime,
+        ...(selectedDetails.signedDate!==initialDate?{plannedSigningDate:selectedDetails.signedDate}:{}),
+        ...(selectedDetails.paymentMethod!==initialPaymentMethod?{paymentMethod:selectedDetails.paymentMethod}:{}), ...(selectedDetails.deliveryAddress!==initialAddress?{deliveryAddress:selectedDetails.deliveryAddress}:{}),
         // Do not convert a quotation's free-text deadline to zero days when editing another field.
         ...(canEditFinancial && selectedDetails.depositRate !== k.depositRate ? { depositRate: selectedDetails.depositRate } : {}),
         ...(canEditFinancial && selectedDetails.paymentDays !== k.paymentDays ? { paymentDays: selectedDetails.paymentDays } : {}),
         details: { ...(k.data || {}), details: selectedDetails, edits, printingClause:clauseState },
       });
-      initialPaymentMethod=selectedDetails.paymentMethod;
+      if(selectedDetails.signedDate!==initialDate)k.data={...k.data,plannedSigningDate:selectedDetails.signedDate};
+      if(selectedDetails.deliveryAddress!==initialAddress)k.deliveryAddress=selectedDetails.deliveryAddress;
+      if(selectedDetails.paymentMethod!==initialPaymentMethod)k.paymentMethod=selectedDetails.paymentMethod;
+      initialPaymentMethod=selectedDetails.paymentMethod;initialDate=selectedDetails.signedDate;initialAddress=selectedDetails.deliveryAddress;
       k.revision += 1;
       if (saved.quoteRevision != null) k.quoteRevision = saved.quoteRevision;
       k.data = { ...(k.data || {}), details: selectedDetails, edits };
