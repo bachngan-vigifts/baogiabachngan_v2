@@ -1,22 +1,19 @@
 # Purchase price suggestions for linked products
 
-The link preview fills catalogue selling prices, not a supplier-confirmed acquisition cost. The approval form reads `/products?skus=…`, selects the browser's `bn-price-policy` (or the first returned policy), converts a VAT-inclusive reference to pre-VAT, and applies the shared brand discount suggestion only to lines without a saved purchase price.
+Supplier approval reads catalogue prices in batches of up to 100 SKUs. It prefers the retail list price and then the VAT-inclusive retail reference converted to pre-tax cost. If only a verified net purchase cost is available, the discount stays at zero and the brand suggestion is disabled until a pre-discount price is entered.
 
-`Healthycook` from a website was not recognized by `defaultCostDiscount`, which only accepted `Healthy Cook`. Even with catalogue prices available, the form skipped both price and discount. The shared server/browser rule now recognizes these aliases with word boundaries, preserving the established 15% rate. No database normalization or price backfill is required. Unknown brands still require manual entry; failed lookups do not become zero purchase prices.
+In supplier approval only, both `Healthy Cook` and `Healthycook` suggest 25%. A saved price or discount (including 0% and 15%) stays intact unless the reviewer explicitly changes it. Quotation defaults remain at 15% for this brand. No catalogue prices or stored quotes are updated.
 
 The form's `Giá mua` is a unit reference **before purchase discount and before VAT**. Net unit acquisition cost is `price × (1 − purchaseDiscount/100)`, plus a separately recorded printing fee when applicable. `computeOrderTotals` applies VAT after the discount and printing fee; a supplier-confirmed discount takes precedence when present. These suggestions remain reviewable by the Manager and are distinct from confirmed supplier prices and recorded inventory costs.
 
-The hint now distinguishes a missing product, a missing selected-policy price and a missing discount rule, and explains the price/discount relationship. Saved prices are unchanged. This patch does not change price-policy selection, tax-basis rules, permissions, approval or historical purchase records. Catalogue metadata does not retain the original product link, so the `Healthycook` spelling is evidence of the alias issue, not a reliable filter for every product ever created from a link.
-
 ## Verification
 
-On the previous generated module, a synthetic `{brand:'Healthycook',name:'Nồi Ceres'}` returns `null`; on the repaired module it returns `15`. Existing `Healthy Cook` remains `15`.
+The Chromium fixture opens the local CRM at 1280px and 430px. Only the fixture order's price save and approval endpoints accept writes. For a pre-tax price of 1,000,000 and VAT of 8%, the expected total is 810,000 with 25% or 918,000 with the saved 15%. The saved 0% case explicitly clicks the suggestion. The test reloads after saving and reads the approved order back through the local API.
 
 ```sh
 npm run ui:build
 npm run typecheck
 node --import tsx --test tests/app/purchase-price-prefill-ui.test.ts tests/app/purchase-discount-review.test.ts tests/app/purchase-order-number-ui.test.ts tests/app/quote-purchase-cost-ui.test.ts src/modules/quotes/domain/purchase-cost.test.ts src/modules/suppliers/domain/order-totals.test.ts tests/app/quick-create-from-link.test.ts tests/app/trial-ui.test.ts
 PLAYWRIGHT_MODULE=/path/to/playwright/index.mjs node --import tsx scripts/testing/purchase-price-prefill.mjs
+PLAYWRIGHT_MODULE=/path/to/playwright/index.mjs node --import tsx scripts/testing/purchase-price-review.mjs
 ```
-
-The browser script uses the actual local CRM/router with synthetic PGlite records, blocks writes, and captures PC (1280px) and mobile (430px) screenshots. It checks retail 1,000,000 → discount 15%, VAT 8%, visible save controls and absence of browser errors. Unit/UI cases also cover VAT-inclusive and non-taxable references, saved prices, manual nonzero discounts, missing catalogue data/rules and network failure. Production is queried read-only for diagnosis; no production orders are approved or edited.

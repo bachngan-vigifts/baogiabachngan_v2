@@ -54,7 +54,7 @@ try{
     },{token:f.cookies.mgr.split('=')[1],user});
     const page=await context.newPage(),errors=[];page.on('pageerror',e=>errors.push(e.message));
     let releaseCatalog;
-    if(scenario==='late-ck')await page.route('**/api/staff/products?skus=*',async r=>{await new Promise(resolve=>{releaseCatalog=resolve;});await r.continue();});
+    if(scenario==='late-ck')await page.route('**/api/staff/products?skus=*',async r=>{await new Promise(resolve=>{releaseCatalog=resolve;});await r.continue();},{times:1});
     await page.goto(origin+'/#/purchases/a1');
     const approve=page.getByRole('button',{name:'Duyệt giá',exact:true,includeHidden:true});await approve.waitFor({state:'attached'});
     if(!await approve.isVisible())await approve.evaluate(n=>n.closest('[popover]')?.showPopover());await approve.click();
@@ -73,7 +73,10 @@ try{
       assert.equal(writes.length,n);
     };
     if(['fallback','saved-ck','late-ck'].includes(scenario)){
-      if(scenario==='fallback')await fields.nth(1).fill('10');
+      if(scenario==='fallback'){
+        assert.equal(await dialog.getByRole('button',{name:'Dùng CK mua 25% cho LINK-DEMO'}).isDisabled(),true);
+        await fields.nth(1).fill('10');
+      }
       await assertBlocked();
     }
     if(scenario==='fallback'){
@@ -88,12 +91,13 @@ try{
     const manualPrice=scenario==='rounded'?739815:900000, manualCk=scenario==='rounded'?58:10;
     const expectedTotal=scenario==='rounded'?335580.084:874800;
     await fields.nth(0).fill(String(manualPrice));await fields.nth(1).fill(String(manualCk));
-    const saved=page.waitForRequest(r=>r.url().endsWith('/prices')&&r.method()==='POST');
+    const saved=page.waitForResponse(r=>r.url().endsWith('/prices')&&r.request().method()==='POST');
     await dialog.getByRole('button',{name:'Lưu giá nhập',exact:true}).click();
-    const payload=(await saved).postDataJSON();assert.equal(payload.lines[0].price,manualPrice);assert.equal(payload.lines[0].purchaseDiscount,manualCk);
+    const response=await saved;assert.equal(response.status(),200);
+    const payload=response.request().postDataJSON();assert.equal(payload.lines[0].price,manualPrice);assert.equal(payload.lines[0].purchaseDiscount,manualCk);
     await page.reload();await approve.waitFor({state:'attached'});
     if(!await approve.isVisible())await approve.evaluate(n=>n.closest('[popover]')?.showPopover());await approve.click();
-    await dialog.waitFor();assert.equal(await dialog.locator('input.pur-money').inputValue(),String(manualPrice));assert.equal(await dialog.locator('tbody input').nth(1).inputValue(),String(manualCk));
+    await dialog.getByText(/Mặc định giá niêm yết chưa VAT/).waitFor();assert.equal(await dialog.locator('input.pur-money').inputValue(),String(manualPrice));assert.equal(await dialog.locator('tbody input').nth(1).inputValue(),String(manualCk));
     const footer=dialog.getByRole('button',{name:'Lưu giá nhập',exact:true});await footer.scrollIntoViewIfNeeded();
     const box=await footer.boundingBox();assert(box&&box.x>=0&&box.x+box.width<=width&&box.y+box.height<=900);
     await page.screenshot({path:dir+'/purchase-price-'+width+'.png'});
