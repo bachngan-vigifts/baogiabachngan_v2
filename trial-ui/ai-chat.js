@@ -17,7 +17,7 @@ export function initAiChat({api,root,toast,esc,fmtDate}) {
     }:null;
     root.innerHTML=`<header class="ai-chat-head"><div><p class="eyebrow">Kho kiến thức chung</p><h1>Chat cùng AI</h1><p>Mọi câu hỏi và câu trả lời đều công khai cho toàn bộ nhân viên.</p></div></header>
       <form class="card ai-chat-ask" data-ask><label>Hỏi về CRM, quy trình hoặc cách xử lý công việc<textarea name="question" rows="4" maxlength="3000" required placeholder="Ví dụ: Khi khách yêu cầu sửa báo giá đã duyệt thì em cần làm gì?"></textarea></label><div class="ai-chat-ask-foot"><small>Không nhập mật khẩu, dữ liệu khách hàng, lương thưởng hoặc chuyện cá nhân.</small><button class="btn primary">Gửi câu hỏi công khai</button></div></form>
-      <div class="ai-chat-tools"><input type="search" value="${esc(query)}" placeholder="Tìm trong câu hỏi và câu trả lời…" data-search><span>${data.total} câu hỏi</span></div>
+      <div class="ai-chat-tools"><input type="search" value="${esc(query)}" placeholder="Tìm trong câu hỏi và câu trả lời…" aria-label="Tìm trong câu hỏi và câu trả lời" data-search><span>${data.total} câu hỏi</span></div>
       <div class="ai-chat-list">${data.items.length?data.items.map(card).join(''):'<div class="card full-empty">Chưa có câu hỏi phù hợp.</div>'}</div>`;
     root.querySelector('[data-ask]').onsubmit=ask;
     const nextEditor=root.querySelector('[data-ask] textarea');

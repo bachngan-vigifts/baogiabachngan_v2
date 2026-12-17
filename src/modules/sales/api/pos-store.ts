@@ -204,7 +204,7 @@ export async function calculateCart(db: PosDb, b: Record<string, unknown>) {
   };
 }
 /** Phần giữ không gắn kho (báo giá, đơn chưa chọn kho) rơi vào `warehouseId`: tổng giữ trừ tồn trống ở các kho thật khác (tồn − hàng đơn đang giữ ở kho đó). */
-async function quoteHoldShare(db: PosDb, quotes: { sku: string; qty: number }[], warehouseId: string, knownHere?: Awaited<ReturnType<typeof orderHolds>>) {
+export async function quoteHoldShare(db: PosDb, quotes: { sku: string; qty: number }[], warehouseId: string, knownHere?: Awaited<ReturnType<typeof orderHolds>>) {
   const skus = quotes.map(q => q.sku), wanted = new Set(skus);
   // `knownHere`: hàng đơn giữ ở kho này cho tập mã rộng hơn (reservedBySku vừa đọc, cùng tham số) – lọc lại theo mã, khỏi đọc lần hai.
   const [stock, whs, allOrders, hereOrders] = await Promise.all([

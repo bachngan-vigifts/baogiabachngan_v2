@@ -4,7 +4,7 @@
   html:is(.app-shell, .visual-surface) {
     --font: Arial, "Helvetica Neue", "Segoe UI", sans-serif;
     --ink: #24344b;
-    --muted: #627085;
+    --muted: #5a6678;
     --bg: #f3f5f7;
     --surface: #fff;
     --surface-2: #f7f9fc;

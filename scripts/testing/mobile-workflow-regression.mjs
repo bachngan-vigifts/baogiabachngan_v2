@@ -8,9 +8,11 @@ import {customers} from '../../src/modules/customers/schema.ts';
 const {chromium}=await import(process.env.PLAYWRIGHT_MODULE||'playwright');
 const root=fileURLToPath(new URL('../../trial-ui/',import.meta.url));
 const f=await setup(),ok=(r,status=200)=>{assert.equal(r.status,status,JSON.stringify(r.data));return r.data;};
+// Local POS exclusion check exercises the active Manager workspace.
+await f.open(f.mgr);
 const customerId='design-customer';
 await f.db.insert(customers).values({id:customerId,name:'CÔNG TY PHƯỚC ĐỨC',contact:'Anh Minh',phone:'0903123218',email:'minh@example.invalid',address:'12 Nguyễn Huệ, Cần Thơ',taxCode:'0101234567',customerCode:'BN-CUZN04196',search:'phuoc duc anh minh',sourceVersion:0,syncedAt:''});
-async function quote(no){return ok(await f.call('/quotes',f.mgr,'POST',{type:'HRC',quoteNo:no,date:'2026-10-25',customer:'CÔNG TY PHƯỚC ĐỨC',customerId,contact:'Anh Minh',phone:'0903123218',vat:8,rows:[{sku:'00123',name:'Bộ trà Hoàng Cung 0.65L',unit:'Bộ',qty:2,price:185000,taxRate:8},{sku:'LY-X',name:'Khăn lụa Hoàng Cung',unit:'Cái',qty:1,price:85000,taxRate:8}]}),201);}
+async function quote(no){return ok(await f.call('/quotes',f.mgr,'POST',{type:'HRC',quoteNo:no,date:'2026-10-25',customer:'CÔNG TY PHƯỚC ĐỨC',customerId,contact:'Anh Minh',phone:'0903123218',vat:8,shipping:{payer:'receiver'},rows:[{sku:'00123',name:'Bộ trà Hoàng Cung 0.65L',unit:'Bộ',qty:2,price:185000,commission:{value:0,excluded:true},costMode:'manual',costPrice:110000,taxRate:8},{sku:'LY-X',name:'Khăn lụa Hoàng Cung',unit:'Cái',qty:1,price:85000,commission:{value:0,excluded:true},costMode:'manual',costPrice:49000,taxRate:8}]}),201);}
 const draftQuote=await quote('HRC_BG_DRAFT_25102026');
 const q=await quote('HRC_BG_001_25102026');ok(await f.call('/quotes/'+q.id+'/approve',f.mgr,'POST',{revision:1}));
 const contract=ok(await f.call('/contracts',f.mgr,'POST',{quoteId:q.id,legalEntity:'BN',depositRate:30}),201);
@@ -52,17 +54,26 @@ async function arrive(page,hash){await page.goto(origin+'/index.html'+hash);awai
 try{for(const width of (process.env.REGRESSION_WIDTHS||'360,390,430,768,1280').split(',').map(Number)){
  const context=await browser.newContext({viewport:{width,height:844},locale:'vi-VN'});await context.route('**/*',r=>r.request().url().startsWith(origin+'/')?r.continue():r.abort());
  await context.addInitScript(({token,user})=>{if(!localStorage.getItem('bn-v2-session')){localStorage.setItem('bn-v2-session',token);localStorage.setItem('bn-v2-session-profile',JSON.stringify({session:token,user}));}},{token,user});
- const page=await context.newPage(),errors=[];page.on('pageerror',e=>errors.push(e.message));
+ const page=await context.newPage(),errors=[];page.on('pageerror',e=>errors.push(e.stack||e.message));
  await arrive(page,'#/orders');await page.locator('#orders-list tr.clickable').first().waitFor();
  if(width<=850){
   const nav=page.locator('.crm-mobile-nav');
-  assert.deepEqual((await nav.locator('>a').evaluateAll(links=>links.map(a=>a.dataset.mobileNav))).slice(0,5),['pos','quotes','orders','contracts','receivables']);
-  assert.equal(await nav.locator('button').count(),0);assert.equal(await nav.evaluate(n=>n.scrollWidth>n.clientWidth),true);
+  // Current footer groups authorized routes into sheets, with direct links for singletons.
+  const targets=await nav.locator('a[data-mobile-nav]').evaluateAll(links=>links.map(a=>a.dataset.mobileNav));
+  for(const group of await nav.locator('button[data-mobile-nav-group]').all()){
+    await group.click();
+    const sheet=page.locator('.crm-nav-sheet[open]');
+    await sheet.waitFor();
+    targets.push(...await sheet.locator('a[data-mobile-nav]').evaluateAll(links=>links.map(a=>a.dataset.mobileNav)));
+    await sheet.getByRole('button',{name:'Đóng',exact:true}).click();
+  }
+  for(const target of ['pos','quotes','orders','contracts','receivables'])assert.ok(targets.includes(target),target);
+  assert.ok(await nav.evaluate(n=>n.scrollWidth<=n.clientWidth+1));
   assert.equal(await page.locator('.crm-home-row').count(),0);
   const before=reads.filter(p=>p.startsWith('/orders?')).length;
   await page.getByRole('button',{name:'Lọc đơn hàng',exact:true}).click();await page.locator('#orders-source').selectOption('pos');await page.waitForTimeout(250);
   assert.equal(reads.filter(p=>p.startsWith('/orders?')).length,before,'changing a filter must not query before Apply');
-  await page.getByRole('button',{name:'Xóa lọc',exact:true}).click();assert.equal(reads.filter(p=>p.startsWith('/orders?')).length,before);
+  await page.getByRole('button',{name:'Xoá lọc',exact:true}).click();assert.equal(reads.filter(p=>p.startsWith('/orders?')).length,before);
   await page.locator('#orders-source').selectOption('pos');await page.getByRole('button',{name:'Đóng bộ lọc',exact:true}).click();await page.waitForFunction(()=>document.querySelector('#orders-source').value==='');
   await page.getByRole('button',{name:'Lọc đơn hàng',exact:true}).click();await page.locator('#orders-source').selectOption('pos');await page.locator('#view-orders .crm-filter-foot .primary').click();
   await page.waitForFunction(()=>document.querySelector('#orders-source').value==='pos');await page.waitForTimeout(300);assert.ok(reads.slice(before).some(p=>p.includes('source=pos')));
@@ -80,7 +91,7 @@ try{for(const width of (process.env.REGRESSION_WIDTHS||'360,390,430,768,1280').s
  await arrive(page,'#/quotes/'+q.id);await page.locator('#line-list tr').first().waitFor();
  if(width<=850){assert.equal(await page.locator('#line-list tr').first().locator('.col-after').isVisible(),true);assert.equal(await page.locator('#save-quote-m').isVisible(),true);}
  await page.locator('#line-list tr').first().locator('.col-qty input').fill('3');await page.evaluate(()=>location.hash='#/tasks');await page.getByRole('button',{name:'Rời trang',exact:true}).click();await page.waitForFunction(()=>location.hash==='#/tasks');
- if(width<=850){await page.locator('#tasks-view [data-v=approvals]').waitFor();assert.equal(await page.locator('[data-mobile-task-modes]').count(),0);const tabs=await page.locator('#tasks-view button').evaluateAll(ns=>ns.filter(n=>n.getClientRects().length).map(n=>n.dataset.v));assert.deepEqual(tabs,['mine','created','approvals']);}
+ if(width<=850){await page.locator('#tasks-view [data-v=approvals]').waitFor();assert.equal(await page.locator('[data-mobile-task-modes]').count(),0);const tabs=await page.locator('#tasks-view button').evaluateAll(ns=>ns.filter(n=>n.getClientRects().length).map(n=>n.dataset.v));assert.deepEqual(tabs,['mine','created','team','unassigned','all','approvals']);}
  await page.evaluate(()=>location.hash='#/customers');await page.locator('#customer-list tr').first().waitFor();await page.goBack();await page.waitForFunction(()=>location.hash==='#/tasks');await page.goForward();await page.waitForFunction(()=>location.hash==='#/customers');
  if(width<=850){
   await arrive(page,'#/care');await page.locator('#view-care [data-care-new]').click();const care=page.locator('dialog.care-dialog[open]');await care.waitFor();const search=care.locator('[name=customerQ]');await search.fill('PHƯỚC');await page.waitForTimeout(400);assert.equal(await search.evaluate(n=>document.activeElement===n),true);assert.equal(await search.inputValue(),'PHƯỚC');await care.getByRole('button',{name:'Đóng',exact:true}).click();
@@ -89,10 +100,22 @@ try{for(const width of (process.env.REGRESSION_WIDTHS||'360,390,430,768,1280').s
  await arrive(page,'#/products');if(width<=850)assert.equal(await page.locator('#product-actions').isVisible(),false,'catalog mutators are desktop-only');
  await arrive(page,'#/inventory');if(width<=850)assert.equal(await page.getByRole('button',{name:'Phiếu điều chỉnh',exact:true}).isVisible(),false);
  if(width===390){
-  await page.evaluate(({token,user})=>{localStorage.setItem('bn-v2-session',token);localStorage.setItem('bn-v2-session-profile',JSON.stringify({session:token,user}));},{token:f.emp.split('=')[1],user:employee});
+  // Start the employee flow in a fresh session, without Manager state or pending requests.
+  const staff=await browser.newContext({viewport:{width,height:844},locale:'vi-VN'});
+  await staff.route('**/*',r=>r.request().url().startsWith(origin+'/')?r.continue():r.abort());
+  await staff.addInitScript(({token,user})=>{localStorage.setItem('bn-v2-session',token);localStorage.setItem('bn-v2-session-profile',JSON.stringify({session:token,user}));},{token:f.emp.split('=')[1],user:employee});
+  const page=await staff.newPage();
+  page.on('pageerror',e=>errors.push(e.stack||e.message));
   await arrive(page,'#/quotes/'+made.id);await page.locator('#line-list tr').first().waitFor();failQuoteSave=1;await page.locator('#save-quote-m').click();await page.waitForFunction(()=>document.querySelector('#quote-error').textContent.includes('Lưu thử nghiệm thất bại'));assert.equal((await f.call('/quotes/'+made.id,f.emp)).data.approvalStatus,'draft','failed save must never submit for approval');await page.locator('#save-quote-m').click();
+  const carePrompt=page.locator('.quote-care-dialog[open]');
+  const commission=page.locator('#commission-dialog[open]');
+  await carePrompt.or(commission).first().waitFor();
+  if(await carePrompt.isVisible())await carePrompt.locator('.modal-head [data-close]').click();
+  await commission.locator('[data-commission-value]').fill('0');
+  await commission.locator('button.btn.primary').click();
   await page.waitForFunction(()=>document.querySelector('#editor-approval').textContent.includes('Chờ')||document.querySelector('#submit-quote').textContent==='Đã gửi duyệt');
   assert.equal((await f.call('/quotes/'+made.id,f.emp)).data.approvalStatus,'pending');
+  await staff.close();
  }
  assert.deepEqual(errors,[]);results.push({width,filtersDeferred:width<=850,focusStable:width<=850,contractRefresh5:true,history:true,posExcluded:true,errors});console.log(JSON.stringify(results.at(-1)));await context.close();
  }}finally{await writeFile(screenshotDir+'/results.json',JSON.stringify(results,null,2));await browser.close();server.close();await f.client.close();}

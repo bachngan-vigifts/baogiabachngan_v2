@@ -54,7 +54,7 @@ test('duplicate products with different descriptions are rejected in every docum
  const {legacyQuote}=await import('../../trial-ui/contract-ui.js' as string);
  const rows=[{sku:'A',name:'Trùng',unit:'Bộ',qty:1,printDescription:'Logo thứ nhất'},{sku:'A',name:'Trùng',unit:'Bộ',qty:1,printDescription:'Logo thứ hai'}];
  const detail={order:{quoteType:'B2B'},contract:{data:{}},lines:rows};
- for(const version of [undefined,0,'0',1])assert.throws(()=>legacyQuote(detail,rows,{},null,{documentQualityVersion:version}),/đối chiếu/);
+ assert.throws(()=>legacyQuote(detail,rows,{},null),/đối chiếu/);
  const same=rows.map(r=>({...r,printDescription:'Logo chung'}));
- assert.deepEqual(legacyQuote({...detail,lines:same},same,{},null,{documentQualityVersion:0}).items.map((i:any)=>i.print_description),['Logo chung','Logo chung']);
+ assert.deepEqual(legacyQuote({...detail,lines:same},same,{},null).items.map((i:any)=>i.print_description),['Logo chung','Logo chung']);
 });

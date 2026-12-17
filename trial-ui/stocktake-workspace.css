@@ -40,7 +40,7 @@
 .st-date-menu>summary::after {content:'›';float:right;}
 .st-date-custom {flex:1;text-align:left;}
 .st-date-choices {left:0;right:auto;min-width:270px;}
-.st-date-choices>b {display:block;color:#718096;padding:8px;}
+.st-date-choices>b {display:block;color:var(--muted);padding:8px;}
 .st-date-choices>button {display:block;width:100%;background:none;border:0;text-align:left;padding:8px;cursor:pointer;font:inherit;}
 .st-date-choices>button:hover {background:#edf5ff;}
 .st-status-filters {margin-top:24px;}
@@ -149,3 +149,31 @@
 #view-stocktake .st-editor{min-height:0;}
 @media(min-width:851px){body:has(#view-stocktake:not([hidden]) .st-editor:not([hidden])) :is(.chat-launcher,.reminder-launcher,.toasts){bottom:148px;}}
 @media(max-width:850px){body:has(#view-stocktake:not([hidden]) .st-editor:not([hidden])) :is(.chat-launcher,.reminder-launcher,.toasts){bottom:calc(var(--nav-h,calc(62px + env(safe-area-inset-bottom))) + 128px);}}
+/* Đồng bộ chuẩn chung (đợt G): nút 42px máy tính / 44px điện thoại, chữ 14px, bo 6px; nút chính --blue, nút phụ nền --surface viền --line-strong.
+   Nút trong bảng (ngôi sao, ô tick) và nút nằm trong ô tìm kiếm giữ kiểu riêng. Popup .st-dialog theo khuôn .modal: × như .icon-btn (32px máy tính, 44px điện thoại). */
+#view-stocktake .st-page {--st-blue:var(--blue);--st-border:var(--line-strong);}
+:is(#view-stocktake,.st-dialog) :is(.st-button,.st-icon):not(.st-star *,.st-list-search .st-icon,.st-product-search>.st-icon) {box-sizing:border-box;min-height:42px;border-radius:var(--radius-sm);border-color:var(--line-strong);background:var(--surface);color:var(--ink);font-size:14px;}
+:is(#view-stocktake,.st-dialog) .st-icon:not(.st-star *) {min-width:42px;}
+:is(#view-stocktake,.st-dialog) :is(.st-button,.st-icon):not(.st-star *):hover {background:var(--blue-50);border-color:var(--blue);}
+:is(#view-stocktake,.st-dialog) .st-blue:is(.st-button,.st-icon):not(.st-star *),:is(#view-stocktake,.st-dialog) .st-blue:is(.st-button,.st-icon):not(.st-star *):hover {background:var(--blue);border-color:var(--blue);color:#fff;}
+:is(#view-stocktake,.st-dialog) .st-primary-outline.st-icon:not(.st-star *) {border-color:var(--blue);color:var(--blue);}
+:is(#view-stocktake,.st-dialog) :is(.st-button,.st-icon,.st-link,.st-tab,.st-page-number):focus-visible {outline:2px solid var(--blue);outline-offset:2px;}
+#view-stocktake :is(.st-list-search>.st-menu>.st-icon,.st-product-search>.st-icon) {box-sizing:border-box;min-height:42px;min-width:42px;border-radius:var(--radius-sm);}
+#view-stocktake :is(.st-date-menu>summary,.st-date-custom) {box-sizing:border-box;min-height:42px;border-radius:var(--radius-sm);border-color:var(--line-strong);}
+#view-stocktake :is(.st-link,.st-tab.active,.st-table th[aria-sort]) {color:var(--blue);}
+#view-stocktake .st-tab.active,#view-stocktake .st-detail-tabs>span {border-color:var(--blue);}
+#view-stocktake .st-page-number.active,.st-calendar-day.selected {background:var(--blue);}
+.st-detail-actions>div:first-child>.st-icon:not(:hover) {background:none!important;border-color:transparent!important;}
+:is(#view-stocktake,.st-dialog) .modal-head>.st-icon:not(.st-blue):not(.st-star *) {flex:none;min-width:32px;width:32px;height:32px;min-height:32px;padding:0;border:0;background:none;color:var(--muted);}
+:is(#view-stocktake,.st-dialog) .modal-head>.st-icon:not(.st-blue):not(.st-star *):hover {background:#edf1f6;color:var(--ink);}
+@media(max-width:850px){
+ :is(#view-stocktake,.st-dialog) :is(.st-button,.st-icon):not(.st-star *,.st-list-search .st-icon,.st-product-search>.st-icon) {min-height:44px;font-size:14px;}
+ :is(#view-stocktake,.st-dialog) .st-icon:not(.st-star *) {min-width:44px;}
+ :is(#view-stocktake,.st-dialog) .modal-head>.st-icon:not(.st-blue):not(.st-star *) {width:44px;height:44px;min-width:44px;min-height:44px;}
+ #view-stocktake :is(.st-date-menu>summary,.st-date-custom,.st-tab,.st-page-number,.st-menu-body>button,.st-date-choices>button) {box-sizing:border-box;min-height:44px;font-size:14px;}
+ #view-stocktake .st-page-number,#view-stocktake :is(.st-list-search>.st-menu>.st-icon,.st-product-search>.st-icon) {min-width:44px;min-height:44px;}
+ #view-stocktake .st-status-filters label {min-height:44px;margin:0;font-size:14px;}
+ #view-stocktake .st-menu-body label {min-height:44px;}
+ #view-stocktake :is(.st-list-search,.st-product-search) input,#view-stocktake :is(.st-detail-table,.st-editor-table) input,#view-stocktake textarea {font-size:16px;}
+ #view-stocktake .st-import-empty .st-link {min-height:44px;}
+}

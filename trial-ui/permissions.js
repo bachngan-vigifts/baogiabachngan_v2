@@ -80,7 +80,8 @@ export function initPermissions({ api, root, toast, confirmBox }) {
           const d = state(p), perms = new Set(d.perms); box.checked ? perms.add(def.key) : perms.delete(def.key);
           draft.set(p.id, { perms, dataScope: d.dataScope }); drawMatrix();
         });
-        td.append(box); tr.append(td);
+        // Bọc ô tick trong nhãn: bấm cả ô (44px trên điện thoại) là tick, không cần trúng ô 18px.
+        const hit = el('label', 'perm-hit'); hit.append(box); td.append(hit); tr.append(td);
       }
       tbody.append(tr);
     }

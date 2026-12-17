@@ -525,8 +525,8 @@ export function initSellerConfig({ api, root, toast }) {
     const thead = el('thead'); thead.append(thr); const tbody = el('tbody');
     for (const w of d.warehouses) {
       const tr = el('tr'); tr.dataset.id = w.id; tr.append(el('td', 'first', w.name));
-      for (const p of d.positions) { const td = el('td'), c = input('checkbox'); c.checked = w.positions.includes(p.id); c.dataset.pos = p.id; c.setAttribute('aria-label', `${w.name} – ${p.name}`); td.append(c); tr.append(td); }
-      const td = el('td'), c = input('checkbox'); c.checked = w.stockPrivate; c.dataset.private = '1'; c.setAttribute('aria-label', `${w.name} – kho riêng`); td.append(c); tr.append(td);
+      for (const p of d.positions) { const td = el('td'), c = input('checkbox'); c.checked = w.positions.includes(p.id); c.dataset.pos = p.id; c.setAttribute('aria-label', `${w.name} – ${p.name}`); const hit = el('label', 'perm-hit'); hit.append(c); td.append(hit); tr.append(td); }
+      const td = el('td'), c = input('checkbox'); c.checked = w.stockPrivate; c.dataset.private = '1'; c.setAttribute('aria-label', `${w.name} – kho riêng`); const hit = el('label', 'perm-hit'); hit.append(c); td.append(hit); tr.append(td);
       tbody.append(tr);
     }
     table.append(thead, tbody);

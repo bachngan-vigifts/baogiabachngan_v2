@@ -20,7 +20,7 @@ export function initSuppliers({ api, root, toast, confirmBox, canLinkAccounts = 
   const panel = el('div', 'panel'), bar = el('div', 'toolbar');
   const search = el('input'); search.type = 'search'; search.placeholder = 'Tìm tên, MST, điện thoại, email…'; search.setAttribute('aria-label', 'Tìm nhà cung cấp');
   const label = el('label', 'search'); label.append(search);
-  const status = el('select'); for (const [v, t] of [['', 'Tất cả'], ['1', 'Đang hoạt động'], ['0', 'Ngừng hoạt động']]) { const o = el('option', '', t); o.value = v; status.append(o); }
+  const status = el('select'); for (const [v, t] of [['', 'Tất cả'], ['1', 'Đang hoạt động'], ['0', 'Ngừng hoạt động']]) { const o = el('option', '', t); o.value = v; status.append(o); } status.setAttribute('aria-label', 'Trạng thái nhà cung cấp');
   const countEl = el('span', 'muted small');
   bar.append(label, status, countEl);
   const wrap = el('div', 'table-wrap'), table = el('table', 'data-table'), thead = el('thead'), tbody = el('tbody');

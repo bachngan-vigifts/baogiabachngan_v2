@@ -14,7 +14,7 @@
   /* 16px inputs prevent Safari from zooming into a field; surrounding text keeps the compact scale. */
   input:not([type=checkbox]):not([type=radio]):not([type=range]):not([type=color]), select, textarea { font-size: 16px !important; }
   .page-head, .orders-head { flex-direction: row !important; gap: 10px; align-items: center; margin-bottom: 14px; }
-  .page-head > div:first-child:not(:has(> .mobile-action-list)) { flex: 1; min-width: 0; }
+  .page-head > div:first-child:not(:has(> .mobile-action-list)) { flex: 1 1 auto; min-width: 0; }
   .page-head :is(.row-gap,.head-actions):has(> .mobile-action-list) { display: flex; justify-content: flex-end; flex: none; width: auto !important; }
   .page-head .mobile-action-trigger > span:last-child:not(:first-child) { display: none; }
   .page-head .mobile-action-trigger { width: 44px !important; padding: 8px; }

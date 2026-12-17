@@ -33,7 +33,7 @@ export function initOrderProducts({root,api,go,money,canCalendar=()=>true,canOrd
   select('orderStatus','Trạng thái đơn',[['','Trừ đơn đã huỷ'],['draft','Chờ duyệt'],['confirmed','Đã xác nhận'],['delivering','Đang giao'],['delivered','Đã giao'],['cancelled','Đã huỷ']]);
   for(const [key,label] of [['from','Hạn giao từ'],['to','Hạn giao đến']]){const field=el('label',label),input=el('input');input.type='date';field.append(input);fields.append(field);inputs[key]=input;}
   select('sort','Sắp xếp',[['due','Hạn giao gần nhất'],['updated','Đơn cập nhật mới'],['customer','Tên khách hàng'],['owner','Nhân viên phụ trách']]);
-  fields.append(button('Xóa bộ lọc',()=>{search.value='';for(const [key,input]of Object.entries(inputs))input.value=key==='sort'?'due':'';status='work';pager.reset();load();}));
+  fields.append(button('Xoá bộ lọc',()=>{search.value='';for(const [key,input]of Object.entries(inputs))input.value=key==='sort'?'due':'';status='work';pager.reset();load();}));
   panel.append(searchLabel,advanced);
   const cards=el('div',null,'op-stats'),feedback=el('p',null,'muted small op-feedback');feedback.setAttribute('role','status');
   const body=el('div',null,'table-wrap op-table-wrap'),pagerHost=el('div',null,'pager'),retry=button('Thử lại',()=>load());retry.hidden=true;

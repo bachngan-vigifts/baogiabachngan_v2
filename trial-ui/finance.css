@@ -123,7 +123,7 @@
 }
 .fn-metric > small {
   font-size: 11px;
-  color: #63758f;
+  color: var(--muted);
   line-height: 1.5;
   display: block;
 }
@@ -153,7 +153,7 @@
 .fn-stamp,
 .fn-foot {
   font-size: 11px;
-  color: #64768c;
+  color: var(--muted);
   line-height: 1.6;
 }
 .fn-explain {
