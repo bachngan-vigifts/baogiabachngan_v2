@@ -71,13 +71,24 @@ export function contractDetails(detail) {
 export const contractPrinting = (detail,rows=[]) => typeof detail.submissionReview?.printing==='boolean'?detail.submissionReview.printing:printingInfo({type:detail.order.quoteType,rows}).enabled;
 
 /** Legacy orders have no persisted quote-row ID. Only unambiguous identity may supply notes. */
-export function contractProductDescriptions(lines, rows) {
+export function contractProductDescriptions(lines, rows, draft = false) {
   const text = v => String(v ?? '').trim();
-  const identity = r => JSON.stringify([quoteStockSku(r), text(r.name), text(r.unit)]);
+  const label = v => !draft ? text(v) : text(v).normalize('NFC').replace(/\s+/gu, ' ');
+  const identity = r => JSON.stringify([quoteStockSku(r), label(r.name), label(r.unit)]);
+  const quantities = group => group.map(r => Number(r.qty)).sort((a,b) => a-b);
   const notes = r => ({ description: text(r.manualDescription), bundle_contents: text(r.bundleContents), print_description: text(r.printDescription), packaging_description: text(r.packagingDescription) });
   const hasNotes = rows.some(r => Object.values(notes(r)).some(Boolean));
   return lines.map(line => {
-    const matches = rows.filter(r => identity(r) === identity(line));
+    let matches = rows.filter(r => identity(r) === identity(line));
+    // Only split duplicate identities when the entire SKU group reconciles one-to-one.
+    if (draft && matches.length > 1 && quoteStockSku(line)) {
+      const source = quantities(matches);
+      const ordered = quantities(lines.filter(l => identity(l) === identity(line)));
+      if (source.length === ordered.length && source.every((n,i) =>
+        Number.isFinite(n) && n > 0 && n === ordered[i] && n !== source[i-1])) {
+        matches = matches.filter(r => Number(r.qty) === Number(line.qty));
+      }
+    }
     const variants = new Map(matches.map(r => { const value = notes(r); return [JSON.stringify(value), value]; }));
     // Multiple indistinguishable rows are safe only when their descriptions are identical.
     if (variants.size > 1 || (!matches.length && hasNotes))
@@ -92,7 +103,7 @@ export function legacyQuote(detail, quoteRows, edits, clauseState) {
   if (!Array.isArray(detail.lines)) throw Error('Chưa tải được chi tiết sản phẩm của đơn. Tải lại trước khi xem hoặc xuất hồ sơ.');
   if (!detail.lines.length) throw Error('Đơn chưa có dòng sản phẩm. Không thể xuất hợp đồng chỉ có tổng tiền.');
   const rows = (quoteRows || []).filter(r => String(r.name || '').trim() && Number(r.qty) > 0);
-  const descriptions = contractProductDescriptions(detail.lines, rows);
+  const descriptions = contractProductDescriptions(detail.lines, rows, k?.status === 'draft' && !k.signedDate);
   return {
     quote_type: k?.legalEntity === 'VG' ? 'VIGIFTS' : o.quoteType === 'VIGIFTS' ? 'B2B' : o.quoteType, quote_number: o.quoteNo, quote_date: k?.signedDate || todayIso(), notes: '',
     printing_enabled: contractPrinting(detail,quoteRows||[]),
