@@ -213,7 +213,7 @@ textarea { resize: vertical; }
 .view { padding: 26px 28px 48px; max-width: var(--app-content-max); width: 100%; margin: 0 auto; }
 .page-head { display: flex; justify-content: space-between; align-items: flex-end; gap: 16px; margin-bottom: 22px; }
 .page-head p { margin-top: 4px; }
-.eyebrow { display: block; font-size: var(--text-caption); font-weight: 800; color: #7a8699; letter-spacing: .13em; text-transform: uppercase; margin-bottom: 6px; }
+.eyebrow { display: block; font-size: var(--text-caption); font-weight: 800; color: var(--muted); letter-spacing: .13em; text-transform: uppercase; margin-bottom: 6px; }
 .banner { margin: 16px 28px 0; padding: 11px 14px; border-radius: var(--radius-sm); font-size: var(--text-small); display: flex; align-items: center; justify-content: space-between; gap: 12px; }
 .error-banner { background: var(--red-50); color: #8f1a21; border: 1px solid #f3c9cc; }
 .warn-banner { background: var(--amber-50); color: #7a4a00; border: 1px solid #f1d8a8; margin: 0 0 16px; }
@@ -253,7 +253,7 @@ table { width: 100%; border-collapse: collapse; }
 .pill { display: inline-flex; align-items: center; gap: 5px; padding: 2px 9px; border-radius: 20px; font-size: var(--text-caption); font-weight: 700; background: #edf1f6; color: #45536a; white-space: nowrap; }
 .pill.ok { background: var(--green-50); color: var(--green); }
 .pill.warn { background: var(--amber-50); color: var(--amber); }
-.pill.off { background: #f1f2f4; color: #7b8494; }
+.pill.off { background: #f1f2f4; color: var(--muted); }
 .pill.blue { background: var(--blue-50); color: var(--blue); }
 .pill.transfer-shipped { background: #f3eefe; color: #7041a6; }
 .pill.transfer-cancelled { background: #eef1f5; color: #546174; }
@@ -874,7 +874,7 @@ img.thumb { object-fit: cover; background: var(--surface-2); }
 .type-pick small { font-size: var(--text-caption); color: var(--muted); }
 .type-pick button:hover:not([aria-checked="true"]) { border-color: var(--blue); background: var(--blue-50); }
 .type-pick button[aria-checked="true"] { background: var(--brand-navy); border-color: var(--brand-navy); color: #fff; box-shadow: 0 4px 12px #102a5633; }
-.type-pick button[aria-checked="true"] small { color: #c9d6ee; }
+.type-pick button[aria-checked="true"] small { color: #fff; }
 .type-pick.small button { padding: 8px; }
 #new-quote-dialog .modal-body > p { margin-top: 10px; }
 .form-grid + .form-grid { margin-top: 12px; }
@@ -894,7 +894,7 @@ img.thumb { object-fit: cover; background: var(--surface-2); }
 /* ---------- Bán hàng: đơn đặt hàng · HĐKT · lịch giao · công nợ ---------- */
 .pill.info { background: var(--blue-50); color: var(--blue); }
 .pill.danger { background: var(--red-50); color: var(--red); }
-.pill.muted { background: #f1f3f6; color: #8a95a6; }
+.pill.muted { background: #f1f3f6; color: var(--muted); }
 .danger-text { color: var(--red) !important; }
 .flow-steps { display: flex; align-items: stretch; gap: 6px; flex-wrap: wrap; margin: 0 0 16px; }
 .flow-step { flex: 1 1 140px; display: grid; gap: 2px; padding: 10px 12px; border: 1.5px solid var(--line-strong); border-radius: 10px; background: var(--surface); color: var(--ink); text-decoration: none; min-width: 0; }
@@ -1055,7 +1055,7 @@ a.flow-step:hover { border-color: var(--blue); }
 .due-date small { font-weight: 600; }
 .due-date.danger { background: var(--red-50); color: var(--red); } .due-date.warn { background: var(--amber-50); color: var(--amber); }
 .due-date.info { background: var(--blue-50); color: var(--blue); } .due-date.ok { background: var(--green-50); color: var(--green); }
-.due-date.muted { background: #f1f3f6; color: #7b8494; }
+.due-date.muted { background: #f1f3f6; color: var(--muted); }
 .expected-row { display: flex; align-items: center; gap: 10px; flex-wrap: wrap; padding-bottom: 12px; margin-bottom: 10px; border-bottom: 1px solid var(--line); }
 .expected-row label span { display: block; font-size: var(--text-caption); font-weight: 700; color: #49566a; margin-bottom: 4px; }
 
@@ -1185,14 +1185,14 @@ a.flow-step:hover { border-color: var(--blue); }
 .task-people b { display: block; } .task-people small { font-size: var(--text-caption); }
 .task-empty { padding: 26px 16px; text-align: center; margin: 0; }
 .pill.prio.urgent { background: #fdecee; color: #b4232c; } .pill.prio.high { background: #fff1e0; color: #b45d00; }
-.pill.prio.normal { background: var(--blue-50); color: var(--blue); } .pill.prio.low { background: #f1f2f4; color: #7b8494; }
+.pill.prio.normal { background: var(--blue-50); color: var(--blue); } .pill.prio.low { background: #f1f2f4; color: var(--muted); }
 .pill.src { font-weight: 600; } .pill.src.manual { background: #eef1f6; color: #3c4a63; } .pill.src.quote { background: #e9eefb; color: #1f3f8a; }
 .pill.src.stock { background: #e3f6f4; color: #0f766e; } .pill.src.order { background: #f1ebfb; color: #6b3fb4; } .pill.src.delivery { background: #e6f4fb; color: #0e6a91; }
 .pill.src.contract { background: #eceafd; color: #4338ca; } .pill.src.debt { background: #fdecee; color: #a61b25; } .pill.src.purchase { background: #f6efe6; color: #8a5a1c; } .pill.src.invoice { background: #e7f6ef; color: #0e6b4c; } .pill.src.care { background: #fff4e0; color: #9a5b00; }
-.pill.state.info { background: var(--blue-50); color: var(--blue); } .pill.state.ok { background: var(--green-50); color: var(--green); } .pill.state.off { background: #f1f2f4; color: #7b8494; }
+.pill.state.info { background: var(--blue-50); color: var(--blue); } .pill.state.ok { background: var(--green-50); color: var(--green); } .pill.state.off { background: #f1f2f4; color: var(--muted); }
 .task-status { border-radius: 999px; padding: 4px 26px 4px 10px; font-size: var(--text-caption); font-weight: 600; border: 1px solid var(--line); min-width: 118px; }
 .task-status.st-in_progress { background: var(--blue-50); color: var(--blue); border-color: #c9d9f2; } .task-status.st-done { background: var(--green-50); color: var(--green); border-color: #bfe3d3; }
-.task-status.st-cancelled { background: #f1f2f4; color: #7b8494; }
+.task-status.st-cancelled { background: #f1f2f4; color: var(--muted); }
 .task-dialog.modal { width: 640px; }
 .task-dialog .task-title-input { font-size: var(--text-heading); font-weight: 700; width: 100%; border: 1px solid transparent; padding: 4px 6px; margin-left: -6px; border-radius: 6px; }
 .task-dialog .task-title-input:hover, .task-dialog .task-title-input:focus { border-color: var(--line-strong); }
@@ -3094,7 +3094,8 @@ body:has(#view-home:not([hidden])) .topbar { padding-left:24px; }
 .reminder-launcher{position:fixed;right:90px;bottom:22px;z-index:60;width:56px;height:56px;border:0;border-radius:50%;display:grid;place-items:center;background:#2563eb;color:white;box-shadow:0 8px 24px #123d803d;cursor:pointer}
 .reminder-launcher svg{width:27px;height:27px;fill:none;stroke:currentColor;stroke-width:1.8;stroke-linecap:round;stroke-linejoin:round}
 .reminder-launcher:focus-visible{outline:3px solid #93c5fd;outline-offset:3px}
-body:has(.reminder-launcher:not([hidden])) .main::after{content:'';display:block;flex:none;height:72px}
+/* Chừa cuối trang = nút nổi 56px + cách đáy 22px + khe 12px: cuộn hết trang thì dòng cuối không bị nút chat / nhắc việc che. */
+body:has(:is(.chat-launcher,.reminder-launcher):not([hidden])) .main::after{content:'';display:block;flex:none;height:90px}
 @media(max-width:860px){.reminder-launcher{right:82px;bottom:calc(var(--nav-h,calc(62px + env(safe-area-inset-bottom))) + 12px)}body:has(#view-editor:not([hidden])) .reminder-launcher{bottom:calc(var(--nav-h,calc(62px + env(safe-area-inset-bottom))) + var(--savebar-h,68px) + 12px)}body:has(#view-pos:not([hidden])) .reminder-launcher{bottom:calc(var(--nav-h,calc(62px + env(safe-area-inset-bottom))) + 66px)}}
 @media(min-width:851px){body:has(#view-pos:not([hidden])) .reminder-launcher{left:88px;right:auto;bottom:18px}body:has(#view-pos:not([hidden]) .pos-show-menu) .reminder-launcher{left:328px}}
 

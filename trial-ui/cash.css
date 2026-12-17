@@ -122,7 +122,7 @@
 .cash-empty {
   padding: 25px;
   text-align: center;
-  color: #6b7b91;
+  color: var(--muted);
 }
 .cash-pair {
   display: flex;
@@ -233,7 +233,7 @@ button.sr-card-head { cursor: pointer; } button.sr-card-head .sr-aside { color: 
 .cash-rec-head { display: flex; flex-wrap: wrap; gap: 8px; align-items: center; margin-bottom: 12px; }
 .cash-rec-nums { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 8px; margin-bottom: 12px; }
 .cash-rec-num { border: 1px solid #e1e7f0; border-radius: 10px; padding: 10px 12px; display: grid; gap: 2px; background: #f8fafc; }
-.cash-rec-num small { color: #6b7b91; font-weight: 600; font-size: var(--text-caption); } .cash-rec-num strong { font-size: var(--text-body); font-variant-numeric: tabular-nums; }
+.cash-rec-num small { color: var(--muted); font-weight: 600; font-size: var(--text-caption); } .cash-rec-num strong { font-size: var(--text-body); font-variant-numeric: tabular-nums; }
 .cash-rec-num.danger { border-color: #f3c4c8; background: #fff6f6; } .cash-rec-num.danger strong { color: #c32d39; }
 .cash-rec-num.ok { border-color: #bfe3d3; background: #f2fbf6; } .cash-rec-num.ok strong { color: #168457; }
 .cash-rec-steps { list-style: none; margin: 4px 0 14px; padding: 0; display: grid; gap: 0; }
@@ -262,7 +262,7 @@ button.sr-card-head { cursor: pointer; } button.sr-card-head .sr-aside { color: 
 .cash-field > span { font-size: var(--text-small); }
 .cash-form-grid { display: grid; grid-template-columns: 1fr 1fr; gap: 0 14px; align-items: end; }
 .cash-form-grid > .cash-field { margin: 6px 0; }
-.cash-hint { margin: 2px 0 12px; color: #6b7b91; font-size: var(--text-small); }
+.cash-hint { margin: 2px 0 12px; color: var(--muted); font-size: var(--text-small); }
 .cash-config-opening { border: 1px solid #e1e7f0; border-radius: 10px; padding: 12px 14px; background: #f8fafc; }
 .cash-config-opening h3 { margin: 0 0 4px; font-size: var(--text-label); }
 .cash-config-opening p { margin: 4px 0 0; }

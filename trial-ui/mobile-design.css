@@ -516,6 +516,9 @@
  .chat-launcher { transition:transform .2s ease, opacity .2s ease; }
  body.chat-fab-tucked .chat-launcher { transform:translateY(calc(100% + 120px));opacity:0;pointer-events:none; }
  body:has(.chat-launcher:not([hidden])) .main::after { height:88px; }
+ /* Nút nhắc việc nằm cạnh nút tin nhắn: lùi xuống cùng lúc để không che nội dung khi đang cuộn. */
+ .reminder-launcher { transition:transform .2s ease, opacity .2s ease; }
+ body.chat-fab-tucked .reminder-launcher { transform:translateY(calc(100% + 120px));opacity:0;pointer-events:none; }
 }
 
 /* P2/P3 rollout on the current workflow: labels follow the actual rendered columns. */

@@ -40,7 +40,7 @@
 .st-date-menu>summary::after {content:'›';float:right;}
 .st-date-custom {flex:1;text-align:left;}
 .st-date-choices {left:0;right:auto;min-width:270px;}
-.st-date-choices>b {display:block;color:#718096;padding:8px;}
+.st-date-choices>b {display:block;color:var(--muted);padding:8px;}
 .st-date-choices>button {display:block;width:100%;background:none;border:0;text-align:left;padding:8px;cursor:pointer;font:inherit;}
 .st-date-choices>button:hover {background:#edf5ff;}
 .st-status-filters {margin-top:24px;}
