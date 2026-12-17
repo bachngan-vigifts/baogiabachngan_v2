@@ -86,7 +86,7 @@ export function mountContractLiquidation({api,host,contract,order=false,compress
     }
   }
   if(d.history.length){const history=el('details');history.append(el('summary','','Lịch sử đề nghị thanh lý'));for(const r of d.history)history.append(el('p','small',stamp(r.requestedAt)+' · '+r.requestedByName+' · '+labels[r.status]+(r.reviewNote?' · '+r.reviewNote:'')));body.append(history);}
-  body.append(error);foot.append(button('Đóng',close));dialog.append(head,body,foot);dialog.addEventListener('cancel',e=>{e.preventDefault();close();});document.body.append(dialog);dialog.showModal();
+  body.append(error);foot.append(button('Đóng',close,'btn secondary'));dialog.append(head,body,foot);dialog.addEventListener('cancel',e=>{e.preventDefault();close();});document.body.append(dialog);dialog.showModal();
  }
  paint('none');actions.replaceChildren(el('span','small muted','Đang kiểm tra thanh lý…'));void refresh();
 }

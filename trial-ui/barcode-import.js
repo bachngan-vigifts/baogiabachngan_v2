@@ -12,14 +12,15 @@ const el = (tag, text, attrs = {}) => { const n = document.createElement(tag); i
 export async function openBarcodeImport({ api, isManager, toast }) {
   if (!isManager()) return;
   const dlg = el('dialog', undefined, { class: 'modal', 'aria-label': 'Cập nhật barcode từ file' }), head = el('div', undefined, { class: 'modal-head' }), body = el('div', undefined, { class: 'modal-body' }), foot = el('div', undefined, { class: 'modal-foot' });
-  head.append(el('h2', 'Cập nhật barcode từ file'));
+  const x = el('button', '×', { type: 'button', class: 'icon-btn', 'aria-label': 'Đóng' });
+  head.append(el('h2', 'Cập nhật barcode từ file'), x);
   const file = el('input', undefined, { type: 'file', accept: '.xlsx,.xls,.csv', 'aria-label': 'File barcode' }), sheet = el('select', undefined, { 'aria-label': 'Trang tính' });
   const status = el('p', 'Chọn file Excel/CSV có hai cột SKU và Barcode.', { role: 'status' }), results = el('div', undefined, { class: 'table-wrap' });
   const close = el('button', 'Đóng', { type: 'button', class: 'btn secondary' }), review = el('button', 'Xem trước', { type: 'button', class: 'btn secondary' }), apply = el('button', 'Lưu barcode', { type: 'button', class: 'btn primary' }), sample = el('button', 'Tải file mẫu', { type: 'button', class: 'btn secondary small' });
   let book, preview, input, seq = 0, busy = false;
   review.disabled = apply.disabled = true;
   const invalidate = () => { preview = input = null; apply.disabled = true; results.replaceChildren(); };
-  const lock = value => { busy = value; for (const n of [file, sheet, close, review, apply]) n.disabled = value; if (!value) { review.disabled = !book; apply.disabled = !preview || !!preview.issueCount || !preview.added; } };
+  const lock = value => { busy = value; for (const n of [file, sheet, close, x, review, apply]) n.disabled = value; if (!value) { review.disabled = !book; apply.disabled = !preview || !!preview.issueCount || !preview.added; } };
   sample.addEventListener('click', () => {
     const url = URL.createObjectURL(new Blob(['\uFEFFSKU,Barcode\r\n00123,0890123456789\r\n'], { type: 'text/csv;charset=utf-8' })), a = el('a'); a.href = url; a.download = 'mau-barcode.csv'; a.click(); setTimeout(() => URL.revokeObjectURL(url), 1000);
   });
@@ -70,7 +71,7 @@ export async function openBarcodeImport({ api, isManager, toast }) {
     catch (e) { invalidate(); status.textContent = e.message; }
     finally { lock(false); }
   });
-  close.addEventListener('click', () => dlg.close());
+  close.addEventListener('click', () => dlg.close()); x.addEventListener('click', () => dlg.close());
   dlg.addEventListener('cancel', e => { if (busy) e.preventDefault(); });
   dlg.addEventListener('close', () => { ++seq; dlg.remove(); });
   body.append(el('p', 'Giữ SKU và Barcode ở dạng Text để không mất số 0 đầu. Chỉ gắn mã cho sản phẩm đang hoạt động/đã duyệt; mã không có hoặc trùng sản phẩm khác sẽ chặn lưu toàn file.'), sample, file, el('p', 'Trang tính'), sheet, status, results);

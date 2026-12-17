@@ -164,7 +164,7 @@ try {
         .inputValue(),
       "shortage",
     );
-    await p.getByRole("button", { name: "Xóa bộ lọc", exact: true }).click();
+    await p.getByRole("button", { name: "Xoá bộ lọc", exact: true }).click();
     await p.locator(".srp-stats").waitFor();
     assert.equal(
       await p.locator(".srp-stat").first().locator("strong").textContent(),
@@ -180,7 +180,7 @@ try {
       .locator("#view-shift-reports")
       .getByLabel("Tìm trong báo cáo ca", { exact: true })
       .fill("unapplied-draft");
-    await p.getByRole("button", { name: "Xóa bộ lọc", exact: true }).click();
+    await p.getByRole("button", { name: "Xoá bộ lọc", exact: true }).click();
     await p.locator(".srp-stats").waitFor();
     assert.equal(
       await p
