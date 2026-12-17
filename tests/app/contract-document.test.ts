@@ -49,16 +49,17 @@ test('đề nghị tạm ứng Vigifts: khối ký bên B không trôi, nằm b�
 });
 
 
-test('HĐKT và biên bản giữ 2 số lẻ đơn giá trên file Word', async () => {
+test('HĐKT và biên bản hiển thị đơn giá VNĐ nguyên, giữ nguyên tổng tiền', async () => {
   for (const [file, documentType] of [['hdkt', 'HDKT'], ['bien-ban', 'BBNT']]) {
     const bytes = await g.ContractDocument.build({
       quote: { quote_type: 'VIGIFTS', quote_date: '2026-10-19', customer: { name: 'Khách thử' }, subtotal: 28143680, vat_amount: 2251495, total: 30395175,
         items: [{ name: 'Bình', quantity: 110, price_after_discount: 255851.64, line_total: 28143680.4, tax_percent: 8 }] },
       contractNumber: 'TEST', templateBytes: readFileSync(join(ui, `mau-hop-dong-vigifts-${file}.docx`)), documentType,
-      details: { depositRate: 30, paymentDays: 5 },
+      details: { documentQualityVersion:1, depositRate: 30, paymentDays: 5 },
     });
     const xml = g.fflate.strFromU8(g.fflate.unzipSync(bytes)['word/document.xml']!);
-    assert.match(xml, /255\.851,64/);
+    assert.match(xml, /255\.852/);
+    if(documentType==='HDKT')assert.match(xml, /28\.143\.680/);
   }
 });
 
@@ -122,14 +123,14 @@ test('VG draft: require explicit choices for repeated SKU even with unique quant
   assert.throws(()=>legacyQuote({...detail,contract:{...detail.contract,status:'signed'}},rows,{}),/Cần đối chiếu/);
   assert.throws(()=>legacyQuote(detail,rows,{}),/Cần đối chiếu/);
   const duplicate = new Map(lines.map(line=>[line,rows[0]] as const));
-  assert.throws(()=>legacyQuote(detail,rows,{},undefined,duplicate),/Cần đối chiếu/);
+  assert.throws(()=>legacyQuote(detail,rows,{},undefined,undefined,duplicate),/Cần đối chiếu/);
   const choices = new Map(lines.map((line,i)=>[line,rows[i]] as const));
-  const quote = legacyQuote(detail,rows,{},undefined,choices);
-  assert.throws(()=>legacyQuote(detail,structuredClone(rows),{},undefined,choices),/Cần đối chiếu/);
-  assert.throws(()=>legacyQuote({...detail,contract:{...detail.contract,canEdit:false}},rows,{},undefined,choices),/Cần đối chiếu/);
+  const quote = legacyQuote(detail,rows,{},undefined,undefined,choices);
+  assert.throws(()=>legacyQuote(detail,structuredClone(rows),{},undefined,undefined,choices),/Cần đối chiếu/);
+  assert.throws(()=>legacyQuote({...detail,contract:{...detail.contract,canEdit:false}},rows,{},undefined,undefined,choices),/Cần đối chiếu/);
   const renamed = {...lines[0],name:'Bình tên khác'};
   assert.throws(()=>legacyQuote({...detail,lines:[renamed]},[rows[0]],{}),/Cần đối chiếu/);
-  assert.equal(legacyQuote({...detail,lines:[renamed]},[rows[0]],{},undefined,new Map([[renamed,rows[0]]])).items[0].print_description,'Logo số 1');
+  assert.equal(legacyQuote({...detail,lines:[renamed]},[rows[0]],{},undefined,undefined,new Map([[renamed,rows[0]]])).items[0].print_description,'Logo số 1');
   assert.deepEqual(quote.items.map((i:{print_description:string})=>i.print_description),['Logo số 1','Logo số 2']);
   const bytes = await g.ContractDocument.build({quote,contractNumber:'TEST',details:{depositRate:30,paymentDays:5},
     templateBytes:readFileSync(join(ui,'mau-hop-dong-vigifts-hdkt.docx'))});

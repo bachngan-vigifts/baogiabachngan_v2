@@ -416,10 +416,80 @@ globalThis.ContractDocument = (() => {
     if(generatedQuality){const range=qualityRange(strFromU8(files[path]));locked=[...locked,...Array.from({length:range.to-range.from},(_,i)=>range.from+i)];}
     return {base,edits,locked};
   }
+  // Output-only corrections: keep canonical paragraphs and source hashes intact.
+  // Explicit paragraph edits always win; no stored template/document is rewritten.
+  async function finishDocument(bytes, {quote={},details={},documentType='HDKT',edits=[]}={}) {
+    bytes=await formatProductTable(bytes,quote.items||[]);
+    if(Number(details.documentQualityVersion)!==1)return bytes;
+    const files=unzipSync(new Uint8Array(bytes)),path='word/document.xml';
+    let source=strFromU8(files[path]);
+    const protectedIndexes=new Set(edits.map(e=>e.index)),protectedText=new Set();
+    const editedContent=new Set(edits.filter(e=>typeof e.text==='string').map(e=>xml(e.text.replace(/[\r\n\t]/g,''))));
+    let index=0;
+    source.replace(/<w:p\b[\s\S]*?<\/w:p>/g,p=>{if(protectedIndexes.has(index++))protectedText.add(p);return p;});
+    const text=p=>[...p.matchAll(/<w:t\b[^>]*>([^<]*)<\/w:t>/g)].map(m=>m[1]).join('');
+    const setText=(p,value)=>{let first=true;return p.replace(/(<w:t\b[^>]*>)[^<]*(<\/w:t>)/g,(_,a,b)=>{const v=first?value:'';first=false;return a+v+b;});};
+    const untouched=p=>!protectedText.has(p)&&!editedContent.has(text(p));
+    const generic=v=>!String(v||'').trim()||/^theo th[oỏ][aả] thu[aậ]n\b/i.test(String(v).trim());
+    const address=[details.deliveryAddress,quote.delivery_address].find(v=>!generic(v));
+    const signed=dateParts(details.signedDate||quote.quote_date);
+    const place=String(details.issuePlace||'Cần Thơ').trim();
+    index=0;
+    source=source.replace(/<w:p\b[\s\S]*?<\/w:p>/g,p=>{
+      if(protectedIndexes.has(index++)||editedContent.has(text(p)))return p;
+      const old=text(p);let next=old;
+      if(documentType==='HDKT'){
+        next=next.replace('91/2015/QH11','91/2015/QH13').replace('Tòa kinh tế - Tòa án Nhân dân có thẩm quyền','Tòa án nhân dân có thẩm quyền');
+        if(/Căn cứ.*Bộ luật dân sự/i.test(next)&&!source.includes('36/2005/QH11'))next+='\n- Căn cứ Luật Thương mại số 36/2005/QH11 ngày 14 tháng 6 năm 2005;';
+        next=next.replace(/^(\s*\d+\.\d+)\s{2,}/,'$1 ');
+      }
+      if(documentType==='TAM_UNG'){
+        next=next.replace(/hợp đồng số này/g,'hợp đồng nêu trên').replace(/giữa(?=CÔNG TY)/g,'giữa ');
+        if(/Độc lập\s*[–-]\s*Tự do\s*[–-]\s*Hạnh phúc/.test(old)&&![...source.matchAll(/<w:p\b[\s\S]*?<\/w:p>/g)].some(m=>/^.{1,80}, ngày \d{1,2} tháng \d{1,2} năm \d{4}\s*$/.test(text(m[0])))){
+          return p+'<w:p><w:pPr><w:jc w:val="right"/></w:pPr><w:r><w:rPr><w:rFonts w:ascii="Times New Roman" w:hAnsi="Times New Roman"/><w:sz w:val="24"/></w:rPr><w:t xml:space="preserve">'+xml(place)+`, ngày ${signed.day} tháng ${signed.month} năm ${signed.year}`+'</w:t></w:r></w:p>';
+        }
+      }
+      if(documentType==='BBNT'){
+        next=next.replace(/02 bản bản/g,'02 bản').replace(/^\s+(?=Biên bản được lập thành)/,'');
+        if(/giao cho Bên A tại/.test(next))next=next.replace(/giao cho Bên A tại[\s\S]*$/,'giao cho Bên A '+(address?'tại '+xml(String(address).trim()).replace(/[.]$/,''):'theo thỏa thuận trong hợp đồng')+'.');
+        if(/^\s*[^,]*,?\s*ngày\s*\.{2,}\s*tháng\s*\.{2,}\s*năm\s*\.{2,}\s*$/i.test(next)){
+          const year=/^\d{4}$/.test(String(details.handoverYear||''))?details.handoverYear:'';
+          next=(details.deliveryProvince?xml(details.deliveryProvince)+', ':'')+'ngày .... tháng .... năm '+(year||'....');
+        }
+      }
+      return next===old?p:setText(p,next.split('\n').join('</w:t><w:br/><w:t xml:space="preserve">'));
+    });
+    // Only generated numeric cells are normalized. Never round quantities or
+    // overwrite a manually edited price/quantity. Totals remain authoritative.
+    source=source.replace(/<w:tbl\b[^>]*>(?:(?!<w:tbl\b)[\s\S])*?<\/w:tbl>/g,table=>{
+      const rows=table.match(/<w:tr\b[\s\S]*?<\/w:tr>/g)||[],head=rows[0]||'';
+      if(!/^STT/.test(text(head).trim()))return table;
+      const cells=head.match(/<w:tc\b[\s\S]*?<\/w:tc>/g)||[];
+      const price=cells.findIndex(c=>/Đơn giá/i.test(text(c))),qty=cells.findIndex(c=>/Số\s*lượng/i.test(text(c)));
+      let i=0;return table.replace(/<w:tr\b[\s\S]*?<\/w:tr>/g,row=>{
+        const cs=row.match(/<w:tc\b[\s\S]*?<\/w:tc>/g)||[];
+        if(cs.length!==cells.length||!/^\s*\d+\s*$/.test(text(cs[0]||'')))return row;
+        const item=quote.items?.[i++];if(!item)return row;
+        for(const [col,value] of [[price,money(contractUnitPrice(item))],[qty,new Intl.NumberFormat('vi-VN',{maximumFractionDigits:20}).format(Number(item.quantity)||0)+(item.unit?' '+item.unit:'')]]){
+          const cell=cs[col];if(!cell)continue;
+          const displayed=text(cell).trim();
+          const expected=col===price?unitMoney(contractUnitPrice(item)):money(item.quantity)+(item.unit?' '+item.unit:'');
+          if(displayed!==xml(expected)&&displayed!==xml(value))continue;
+          const ps=cell.match(/<w:p\b[\s\S]*?<\/w:p>/g)||[];
+          if(ps.some(p=>!untouched(p)))continue;
+          row=row.replace(cell,setText(cell,xml(value)));
+        }
+        return row;
+      });
+    });
+    // Word discards boundary spaces without xml:space, including split tokens.
+    source=source.replace(/<w:t\b([^>]*)>/g,(all,attrs)=>/xml:space=|\/\s*$/.test(attrs)?all:'<w:t'+attrs+' xml:space="preserve">');
+    files[path]=strToU8(source);return zipSync(files,{level:6});
+  }
   async function build(options){
     const {base,edits}=await prepareDocument(options);
     const filled=edits.length?await globalThis.ContractWordEdit.apply(base,edits):base;
-    return formatProductTable(filled,options.quote.items);
+    return finishDocument(filled,{...options,edits});
   }
   async function buildPack({quote, contractNumber, details, templateFiles}) {
     const folder = archiveName(quote, contractNumber), files = {};
@@ -444,5 +514,5 @@ globalThis.ContractDocument = (() => {
     link.href = URL.createObjectURL(blob); link.download = `${archive.folder}.zip`; link.click();
     setTimeout(() => URL.revokeObjectURL(link.href), 1000);
   }
-  return {build, buildPack, download, paymentDetails, prepareDocument, contractUnitPrice, templatesFor, archiveName, formatProductTable, printingClauseVersion:1};
+  return {build, buildPack, download, paymentDetails, prepareDocument, contractUnitPrice, templatesFor, archiveName, formatProductTable, finishDocument, outputQualityVersion:1, printingClauseVersion:1};
 })();
