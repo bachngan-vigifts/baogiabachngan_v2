@@ -3404,3 +3404,10 @@ body:has(.reminder-launcher:not([hidden])) .main::after{content:'';display:block
 .cancel-request-modal { padding: 16px; width: min(560px, calc(100vw - 24px)); }
 .cancel-request-modal > .btn.ghost { margin-top: 10px; }
 .cancel-request-actions { display: flex; gap: 8px; flex-wrap: wrap; }
+
+.contract-docs [data-notes] { min-width:0;overflow-wrap:anywhere; }
+.contract-docs [data-notes] label { display:block;margin:8px 0;font-size:var(--text-caption); }
+.contract-docs [data-notes] select { display:block;width:100%;min-width:0; }
+@media(max-width:900px) {
+  .contract-docs .cd-body:has([data-notes] select) { grid-auto-rows:max-content;grid-template-columns:minmax(0,1fr); }
+}
