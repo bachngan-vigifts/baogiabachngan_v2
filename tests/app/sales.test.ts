@@ -510,7 +510,7 @@ test('điều khoản xác nhận lúc sinh HĐKT đi cùng đơn, hồ sơ, Wor
       return strFromU8(unzipSync(bytes)['word/document.xml']!).replace(/<[^>]+>/g,'');
     };
     assert.match(await requestText(d),/dự thảo chưa ký/);
-    assert.doesNotMatch(await requestText(d),/ký ngày|Ngày lập đề nghị/);
+    assert.doesNotMatch(await requestText(d),/ký ngày|Ngày lập đề nghị|Cần Thơ, ngày/);
     assert.equal((await call('/contracts/'+k.data.id,mgr,'PUT',{revision:d.contract.revision,details:{details:{advanceRequestDate:'2027-02-31'}}})).status,400);
     const badSign=await call('/contracts/'+k.data.id,mgr,'PUT',{signedDate:'2027-02-22',revision:d.contract.revision});
     assert.equal(badSign.status,409);
@@ -586,13 +586,27 @@ test('điều khoản xác nhận lúc sinh HĐKT đi cùng đơn, hồ sơ, Wor
       const doc=await (globalThis as any).ContractDocument.build({quote:legacyQuote(record,[],{},null),details:contractDetails(record),contractNumber:k.data.contractNo,templateBytes:readFileSync('trial-ui/mau-hop-dong-'+(entity==='VG'?'vigifts':'bach-ngan')+'-hdkt.docx')});
       return strFromU8(unzipSync(doc)['word/document.xml']!);
     };
-    assert.match(await requestText(updated),/Ngày lập đề nghị: 15\/02\/2027/);
+    assert.match(await requestText(updated),/Cần Thơ, ngày 15 tháng 02 năm 2027/);
     assert.match(await requestText(signed),/ký ngày\s+11(?:\/02\/| tháng 02 năm )2027/);
-    assert.match(await requestText(signed),/Ngày lập đề nghị: 15\/02\/2027/);
+    assert.match(await requestText(signed),/Cần Thơ, ngày 15 tháng 02 năm 2027/);
     const signedXml=await printSigned(signed);
     assert.ok(signedXml.includes(signed.contract.deliveryAddress));
     assert.equal((await call('/contracts/'+k.data.id,mgr,'PUT',{revision:signed.contract.revision,deliveryAddress:'Sai kho'})).status,409);
     assert.equal(await printSigned(await read()),signedXml);
+    const change={revision:signed.contract.revision,depositRate:40,paymentDays:7,returnDetail:true};
+    const adjusted=await call('/contracts/'+k.data.id,mgr,'PUT',change);
+    assert.equal(adjusted.status,200,JSON.stringify(adjusted.data));
+    const next=await read();
+    assert.equal(adjusted.data.detail.contract.revision,next.contract.revision);
+    assert.equal(next.contract.depositRate,40);
+    assert.equal(next.contract.paymentDays,7);
+    assert.equal(next.contract.data.collectionChanges[0].before.depositRate,30);
+    assert.equal(next.schedules.find((r:any)=>r.kind==='deposit').amount,Math.round(next.order.total*.4));
+    assert.deepEqual(next.deliveries,signed.deliveries);
+    assert.equal(await printSigned(next),signedXml);
+    assert.equal(await requestText(next),await requestText(signed));
+    assert.equal((await call('/contracts/'+k.data.id,mgr,'PUT',change)).status,409);
+    assert.deepEqual((await read()).contract,next.contract);
     await confirmWarehouseSupply(db,call,mgr,k.data.orderId);
     for (const carrier of ['Khách tự lấy','Khách ghé lấy','Khách lên NM lấy']) {
       const row=signed.deliveries.find((r:any)=>r.carrier===carrier);

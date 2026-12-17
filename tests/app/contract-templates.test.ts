@@ -51,7 +51,7 @@ test('new contracts snapshot shared template; old contracts and snapshots surviv
   const k=await f.call('/contracts',f.emp,'POST',{quoteId:q.data.id,legalEntity:'BN',pushSapo:false,details:{templateSnapshot:{revision:999,edits:[edit]}}});assert.equal(k.status,201,JSON.stringify(k.data));
   const [record]=await f.db.select().from(salesContracts).where(eq(salesContracts.id,k.data.id));return record!;
  };
- const old=await make(1);assert.equal(JSON.parse(old.data).templateSnapshot.revision,0);
+ const old=await make(1);assert.equal(JSON.parse(old.data).details.documentQualityVersion,1);assert.match(JSON.parse(old.data).details.handoverYear,/^\d{4}$/);assert.equal(JSON.parse(old.data).templateSnapshot.revision,0);
  assert.equal((await f.call(url,f.mgr,'PUT',payload())).status,200);
  const newer=await make(2);assert.equal(JSON.parse(newer.data).templateSnapshot.revision,1);assert.equal(JSON.parse(newer.data).templateSnapshot.edits[0].text,edit.text);
  assert.equal((await f.call(url,f.mgr,'PUT',{...payload(1),edits:[]})).status,200);
@@ -59,8 +59,8 @@ test('new contracts snapshot shared template; old contracts and snapshots surviv
  const changed=await f.call('/contracts/'+newer.id,f.mgr,'PUT',{revision:newer.revision,details:{templateSnapshot:{revision:999,edits:[]},details:{representativeTitle:'Giám đốc'}}});assert.equal(changed.status,200,JSON.stringify(changed.data));
  const [after]=await f.db.select().from(salesContracts).where(eq(salesContracts.id,newer.id));assert.deepEqual(JSON.parse(after!.data).templateSnapshot,JSON.parse(newer.data).templateSnapshot);
  const legacy=(await f.db.select().from(salesContracts).where(eq(salesContracts.id,'liq-contract')))[0]!;
- assert.equal((await f.call('/contracts/liq-contract',f.mgr,'PUT',{revision:legacy.revision,details:{templateSnapshot:JSON.parse(newer.data).templateSnapshot}})).status,200);
- const [legacyAfter]=await f.db.select().from(salesContracts).where(eq(salesContracts.id,'liq-contract'));assert.equal(JSON.parse(legacyAfter!.data).templateSnapshot,undefined);
+ assert.equal((await f.call('/contracts/liq-contract',f.mgr,'PUT',{revision:legacy.revision,details:{templateSnapshot:JSON.parse(newer.data).templateSnapshot}})).status,409);
+ const [legacyAfter]=await f.db.select().from(salesContracts).where(eq(salesContracts.id,'liq-contract'));assert.deepEqual(legacyAfter,legacy);assert.equal(JSON.parse(legacyAfter!.data).templateSnapshot,undefined);
  const [oldAfter]=await f.db.select().from(salesContracts).where(eq(salesContracts.id,old.id));assert.equal(oldAfter!.data,old.data);
  assert.equal((await f.call('/orders/'+newer.orderId,f.mgr)).data.contract.canManageTemplates,true);
  assert.equal((await f.call('/orders/'+newer.orderId,f.emp)).data.contract.canManageTemplates,false);
