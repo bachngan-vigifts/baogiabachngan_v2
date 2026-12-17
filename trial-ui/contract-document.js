@@ -277,7 +277,7 @@ globalThis.ContractDocument = (() => {
           added=true;
           return p+'<w:p><w:pPr><w:jc w:val="right"/></w:pPr><w:r><w:t>'+xml(`Ngày lập đề nghị: ${issued.day}/${issued.month}/${issued.year}`)+'</w:t></w:r></w:p>';
         }
-        if(actual||!quote.contractStatus)return p;
+        if(actual||!quote.contractStatus||(['signed','completed'].includes(quote.contractStatus)&&quote.archivedSigningLabel))return p;
         const clause=quote.contractStatus==='draft'?'dự thảo chưa ký':'chưa xác định ngày ký';
         const changed=text.replace(/ký ngày\s+.*?\s*giữa/i,clause+' giữa');
         if(changed===text)return p;
@@ -403,7 +403,7 @@ globalThis.ContractDocument = (() => {
       files[path] = strToU8(strFromU8(files[path]).replace(/<w:drawing\b[\s\S]*?<\/w:drawing>/g, drawing => !drawing.includes('r:embed="rId4"') ? drawing : drawing.replace(/<(wp:extent|a:ext) cx="(\d+)" cy="\d+"\/>/g, (_, tag, width) => '<' + tag + ' cx="' + width + '" cy="' + Math.round(Number(width) * 1420 / 2048) + '"/>')));
     }
     if (!files[path]) throw new Error('Mẫu HĐKT không hợp lệ.');
-    const filledQuote = {...quote,...(details?.signedDate?{quote_date:details.signedDate}:{}),...(documentType==='TAM_UNG'&&quote.actualSignedDate?{quote_date:quote.actualSignedDate}:{}), contractDetails: details || {}, customer: {...(quote.customer || {}), contact_name: details?.representativeName ?? quote.customer?.contact_name ?? quote.customer?.contact ?? ''}, contractTitle: details?.representativeTitle || ''};
+    const filledQuote = {...quote,...(details?.signedDate?{quote_date:details.signedDate}:{}),...(documentType==='TAM_UNG'&&quote.contractStatus!=='draft'&&(quote.actualSignedDate||quote.archivedSigningLabel)?{quote_date:quote.actualSignedDate||quote.archivedSigningLabel}:{}), contractDetails: details || {}, customer: {...(quote.customer || {}), contact_name: details?.representativeName ?? quote.customer?.contact_name ?? quote.customer?.contact ?? ''}, contractTitle: details?.representativeTitle || ''};
     files[path] = strToU8(buildXml(strFromU8(files[path]), filledQuote, contractNumber, documentType));
     addWebSourceFooter(files, quote, documentType);
     const oldTypography = zipSync(files, {level: 6});

@@ -118,6 +118,9 @@ export function legacyQuote(detail, quoteRows, edits, clauseState, choices) {
   const descriptions = contractProductDescriptions(detail.lines, rows, k?.status === 'draft' && !k.signedDate, k?.canEdit === true ? choices : undefined);
   return {
     confirmedContractTerms: k?.data?.confirmedTermsVersion === 1,
+    // Only reprint an archived date. Never promote it to the signing event.
+    archivedSigningLabel: ['signed','completed'].includes(k?.status) && !k.signedDate && !k.data?.confirmedTermsVersion
+      ? k.data?.details?.signedDate || k.sourceTerms?.signedDate : undefined,
     contractStatus:k?.status, actualSignedDate:k?.status==='draft'?null:k?.signedDate,
     quote_type: k?.legalEntity === 'VG' ? 'VIGIFTS' : o.quoteType === 'VIGIFTS' ? 'B2B' : o.quoteType, quote_number: o.quoteNo, quote_date: k?.signedDate || todayIso(), notes: '',
     printing_enabled: contractPrinting(detail,quoteRows||[]),
