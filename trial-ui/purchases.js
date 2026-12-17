@@ -982,10 +982,29 @@ export function initPurchases({ api, root, toast, confirmBox, money, go, today, 
         const p = input('number', l.price ?? '', { min: '0', step: 'any', required: true, className: 'pur-money' }), dc = input('number', l.purchaseDiscount ?? 0, { min: '0', max: '100', step: 'any', className: 'pur-qty' }), tx = input('number', l.taxRate ?? 8, { min: '0', max: '100', step: 'any', className: 'pur-qty' });
         p.dataset.priceBasis=v.purchasePriceBases?.[l.id]||'manual';
         p.addEventListener('input',()=>{if(p.value!==''&&p.validity.valid)p.dataset.priceBasis='manual';});
-        price.set(l.id, { l, p, dc, tx, fallbackCost:v.purchaseCostFallbacks?.[l.sku] });
+        const suggestion = el('small', 'sup-sub');
+        function suggestDiscount(percent) {
+          if (percent === null) return;
+          const apply = btn('Dùng CK ' + percent + '%', 'btn secondary small', () => {
+            dc.value = String(percent);
+            dc.dispatchEvent(new Event('input', { bubbles: true }));
+          });
+          apply.setAttribute('aria-label', 'Dùng CK mua ' + percent + '% cho ' + l.sku);
+          const update = () => {
+            const net = p.dataset.priceBasis === 'purchase-net';
+            apply.disabled = net || Number(dc.value) === percent;
+            suggestion.replaceChildren(apply);
+            if (net) suggestion.append(' Giá đã trừ CK. Nhập giá trước CK để áp dụng.');
+          };
+          p.addEventListener('input', update);
+          dc.addEventListener('input', update);
+          update();
+        }
+        price.set(l.id, { l, p, dc, tx, suggestDiscount, fallbackCost:v.purchaseCostFallbacks?.[l.sku] });
         [p,dc,tx].forEach(i=>i.addEventListener('input',()=>{i.dataset.manual='1';}));
         const tr = el('tr'), nm = el('td'); nm.append(el('b', '', l.sku), el('small', 'sup-sub', l.name));
         const cells = [p, dc, tx].map(i => { const td = el('td'); td.append(i); return td; });
+        cells[1].append(suggestion);
         tr.append(nm, el('td', 'num', num(l.quantity)), ...cells); tb.append(tr);
         [p, dc, tx].forEach(i => i.addEventListener('input', recalc));
       }
@@ -1071,24 +1090,31 @@ export function initPurchases({ api, root, toast, confirmBox, money, go, today, 
   }
 
   /**
-   * Gợi ý giá cho dòng chưa có giá – cùng quy tắc "Cập nhật CK mua vào" ở báo giá:
+   * Gợi ý giá cho dòng chưa có giá và CK mua cho cả dòng đã lưu – cùng quy tắc "Cập nhật CK mua vào" ở báo giá:
    * Giá mua = giá niêm yết (Giá bán lẻ, quy về chưa thuế; thiếu thì dùng giá nhập gần nhất) và CK % theo thương hiệu
    * (Healthy Cook 15, Lys 19, Lock&Lock 58, Minh Long 25) → giá nhập = giá niêm yết × (1 − CK). Manager vẫn sửa được trước khi duyệt.
    */
   async function prefillCosts(price, hint) {
-    const empty = [...price.values()].filter(x => x.l.price == null);
-    if (!empty.length) return;
+    const rows = [...price.values()];
+    if (!rows.length) return;
     hint.textContent = 'Đang lấy giá niêm yết…';
     try {
       const { defaultCostDiscount, netPrice } = await import('./quote-math.js');
-      const skus = [...new Set(empty.map(x => x.l.sku).filter(Boolean))];
-      const { products = [], policies = [] } = await api('/products?skus=' + encodeURIComponent(skus.join(',')));
+      const skus = [...new Set(rows.map(x => x.l.sku).filter(Boolean))];
+      const products = [];
+      let policies = [];
+      for (let start = 0; start < skus.length; start += 100) {
+        const batch = skus.slice(start, start + 100);
+        const result = await api('/products?skus=' + encodeURIComponent(batch.join(',')));
+        products.push(...(result.products || []));
+        policies = result.policies || [];
+      }
       const key = p => p.name.normalize('NFD').replace(/[\u0300-\u036f]/g,'').toLowerCase().replace(/[^a-z0-9]/g,'');
       const retail = policies.find(p=>/^gia(ban)?le$/.test(key(p)));
       const retailVat = policies.find(p=>/^gia(ban)?levat$/.test(key(p)));
       const bySku = new Map(products.map(p => [String(p.sku), p])), missing = [];
-      for (const { l, p, dc, tx, fallbackCost } of empty) {
-        if (p.value !== '' || p.dataset?.manual) continue;
+      for (const { l, p, dc, tx, fallbackCost } of rows) {
+        if (l.price != null || p.value !== '' || p.dataset?.manual) continue;
         const prod = bySku.get(String(l.sku));
         const value = policy => prod?.prices?.find(x=>x.policyId===policy?.id)?.price;
         const valid = n => Number.isFinite(n) && n > 0;
@@ -1115,6 +1141,9 @@ export function initPurchases({ api, root, toast, confirmBox, money, go, today, 
           missing.push(`${l.sku} (chưa có giá niêm yết hoặc chưa xác minh được giá nhập thuần cùng ĐVT – nhập tay)`); continue;
         }
         if (l.taxRate == null && !tx.dataset?.manual && prod) tx.value = String(tax);
+      }
+      for (const { l, suggestDiscount } of rows) {
+        suggestDiscount?.(defaultCostDiscount(bySku.get(String(l.sku)) || l));
       }
       hint.textContent = 'Mặc định giá niêm yết chưa VAT từ Giá bán lẻ; thiếu thì dùng Giá lẻ +VAT quy về chưa VAT, sau đó giá nhập thuần cùng ĐVT đã xác minh (CK 0%). Có thể sửa giá và CK trực tiếp. Giá mua là đơn giá trước CK, chưa VAT; giá sau CK = Giá mua × (1 − CK/100).'
         + (missing.length ? ` ${missing.join('; ')}.` : '');

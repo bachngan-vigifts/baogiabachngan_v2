@@ -36,7 +36,10 @@ test('VAT-inclusive reference is converted once; non-taxable reference stays unc
 });
 test('saved purchase prices and discounts are not overwritten with catalogue suggestions',async()=>{
   const row=line({l:{sku:'LINK-1',price:900000,taxRate:8},p:{value:'900000'},dc:{value:'0'}});
-  const result=await fill([row],[product()]);assert.equal(result.calls.length,0);
+  let suggested:number|null=null;
+  const result=await fill([{...row,suggestDiscount:(value:number|null)=>{suggested=value;}}],[product()]);
+  assert.deepEqual(result.calls,['/products?skus=LINK-1']);
+  assert.equal(suggested,15);
   assert.deepEqual([row.p.value,row.dc.value],['900000','0']);
 });
 test('unsaved manual price and nonzero discount survive an in-flight catalogue response',async()=>{
@@ -82,4 +85,17 @@ test('edited fields including cleared price are not filled by late suggestions',
  const row=line({p:{value:'',dataset:{manual:'1'}},dc:{value:'7',dataset:{manual:'1'}},tx:{value:'5',dataset:{manual:'1'}}});
  await fill([row],[product()]);assert.deepEqual([row.p.value,row.dc.value,row.tx.value],['','7','5']);
  const fallback=line({dc:{value:'7',dataset:{manual:'1'}},fallbackCost:420000});await fill([fallback],[product({prices:[]})]);assert.equal(fallback.p.value,'');assert.equal(fallback.dc.value,'7');
+});
+
+test('saved purchase lines use each SKU’s brand without changing the draft', async()=>{
+  const suggestions = new Map<string,number|null>();
+  const brands = ['Minh Long','Lys','Lock&Lock','Hoàng Cung','Khác'];
+  const products = brands.map((brand,i)=>product({sku:'SKU'+i,brand}));
+  const rows = products.map(({sku})=>line({
+    l:{sku,price:655500,purchaseDiscount:7}, p:{value:'655500'}, dc:{value:'7'},
+    suggestDiscount:(discount:number|null)=>suggestions.set(sku,discount)
+  }));
+  await fill(rows,products.reverse());
+  assert.deepEqual([...suggestions.values()],[25,19,58,27,null]);
+  assert.ok(rows.every(row=>row.dc.value==='7' && row.p.value==='655500'));
 });
