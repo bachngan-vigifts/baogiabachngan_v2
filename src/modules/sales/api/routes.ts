@@ -727,7 +727,9 @@ export function registerSalesRoutes(router: Router<StaffEnv>, options: { purchas
         canIssueInvoice: canIssueInvoice(viewer(c)), canCreateSapo: !order.sapoOrderId && (canSalesCreateSapo(viewer(c), order) || editable), canEdit: editable, canCancel:cancellable,
         // Đơn Sapo đã đẩy (mã đang giữ chỗ "pending:…" khi đang đẩy thì chưa tính).
         sapoOrderCode: order.sapoOrderId ? order.sapoOrderCode : null,
-        sapoOrderUrl: order.sapoOrderId ? `${(c.env.sapoAdminBase || DEFAULT_SAPO_BASE).replace(/\/+$/, '')}/orders/${encodeURIComponent(order.sapoOrderId)}` : '' }, lines:displayedLines, contract: contract[0] ? { ...contract[0], representativeContacts, canManageTemplates: viewer(c).role === 'manager', canEditFinancial: viewer(c).role === 'manager', canEdit: editable, canCancel:cancellable, data: JSON.parse(contract[0].data) } : null,
+        sapoOrderUrl: order.sapoOrderId ? `${(c.env.sapoAdminBase || DEFAULT_SAPO_BASE).replace(/\/+$/, '')}/orders/${encodeURIComponent(order.sapoOrderId)}` : '' }, lines:displayedLines, contract: contract[0] ? { ...contract[0], representativeContacts, canManageTemplates: viewer(c).role === 'manager',
+          canEditFinancial: editable && viewer(c).role === 'manager' && (contract[0].status==='signed' || (contract[0].status==='draft' && !contract[0].signedDate)),
+          canEdit: editable && contract[0].status==='draft' && !contract[0].signedDate, canCancel:cancellable, data: JSON.parse(contract[0].data) } : null,
       deliveries: ships.map(s => ({ ...s,codSettlement:settlements?.get(s.id)??null,...confirmations.get(s.id),canConfirm:canConfirmDelivery(viewer(c),order),canCancel:!isWarehouseMember(viewer(c))&&canConfirmDelivery(viewer(c),order),lines: shipLines.filter(l => l.deliveryId === s.id), photos: shipPhotos.get(s.id) ?? [] })),
       // Phiếu đã huỷ vẫn trả về (hiện gạch ngang + lý do) nhưng không tính vào đã thu.
       schedules, payments: payments.map(p => ({ ...p, voidedByName: p.voidedBy ? person(p.voidedBy)?.name ?? '' : '' })),
@@ -1277,11 +1279,13 @@ export function registerSalesRoutes(router: Router<StaffEnv>, options: { purchas
           const [taken] = await tx.select({ id: salesContracts.id }).from(salesContracts).where(eq(salesContracts.contractNo, customNo)).limit(1);
           if (taken) throw new AppError(409, `Số HĐKT ${customNo} đã dùng cho HĐKT khác. Vui lòng đổi số.`, 'CONTRACT_NO_EXISTS');
         }
+        const documentData: Record<string, unknown> = body.details && typeof body.details === 'object' && !Array.isArray(body.details) ? body.details as Record<string, unknown> : {};
+        delete documentData.collectionChanges;
         await tx.insert(salesContracts).values({
           id, contractNo, orderId: oid, quoteId: quote.id, customerId: order!.customerId, legalEntity: entity, status: 'draft', signedDate: null,
           value: order!.total, depositRate, depositAmount: Math.round(order!.total * depositRate / 100), paymentDays,
           paymentMethod: text(body.paymentMethod, 1000) || sourceTerms.paymentMethod || 'Chuyển khoản.', deliveryAddress,
-          data: JSON.stringify({...(body.details && typeof body.details === 'object' && !Array.isArray(body.details) ? body.details : {}),confirmedTermsVersion:1,plannedSigningDate,buyerSnapshot:contractBuyer(JSON.parse(quote.data)),templateSnapshot:await contractTemplateSnapshot(tx,entity)}), createdBy: me.id, createdAt: now, updatedAt: now,
+          data: JSON.stringify({...documentData,confirmedTermsVersion:1,plannedSigningDate,buyerSnapshot:contractBuyer(JSON.parse(quote.data)),templateSnapshot:await contractTemplateSnapshot(tx,entity)}), createdBy: me.id, createdAt: now, updatedAt: now,
         });
         // Kỳ phải thu theo HĐKT (cọc + phần còn lại) thay cho kỳ "thanh toán khi giao" mặc định.
         await tx.delete(paymentSchedules).where(eq(paymentSchedules.orderId, oid));
@@ -1316,6 +1320,15 @@ export function registerSalesRoutes(router: Router<StaffEnv>, options: { purchas
       const [contract] = await tx.select().from(salesContracts).where(eq(salesContracts.id, c.params.id!)).limit(1).for('update');
       if (!contract) throw new AppError(404, 'Không tìm thấy HĐKT.');
       if (contract.status !== 'draft' && me.role !== 'manager') throw new AppError(403, 'HĐKT đã ký / hoàn tất. Chỉ Manager được chỉnh sửa hoặc huỷ.', 'CONTRACT_APPROVED');
+      // Signed documents are immutable. Only the separate operational schedule may change.
+      const collectionOnly = contract.status === 'signed' && me.role === 'manager'
+        && (body.depositRate !== undefined || body.paymentDays !== undefined)
+        && Object.keys(body).every(key => ['revision','depositRate','paymentDays','returnDetail'].includes(key));
+      if (collectionOnly && body.revision === undefined)
+        throw new AppError(409,'Mở lại hồ sơ để kiểm tra phiên bản trước khi điều chỉnh lịch thu.','CONTRACT_CHANGED');
+      if (!collectionOnly && (contract.status !== 'draft' || contract.signedDate) &&
+          (!['completed','cancelled'].includes(String(body.status)) || Object.keys(body).some(key => !['status','revision','returnDetail'].includes(key))))
+        throw new AppError(409,'Hồ sơ đã khóa. Không thể đổi nội dung hoặc phiên bản trình bày.','CONTRACT_DOCUMENT_LOCKED');
       if (body.revision !== undefined && (!Number.isSafeInteger(body.revision) || body.revision !== contract.revision))
         throw new AppError(409, 'HĐKT đã thay đổi. Vui lòng mở lại trước khi lưu.', 'CONTRACT_CHANGED');
       if (contract.status === 'cancelled' && body.status !== undefined && body.status !== 'cancelled') throw new AppError(409,'HĐKT đã huỷ, không mở lại riêng trạng thái hợp đồng.');
@@ -1350,6 +1363,19 @@ export function registerSalesRoutes(router: Router<StaffEnv>, options: { purchas
         if (!Number.isInteger(days) || days < 0 || days > 3650) throw new AppError(400, 'Số ngày thanh toán không hợp lệ.');
         set.paymentDays = days;
       }
+      if (collectionOnly) {
+        if ([body.depositRate,body.paymentDays].some(v=>v!==undefined && typeof v!=='number'))
+          throw new AppError(400,'Nhập số cụ thể cho điều khoản thu.');
+        const before = {depositRate:contract.depositRate,paymentDays:contract.paymentDays};
+        const after = {depositRate:set.depositRate ?? before.depositRate,paymentDays:set.paymentDays ?? before.paymentDays};
+        if (before.depositRate===after.depositRate && before.paymentDays===after.paymentDays) return;
+        const doc = JSON.parse(contract.data);
+        const changes = doc.collectionChanges ?? [];
+        if (!Array.isArray(changes)) throw new AppError(409,'Cần đối chiếu lịch sử điều chỉnh lịch thu.');
+        // First entry retains the original terms used by the Word renderer.
+        changes.push({actorId:me.id,at:set.updatedAt,revision:contract.revision+1,before,after});
+        set.data=JSON.stringify({...doc,collectionChanges:changes});
+      }
       if (body.paymentMethod !== undefined) set.paymentMethod = text(body.paymentMethod, 1000);
       if (body.deliveryAddress !== undefined) set.deliveryAddress = text(body.deliveryAddress, 2000);
       if (body.details !== undefined) {
@@ -1360,6 +1386,7 @@ export function registerSalesRoutes(router: Router<StaffEnv>, options: { purchas
           data.edits=Object.fromEntries(Object.entries(data.edits).map(([key,value])=>[key,cleanWordEdits(value)]));
         }
         // Template choice is fixed by the server at creation, never by an edit payload.
+        delete data.collectionChanges;
         delete data.templateSnapshot;
         const original=JSON.parse(contract.data);
         delete data.confirmedTermsVersion;

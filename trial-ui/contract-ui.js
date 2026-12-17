@@ -53,18 +53,19 @@ function representativeDetails(details) {
 /** Thông tin điền mẫu mặc định: lấy từ HĐKT + đơn; phần đã lưu trước (data.details) được giữ. */
 export function contractDetails(detail) {
   const o = detail.order, k = detail.contract, saved = k?.data?.details || {};
+  const issued = k?.status !== 'draft' && k?.data?.collectionChanges?.[0]?.before || k;
   const contact = k?.data?.buyerSnapshot?.contact ?? o.contact;
   const name = saved.representativeName ?? contact ?? '';
   const normalize = v => String(v || '').replace(/^(ông|bà)\s+/i, '').normalize('NFC').trim().replace(/\s+/g, ' ').toLocaleLowerCase('vi');
   const matches = k?.status === 'draft' && !k.signedDate && name ? (k?.representativeContacts || []).filter(c => normalize(c.name) === normalize(name)) : [];
   return representativeDetails({
-    representativeName: contact || '', representativeTitle: matches.length === 1 ? matches[0].title : '', depositRate: k?.depositRate ?? 0, paymentDays: k?.paymentDays ?? 0,
+    representativeName: contact || '', representativeTitle: matches.length === 1 ? matches[0].title : '', depositRate: issued?.depositRate ?? 0, paymentDays: issued?.paymentDays ?? 0,
     deliveryTime: o.expectedDeliveryDate ? 'Giao hàng ngày ' + dmy(o.expectedDeliveryDate) : 'Theo thỏa thuận của hai bên.', deliveryAddress: k?.deliveryAddress || o.address || '',
     paymentMethod: k?.paymentMethod || 'Chuyển khoản.', ...saved,
     // Báo giá nguồn ưu tiên; HĐKT là giá trị dự phòng cho hồ sơ cũ không có điều khoản nguồn.
-    depositRate: k?.depositRate ?? 0, paymentDays: k?.paymentDays ?? 0,
+    depositRate: issued?.depositRate ?? 0, paymentDays: issued?.paymentDays ?? 0,
     ...Object.fromEntries(Object.entries(k?.sourceTerms || {}).filter(([key, value]) => value !== undefined && (key !== 'paymentMethod' || (k.status === 'draft' && !k.signedDate)))),
-    ...(k?.data?.confirmedTermsVersion === 1 ? {depositRate:k.depositRate,paymentDays:k.paymentDays,deliveryAddress:k.deliveryAddress,paymentMethod:k.paymentMethod || 'Chuyển khoản.'} : {}),
+    ...(k?.data?.confirmedTermsVersion === 1 ? {depositRate:issued.depositRate,paymentDays:issued.paymentDays,deliveryAddress:k.deliveryAddress,paymentMethod:k.paymentMethod || 'Chuyển khoản.'} : {}),
     signedDate: k?.signedDate || k?.data?.plannedSigningDate || saved.signedDate || k?.sourceTerms?.signedDate || todayIso(),
   });
 }
@@ -187,11 +188,19 @@ function readContractForm(form, details) {
  */
 export async function openContractDocs({ detail, api, toast, onSaved }) {
   const k = detail.contract; if (!k) return;
-  const canEdit = k.canEdit === true, canEditFinancial = k.canEditFinancial === true;
+  const canEdit = k.canEdit === true && k.status === 'draft' && !k.signedDate, canEditFinancial = k.canEditFinancial === true;
   const dlg = document.createElement('dialog'); dlg.className = 'modal xwide contract-docs';
   dlg.innerHTML = `<div class="modal-head"><div><span class="eyebrow">HĐKT ${esc(k.contractNo)}</span><h2>${canEdit ? 'Xem, chỉnh sửa và tải hồ sơ HĐKT' : 'Xem và tải hồ sơ HĐKT'}</h2></div><button type="button" class="icon-btn" data-x aria-label="Đóng">×</button></div>
     <div class="modal-body cd-body">
-      <aside class="cd-form"><h3>Thông tin điền mẫu</h3>
+      <aside class="cd-form">
+        ${canEditFinancial && k.status==='signed' ? `<fieldset data-collection>
+          <legend>Điều chỉnh lịch thu</legend>
+          <p class="small">Chỉ cập nhật công nợ. Hồ sơ Word đã ký giữ nguyên.</p>
+          <label>Cọc (%)<input type="number" min="0" max="100" step="any" required data-rate value="${esc(k.depositRate)}"></label>
+          <label>Hạn thanh toán (ngày)<input type="number" min="0" max="3650" required data-days value="${esc(k.paymentDays)}"></label>
+          <button type="button" class="btn secondary small" data-update-collection>Lưu lịch thu</button>
+        </fieldset>` : ''}
+        <h3>Thông tin điền mẫu</h3>
         ${k.status === 'draft' && !k.signedDate && canEdit && k.representativeContacts?.length ? `<label><span>Chọn người đại diện bên A từ danh bạ</span><select data-contact><option value="">Chọn người liên hệ</option>${k.representativeContacts.map(c => `<option value="${esc(c.id)}">${esc(c.name)}${c.title ? ' · ' + esc(c.title) : ''}</option>`).join('')}</select></label>` : ''}
         ${FIELDS.map(([f, label, type]) => `<label><span>${f==='signedDate' && !k.signedDate?'Ngày dự kiến ký':label}</span>${type === 'honorific' ? `<select data-d="${f}"><option value="">Chọn danh xưng</option><option value="Ông">Ông</option><option value="Bà">Bà</option></select>` : type === 'area' ? `<textarea rows="2" data-d="${f}"></textarea>` : `<input data-d="${f}" type="${type || 'text'}" ${type === 'number' ? 'min="0"' : ''}>`}</label>`).join('')}
         <div data-notes></div><button type="button" class="btn secondary small" data-refresh>Cập nhật bản xem</button></aside>
@@ -313,6 +322,18 @@ export async function openContractDocs({ detail, api, toast, onSaved }) {
   async function action(button,label,run){
     if(busy)return;lockUi(true,button,label);try{await run();}catch(e){toast(e.message,'err');}finally{lockUi(false,button);}
   }
+  $d('[data-update-collection]')?.addEventListener('click',e=>action(e.currentTarget,'Đang lưu…',async()=>{
+    const rate=$d('[data-rate]'), days=$d('[data-days]');
+    if (!rate.reportValidity() || !days.reportValidity()) return;
+    const depositRate=rate.valueAsNumber, paymentDays=days.valueAsNumber;
+    if (depositRate===k.depositRate && paymentDays===k.paymentDays) return;
+    const saved=await api('/contracts/'+encodeURIComponent(k.id),'PUT',{revision:k.revision,depositRate,paymentDays,returnDetail:true});
+    const updated=saved.detail?.contract;
+    if (!updated || updated.id!==k.id) throw Error('Mở lại hồ sơ để kiểm tra lịch thu.');
+    Object.assign(k,updated);
+    toast('Đã cập nhật lịch thu. Hồ sơ đã ký giữ nguyên.');
+    onSaved?.();
+  }));
   function recordParagraph(p){
     const index=Number(p.dataset.wordIndex),info=p._wordInfo;if(!(templateMode?inlineMaster():canEdit)||!info)return;
     const runs=paragraphRuns(p),text=runs.map(r=>r.text).join('');
