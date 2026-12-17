@@ -113,3 +113,29 @@ test('địa danh biên bản lấy tỉnh giao hàng: Đồng Tháp, tên cũ, 
   }
  }
 });
+
+test('VG draft: require explicit choices for repeated SKU even with unique quantities and render notes in Word', async () => {
+  const {legacyQuote} = await import(new URL('../../trial-ui/contract-ui.js', import.meta.url).href);
+  const rows = [1,2].map(qty => ({sku:'LHC4274NVY', name:'Bình giữ nhiệt', unit:'Cái', qty, price:qty*100, printDescription:'Logo số '+qty}));
+  const lines = rows.map(({sku,name,unit,qty}) => ({sku,name:name.normalize('NFD').replace(' ','  '),unit,qty:String(qty),unitPrice:(3-qty)*100,amount:(3-qty)*100*qty,taxRate:8})).reverse();
+  const detail = {contract:{legalEntity:'VG',status:'draft',canEdit:true},order:{customerName:'Khách thử',subtotal:400,tax:32,total:432},lines};
+  assert.throws(()=>legacyQuote({...detail,contract:{...detail.contract,status:'signed'}},rows,{}),/Cần đối chiếu/);
+  assert.throws(()=>legacyQuote(detail,rows,{}),/Cần đối chiếu/);
+  const duplicate = new Map(lines.map(line=>[line,rows[0]] as const));
+  assert.throws(()=>legacyQuote(detail,rows,{},undefined,duplicate),/Cần đối chiếu/);
+  const choices = new Map(lines.map((line,i)=>[line,rows[i]] as const));
+  const quote = legacyQuote(detail,rows,{},undefined,choices);
+  assert.throws(()=>legacyQuote(detail,structuredClone(rows),{},undefined,choices),/Cần đối chiếu/);
+  assert.throws(()=>legacyQuote({...detail,contract:{...detail.contract,canEdit:false}},rows,{},undefined,choices),/Cần đối chiếu/);
+  const renamed = {...lines[0],name:'Bình tên khác'};
+  assert.throws(()=>legacyQuote({...detail,lines:[renamed]},[rows[0]],{}),/Cần đối chiếu/);
+  assert.equal(legacyQuote({...detail,lines:[renamed]},[rows[0]],{},undefined,new Map([[renamed,rows[0]]])).items[0].print_description,'Logo số 1');
+  assert.deepEqual(quote.items.map((i:{print_description:string})=>i.print_description),['Logo số 1','Logo số 2']);
+  const bytes = await g.ContractDocument.build({quote,contractNumber:'TEST',details:{depositRate:30,paymentDays:5},
+    templateBytes:readFileSync(join(ui,'mau-hop-dong-vigifts-hdkt.docx'))});
+  const xml = g.fflate.strFromU8(g.fflate.unzipSync(bytes)['word/document.xml']!);
+  assert.match(xml,/Logo số 1[\s\S]*Logo số 2/);
+  for (const changed of [[lines[0]], [lines[0],lines[0]], [lines[0],{...lines[1],qty:'3'}]]) {
+    assert.throws(()=>legacyQuote({...detail,lines:changed},rows,{}),/Cần đối chiếu/);
+  }
+});
