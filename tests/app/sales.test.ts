@@ -510,7 +510,7 @@ test('điều khoản xác nhận lúc sinh HĐKT đi cùng đơn, hồ sơ, Wor
       return strFromU8(unzipSync(bytes)['word/document.xml']!).replace(/<[^>]+>/g,'');
     };
     assert.match(await requestText(d),/dự thảo chưa ký/);
-    assert.doesNotMatch(await requestText(d),/ký ngày|Ngày lập đề nghị/);
+    assert.doesNotMatch(await requestText(d),/ký ngày|Ngày lập đề nghị|Cần Thơ, ngày/);
     assert.equal((await call('/contracts/'+k.data.id,mgr,'PUT',{revision:d.contract.revision,details:{details:{advanceRequestDate:'2027-02-31'}}})).status,400);
     const badSign=await call('/contracts/'+k.data.id,mgr,'PUT',{signedDate:'2027-02-22',revision:d.contract.revision});
     assert.equal(badSign.status,409);
@@ -586,9 +586,9 @@ test('điều khoản xác nhận lúc sinh HĐKT đi cùng đơn, hồ sơ, Wor
       const doc=await (globalThis as any).ContractDocument.build({quote:legacyQuote(record,[],{},null),details:contractDetails(record),contractNumber:k.data.contractNo,templateBytes:readFileSync('trial-ui/mau-hop-dong-'+(entity==='VG'?'vigifts':'bach-ngan')+'-hdkt.docx')});
       return strFromU8(unzipSync(doc)['word/document.xml']!);
     };
-    assert.match(await requestText(updated),/Ngày lập đề nghị: 15\/02\/2027/);
+    assert.match(await requestText(updated),/Cần Thơ, ngày 15 tháng 02 năm 2027/);
     assert.match(await requestText(signed),/ký ngày\s+11(?:\/02\/| tháng 02 năm )2027/);
-    assert.match(await requestText(signed),/Ngày lập đề nghị: 15\/02\/2027/);
+    assert.match(await requestText(signed),/Cần Thơ, ngày 15 tháng 02 năm 2027/);
     const signedXml=await printSigned(signed);
     assert.ok(signedXml.includes(signed.contract.deliveryAddress));
     assert.equal((await call('/contracts/'+k.data.id,mgr,'PUT',{revision:signed.contract.revision,deliveryAddress:'Sai kho'})).status,409);

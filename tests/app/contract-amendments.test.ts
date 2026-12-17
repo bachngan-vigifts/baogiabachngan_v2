@@ -63,9 +63,9 @@ test('paid schedule IDs stay stable without duplicating receivables', () => {
 // Exercise the actual contract handler without network or a database dependency.
 const routeSource = readFileSync(new URL('../../src/modules/sales/api/routes.ts', import.meta.url), 'utf8')
   .replace(/^import[\s\S]*?;\n/gm, '').replace(/^export /gm, '');
-function handler(body: any, role = 'manager', orderStatus = 'confirmed', path = 'put/contracts/:id') {
+function handler(body: any, role = 'manager', orderStatus = 'confirmed', path = 'put/contracts/:id', draft = false) {
   const handlers = new Map<string, any>(), updates: any[] = [], inserts: any[] = [];
-  const contract = { data:'{}', id: 'k', orderId: 'o', revision: 2, status: 'signed', value: 1000, depositRate: 30, depositAmount: 300, paymentDays: 5, signedDate: '2026-10-09' };
+  const contract = { data:JSON.stringify({plannedSigningDate:'2026-10-08'}), id: 'k', orderId: 'o', revision: 2, status: draft ? 'draft' : 'signed', value: 1000, depositRate: 30, depositAmount: 300, paymentDays: 5, signedDate: draft ? null : '2026-10-09' };
   const order = { id: 'o', status: orderStatus, total: 1000 };
   const rows = [[path.includes('/orders/') ? order : { order }], [contract], [], [], []];
   const query = (result: any) => {
@@ -107,8 +107,13 @@ test('employee cannot change any part of an approved contract, including Word ed
   await assert.rejects(h.call(), (e: any) => e.status === 403);
   assert.equal(h.updates.length, 0);
 });
-test('manager changes signed contract financial fields and updates receivable schedules', async () => {
-  const h = handler({ revision: 2, depositRate: 40, paymentDays: 7 });
+test('signed contract terms cannot change even for Manager, draft terms still update schedules', async () => {
+  const change = { revision: 2, depositRate: 40, paymentDays: 7 };
+  const locked = handler(change);
+  await assert.rejects(locked.call(), (e: any) => e.status === 409);
+  assert.equal(locked.updates.length, 0);
+  assert.equal(locked.inserts.length, 0);
+  const h = handler(change, 'manager', 'confirmed', 'put/contracts/:id', true);
   await h.call();
   assert.equal(h.updates[0].depositAmount, 400);
   assert.equal(h.updates[0].paymentDays, 7);
@@ -117,7 +122,7 @@ test('manager changes signed contract financial fields and updates receivable sc
 });
 test('stale revision and invalid financial terms cannot change a contract', async () => {
   for (const body of [{ revision: 1 }, { depositRate: 101 }, { paymentDays: 1.5 }]) {
-    const h = handler(body);
+    const h = handler(body, 'manager', 'confirmed', 'put/contracts/:id', true);
     await assert.rejects(h.call(), (e: any) => [400, 409].includes(e.status));
     assert.equal(h.updates.length, 0);
   }
