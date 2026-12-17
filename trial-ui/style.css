@@ -1832,7 +1832,7 @@ tr.care-overdue td:first-child { box-shadow: inset 3px 0 0 var(--red); }
 .perm-dept { border-left: 2px solid var(--line); font-size: var(--text-caption); text-transform: uppercase; letter-spacing: .04em; }
 .perm-pos { min-width: 104px; font-size: var(--text-small); }
 .perm-pos.changed, .perm-cell.changed { background: #fff3cd !important; }
-.perm-cell input { width: 18px; height: 18px; cursor: pointer; }
+.perm-cell input { width: 18px; height: 18px; cursor: pointer; } .perm-hit { display: inline-flex; align-items: center; justify-content: center; cursor: pointer; }
 .perm-scope select { font: inherit; font-size: var(--text-caption); padding: 4px 6px; border: 1px solid var(--line); border-radius: 8px; max-width: 130px; }
 .perm-group td { text-align: left !important; font-weight: 700; font-size: var(--text-caption); text-transform: uppercase; letter-spacing: .04em; color: var(--muted, #5b6b82); background: var(--surface-2, #f4f6fa); }
 .perm-org { display: grid; gap: 14px; }

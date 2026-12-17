@@ -1465,13 +1465,13 @@ export function initPurchases({ api, root, toast, confirmBox, money, go, today, 
         // Tồn kho: đủ cho phần còn cần → xanh; có nhưng thiếu → cam; hết / âm → đỏ; chưa có số liệu → xám.
         const st = r.stock == null ? null : Number(r.stock);
         const stock = el('td', 'num pur-stock ' + (st == null ? 'none' : st >= r.remaining ? 'ok' : st > 0 ? 'warn' : 'out'), st == null ? '—' : num(st));
-        const wantTd = el('td', 'pur-want'), want = qtyInput(r.want ?? ''), hint = el('small', 'sup-sub');
+        const wantTd = el('td', 'pur-want'), want = qtyInput(r.want ?? ''), hint = el('small', 'sup-sub'); want.setAttribute('aria-label', 'Số lượng đặt ' + r.sku);
         wantTd.append(want, hint);
         tr.append(nm, src, need, stock, wantTd);
         const firstCell = el('td', 'num');
         if (sups.length > 1) {
           tr.append(firstCell);
-          for (const x of sups.slice(1)) { const td = el('td'), i = qtyInput(r.split[x.id] || ''); i.addEventListener('input', () => { r.split[x.id] = Number(i.value) || 0; update(); }); td.append(i); tr.append(td); }
+          for (const x of sups.slice(1)) { const td = el('td'), i = qtyInput(r.split[x.id] || ''); i.setAttribute('aria-label', 'Số lượng ' + r.sku + ' – ' + (x.name || 'NCC')); i.addEventListener('input', () => { r.split[x.id] = Number(i.value) || 0; update(); }); td.append(i); tr.append(td); }
         }
         const update = () => {
           const w = Math.max(0, Math.floor(Number(r.want) || 0)), parts = perSupplier(r), others = parts.slice(1).reduce((a, v) => a + v, 0);
