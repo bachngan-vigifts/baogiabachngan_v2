@@ -97,8 +97,8 @@ test('Bán thường links only the selected advance to a partial or full counte
   const path='/pos/counter-deposit/sepay-candidates?'+new URLSearchParams({shiftId:shift.id,registerId:f.registerId,amount:String(amount)});
   const list=await f.call(path,f.mgr);
   assert.deepEqual(list.data.candidates.map((c:any)=>c.id),[id]);
-  const body=f.cart(shift.id,{counterDeposit:true,initialAmount:amount,method:'transfer',confirmed:true,
-    sepayDeposit:{id,confirmed:true,reason:'Khách đã chuyển trước khi đặt hàng'}});
+  const sepayDeposit={id,confirmed:true,reason:'Khách đã chuyển trước khi đặt hàng'};
+  const body=f.cart(shift.id,{counterDeposit:true,initialAmount:amount,method:'transfer',confirmed:true,sepayDeposit});
   const checkout=(b:Record<string,unknown>=body,cookie=f.mgr)=>f.call('/pos/checkout',cookie,'POST',b);
   assert.equal((await checkout(body,f.emp)).status,403);
   assert.equal((await checkout({...body,paymentRequestId:'qr'})).status,400);
@@ -132,7 +132,7 @@ test('Bán thường links only the selected advance to a partial or full counte
     const legacy=path.replace('/counter-deposit/sepay-candidates','/sepay-deposit-candidates');
     const old=(await f.call(legacy,f.mgr)).data.candidates[0];
     assert.equal(old.id,id);
-    assert.equal((await checkout({...body,purpose:'legacy',sepayDeposit:{...body.sepayDeposit,id:old.id,purpose:'legacy'}})).status,409);
+    assert.equal((await checkout({...body,purpose:'legacy',sepayDeposit:{...sepayDeposit,id:old.id,purpose:'legacy'}})).status,409);
     assert.equal((await checkout({...body,fulfillmentMode:'cod',depositAmount:amount})).status,400);
     assert.equal((await f.db.select().from(sepayTransactions).where(eq(sepayTransactions.id,id)))[0]!.paymentId,null);
    }
