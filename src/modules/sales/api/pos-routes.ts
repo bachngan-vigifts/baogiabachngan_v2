@@ -1235,7 +1235,9 @@ export function registerPosRoutes(router: Router<StaffEnv>) {
     return json({candidates:await posSepayDepositCandidates(c.env.db,register,amount,posNow(),flow)});
   };
   router.get('/pos/counter-deposit/sepay-candidates',depositCandidates('counter-deposit'),'business');
-  router.get('/pos/sepay-deposit-candidates',depositCandidates('legacy'),'business');
+  router.get('/pos/sepay-deposit-candidates', async c => {
+    return depositCandidates('legacy')(c);
+  },'business');
   router.post(
     '/pos/checkout',
     async (c) => {
