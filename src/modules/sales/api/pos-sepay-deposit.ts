@@ -24,7 +24,7 @@ export function posDepositMemoAllowed(content: string) {
 }
 export function posSepayDepositSelection(raw: unknown, enabled: boolean): Selection | null {
   if (raw === undefined) return null;
-  if (!enabled || !raw || typeof raw !== 'object') throw new AppError(400, 'Chỉ chọn tiền SePay cho thu trước bằng chuyển khoản, không dùng cùng QR.');
+  if (!enabled || !raw || typeof raw !== 'object') throw new AppError(400, 'Chỉ chọn tiền SePay cho thu trước COD hoặc bán tại quầy bằng chuyển khoản, không dùng cùng QR.');
   const x = raw as Record<string, unknown>;
   const id = typeof x.id === 'string' ? x.id.trim() : '';
   const reason = typeof x.reason === 'string' ? x.reason.trim() : '';
@@ -77,8 +77,8 @@ export async function requirePosSepayDeposit(db: CashDb, id: string, bankAccount
   return r;
 }
 
-export async function linkPosSepayDeposit(db: CashDb, actorId: string, event: {id: string; transactionAt: string}, orderId: string, paymentId: string, date: string, now: string, reason: string) {
+export async function linkPosSepayDeposit(db: CashDb, actorId: string, event: {id: string; transactionAt: string}, orderId: string, paymentId: string, date: string, now: string, reason: string, source: 'pos-cod-checkout' | 'pos-counter-checkout' = 'pos-cod-checkout') {
   await db.update(bank).set({status:'matched',orderId,paymentId,matchMethod:'manual',matchedOrderAt:now,reason}).where(eq(bank.id,event.id));
   await cashAudit(db,actorId,'sepay.confirm','sepay_transaction',event.id,
-    {orderId,paymentId,receiptLinked:true,method:'manual',source:'pos-cod-checkout',reason,receiptDate:date,bankDate:sepayPaidDate(event.transactionAt)});
+    {orderId,paymentId,receiptLinked:true,method:'manual',source,reason,receiptDate:date,bankDate:sepayPaidDate(event.transactionAt)});
 }

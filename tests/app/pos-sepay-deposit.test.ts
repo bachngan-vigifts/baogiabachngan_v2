@@ -66,3 +66,21 @@ test('COD refuses to create a second receipt when a manual candidate or open QR 
   assert.equal((await f.db.select().from(customerPayments)).length,1);
   assert.equal((await f.db.select().from(sepayTransactions).where(eq(sepayTransactions.id,id)))[0]!.paymentId,null);
 });
+
+test('bán tại quầy chuyển khoản không qua QR: chọn giao dịch SePay đã về, ghi thu đúng một lần và gắn giao dịch', async () => {
+  const f=await setup(), shift=await f.open(), amount=194400, id=crypto.randomUUID(), at=new Date(Date.now()-60000).toISOString();
+  await f.db.insert(sepayTransactions).values({id,providerId:id,transferType:'in',amount,accountNumber:'123456',transactionAt:at,content:'Khach chuyen tien mua ly',payload:'{}',receivedAt:at,status:'unmatched'});
+  const selection={id,reason:'Khách chuyển khoản tự gõ số tài khoản',confirmed:true};
+  const cart=f.cart(shift.id,{method:'transfer',confirmed:true,sepayDeposit:selection});
+  assert.equal((await f.call('/pos/checkout',f.emp,'POST',cart)).status,403,'cần quyền đối soát SePay');
+  assert.equal((await f.call('/pos/checkout',f.mgr,'POST',{...cart,sepayDeposit:{...selection,reason:'ngắn'}})).status,400);
+  const sale=await f.call('/pos/checkout',f.mgr,'POST',cart);
+  assert.equal(sale.status,201,JSON.stringify(sale.data));
+  const [p]=await f.db.select().from(customerPayments).where(eq(customerPayments.orderId,sale.data.id));
+  assert.deepEqual([p!.amount,p!.method],[amount,'transfer']);
+  const [tx]=await f.db.select().from(sepayTransactions).where(eq(sepayTransactions.id,id));
+  assert.deepEqual([tx!.status,tx!.orderId,tx!.paymentId],['matched',sale.data.id,p!.id]);
+  assert.equal((await f.call('/pos/checkout',f.mgr,'POST',cart)).data.replayed,true);
+  assert.equal((await f.call('/pos/checkout',f.mgr,'POST',{...cart,key:crypto.randomUUID()})).status,409,'giao dịch đã gắn không dùng lại');
+  assert.equal((await f.db.select().from(customerPayments)).length,1);
+});

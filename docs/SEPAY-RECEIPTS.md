@@ -17,7 +17,7 @@ Từ 12/2026 không còn ghi nhận chuyển khoản thủ công ở bất kỳ 
 - `POST /pos/checkout` chuyển khoản tại quầy, thu trước COD, cọc tại quầy, ship trả trước đã xác nhận: chỉ hoàn tất khi QR đã được webhook SePay xác nhận hoặc chọn đúng giao dịch SePay (thu trước COD). Thu ngân không còn ô "Tôi xác nhận đã thực nhận chuyển khoản".
 - `POST /pos/cod/:id/collect`, `POST /pos/order-flows/:id/collect` với chuyển khoản, và `POST /pos/order-flow-intents/:id/confirm`. Khoản chờ cũ: huỷ khoản chờ rồi ghép giao dịch ở trang **Thanh toán SePay**.
 
-Giao dịch không đi qua QR (khách tự gõ số tài khoản…) vẫn ghép được với đơn đã có ở trang **Thanh toán SePay**. Hoàn tiền, chi NCC không thuộc phạm vi khoá này.
+Giao dịch không đi qua QR (khách tự gõ số tài khoản…): khi bán tại quầy, người có quyền đối soát SePay bấm **Chọn giao dịch SePay đã về** (đúng số phải thu, tài khoản quầy, 14 ngày gần nhất, ghi lý do) để chốt đơn; giao dịch được gắn ngay với phiếu thu. Giỏ đang có QR chờ thì phải chờ QR hết hạn. Đơn đã có thì ghép ở trang **Thanh toán SePay**. Hoàn tiền, chi NCC không thuộc phạm vi khoá này.
 
 ## Quy tắc ghi thu
 
