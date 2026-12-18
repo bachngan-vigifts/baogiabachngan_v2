@@ -51,7 +51,7 @@ export function registerLockStock(router:Router<StaffEnv>, warehouses:(db:StaffE
       if(body.source==='crm'){
         const sums=totalLockStock(await readCatalogStock(c.env.db,changes.map(x=>x.sku)),ids);
         if(changes.some(x=>sums.get(x.sku)!==x.qty)) throw new AppError(409,'Tồn CRM đã đổi. Vui lòng xem lại.');
-      } else if(body.source!=='excel') throw new AppError(400,'Thiếu nguồn tồn.');
+      } else throw new AppError(400,'Thiếu nguồn tồn.');
       return json(await lock<{results:{id:number;ok:boolean}[]}>(token,{changes}));
     }
     const cursor=Number(body.cursor);

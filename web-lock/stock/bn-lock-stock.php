@@ -9,8 +9,10 @@ add_action('rest_api_init', static function () {
     register_rest_route('bn-lock/v1', '/stock', [
         'methods' => 'POST',
         'permission_callback' => static function ($request) {
-            return wp_parse_url(home_url(), PHP_URL_HOST) === 'locknlockonline.com'
-                && defined('BN_LOCK_STOCK_TOKEN') && strlen(BN_LOCK_STOCK_TOKEN) >= 32
+            if (wp_parse_url(home_url(), PHP_URL_HOST) !== 'locknlockonline.com') return false;
+            if (current_user_can('manage_woocommerce') && current_user_can('edit_products')
+                && wp_verify_nonce($request->get_header('X-WP-Nonce'), 'wp_rest')) return true;
+            return defined('BN_LOCK_STOCK_TOKEN') && strlen(BN_LOCK_STOCK_TOKEN) >= 32
                 && hash_equals(BN_LOCK_STOCK_TOKEN, (string) $request->get_header('X-BN-Stock'));
         },
         'callback' => 'bn_lock_stock_request',
@@ -49,7 +51,8 @@ function bn_lock_stock_request($request) {
         $old = $row['old'] ?? null;
         $ok = false;
         $product = $id ? wc_get_product($id) : false;
-        if ($product && is_string($sku) && $sku !== '' && $product->get_sku('edit') === $sku
+        if ($product && (!get_current_user_id() || current_user_can('edit_post', $product->get_parent_id() ?: $id))
+            && is_string($sku) && $sku !== '' && $product->get_sku('edit') === $sku
             && $product->is_type(['simple','variation']) && $product->get_status() === 'publish'
             && $product->managing_stock() && $product->get_stock_managed_by_id() === $id
             && !$product->backorders_allowed() && is_int($qty) && $qty >= 0 && $qty <= 9999999
@@ -62,3 +65,19 @@ function bn_lock_stock_request($request) {
     }
     return ['results'=>$out];
 }
+
+add_action('admin_menu', static function () {
+    add_submenu_page('woocommerce', 'Tồn kho Lock', 'Tồn kho Lock', 'manage_woocommerce', 'bn-lock-stock', static function () {
+        if (!current_user_can('edit_products')) wp_die('Thiếu quyền sửa sản phẩm.');
+        ?>
+        <div class="wrap">
+          <h1>Tồn kho Lock</h1>
+          <p>Nhập số tổng theo SKU. Tồn trên Lock sẽ dùng số từ Excel đến lần đồng bộ CRM tiếp theo. Sổ kho CRM giữ nguyên.</p>
+          <button type="button" class="button button-primary" id="bn-lock-file"
+            data-url="<?php echo esc_url(rest_url('bn-lock/v1/stock')); ?>"
+            data-nonce="<?php echo esc_attr(wp_create_nonce('wp_rest')); ?>">Cập nhật tồn từ Excel</button>
+        </div>
+        <script type="module" src="<?php echo esc_url(plugins_url('excel.js', __FILE__)); ?>"></script>
+        <?php
+    });
+});

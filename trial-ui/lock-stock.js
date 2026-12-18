@@ -1,35 +1,3 @@
-export function parseLockSheet(rows) {
-  const clean = v => String(v ?? '').trim();
-  const [header,...data] = rows;
-  if (!header || clean(header[0]).toUpperCase() !== 'SKU' || !['tồn kho','tổng tồn','số lượng'].includes(clean(header[1]).toLowerCase()) || header.slice(2).some(clean)) throw Error('Cần đúng hai cột SKU và Tồn kho.');
-  const used = new Set(), items = [];
-  for (const [i,row] of data.entries()) {
-    if (!row.some(clean)) continue;
-    const sku = clean(row[0]), qty = clean(row[1]);
-    if (typeof row[0] !== 'string' || !sku || sku.length > 100 || used.has(sku.toUpperCase()) || !/^(0|[1-9][0-9]{0,6})$/.test(qty) || row.slice(2).some(clean)) throw Error('Dòng ' + (i+2) + ' sai, trùng SKU hoặc thiếu tồn. Định dạng SKU là văn bản.');
-    used.add(sku.toUpperCase());
-    items.push({sku,qty:Number(qty)});
-  }
-  if (!items.length || items.length > 2000) throw Error('Mỗi file cần 1–2.000 mã.');
-  return items;
-}
-
-async function readFile(file) {
-  if(!file || file.size>2_000_000 || !/\.xlsx$/i.test(file.name)) throw Error('Chọn file .xlsx tối đa 2 MB.');
-  if(!globalThis.XLSX) await new Promise((resolve,reject)=>{
-    const s=document.createElement('script');
-    s.src=new URL('./xlsx.full.min.js',import.meta.url).href;
-    s.onload=resolve; s.onerror=()=>reject(Error('Không tải được bộ đọc Excel.'));
-    document.head.append(s);
-  });
-  const x=globalThis.XLSX, book=x.read(await file.arrayBuffer(),{type:'array',cellFormula:true,cellDates:true});
-  if(book.SheetNames.length!==1) throw Error('Chỉ dùng một trang tính.');
-  const sheet=book.Sheets[book.SheetNames[0]];
-  const range=x.utils.decode_range(sheet['!ref']||'A1');
-  if(range.e.r>2000 || range.e.c>1 || Object.values(sheet).some(cell=>cell?.f)) throw Error('Chỉ dùng hai cột, tối đa 2.000 mã và không dùng công thức.');
-  return parseLockSheet(x.utils.sheet_to_json(sheet,{header:1,raw:true,defval:null}));
-}
-
 export function openLockStock(api) {
   const d=document.createElement('dialog');
   d.style.cssText='width:min(94vw,780px);max-height:90vh;overflow:auto;border:0;border-radius:14px;padding:20px';
@@ -39,26 +7,23 @@ export function openLockStock(api) {
     return n;
   }
   add('h2','Cập nhật tồn kho • LocknLock');
-  add('p','Tổng tồn tất cả kho đang hoạt động. File Excel thay thế tổng từng SKU trên Lock đến lần cập nhật tiếp theo. Sổ kho CRM giữ nguyên.');
+  add('p','Tổng tồn tất cả kho đang hoạt động. Lần cập nhật này thay thế cả số nhập Excel trên Lock cho mã tương ứng. Sổ kho CRM giữ nguyên.');
   const crm=add('button','Xem tổng tồn CRM');
-  add('p','Excel .xlsx gồm hai cột SKU (văn bản) và Tồn kho. Mỗi mã một dòng. Số 0 sẽ đưa tồn về 0.');
-  const file=add('input',''); file.type='file'; file.accept='.xlsx';
-  const excel=add('button','Cập nhật tồn từ Excel');
   const status=add('p',''); status.setAttribute('role','status');
   const apply=add('button','Xác nhận cập nhật Lock'), close=add('button','Đóng');
   const box=add('div',''); box.style.cssText='overflow:auto;max-height:44vh';
   apply.disabled=true;
   let changes=[],source='',writing=false,expires=0;
   const reset=()=>{ changes=[]; apply.disabled=true; box.replaceChildren(); status.textContent=''; };
-  file.onchange=reset;
-  const busy=value=>{crm.disabled=excel.disabled=file.disabled=close.disabled=value;writing=value;};
+  
+  const busy=value=>{crm.disabled=close.disabled=value;writing=value;};
   close.onclick=()=>d.close();
   d.oncancel=e=>{if(writing)e.preventDefault();};
   d.onclose=()=>d.remove();
   async function preview(mode) {
     reset();busy(true);source=mode;
     try {
-      const input=mode==='excel'?await readFile(file.files[0]):null;
+      
       const rows=new Map();
       let cursor=0,writable=true,count=0;
       do {
@@ -75,7 +40,7 @@ export function openLockStock(api) {
       const table=add('table','',box),head=add('tr','',table);
       for(const t of ['SKU','Lock','Tổng CRM','Mới','Kết quả']) add('th',t,head);
       let skipped=0;
-      for(const {sku,qty} of input||Array.from(rows.values(),r=>({sku:r.sku,qty:r.crm}))){
+      for(const {sku,qty} of Array.from(rows.values(),r=>({sku:r.sku,qty:r.crm}))){
         const r=rows.get(sku);
         const reason=!r?'Không có trên Lock':!r.unique?'Trùng SKU':!Number.isSafeInteger(r.old)?'Chưa quản lý tồn':
           !Number.isSafeInteger(qty)||qty<0||qty>9999999?'Kiểm tra tồn':qty===r.old?'Giữ nguyên':'';
@@ -89,9 +54,9 @@ export function openLockStock(api) {
       apply.disabled=!writable||!changes.length;
     } catch(e){reset();status.textContent=e.message;} finally{busy(false);}
   }
-  crm.onclick=()=>preview('crm');excel.onclick=()=>preview('excel');
+  crm.onclick=()=>preview('crm');
   apply.onclick=async()=>{
-    if(!confirm('Ghi '+changes.length+' số tồn lên Lock từ '+(source==='excel'?'Excel':'tổng CRM')+'?'))return;
+    if(!confirm('Ghi '+changes.length+' số tồn lên Lock từ '+'tổng CRM'+'?'))return;
     busy(true);apply.disabled=true;
     let done=0;
     try{
