@@ -58,6 +58,9 @@ try{for(const width of [1024,1366,1829,2023]){
   };
   await click('30%');await choose();
   assert.equal(await page.getByRole('button',{name:'Tạo / gửi mã thanh toán'}).count(),0);
+  await page.locator('.pos-product').click();
+  await page.getByRole('button',{name:'Bỏ chọn khoản SePay',exact:true}).waitFor({state:'hidden'});
+  assert.equal(await page.evaluate(()=>calls.some(c=>c.path==='/pos/checkout')),false);
   await click('50%');await choose();
   await click('THANH TOÁN');await click('Xác nhận lưu đơn cọc');
   await page.getByRole('dialog',{name:'Đã lưu đơn hàng',exact:true}).waitFor();
