@@ -131,7 +131,9 @@ export function legacyQuote(detail, quoteRows, edits, clauseState, choices, sign
     // V1 used the persisted signing date as its printed header. Reproduce that
     // historical rendering only, without promoting the date to a request field.
     historicalRequestHeader: ['signed','completed'].includes(k?.status) && !snapshot && !k.data?.packageIssue
-      ? k.signedDate || k.data?.details?.signedDate : undefined,
+      ? k.signedDate || k.data?.details?.signedDate ||
+        (Number(k.data?.details?.documentQualityVersion)===1 && !k.data?.confirmedTermsVersion ? k.sourceTerms?.signedDate : undefined)
+      : undefined,
     contractStatus:k?.status, actualSignedDate:k?.status==='draft'?null:k?.signedDate,
     quote_type: k?.legalEntity === 'VG' ? 'VIGIFTS' : o.quoteType === 'VIGIFTS' ? 'B2B' : o.quoteType, quote_number: o.quoteNo, quote_date: k?.signedDate || todayIso(), notes: '',
     printing_enabled: contractPrinting(detail,snapshot?snapshot.mapped.map(m=>({...m.notes,qty:1,printFee:m.printing?1:0})):quoteRows||[]),
