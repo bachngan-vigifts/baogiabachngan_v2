@@ -400,7 +400,7 @@ export async function checkout(env: StaffEnv, m: PosMember, b: Record<string, un
   if (depositAmount > 0 && mode !== 'cod') throw new AppError(400, 'Thu trước chỉ áp dụng cho đơn giao COD.');
   if (depositAmount > 0 && !method) throw new AppError(400, 'Chọn hình thức thu trước COD.');
   // Khoản SePay đã về (khách chuyển không qua QR) được chọn để ghi thu: thu trước COD, hoặc bán tại quầy chuyển khoản.
-  const counterSepay = mode === 'counter' && !flow && !counterDeposit && method === 'transfer' && !b.paymentRequestId;
+  const counterSepay = mode === 'counter' && (!flow || counterDeposit) && method === 'transfer' && !b.paymentRequestId;
   const sepay = posSepayDepositSelection(b.sepayDeposit, (mode === 'cod' && method === 'transfer' && depositAmount > 0 && !b.paymentRequestId && b.confirmed !== true) || counterSepay);
   if (sepay && !canReconcileSepay(m)) throw new AppError(403, 'Bạn chưa được cấp quyền đối soát khoản thu SePay.');
   const selectedDelivery = mode==='cod'?posDeliveryMethod(b.delivery&&typeof b.delivery==='object'?b.delivery as Record<string,unknown>:{}):null;
@@ -487,14 +487,14 @@ export async function checkout(env: StaffEnv, m: PosMember, b: Record<string, un
     }
     if (sepay && paymentRequestId) throw new AppError(409, 'Giỏ này có QR đang xử lý. Kiểm tra QR trước, không gắn thêm khoản SePay.');
     if (sepay && mode === 'counter' && c.payable <= 0) throw new AppError(400, 'Đơn không còn số phải thu chuyển khoản; không gắn khoản SePay.');
-    const sepayEvent = sepay ? await requirePosSepayDeposit(tx, sepay.id, c.register.bankAccount, s.registerId, mode === 'cod' ? depositAmount : c.payable, posNow()) : null;
+    const sepayEvent = sepay ? await requirePosSepayDeposit(tx, sepay.id, c.register.bankAccount, s.registerId, qrAmount, posNow(),counterDeposit?c.register:undefined) : null;
     if(depositAmount>0&&method==='transfer'&&b.confirmed!==true&&!qr?.confirmedAt&&!sepayEvent)throw new AppError(400,'Xác nhận cửa hàng đã thực nhận tiền chuyển khoản thu trước.');
     // Chuyển khoản thu ngay tại quầy chỉ vào sổ khi SePay đã xác nhận (QR đã nhận tiền hoặc khoản SePay đã chọn).
     // Thu ngân không tự đánh dấu "đã nhận chuyển khoản": phiếu thu tay làm giao dịch SePay về sau không ghép được.
     const transferNow = method === 'transfer' && (mode === 'cod' ? depositAmount : counterDeposit ? initialAmount : flow ? (b.confirmed === true ? initialAmount : 0) : c.payable) > 0;
     if (transferNow && !qr?.confirmedAt && !sepayEvent) throw new AppError(409, TRANSFER_SEPAY_ONLY, 'TRANSFER_SEPAY_ONLY');
     if (counterDeposit) {
-      if (b.confirmed !== true && !qr?.confirmedAt) throw new AppError(400, 'Xác nhận cửa hàng đã thực nhận tiền cọc.');
+      if (b.confirmed !== true && !qr?.confirmedAt && !sepayEvent) throw new AppError(400, 'Xác nhận cửa hàng đã thực nhận tiền cọc.');
       receivedInitial = initialAmount;
     }
     await tx.execute(sql`select pg_advisory_xact_lock(hashtext('stock_holds'))`);
@@ -614,7 +614,12 @@ export async function checkout(env: StaffEnv, m: PosMember, b: Record<string, un
     if (flow) {
       const orderLines = await tx.select().from(salesOrderLines).where(eq(salesOrderLines.orderId, id));
       await tx.insert(posOrderReservations).values(orderLines.map(line => ({ id: crypto.randomUUID(), orderId: id, orderLineId: line.id, warehouseId: c.register.warehouseId, qty: line.qty, status: 'active', expiresAt: flowHoldUntil(now, flow === 'prepaid' && receivedInitial === c.total), createdBy: m.id, createdAt: now, updatedAt: now })));
-      if (receivedInitial > 0) await tx.insert(customerPayments).values({ id: crypto.randomUUID(), orderId: id, scheduleId, customerId: c.customer?.id, shiftId: s.id, amount: receivedInitial, method: method!, requestKey: key, paymentSource: flow === 'deposit' ? 'pos_deposit' : 'pos_prepaid', note: flow === 'deposit' ? 'Đặt cọc nhận sau' : 'Ship trả trước', paidAt: date, createdBy: m.id, createdAt: now });
+      if (receivedInitial > 0) {
+        const paymentId = crypto.randomUUID();
+        await tx.insert(customerPayments).values({ id: paymentId, orderId: id, scheduleId, customerId: c.customer?.id, shiftId: s.id, amount: receivedInitial, method: method!, requestKey: key, paymentSource: flow === 'deposit' ? 'pos_deposit' : 'pos_prepaid', note: flow === 'deposit' ? 'Đặt cọc nhận sau' : 'Ship trả trước', paidAt: date, createdBy: m.id, createdAt: now });
+        if (counterDeposit && sepay && sepayEvent)
+          await linkPosSepayDeposit(tx,m.id,sepayEvent,id,paymentId,date,now,sepay.reason,'pos-counter-deposit');
+      }
       else await tx.insert(posPaymentIntents).values({ id: crypto.randomUUID(), orderId: id, requestedShiftId: s.id, kind: flow === 'deposit' ? 'deposit' : 'prepaid', method: 'transfer', amount: initialAmount, requestKey: key, requestHash, status: 'pending', createdBy: m.id, createdAt: now });
       if (flow === 'prepaid') {
         const ship = b.delivery && typeof b.delivery === 'object' ? b.delivery as Record<string, unknown> : {};

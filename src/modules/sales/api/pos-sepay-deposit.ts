@@ -1,3 +1,5 @@
+import { bankDestination } from './pos-bank-destination.ts';
+import type { posRegisters } from '../pos-schema.ts';
 import { and, desc, eq, gte, inArray, isNull, lte, sql } from 'drizzle-orm';
 import { AppError } from '../../../core/errors.ts';
 import { sepayTransactions as bank } from '../../integrations/schema.ts';
@@ -41,13 +43,14 @@ function eligible(account: string, amount: number, now: string) {
     sql`not exists(select 1 from ${states} where ${states.transactionId}=${bank.id})`);
 }
 const timestampOk = (s: string) => /^\d{4}-\d{2}-\d{2}T.*Z$/.test(s) && Number.isFinite(Date.parse(s));
-export async function posSepayDepositCandidates(db: CashDb, bankAccount: string, amount: number, now: string) {
+export async function posSepayDepositCandidates(db: CashDb, bankAccount: string, amount: number, now: string, counter?:typeof posRegisters.$inferSelect) {
   const account = normalizeAccount(bankAccount);
   if (!validAccount(account) || !Number.isSafeInteger(amount) || amount < 1) return [];
-  const rows = await db.select({id:bank.id, amount:bank.amount, transactionAt:bank.transactionAt, content:bank.content})
+  const rows = await db.select({id:bank.id, amount:bank.amount, transactionAt:bank.transactionAt, content:bank.content, payload:bank.payload})
     .from(bank).where(eligible(account,amount,now)).orderBy(desc(bank.transactionAt),desc(bank.id)).limit(100);
-  return rows.filter(r => timestampOk(r.transactionAt) && posDepositMemoAllowed(r.content)).slice(0,20)
-    .map(r => ({...r, content:r.content.slice(0,240), accountLast4:account.slice(-4)}));
+  const destination=counter ? await bankDestination(db,counter) : undefined;
+  return rows.filter(r => (!counter || destination?.(r.payload)) && timestampOk(r.transactionAt) && posDepositMemoAllowed(r.content)).slice(0,20)
+    .map(r => ({id:r.id,amount:r.amount,transactionAt:r.transactionAt, content:r.content.slice(0,240), accountLast4:account.slice(-4)}));
 }
 
 /** Same provider → row → cash lock order as detailed SePay allocations. */
@@ -58,11 +61,12 @@ export async function lockPosSepayDeposit(db: CashDb, id: string) {
   await db.select({id:bank.id}).from(bank).where(eq(bank.id,id)).for('update');
 }
 
-export async function requirePosSepayDeposit(db: CashDb, id: string, bankAccount: string, registerId: string, amount: number, now: string) {
+export async function requirePosSepayDeposit(db: CashDb, id: string, bankAccount: string, registerId: string, amount: number, now: string, counter?:typeof posRegisters.$inferSelect) {
   const account = normalizeAccount(bankAccount);
-  const [r] = validAccount(account) ? await db.select({id:bank.id, transactionAt:bank.transactionAt, content:bank.content})
+  const [r] = validAccount(account) ? await db.select({id:bank.id, transactionAt:bank.transactionAt, content:bank.content, payload:bank.payload})
     .from(bank).where(and(eq(bank.id,id),eligible(account,amount,now))).limit(1) : [];
-  if (!r || !timestampOk(r.transactionAt) || !posDepositMemoAllowed(r.content))
+  const destination=counter ? await bankDestination(db,counter) : undefined;
+  if (!r || (counter && !destination?.(r.payload)) || !timestampOk(r.transactionAt) || !posDepositMemoAllowed(r.content))
     throw new AppError(409, 'Khoản SePay không còn đủ điều kiện: kiểm tra số tiền, tài khoản quầy hoặc giao dịch đã gắn. Chưa ghi thu.');
   // A manually recorded receipt may have no bank link yet. Prefer linking it in SePay
   // over writing another receipt, even though matching amount alone is not proof of identity.
@@ -77,7 +81,7 @@ export async function requirePosSepayDeposit(db: CashDb, id: string, bankAccount
   return r;
 }
 
-export async function linkPosSepayDeposit(db: CashDb, actorId: string, event: {id: string; transactionAt: string}, orderId: string, paymentId: string, date: string, now: string, reason: string, source: 'pos-cod-checkout' | 'pos-counter-checkout' = 'pos-cod-checkout') {
+export async function linkPosSepayDeposit(db: CashDb, actorId: string, event: {id: string; transactionAt: string}, orderId: string, paymentId: string, date: string, now: string, reason: string, source: 'pos-cod-checkout' | 'pos-counter-checkout' | 'pos-counter-deposit' = 'pos-cod-checkout') {
   await db.update(bank).set({status:'matched',orderId,paymentId,matchMethod:'manual',matchedOrderAt:now,reason}).where(eq(bank.id,event.id));
   await cashAudit(db,actorId,'sepay.confirm','sepay_transaction',event.id,
     {orderId,paymentId,receiptLinked:true,method:'manual',source,reason,receiptDate:date,bankDate:sepayPaidDate(event.transactionAt)});
