@@ -2902,8 +2902,8 @@ export function initPos({ api, root, toast, user, confirmBox, go, onCloseShift, 
     picker.show();
     try {
       const q = new URLSearchParams({ registerId: st.register.id, shiftId: st.shift.id, amount: String(amount) });
-      if(purpose) q.set('purpose',purpose);
-      const result = await api('/pos/sepay-deposit-candidates?' + q);
+      const endpoint = purpose === 'counter-deposit' ? '/pos/counter-deposit/sepay-candidates?' : '/pos/sepay-deposit-candidates?';
+      const result = await api(endpoint + q);
       if (!picker.dlg.open) return;
       if (identity !== currentIdentity()) { status.textContent = 'Giỏ đã đổi. Đóng và mở lại để kiểm tra.'; return; }
       const entries = Array.isArray(result.candidates) ? result.candidates : [];

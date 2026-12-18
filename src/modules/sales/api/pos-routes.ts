@@ -1223,7 +1223,7 @@ export function registerPosRoutes(router: Router<StaffEnv>) {
     },
     'business',
   );
-  router.get('/pos/sepay-deposit-candidates', async c => {
+  const depositCandidates = (flow:'counter-deposit'|'legacy') => async (c: RouteContext<StaffEnv>) => {
     const m=member(c);
     if(!canReconcileSepay(m))throw new AppError(403,'Bạn chưa được cấp quyền đối soát khoản thu SePay.');
     const q=new URL(c.req.url).searchParams;
@@ -1232,8 +1232,10 @@ export function registerPosRoutes(router: Router<StaffEnv>) {
     if(s.registerId!==posText(q.get('registerId'),100))throw new AppError(400,'Quầy không khớp ca.');
     const register=await registerOf(c.env.db,s.registerId);
     const amount=posMoney(q.get('amount'),'Tiền thu trước');
-    return json({candidates:await posSepayDepositCandidates(c.env.db,register,amount,posNow())});
-  },'business');
+    return json({candidates:await posSepayDepositCandidates(c.env.db,register,amount,posNow(),flow)});
+  };
+  router.get('/pos/counter-deposit/sepay-candidates',depositCandidates('counter-deposit'),'business');
+  router.get('/pos/sepay-deposit-candidates',depositCandidates('legacy'),'business');
   router.post(
     '/pos/checkout',
     async (c) => {

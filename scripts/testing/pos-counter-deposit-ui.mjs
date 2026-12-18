@@ -15,7 +15,7 @@ window.paid=false;window.shareWait=new Promise(r=>window.releaseShare=r);const m
  if(path.startsWith('/pos/orders'))return {orders:[],counts:{all:0}};
  if(path==='/pos/preview')return sample;
  if(path==='/pos/checkout')return {id:'fixture-order',orderNo:'POS_FIXTURE',...sample,saleFlow:'deposit',method:'deposit',receivedAmount:body.initialAmount,remaining:sample.total-body.initialAmount,register:{name:'Quầy thử nghiệm'}};
- if(path.startsWith('/pos/sepay-deposit-candidates?'))return {candidates:[{id:'advance',amount:Number(new URLSearchParams(path.split('?')[1]).get('amount')),accountLast4:'9876',content:'Khach chuyen truoc',transactionAt:'2026-12-18T01:00:00Z'}]};
+ if(path.startsWith('/pos/counter-deposit/sepay-candidates?'))return {candidates:[{id:'advance',amount:Number(new URLSearchParams(path.split('?')[1]).get('amount')),accountLast4:'9876',content:'Khach chuyen truoc',transactionAt:'2026-12-18T01:00:00Z'}]};
  if(path==='/pos/qr')return {id:'qr1',amount:body.depositAmount,content:'Thanh toán đơn POS_TEST',url:'https://qr.example.test/payment.svg',expiresAt:new Date(Date.now()+600000).toISOString()};
  if(path==='/pos/qr/qr1/status')return {paid:window.paid,consumed:false};
  if(path.endsWith('/share-options'))return await window.shareWait;
