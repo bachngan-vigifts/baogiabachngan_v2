@@ -446,7 +446,7 @@ globalThis.ContractDocument = (() => {
     const untouched=p=>!protectedText.has(p)&&!editedContent.has(text(p));
     const generic=v=>!String(v||'').trim()||/^theo th[oỏ][aả] thu[aậ]n\b/i.test(String(v).trim());
     const address=[details.deliveryAddress,quote.delivery_address].find(v=>!generic(v));
-    const request=details.advanceRequestDate;
+    const request=details.advanceRequestDate ?? quote.historicalRequestHeader;
     const issued=/^\d{4}-\d{2}-\d{2}$/.test(request) && Number.isFinite(Date.parse(request+'T00:00:00Z'))
       && new Date(request+'T00:00:00Z').toISOString().slice(0,10)===request ? dateParts(request) : null;
     const place=String(details.issuePlace||'Cần Thơ').trim();

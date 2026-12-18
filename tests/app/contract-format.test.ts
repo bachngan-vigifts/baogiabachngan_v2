@@ -137,3 +137,34 @@ test('Manager amends collections with revision and history, preserving existing 
  assert.deepEqual(await f.db.select().from(customerPayments),paid);
  assert.deepEqual(contractDetails(third),contractDetails(first));
 });
+
+for(const legalEntity of ['BN','VG'] as const)test(legalEntity+' signing locks exact source notes, rejects missing, stale and duplicate choices atomically',async()=>{
+ const {quotations}=await import('../../src/modules/quotes/schema.ts');
+ const {legacyQuote}=await import('../../trial-ui/contract-ui.js' as string);
+ const f=await setupLiquidation(),url='/contracts/liq-contract';
+ const rows=['Logo A','Logo B'].map((manualDescription,i)=>({sku:'LY',name:'Ly',unit:'Cái',qty:1+i,manualDescription}));
+ await f.db.insert(quotations).values({id:'sign-q',creatorId:'emp',quoteNo:'BG_SIGN',quoteType:'B2B',customer:'Thử',revision:5,data:JSON.stringify({rows}),createdAt:f.stamp,updatedAt:f.stamp});
+ await f.db.update(salesOrders).set({quoteId:'sign-q'}).where(eq(salesOrders.id,'liq-order'));
+ await f.db.update(salesContracts).set({legalEntity,status:'draft',signedDate:null,quoteId:'sign-q',data:JSON.stringify({details:{documentQualityVersion:1}})}).where(eq(salesContracts.id,'liq-contract'));
+ await f.db.update(salesOrderLines).set({sku:'LY',name:'Ly',unit:'Cái',qty:2,unitPrice:25,amount:50}).where(eq(salesOrderLines.id,'liq-service'));
+ await f.db.insert(salesOrderLines).values({id:'second-ly',orderId:'liq-order',lineNo:2,sku:'LY',name:'Ly',unit:'Cái',qty:1,unitPrice:50,amount:50});
+ const read=async()=>{const d=(await f.call('/orders/liq-order',f.mgr)).data;return {contract:d.contract,order:d.order,schedules:d.schedules,lines:d.lines}};
+ const before=await read();
+ const sourceChoices=[{lineId:'liq-service',index:1},{lineId:'second-ly',index:0}];
+ const payload={revision:before.contract.revision,quoteRevision:5,status:'signed',signedDate:'2027-02-12',sourceChoices};
+ const attempt=async(extra:object)=>f.call(url,f.mgr,'PUT',{...payload,...extra});
+ for(const bad of [{revision:0},{quoteRevision:4},{sourceChoices:[]},{sourceChoices:[sourceChoices[0]]},{sourceChoices:sourceChoices.map(c=>({...c,index:0}))},{sourceChoices:[sourceChoices[0],sourceChoices[0]]}]){
+  assert.equal((await attempt(bad)).status,409);assert.deepEqual(await read(),before);
+ }
+ for(const invalid of [[],rows.map(r=>({...r,sku:'OTHER'}))]){
+  await f.db.update(quotations).set({data:JSON.stringify({rows:invalid})}).where(eq(quotations.id,'sign-q'));
+  const untouched=await read();assert.equal((await attempt({})).status,409);assert.deepEqual(await read(),untouched);
+ }
+ await f.db.update(quotations).set({data:JSON.stringify({rows})}).where(eq(quotations.id,'sign-q'));
+ const result=await attempt({});assert.equal(result.status,200,JSON.stringify(result.data));
+ const signed=await read();assert.equal(signed.contract.revision,before.contract.revision+1);
+ assert.equal(signed.contract.data.signedSource.revision,5);
+ const rendered=legacyQuote(signed,[],{},null);
+ assert.deepEqual(rendered.items.map((l:any)=>[l.description,l.quantity,l.price_after_discount]),[['Logo B',2,25],['Logo A',1,50]]);
+ assert.equal((await attempt({})).status,409);assert.deepEqual(await read(),signed);
+});

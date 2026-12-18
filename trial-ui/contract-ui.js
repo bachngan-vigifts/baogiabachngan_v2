@@ -73,7 +73,7 @@ export function contractDetails(detail) {
 export const contractPrinting = (detail,rows=[]) => typeof detail.submissionReview?.printing==='boolean'?detail.submissionReview.printing:printingInfo({type:detail.order.quoteType,rows}).enabled;
 
 /** Legacy orders have no persisted quote-row ID. Only unambiguous identity may supply notes. */
-export function contractProductDescriptions(lines, rows, draft = false, choices = new Map()) {
+export function contractProductDescriptions(lines, rows, draft = false, choices = new Map(), signing = false) {
   const text = v => String(v ?? '').trim();
   const label = v => !draft ? text(v) : text(v).normalize('NFC').replace(/\s+/gu, ' ');
   const identity = r => JSON.stringify([quoteStockSku(r), label(r.name), label(r.unit)]);
@@ -82,14 +82,15 @@ export function contractProductDescriptions(lines, rows, draft = false, choices 
   const hasNotes = rows.some(r => Object.values(notes(r)).some(Boolean));
   return lines.map(line => {
     let matches = rows.filter(r => identity(r) === identity(line));
-    if (draft && quoteStockSku(line) && hasNotes) {
-      const candidates = rows.filter(r => group(r) === group(line));
-      const peers = lines.filter(l => group(l) === group(line));
+    if (draft && (signing || (quoteStockSku(line) && hasNotes))) {
+      const candidates = rows.filter(r => group(r) === group(line) && (quoteStockSku(line) || identity(r)===identity(line)));
+      const peers = lines.filter(l => group(l) === group(line) && (quoteStockSku(line) || identity(l)===identity(line)));
       const needsChoice = peers.some(l => {
         const exact = candidates.filter(r => identity(r) === identity(l));
-        return !exact.length || new Set(exact.map(r => JSON.stringify(notes(r)))).size > 1 ||
+        return (signing && exact.length!==1) || !exact.length || new Set(exact.map(r => JSON.stringify(notes(r)))).size > 1 ||
           peers.filter(p => identity(p) === identity(l)).length > exact.length;
       });
+      if (signing && !candidates.length) throw Error('Thiếu dòng báo giá đúng mã và đơn vị cho '+line.name);
       if (needsChoice && candidates.length) {
         if (peers.length !== candidates.length)
           throw Error('Cần đối chiếu số dòng giữa đơn và báo giá cho mã ' + quoteStockSku(line) + '.');
@@ -111,19 +112,29 @@ export function contractProductDescriptions(lines, rows, draft = false, choices 
 }
 
 /** Đổi đơn + HĐKT (+ dòng báo giá để lấy Bộ gồm / In ấn / Đóng gói) sang dạng báo giá mà bộ dựng của web cũ dùng. */
-export function legacyQuote(detail, quoteRows, edits, clauseState, choices) {
+export function legacyQuote(detail, quoteRows, edits, clauseState, choices, signing=false) {
   const o = detail.order, k = detail.contract;
   if (!Array.isArray(detail.lines)) throw Error('Chưa tải được chi tiết sản phẩm của đơn. Tải lại trước khi xem hoặc xuất hồ sơ.');
   if (!detail.lines.length) throw Error('Đơn chưa có dòng sản phẩm. Không thể xuất hợp đồng chỉ có tổng tiền.');
   const rows = (quoteRows || []).filter(r => String(r.name || '').trim() && Number(r.qty) > 0);
-  const descriptions = contractProductDescriptions(detail.lines, rows, k?.status === 'draft' && !k.signedDate, k?.canEdit === true ? choices : undefined);
+  const snapshot=k?.data?.signedSource;
+  if(signing && rows.length!==detail.lines.length)throw Error('Cần đối chiếu đủ dòng báo giá trước khi ký.');
+  const descriptions = snapshot ? detail.lines.map(line=>{
+    const saved=snapshot.mapped.find(m=>m.lineId===line.id);
+    if(!saved)throw Error('Thiếu dòng trong hồ sơ đã ký. Cần đối chiếu bản gốc.');
+    return contractProductDescriptions([line],[{...line,...saved.notes}])[0];
+  }) : contractProductDescriptions(detail.lines, rows, signing || (k?.status === 'draft' && !k.signedDate), signing || k?.canEdit === true ? choices : undefined,signing);
   return {
     // Only reprint an archived date. Never promote it to the signing event.
     archivedSigningLabel: ['signed','completed'].includes(k?.status) && !k.signedDate && !k.data?.confirmedTermsVersion
       ? k.data?.details?.signedDate || k.sourceTerms?.signedDate : undefined,
+    // V1 used the persisted signing date as its printed header. Reproduce that
+    // historical rendering only, without promoting the date to a request field.
+    historicalRequestHeader: ['signed','completed'].includes(k?.status) && !snapshot && !k.data?.packageIssue
+      ? k.signedDate || k.data?.details?.signedDate : undefined,
     contractStatus:k?.status, actualSignedDate:k?.status==='draft'?null:k?.signedDate,
     quote_type: k?.legalEntity === 'VG' ? 'VIGIFTS' : o.quoteType === 'VIGIFTS' ? 'B2B' : o.quoteType, quote_number: o.quoteNo, quote_date: k?.signedDate || todayIso(), notes: '',
-    printing_enabled: contractPrinting(detail,quoteRows||[]),
+    printing_enabled: contractPrinting(detail,snapshot?snapshot.mapped.map(m=>({...m.notes,qty:1,printFee:m.printing?1:0})):quoteRows||[]),
     contract_print_clause: clauseState,
     subtotal: o.subtotal, vat_amount: o.tax, total: o.total, delivery_address:o.address,
     customer: k?.data?.buyerSnapshot ? { name:k.data.buyerSnapshot.name,address:k.data.buyerSnapshot.address,tax_code:k.data.buyerSnapshot.taxCode,contact_name:k.data.buyerSnapshot.contact,customer_code:k.data.buyerSnapshot.code } : { name: o.customerName, address: o.address, tax_code: o.taxCode, contact_name: o.contact, customer_code: o.customerCode },
@@ -185,13 +196,14 @@ function readContractForm(form, details) {
 /**
  * Mở hộp xem / sửa / tải HĐKT. `api(path, method, body)` gọi máy chủ; `onSaved()` tải lại đơn sau khi lưu.
  */
-export async function openContractDocs({ detail, api, toast, onSaved }) {
+export async function openContractDocs({ detail, api, toast, onSaved, signing=false }) {
   const k = detail.contract; if (!k) return;
-  const canEdit = k.canEdit === true && k.status === 'draft' && !k.signedDate && !k.data?.packageIssue, canEditFinancial = k.canEditFinancial === true;
+  const canEdit = !signing && k.canEdit === true && k.status === 'draft' && !k.signedDate && !k.data?.packageIssue, canEditFinancial = k.canEditFinancial === true;
   const dlg = document.createElement('dialog'); dlg.className = 'modal xwide contract-docs';
   dlg.innerHTML = `<div class="modal-head"><div><span class="eyebrow">HĐKT ${esc(k.contractNo)}</span><h2>${canEdit ? 'Xem, chỉnh sửa và tải hồ sơ HĐKT' : 'Xem và tải hồ sơ HĐKT'}</h2></div><button type="button" class="icon-btn" data-x aria-label="Đóng">×</button></div>
     <div class="modal-body cd-body">
       <aside class="cd-form">
+        ${signing ? '<button type="button" class="btn primary" data-confirm-sign>Xác nhận đã ký và lưu đối chiếu</button>' : ''}
         ${canEditFinancial && k.status==='signed' ? `<fieldset data-collection>
           <legend>Điều chỉnh lịch thu</legend>
           <p class="small">Chỉ cập nhật công nợ. Hồ sơ Word đã ký giữ nguyên.</p>
@@ -226,7 +238,8 @@ export async function openContractDocs({ detail, api, toast, onSaved }) {
   const sourceBrand=k.legalEntity==='VG'?'VG':'BN';
   async function loadMaster(){const meta=await api('/contract-template-sources/'+sourceBrand+'/'+current);const legacy=current==='HDKT'&&!meta.source?await api('/contract-templates/'+sourceBrand):{edits:[],locked:[]};return {...meta,edits:legacy.edits,locked:legacy.locked,legacy};}
   let current = 'HDKT', dirty = false, quoteRows = null, quoteRowsPromise = null, renderSeq = 0;
-  const ensureQuoteRows = () => quoteRowsPromise ||= (detail.order.quoteId ? api('/quotes/' + encodeURIComponent(detail.order.quoteId)).catch(e=>{quoteRowsPromise=null;throw Error('Chưa tải được báo giá nguồn để xác định điều khoản có in/không in. '+e.message);}) : Promise.resolve(null)).then(result => { const fresh = result?.data?.rows || [];
+  let loadedRevision;
+  const ensureQuoteRows = () => quoteRowsPromise ||= (!k.data?.signedSource && detail.order.quoteId ? api('/quotes/' + encodeURIComponent(detail.order.quoteId)).catch(e=>{quoteRowsPromise=null;throw Error('Chưa tải được báo giá nguồn để xác định điều khoản có in/không in. '+e.message);}) : Promise.resolve(null)).then(result => { const fresh = result?.data?.rows || []; loadedRevision=result?.revision;
     if (quoteRows && choices.size && JSON.stringify(quoteRows) !== JSON.stringify(fresh))
       throw Error('Báo giá nguồn đã thay đổi. Mở lại hồ sơ để đối chiếu ghi chú.');
     if (!choices.size) quoteRows = fresh; });
@@ -253,6 +266,7 @@ export async function openContractDocs({ detail, api, toast, onSaved }) {
     el.addEventListener('change', changed);
   }
   for (const selector of ['[data-save]', '[data-refresh]', '[data-rebuild]', '[data-format-toggle]']) $d(selector).hidden = !canEdit;
+  if(signing) $d('[data-refresh]').hidden=false;
   const markDirty = () => { if(templateMode)templateDirty=true;else dirty=true; $d('[data-dirty]').textContent = 'Có thay đổi chưa lưu'; };
   const close = () => { if(busy)return; if ((dirty||templateDirty) && !confirm('Đóng mà không lưu các chỉnh sửa?')) return; disposeFormat?.(); dlg.close(); dlg.remove(); };
   dlg.querySelectorAll('[data-x]').forEach(b => b.addEventListener('click', close)); dlg.addEventListener('cancel', e => { e.preventDefault(); close(); });
@@ -271,11 +285,11 @@ export async function openContractDocs({ detail, api, toast, onSaved }) {
   // Old orders carry no stable source row ID. Bind choices to the objects in this
   // loaded snapshot only. Reopening must not reuse a mapping from a different revision.
   const choices = new Map();
-  const quote = () => legacyQuote(detail, quoteRows, edits, clauseState, choices);
+  const quote = () => legacyQuote(detail, quoteRows, edits, clauseState, choices, signing);
   function showNoteConflict({peers, candidates, notes}) {
     const panel = $d('[data-notes]');
     if (panel.querySelector('[data-line="'+detail.lines.indexOf(peers[0])+'"]')) return;
-    if (!panel.childElementCount) panel.innerHTML = '<strong>Đối chiếu ghi chú</strong><p class="small">Chọn mỗi dòng báo giá một lần. Lựa chọn chỉ dùng cho lần mở này.</p>';
+    if (!panel.childElementCount) panel.innerHTML = '<strong>Đối chiếu ghi chú</strong><p class="small">Chọn mỗi dòng báo giá một lần. Lựa chọn chỉ lưu khi xác nhận ký trong màn hình đánh dấu đã ký.</p>';
     for (const line of peers) {
       const label = document.createElement('label'), select = document.createElement('select');
       select.dataset.line = detail.lines.indexOf(line);
@@ -330,6 +344,22 @@ export async function openContractDocs({ detail, api, toast, onSaved }) {
   async function action(button,label,run){
     if(busy)return;lockUi(true,button,label);try{await run();}catch(e){toast(e.message,'err');}finally{lockUi(false,button);}
   }
+  $d('[data-confirm-sign]')?.addEventListener('click',e=>{
+    if(templateMode || templateDirty || dirty || !previewReady)
+      return toast('Lưu chỉnh sửa và cập nhật bản xem sau khi đối chiếu trước khi ký.','err');
+    action(e.currentTarget,'Đang xác nhận…',async()=>{
+      if(!Number.isSafeInteger(loadedRevision) || loadedRevision!==k.quoteRevision)
+        throw Error('Mở lại hồ sơ để kiểm tra phiên bản báo giá.');
+      quote();
+      const signedDate=todayIso();
+      if(!confirm('Xác nhận HĐKT '+k.contractNo+' đã ký ngày '+dmy(signedDate)+' và khóa các dòng đã đối chiếu?'))return;
+      const sourceChoices=detail.lines.filter(line=>choices.has(line)).map(line=>({lineId:line.id,index:quoteRows.indexOf(choices.get(line))}));
+      const result=await api('/contracts/'+encodeURIComponent(k.id),'PUT',{
+        status:'signed',signedDate,revision:k.revision,quoteRevision:loadedRevision,sourceChoices,returnDetail:true
+      });
+      disposeFormat?.();dlg.close();dlg.remove();onSaved?.(result.detail);
+    });
+  });
   $d('[data-issued]')?.addEventListener('click',e=>{
     if(templateMode || templateDirty || dirty || !previewReady || choices.size)return toast('Cần lưu hồ sơ và đối chiếu nguồn trước khi khóa.','err');
     if(!confirm('Xác nhận bộ hồ sơ đã phát hành? Sau khi khóa sẽ không đổi nội dung hoặc phiên bản mẫu được nữa.'))return;
@@ -397,7 +427,7 @@ export async function openContractDocs({ detail, api, toast, onSaved }) {
       previewReady=true;
       if(templateMode?inlineMaster():canEdit){$d('[data-format]').hidden=!formatExpanded;disposeFormat=initContractFormatting({host:$d('[data-format]'),doc,record:recordParagraph,onError:m=>toast(m,'err')});}
       status('');
-    } catch (e) { if (seq === renderSeq) { status(e.message); if (canEdit && e.noteConflict) showNoteConflict(e.noteConflict); } }finally{if(seq===renderSeq)lockUi(false);}
+    } catch (e) { if (seq === renderSeq) { status(e.message); if ((canEdit || signing) && e.noteConflict) showNoteConflict(e.noteConflict); } }finally{if(seq===renderSeq)lockUi(false);}
   }
   dlg.querySelectorAll('[data-doc]').forEach(b => b.addEventListener('click', () => {
     if(busy)return;current = b.dataset.doc; dlg.querySelectorAll('[data-doc]').forEach(x => x.setAttribute('aria-selected', String(x === b))); render();

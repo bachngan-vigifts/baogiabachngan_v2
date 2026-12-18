@@ -1271,7 +1271,7 @@ export function registerSalesRoutes(router: Router<StaffEnv>, options: { purchas
         const documentData: Record<string, unknown> = body.details && typeof body.details === 'object' && !Array.isArray(body.details) ? body.details as Record<string, unknown> : {};
         delete documentData.collectionChanges;
         delete documentData.packageIssue;
-        delete documentData.versionApproval;
+        delete documentData.versionApproval; delete documentData.signedSource;
         const documentDetails = documentData.details && typeof documentData.details === 'object' && !Array.isArray(documentData.details) ? documentData.details : {};
         await tx.insert(salesContracts).values({
           id, contractNo, orderId: oid, quoteId: quote.id, customerId: order!.customerId, legalEntity: entity, status: 'draft', signedDate: null,
@@ -1315,7 +1315,7 @@ export function registerSalesRoutes(router: Router<StaffEnv>, options: { purchas
       const originalDocument = JSON.parse(contract.data);
       const signing = contract.status==='draft' && body.status==='signed' && (!contract.signedDate || contract.signedDate===body.signedDate) && isDate(body.signedDate)
         && new Date(String(body.signedDate)+'T00:00:00Z').toISOString().slice(0,10)===body.signedDate
-        && Object.keys(body).every(key=>['revision','status','signedDate','returnDetail'].includes(key));
+        && Object.keys(body).every(key=>['revision','status','signedDate','returnDetail','quoteRevision','sourceChoices'].includes(key));
       // Signed documents are immutable. Only the separate operational schedule may change.
       const collectionOnly = contract.status === 'signed' && me.role === 'manager'
         && (body.depositRate !== undefined || body.paymentDays !== undefined)
@@ -1331,9 +1331,9 @@ export function registerSalesRoutes(router: Router<StaffEnv>, options: { purchas
         // Check the current persisted source under the same transaction/lock as the upgrade.
         // The browser separately builds DOCX: this guard verifies data, not Word rendering.
         const sourceId=contract.quoteId??found.order.quoteId;
-        const ambiguous = () => new AppError(409,'Chưa thể chuyển phiên bản: thiếu nguồn hoặc trùng sản phẩm. Cần đối chiếu từng dòng báo giá và đơn hàng.','CONTRACT_DOCUMENT_AMBIGUOUS');
+        const ambiguous = () => new AppError(409,'Thiếu nguồn hoặc trùng sản phẩm. Cần đối chiếu từng dòng báo giá và đơn hàng.','CONTRACT_DOCUMENT_AMBIGUOUS');
         if(!sourceId || (found.order.quoteId && found.order.quoteId!==sourceId))throw ambiguous();
-        const [source]=await tx.select({data:quotations.data}).from(quotations).where(eq(quotations.id,sourceId)).limit(1).for('update');
+        const [source]=await tx.select({data:quotations.data,revision:quotations.revision}).from(quotations).where(eq(quotations.id,sourceId)).limit(1).for('update');
         if(!source)throw ambiguous();
         const raw=JSON.parse(source.data).rows;
         if(!Array.isArray(raw))throw ambiguous();
@@ -1343,8 +1343,34 @@ export function registerSalesRoutes(router: Router<StaffEnv>, options: { purchas
         if(!lines.length || rows.length!==lines.length)throw ambiguous();
         const identity=(r:{sku?:unknown;manualLine?:boolean;name?:unknown;unit?:unknown})=>
           JSON.stringify([r.manualLine===true?'':String(r.sku||'').trim(),norm(r.name),norm(r.unit)]);
-        const remaining=new Set(rows.map(identity));
-        if(remaining.size!==rows.length || lines.some(line=>!remaining.delete(identity(line))))throw ambiguous();
+        // Never match by price, quantity or position. A manual choice refers to
+        // a specific quote revision and the original (unfiltered) row index.
+        if(signing && (body.revision!==contract.revision || body.quoteRevision!==source.revision))
+          throw new AppError(409,'Mở lại hồ sơ để xác nhận đúng phiên bản báo giá và HĐKT.','CONTRACT_CHANGED');
+        const selected=new Map<string,number>();
+        if(signing && body.sourceChoices!==undefined){
+          if(!Array.isArray(body.sourceChoices))throw ambiguous();
+          for(const pick of body.sourceChoices){
+            if(!pick || !Number.isSafeInteger(pick.index) || selected.has(pick.lineId))throw ambiguous();
+            selected.set(pick.lineId,pick.index);
+          }
+        }
+        const used=new Set<number>();
+        const mapped=lines.map(line=>{
+          const exact=rows.filter(r=>identity(r)===identity(line));
+          const explicit=selected.has(line.id);
+          const row=explicit?raw[selected.get(line.id)!]:exact.length===1?exact[0]:null;
+          // Renamed rows can be confirmed only for the same non-empty SKU and unit.
+          if(!row || !rows.includes(row) || (identity(row)!==identity(line) &&
+            (!explicit || !line.sku || row.manualLine || String(row.sku||'').trim()!==line.sku.trim() || norm(row.unit)!==norm(line.unit))))throw ambiguous();
+          const index=raw.indexOf(row);
+          if(used.has(index))throw ambiguous();
+          used.add(index);selected.delete(line.id);
+          const {manualDescription,bundleContents,printDescription,packagingDescription}=row;
+          return {lineId:line.id,index,explicit,printing:Number(row.printFee)>0,notes:{manualDescription,bundleContents,printDescription,packagingDescription}};
+        });
+        if(selected.size)throw ambiguous();
+        return {sourceId,revision:source.revision,actorId:me.id,at:nowIso(),mapped};
       };
       if(body.markPackageIssued!==undefined){
         if(me.role!=='manager')throw new AppError(403,'Chỉ Manager được ghi nhận phát hành.');
@@ -1372,7 +1398,11 @@ export function registerSalesRoutes(router: Router<StaffEnv>, options: { purchas
       if(body.status==='completed')await assertCrmOrderCompletion(tx,found.order.id);
       if ((body.signedDate!==undefined || body.status==='signed') && !signing)
         throw new AppError(409,'Chỉ ghi ngày ký tại bước xác nhận ký hợp đồng.','CONTRACT_DOCUMENT_LOCKED');
-      if (signing) set.signedDate=String(body.signedDate);
+      if (signing) {
+        const signedSource=await verifySource();
+        set.data=JSON.stringify({...originalDocument,signedSource});
+        set.signedDate=String(body.signedDate);
+      }
       if (body.depositRate !== undefined) {
         const rate = Number(body.depositRate);
         if (!Number.isFinite(rate) || rate < 0 || rate > 100) throw new AppError(400, 'Tỷ lệ đặt cọc phải từ 0 đến 100%.');
@@ -1403,7 +1433,7 @@ export function registerSalesRoutes(router: Router<StaffEnv>, options: { purchas
         checkRequestDate(data);
         delete data.collectionChanges;
         delete data.packageIssue;
-        delete data.versionApproval;
+        delete data.versionApproval; delete data.signedSource;
         if(originalDocument.versionApproval)data.versionApproval=originalDocument.versionApproval;
         // A normal draft edit must not upgrade (or implicitly downgrade) the document.
         const previousDetails=JSON.parse(contract.data).details;
