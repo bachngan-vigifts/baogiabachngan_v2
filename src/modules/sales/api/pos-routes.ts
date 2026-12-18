@@ -1232,7 +1232,7 @@ export function registerPosRoutes(router: Router<StaffEnv>) {
     if(s.registerId!==posText(q.get('registerId'),100))throw new AppError(400,'Quầy không khớp ca.');
     const register=await registerOf(c.env.db,s.registerId);
     const amount=posMoney(q.get('amount'),'Tiền thu trước');
-    return json({candidates:await posSepayDepositCandidates(c.env.db,register.bankAccount,amount,posNow(),q.get('purpose')==='counter-deposit'?register:undefined)});
+    return json({candidates:await posSepayDepositCandidates(c.env.db,register,amount,posNow())});
   },'business');
   router.post(
     '/pos/checkout',

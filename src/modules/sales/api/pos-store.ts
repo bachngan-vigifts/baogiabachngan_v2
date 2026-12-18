@@ -487,7 +487,7 @@ export async function checkout(env: StaffEnv, m: PosMember, b: Record<string, un
     }
     if (sepay && paymentRequestId) throw new AppError(409, 'Giỏ này có QR đang xử lý. Kiểm tra QR trước, không gắn thêm khoản SePay.');
     if (sepay && mode === 'counter' && c.payable <= 0) throw new AppError(400, 'Đơn không còn số phải thu chuyển khoản; không gắn khoản SePay.');
-    const sepayEvent = sepay ? await requirePosSepayDeposit(tx, sepay.id, c.register.bankAccount, s.registerId, qrAmount, posNow(),counterDeposit?c.register:undefined) : null;
+    const sepayEvent = sepay ? await requirePosSepayDeposit(tx, sepay.id, c.register, qrAmount, posNow()) : null;
     if(depositAmount>0&&method==='transfer'&&b.confirmed!==true&&!qr?.confirmedAt&&!sepayEvent)throw new AppError(400,'Xác nhận cửa hàng đã thực nhận tiền chuyển khoản thu trước.');
     // Chuyển khoản thu ngay tại quầy chỉ vào sổ khi SePay đã xác nhận (QR đã nhận tiền hoặc khoản SePay đã chọn).
     // Thu ngân không tự đánh dấu "đã nhận chuyển khoản": phiếu thu tay làm giao dịch SePay về sau không ghép được.

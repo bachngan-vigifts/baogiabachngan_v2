@@ -1,3 +1,5 @@
+import { posRegisters } from '../../src/modules/sales/pos-schema.ts';
+import { stockBalances } from '../../src/modules/inventory/schema.ts';
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { eq } from 'drizzle-orm';
@@ -11,7 +13,7 @@ test('COD selects a scoped existing bank credit and records exactly one deposit'
   const transactionAt=new Date(Date.now()-86400000).toISOString();
   const add=async (extra:Partial<typeof sepayTransactions.$inferInsert>={})=>{
     const id=crypto.randomUUID();
-    await f.db.insert(sepayTransactions).values({id,providerId:id,transferType:'in',amount,accountNumber:'123456',transactionAt,content:'Khach gui tien coc',payload:'{}',receivedAt:transactionAt,status:'unmatched',...extra});
+    await f.db.insert(sepayTransactions).values({id,providerId:id,transferType:'in',amount,accountNumber:'123456',transactionAt,content:'Khach gui tien coc',payload:JSON.stringify({gateway:'VCB',accountNumber:'123456'}),receivedAt:transactionAt,status:'unmatched',...extra});
     return id;
   };
   const bank=await add();
@@ -53,7 +55,7 @@ test('COD selects a scoped existing bank credit and records exactly one deposit'
 
 test('COD refuses to create a second receipt when a manual candidate or open QR already exists', async () => {
   const f=await setup(), shift=await f.open(), amount=60000, id=crypto.randomUUID(), now=new Date(Date.now()-5000).toISOString();
-  await f.db.insert(sepayTransactions).values({id,providerId:id,transferType:'in',amount,accountNumber:'123456',transactionAt:now,content:'Khach gui tien',payload:'{}',receivedAt:now,status:'unmatched'});
+  await f.db.insert(sepayTransactions).values({id,providerId:id,transferType:'in',amount,accountNumber:'123456',transactionAt:now,content:'Khach gui tien',payload:JSON.stringify({gateway:'VCB',accountNumber:'123456'}),receivedAt:now,status:'unmatched'});
   const cart=f.cart(shift.id,{fulfillmentMode:'cod',method:'transfer',depositAmount:amount,delivery:{deliveryMethod:'anh_chinh',address:'Địa chỉ thử'}});
   const qr=await f.call('/pos/qr',f.emp,'POST',cart);assert.equal(qr.status,200,JSON.stringify(qr.data));
   const selection={id,reason:'Đã kiểm tra khoản chuyển gốc',confirmed:true};
@@ -69,7 +71,7 @@ test('COD refuses to create a second receipt when a manual candidate or open QR 
 
 test('bán tại quầy chuyển khoản không qua QR: chọn giao dịch SePay đã về, ghi thu đúng một lần và gắn giao dịch', async () => {
   const f=await setup(), shift=await f.open(), amount=194400, id=crypto.randomUUID(), at=new Date(Date.now()-60000).toISOString();
-  await f.db.insert(sepayTransactions).values({id,providerId:id,transferType:'in',amount,accountNumber:'123456',transactionAt:at,content:'Khach chuyen tien mua ly',payload:'{}',receivedAt:at,status:'unmatched'});
+  await f.db.insert(sepayTransactions).values({id,providerId:id,transferType:'in',amount,accountNumber:'123456',transactionAt:at,content:'Khach chuyen tien mua ly',payload:JSON.stringify({gateway:'VCB',accountNumber:'123456'}),receivedAt:at,status:'unmatched'});
   const selection={id,reason:'Khách chuyển khoản tự gõ số tài khoản',confirmed:true};
   const cart=f.cart(shift.id,{method:'transfer',confirmed:true,sepayDeposit:selection});
   assert.equal((await f.call('/pos/checkout',f.emp,'POST',cart)).status,403,'cần quyền đối soát SePay');
@@ -101,12 +103,37 @@ test('Bán thường links only the selected advance to a partial or full counte
   assert.equal((await checkout(body,f.emp)).status,403);
   assert.equal((await checkout({...body,paymentRequestId:'qr'})).status,400);
   assert.equal((await checkout({...body,initialAmount:amount-1})).status,409);
-  for(const invalid of ['{}',JSON.stringify({gateway:'ACB',accountNumber:'123456'})]){
+  if(amount===50000){
+   assert.equal((await f.call(path,f.emp)).status,403);
+   const [reg]=await f.db.select().from(posRegisters).where(eq(posRegisters.id,f.registerId));
+   const other=eq(posRegisters.id,'other');
+   await f.db.insert(posRegisters).values({...reg!,id:'other',name:'Other desk',bankAccount:'123 456',bankAccountName:'VIGIFTS',active:false});
+   assert.equal((await f.call(path.replace(f.registerId,'other'),f.mgr)).status,400);
+   for(const patch of [{bankAccountName:'VIGIFTS'},{bankAccountName:'UNKNOWN'},{bankAccountName:'BACH NGAN',bankCode:''}]){
+    await f.db.update(posRegisters).set(patch).where(other);
+    assert.deepEqual((await f.call(path,f.mgr)).data,{candidates:[]});
+    assert.deepEqual((await f.call(path.replace('purpose=counter-deposit&',''),f.mgr)).data,{candidates:[]});
+    const denied=await checkout();
+    assert.equal(denied.status,409);
+    assert.doesNotMatch(JSON.stringify(denied.data),/VIGIFTS|Other desk|123 456|UNKNOWN/i);
+   }
+   assert.equal((await f.db.select().from(salesOrders)).length,0);
+   assert.equal((await f.db.select().from(customerPayments)).length,0);
+   assert.equal((await f.db.select().from(stockBalances))[0]!.qty,10);
+   assert.equal((await f.db.select().from(sepayTransactions))[0]!.status,'unmatched');
+   for(const patch of [{bankCode:'VCB',bankAccountName:'BACH NGAN'},{bankCode:'ACB',bankAccountName:'VIGIFTS'}]){
+    await f.db.update(posRegisters).set(patch).where(other);
+    assert.equal((await f.call(path,f.mgr)).data.candidates[0].id,id);
+   }
+  }
+  for(const invalid of ['{}',...['0123456','123-456','',123456,undefined].map(accountNumber=>JSON.stringify({accountNumber,gateway:'VCB'})),JSON.stringify({gateway:'ACB',accountNumber:'123456'})]){
    await f.db.update(sepayTransactions).set({payload:invalid}).where(eq(sepayTransactions.id,id));
    assert.deepEqual((await f.call(path,f.mgr)).data.candidates,[]);
    assert.equal((await checkout()).status,409);
   }
-  await f.db.update(sepayTransactions).set({payload}).where(eq(sepayTransactions.id,id));
+  await f.db.update(posRegisters).set({bankAccount:' 123 456 '}).where(eq(posRegisters.id,f.registerId));
+  await f.db.update(sepayTransactions).set({accountNumber:'123\t456',payload:JSON.stringify({gateway:'VCB',accountNumber:'12\u00a03456'})}).where(eq(sepayTransactions.id,id));
+  assert.equal((await f.call(path,f.mgr)).data.candidates[0].accountLast4,'3456');
   const sale=await checkout();
   assert.equal(sale.status,201,JSON.stringify(sale.data));
   assert.equal(sale.data.remaining,194400-amount);
