@@ -1,3 +1,4 @@
+import { qrEvidence, type Recovery } from './pos-qr-recovery.ts';
 import { requireCancelApproval, markCancelApprovalUsed } from './cancel-request-routes.ts';
 import { canReconcileSepay } from '../domain/sepay-page.ts';
 import { posSepayDepositCandidates } from './pos-sepay-deposit.ts';
@@ -1234,11 +1235,37 @@ export function registerPosRoutes(router: Router<StaffEnv>) {
     const amount=posMoney(q.get('amount'),'Tiền thu trước');
     return json({candidates:await posSepayDepositCandidates(c.env.db,register.bankAccount,amount,posNow())});
   },'business');
+  router.get('/pos/qr-recovery',async c=>{
+    const actor=member(c);
+    if(actor.role!=='manager'||!canReconcileSepay(actor)) throw new AppError(403,'Cần Manager có quyền đối soát SePay.');
+    const shiftId=c.url.searchParams.get('shiftId')||'';
+    await saleShiftOf(c.env.db,actor,shiftId);
+    const reference=normalizePosReference(c.url.searchParams.get('reference')||'');
+    const [orderNo]=posQrOrderNumbers(reference);
+    if(!orderNo || normalizePosReference(orderNo)!==reference)throw new AppError(400,'Nhập mã POS đầy đủ trên giao dịch.');
+    const {qr,cart,credit,register}=await qrEvidence(c.env.db,shiftId,orderNo);
+    const calc=await calculateCart(c.env.db,cart);
+    if(calc.fingerprint!==qr.fingerprint || calc.payable!==qr.amount)throw new AppError(409,'Giá hoặc giỏ đã thay đổi.');
+    return json({orderNo,shiftId,qrId:qr.id,id:credit.id,providerId:credit.providerId,transactionAt:credit.transactionAt,
+      register:register.name,account:register.bankAccount.slice(-4),amount:qr.amount,rows:cart.rows});
+  },'business');
   router.post(
     '/pos/checkout',
     async (c) => {
       const actor = member(c);
-      const checkoutResult = await checkout(c.env, actor, await readJson(c.req, 64000));
+      let body=await readJson(c.req,64000);
+      let recovery:Recovery|undefined;
+      if(body.qrRecovery!==undefined){
+        if(actor.role!=='manager'||!canReconcileSepay(actor)) throw new AppError(403,'Cần Manager có quyền đối soát SePay.');
+        const r=body.qrRecovery as Recovery;
+        if(!r || body.confirmed!==true || ![r.id,r.qrId,r.orderNo,r.shiftId].every(v=>typeof v==='string'&&v.length>0))
+          throw new AppError(400,'Cần xác nhận đúng giao dịch và QR gốc.');
+        recovery={id:r.id,qrId:r.qrId,orderNo:r.orderNo,shiftId:r.shiftId};
+        const [qr]=await c.env.db.select().from(posPaymentRequests).where(eq(posPaymentRequests.id,r.qrId));
+        if(!qr || qr.shiftId!==r.shiftId || reservedPosOrderNo(qr.cart)!==r.orderNo)throw new AppError(409,'QR gốc không khớp.');
+        body={...JSON.parse(qr.cart),key:'recover_'+qr.id,method:'transfer',confirmed:true,paymentRequestId:qr.id};
+      }
+      const checkoutResult = await checkout(c.env, actor, body,recovery);
       // Ship COD quầy Lock: tạo vận đơn GHN ngay (lỗi GHN không làm mất đơn – giao diện hiện nút "Tạo lại vận đơn GHN").
       const ghn = checkoutResult.replayed || checkoutResult.method !== 'cod' ? null : await autoCreateGhnForOrder(c.env, checkoutResult.id);
       // `ghnShipment` (không dùng `ghn`: tên đó là thông tin giao trong posSnapshot đã trải vào kết quả).

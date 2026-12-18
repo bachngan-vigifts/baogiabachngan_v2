@@ -510,6 +510,7 @@ export function initPos({ api, root, toast, user, confirmBox, go, onCloseShift, 
     const menuAction = (label, fn) => { const b = button(label, 'btn ghost', () => { more.open = false; fn(); }); morePanel.append(b); };
     menuAction('Trả / Đổi / Hoàn', openReturns);
     menuAction('Báo cáo ca', () => go('#/shift-reports'));
+    if (active() && user().role === 'manager') tools.append(button('Kiểm tra QR đã chuyển tiền', 'btn secondary', recoverBankQr));
     menuAction('Ship COD', () => run(() => codList()));
     if(st.options.orderFlowVersion>=1)menuAction('Đơn cọc đang xử lý',()=>run(flowOrders));
     menuAction('In bill tạm', () => run(printTemporary));
@@ -2889,6 +2890,51 @@ export function initPos({ api, root, toast, user, confirmBox, go, onCloseShift, 
       verify.addEventListener('change', sync); reason.input.addEventListener('input', sync); sync();
       picker.body.append(group, reason.box, verifyLabel, use);
     } catch (e) { status.textContent = e.message || 'Chưa tải được giao dịch SePay.'; }
+  }
+  function recoverBankQr() {
+    if (st.pending || st.busy || st.cart.length || workspace.recoveryError)
+      return toast('Mở một giỏ trống và kiểm tra giao dịch đang chờ trước khi khôi phục QR.', 'err');
+    const shiftId = st.shift.id, owner = user().id;
+    const dialog = modal('Kiểm tra QR đã chuyển tiền');
+    const ref = field('Mã POS trong nội dung chuyển khoản', 'text');
+    const detail = el('div'), status = el('p', 'pos-note');
+    status.setAttribute('role', 'status');
+    const valid = () => dialog.dlg.open && user()?.id === owner && st.shift?.id === shiftId && active()
+      && !st.cart.length && !st.pending && !st.busy && !workspace.recoveryError;
+    const check = button('Xem trước', 'btn secondary', async () => {
+      const reference = ref.input.value.trim();
+      if (!reference || !valid()) return;
+      detail.replaceChildren();
+      check.disabled = true;
+      status.textContent = 'Đang kiểm tra QR và SePay…';
+      try {
+        const data = await api('/pos/qr-recovery?' + new URLSearchParams({reference,shiftId}));
+        if (!valid() || reference !== ref.input.value.trim()) return;
+        const time = new Date(data.transactionAt).toLocaleString('vi-VN', {timeZone:'Asia/Ho_Chi_Minh'});
+        const lines = data.rows.map(row => row.sku + ' × ' + row.qty).join(', ');
+        status.textContent = data.register + ' · ' + data.orderNo;
+        const approve = button('Tạo đơn và ghi thu một lần', 'btn primary', async () => {
+          if (!valid() || reference !== ref.input.value.trim()) return;
+          approve.disabled = check.disabled = ref.input.disabled = true;
+          try {
+            const {id,qrId,orderNo} = data;
+            const result = await api('/pos/checkout','POST',{qrRecovery:{id,qrId,orderNo,shiftId},confirmed:true});
+            detail.replaceChildren();
+            status.textContent = 'Đã ghi nhận ' + result.orderNo + '. Kiểm tra đơn trong danh sách trước khi bán tiếp.';
+          } catch (e) {
+            status.textContent = (e.message || 'Chưa biết kết quả.') + ' Kiểm tra danh sách đơn trước khi thử lại.';
+            detail.replaceChildren();
+            check.disabled = ref.input.disabled = false;
+          }
+        });
+        detail.append(el('p','',lines),el('p','',money(data.amount)+' · TK …'+data.account+' · '+time),
+          el('p','','SePay '+data.providerId+' · Xác nhận hàng đã giao và chưa lập đơn khác. Thao tác sẽ xuất kho, tạo phiếu thu và gắn giao dịch SePay.'),approve);
+      } catch (e) { status.textContent = e.message; }
+      finally { check.disabled = false; }
+    });
+    ref.input.addEventListener('input', () => {detail.replaceChildren(); status.textContent = '';});
+    dialog.body.append(ref.box,check,status,detail,button('Đóng','btn secondary',dialog.close));
+    dialog.show();
   }
   async function pay(cod = false, qrId) {
     if(nodes.counterEditor?.locked()&&workspace.mode!=='grid')return toast('Mở Bán thường để hoàn tất QR tiền cọc đang có.','err');
