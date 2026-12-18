@@ -42,6 +42,9 @@ test('late POS checkout recovers only the bank-referenced original among four QR
  assert.equal((await f.db.select().from(salesOrders)).length,0);
  const sibling=(await f.db.select().from(qr)).find(r=>r.id!==f.recovery.qrId)!;
  assert.equal((await f.submit(f.mgr,{...f.recovery,qrId:sibling.id,orderNo:JSON.parse(sibling.cart).reservedOrderNo})).status,409);
+ await f.db.update(posRegisters).set({bankAccount:' 123 456 '});
+ await f.db.update(bank).set({accountNumber:'12\t3456',payload:JSON.stringify({source:'sepay_api',accountNumber:'123456',sepayApi:{bank_brand_name:'VCB',account_number:'123\u00a0456'}})});
+ assert.equal((await f.call(f.path,f.mgr)).data.account,'3456');
  const results=await Promise.all([f.submit(),f.submit()]);
  for(const r of results){assert.equal(r.status,201,JSON.stringify(r.data));assert.equal(r.data.orderNo,f.reference);}
  await f.sepayPay(f.credit);
@@ -62,7 +65,9 @@ test('revalidate QR credit, stock and shift at commit even after successful prev
  await f.db.insert(posRegisters).values({...register!,id:'second-bank',name:'Other bank',bankCode:'ACB'});
  assert.equal((await f.call(f.path,f.mgr)).status,200);
  const bankPayload=(name?:string)=>JSON.stringify({source:'sepay_api',sepayApi:{bank_brand_name:name,account_number:'123456'}});
- for(const patch of [{payload:bankPayload('ACB')},{payload:bankPayload()},{payload:'{}'},
+ for(const patch of [{accountNumber:'0123456'},{accountNumber:'123-456'},
+  ...['0123456','123-456','',123456,undefined].map(accountNumber=>({payload:JSON.stringify({accountNumber,gateway:'VCB'})})),
+  {payload:bankPayload('ACB')},{payload:bankPayload()},{payload:'{}'},
   {payload:JSON.stringify({gateway:'VCB',accountNumber:'123456',bank_code:'ACB'})},
   {content:f.credit.content+' HKT12345'},{content:f.credit.content+' 12/18122026/HĐKT-TEST'},{content:f.credit.content+' HDKT-12345'},
   {content:f.credit.content.replace('POSLOCK','XPOSLOCK')},{content:f.credit.content.replace('.CT','XYZ.CT')},
@@ -73,8 +78,15 @@ test('revalidate QR credit, stock and shift at commit even after successful prev
  }
  await f.db.update(bank).set(f.credit);
  await f.db.update(posRegisters).set({bankAccountName:'VIGIFTS'}).where(eq(posRegisters.id,'second-bank'));
+ assert.equal((await f.call(f.path,f.mgr)).status,200,'different bank is independent');
+ await f.db.update(posRegisters).set({bankCode:'VCB',bankAccount:'123 456'}).where(eq(posRegisters.id,'second-bank'));
+ const blocked=await f.call(f.path,f.mgr);
+ assert.equal(blocked.status,409);
+ assert.doesNotMatch(JSON.stringify(blocked.data),/VIGIFTS|second-bank|123 456/i);
  assert.equal((await f.submit()).status,409);
  await f.db.update(posRegisters).set({bankAccountName:'BACH NGAN'});
+ assert.equal((await f.call(f.path,f.mgr)).status,200);
+ assert.equal((await f.db.select().from(stockBalances))[0]!.qty,10);
  const duplicateId=crypto.randomUUID();
  await f.db.insert(bank).values({...f.credit,id:duplicateId,providerId:duplicateId});
  assert.equal((await f.submit()).status,409);

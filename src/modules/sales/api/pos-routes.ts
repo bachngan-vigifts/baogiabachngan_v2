@@ -1243,11 +1243,11 @@ export function registerPosRoutes(router: Router<StaffEnv>) {
     const reference=normalizePosReference(c.url.searchParams.get('reference')||'');
     const [orderNo]=posQrOrderNumbers(reference);
     if(!orderNo || normalizePosReference(orderNo)!==reference)throw new AppError(400,'Nhập mã POS đầy đủ trên giao dịch.');
-    const {qr,cart,credit,register}=await qrEvidence(c.env.db,shiftId,orderNo);
+    const {qr,cart,credit,register,account}=await qrEvidence(c.env.db,shiftId,orderNo);
     const calc=await calculateCart(c.env.db,cart);
     if(calc.fingerprint!==qr.fingerprint || calc.payable!==qr.amount)throw new AppError(409,'Giá hoặc giỏ đã thay đổi.');
     return json({orderNo,shiftId,qrId:qr.id,id:credit.id,providerId:credit.providerId,transactionAt:credit.transactionAt,
-      register:register.name,account:register.bankAccount.slice(-4),amount:qr.amount,rows:cart.rows});
+      register:register.name,account:account.slice(-4),amount:qr.amount,rows:cart.rows});
   },'business');
   router.post(
     '/pos/checkout',
@@ -1261,7 +1261,8 @@ export function registerPosRoutes(router: Router<StaffEnv>) {
         if(!r || body.confirmed!==true || ![r.id,r.qrId,r.orderNo,r.shiftId].every(v=>typeof v==='string'&&v.length>0))
           throw new AppError(400,'Cần xác nhận đúng giao dịch và QR gốc.');
         recovery={id:r.id,qrId:r.qrId,orderNo:r.orderNo,shiftId:r.shiftId};
-        const [qr]=await c.env.db.select().from(posPaymentRequests).where(eq(posPaymentRequests.id,r.qrId));
+        await saleShiftOf(c.env.db,actor,r.shiftId);
+        const [qr]=await c.env.db.select().from(posPaymentRequests).where(and(eq(posPaymentRequests.id,r.qrId),eq(posPaymentRequests.shiftId,r.shiftId)));
         if(!qr || qr.shiftId!==r.shiftId || reservedPosOrderNo(qr.cart)!==r.orderNo)throw new AppError(409,'QR gốc không khớp.');
         body={...JSON.parse(qr.cart),key:'recover_'+qr.id,method:'transfer',confirmed:true,paymentRequestId:qr.id};
       }

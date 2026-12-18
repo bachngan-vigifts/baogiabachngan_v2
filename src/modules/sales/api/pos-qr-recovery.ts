@@ -1,4 +1,4 @@
-import { bankDestination } from './pos-bank-destination.ts';
+import { bankDestination, matchesAccount, posAccount } from './pos-bank-destination.ts';
 import { posOrderPrefixFor } from './pos-number.ts';
 import { sepayInvoiceCandidates } from '../../integrations/domain/sepay-payment.ts';
 import { and, eq, isNull, ne, sql } from 'drizzle-orm';
@@ -37,17 +37,18 @@ export async function qrEvidence(db:CashDb, shiftId:string, orderNo:string) {
   if(rows.length!==1 || !row || row.shift.id!==shiftId)throw blocked();
   const {qr,shift,register}=row;
   const cart=JSON.parse(qr.cart), today=vietnamDate().iso;
+  const account=posAccount(register.bankAccount);
   if(shift.closedAt || shift.businessDate!==today || !register.active || qr.confirmedAt ||
     reservedPosOrderNo(qr.cart)!==orderNo || cart.registerId!==register.id || cart.shiftId!==shift.id ||
-    cart.exchangeAllocationId || cart.codDepositAmount!==undefined || !register.bankAccount ||
-    cart.qrBank?.bankAccount!==register.bankAccount || cart.qrBank?.bankCode!==register.bankCode)throw blocked();
+    cart.exchangeAllocationId || cart.codDepositAmount!==undefined || !account ||
+    posAccount(cart.qrBank?.bankAccount)!==account || cart.qrBank?.bankCode!==register.bankCode)throw blocked();
 
   if(cart.qrBank.bankAccountName!==register.bankAccountName ||
     orderNo.split('_').slice(0,2).join('_')!==await posOrderPrefixFor(db,register))throw blocked();
   const matchesDestination=await bankDestination(db,register);
   if(!matchesDestination)throw blocked();
   const credits=await db.select().from(bank).where(and(eq(bank.transferType,'in'),
-    eq(bank.accountNumber,register.bankAccount),eq(bank.amount,qr.amount),
+    matchesAccount(bank.accountNumber,account),eq(bank.amount,qr.amount),
     sql`${bank.transactionAt} >= ${qr.createdAt} and ${bank.transactionAt} <= ${qr.expiresAt}`,
     sql`position(${normalizePosReference(orderNo)} in regexp_replace(upper(${bank.content}), '[^A-Z0-9]', '', 'g'))>0`)).limit(2);
   const credit=credits[0];
@@ -66,5 +67,5 @@ export async function qrEvidence(db:CashDb, shiftId:string, orderNo:string) {
     .innerJoin(posShifts,eq(posShifts.id,customerPayments.shiftId)).where(and(eq(posShifts.registerId,register.id),
       eq(customerPayments.amount,qr.amount),eq(customerPayments.paidAt,today),isNull(customerPayments.voidedAt))).limit(1);
   if(state || other || order || receipt)throw blocked();
-  return {cart,qr,credit,register};
+  return {cart,qr,credit,register,account};
 }
