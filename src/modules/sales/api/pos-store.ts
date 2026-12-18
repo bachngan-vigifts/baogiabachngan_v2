@@ -1,3 +1,4 @@
+import { qrEvidence, type Recovery } from './pos-qr-recovery.ts';
 import { linkPosSepayDeposit, lockPosSepayDeposit, posSepayDepositSelection, requirePosSepayDeposit } from './pos-sepay-deposit.ts';
 import { canReconcileSepay } from '../domain/sepay-page.ts';
 import {posDeliveryMethod} from '../domain/pos-delivery-method.ts';
@@ -381,7 +382,7 @@ export async function shiftReport(db: PosDb, s: typeof posShifts.$inferSelect, c
     },
   };
 }
-export async function checkout(env: StaffEnv, m: PosMember, b: Record<string, unknown>) {
+export async function checkout(env: StaffEnv, m: PosMember, b: Record<string, unknown>, recovery?:Recovery) {
   posPermission(m);
   const counterDeposit = b.counterDeposit === true;
   if (counterDeposit && (b.saleFlow !== undefined || b.fulfillmentMode === 'cod'))
@@ -404,11 +405,12 @@ export async function checkout(env: StaffEnv, m: PosMember, b: Record<string, un
   const sepay = posSepayDepositSelection(b.sepayDeposit, (mode === 'cod' && method === 'transfer' && depositAmount > 0 && !b.paymentRequestId && b.confirmed !== true) || counterSepay);
   if (sepay && !canReconcileSepay(m)) throw new AppError(403, 'Bạn chưa được cấp quyền đối soát khoản thu SePay.');
   const selectedDelivery = mode==='cod'?posDeliveryMethod(b.delivery&&typeof b.delivery==='object'?b.delivery as Record<string,unknown>:{}):null;
-  const requestHash = sha256Hex(JSON.stringify({ ...emptyCart(b), fulfillmentMode: mode, method, ...(selectedDelivery&&((b.delivery as Record<string,unknown>)?.deliveryMethod)?{delivery:b.delivery}:{}), ...(depositAmount ? { depositAmount } : {}), ...(sepay ? { sepayDeposit: sepay } : {}), ...(counterDeposit ? { counterDeposit: true } : {}), ...(flow ? { saleFlow: flow, initialAmount: b.initialAmount ?? null, confirmed: b.confirmed === true, delivery: b.delivery ?? null } : {}) }));
+  const requestHash = sha256Hex(JSON.stringify({ recovery, ...emptyCart(b), fulfillmentMode: mode, method, ...(selectedDelivery&&((b.delivery as Record<string,unknown>)?.deliveryMethod)?{delivery:b.delivery}:{}), ...(depositAmount ? { depositAmount } : {}), ...(sepay ? { sepayDeposit: sepay } : {}), ...(counterDeposit ? { counterDeposit: true } : {}), ...(flow ? { saleFlow: flow, initialAmount: b.initialAmount ?? null, confirmed: b.confirmed === true, delivery: b.delivery ?? null } : {}) }));
   if (!method && mode !== 'cod') throw new AppError(400, 'Chọn tiền mặt hoặc chuyển khoản.');
   if (method === 'transfer' && b.confirmed !== true && mode !== 'cod' && !flow)
     throw new AppError(400, 'Nhân viên cần xác nhận đã thực nhận chuyển khoản.');
   return env.db.transaction(async (tx) => {
+    if (recovery) await lockPosSepayDeposit(tx,recovery.id);
     if (sepay) await lockPosSepayDeposit(tx, sepay.id);
     await cashLock(tx);
     const s = await saleShiftOf(tx, m, shiftId, true);
@@ -460,6 +462,10 @@ export async function checkout(env: StaffEnv, m: PosMember, b: Record<string, un
     if (depositAmount > c.total) throw new AppError(400, 'Tiền thu trước không được vượt tổng đơn.');
     if (c.total === 0 && mode === 'cod') throw new AppError(400, 'Đơn COD phải có số tiền cần thu.');
     await assertOpening(tx, c.register.warehouseId);
+    const evidence = recovery ? await qrEvidence(tx,s.id,recovery.orderNo) : null;
+    if (recovery && (evidence?.credit.id!==recovery.id || evidence.qr.id!==paymentRequestId ||
+        recovery.qrId!==paymentRequestId || recovery.shiftId!==s.id || qrDeposit || flow || sepay ||
+        m.role!=='manager' || !canReconcileSepay(m))) throw new AppError(409,'Thông tin đối soát QR đã thay đổi.');
     let qr: typeof posPaymentRequests.$inferSelect | undefined;
     if (paymentRequestId) {
       [qr] = await tx
@@ -469,7 +475,7 @@ export async function checkout(env: StaffEnv, m: PosMember, b: Record<string, un
         .for('update');
       if (
         !qr ||
-        (qr.expiresAt < posNow() && !qr.confirmedAt) ||
+        (qr.expiresAt < posNow() && !qr.confirmedAt && !evidence) ||
         qr.fingerprint !== c.fingerprint ||
         qr.amount !== qrAmount ||
         (qrDeposit?JSON.parse(qr.cart).codDepositAmount!==qrAmount:JSON.parse(qr.cart).codDepositAmount!==undefined) ||
@@ -492,7 +498,7 @@ export async function checkout(env: StaffEnv, m: PosMember, b: Record<string, un
     // Chuyển khoản thu ngay tại quầy chỉ vào sổ khi SePay đã xác nhận (QR đã nhận tiền hoặc khoản SePay đã chọn).
     // Thu ngân không tự đánh dấu "đã nhận chuyển khoản": phiếu thu tay làm giao dịch SePay về sau không ghép được.
     const transferNow = method === 'transfer' && (mode === 'cod' ? depositAmount : counterDeposit ? initialAmount : flow ? (b.confirmed === true ? initialAmount : 0) : c.payable) > 0;
-    if (transferNow && !qr?.confirmedAt && !sepayEvent) throw new AppError(409, TRANSFER_SEPAY_ONLY, 'TRANSFER_SEPAY_ONLY');
+    if (transferNow && !qr?.confirmedAt && !sepayEvent && !evidence) throw new AppError(409, TRANSFER_SEPAY_ONLY, 'TRANSFER_SEPAY_ONLY');
     if (counterDeposit) {
       if (b.confirmed !== true && !qr?.confirmedAt) throw new AppError(400, 'Xác nhận cửa hàng đã thực nhận tiền cọc.');
       receivedInitial = initialAmount;
@@ -652,6 +658,8 @@ export async function checkout(env: StaffEnv, m: PosMember, b: Record<string, un
           createdBy: m.id,
           createdAt: now,
         });
+      if (evidence) await linkPosSepayDeposit(tx,m.id,evidence.credit,id,counterPaymentId,date,now,
+        'Khôi phục QR từ giao dịch SePay khớp mã '+orderNo,'pos-counter-checkout');
       if (c.payable > 0 && sepayEvent && sepay) await linkPosSepayDeposit(tx, m.id, sepayEvent, id, counterPaymentId, date, now, sepay.reason, 'pos-counter-checkout');
     } else {
       const ship = b.delivery && typeof b.delivery === 'object' ? (b.delivery as Record<string, unknown>) : {};
