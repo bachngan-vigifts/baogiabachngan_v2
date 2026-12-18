@@ -84,3 +84,32 @@ test('bán tại quầy chuyển khoản không qua QR: chọn giao dịch SePay
   assert.equal((await f.call('/pos/checkout',f.mgr,'POST',{...cart,key:crypto.randomUUID()})).status,409,'giao dịch đã gắn không dùng lại');
   assert.equal((await f.db.select().from(customerPayments)).length,1);
 });
+
+test('Bán thường links only the selected advance to a partial or full counter deposit, once',async()=>{
+ const f=await setup(),shift=await f.open();
+ for(const amount of [50000,194400]){
+  const id=crypto.randomUUID(),transactionAt=new Date(Date.now()-86400000).toISOString();
+  await f.db.insert(sepayTransactions).values({id,providerId:id,transferType:'in',amount,accountNumber:'123456',
+    transactionAt,content:'Khach gui truoc',payload:'{}',receivedAt:transactionAt,status:'unmatched'});
+  const path='/pos/sepay-deposit-candidates?'+new URLSearchParams({shiftId:shift.id,registerId:f.registerId,amount:String(amount)});
+  const list=await f.call(path,f.mgr);
+  assert.deepEqual(list.data.candidates.map((c:any)=>c.id),[id]);
+  const body=f.cart(shift.id,{counterDeposit:true,initialAmount:amount,method:'transfer',confirmed:true,
+    sepayDeposit:{id,confirmed:true,reason:'Khách đã chuyển trước khi đặt hàng'}});
+  const checkout=(b:Record<string,unknown>=body,cookie=f.mgr)=>f.call('/pos/checkout',cookie,'POST',b);
+  assert.equal((await checkout(body,f.emp)).status,403);
+  assert.equal((await checkout({...body,paymentRequestId:'qr'})).status,400);
+  assert.equal((await checkout({...body,initialAmount:amount-1})).status,409);
+  const sale=await checkout();
+  assert.equal(sale.status,201,JSON.stringify(sale.data));
+  assert.equal(sale.data.remaining,194400-amount);
+  assert.equal((await checkout()).data.replayed,true);
+  assert.equal((await checkout({...body,key:crypto.randomUUID()})).status,409);
+  const payments=await f.db.select().from(customerPayments).where(eq(customerPayments.orderId,sale.data.id));
+  assert.equal(payments.length,1);assert.equal(payments[0]!.amount,amount);
+  assert.equal(payments[0]!.paymentSource,'pos_deposit');
+  const [event]=await f.db.select().from(sepayTransactions).where(eq(sepayTransactions.id,id));
+  assert.equal(event!.paymentId,payments[0]!.id);assert.equal(event!.orderId,sale.data.id);
+  assert.deepEqual((await f.call(path,f.mgr)).data.candidates,[]);
+ }
+});

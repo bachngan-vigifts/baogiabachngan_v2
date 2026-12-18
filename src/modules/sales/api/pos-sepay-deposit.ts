@@ -77,7 +77,7 @@ export async function requirePosSepayDeposit(db: CashDb, id: string, bankAccount
   return r;
 }
 
-export async function linkPosSepayDeposit(db: CashDb, actorId: string, event: {id: string; transactionAt: string}, orderId: string, paymentId: string, date: string, now: string, reason: string, source: 'pos-cod-checkout' | 'pos-counter-checkout' = 'pos-cod-checkout') {
+export async function linkPosSepayDeposit(db: CashDb, actorId: string, event: {id: string; transactionAt: string}, orderId: string, paymentId: string, date: string, now: string, reason: string, source: 'pos-cod-checkout' | 'pos-counter-checkout' | 'pos-counter-deposit' = 'pos-cod-checkout') {
   await db.update(bank).set({status:'matched',orderId,paymentId,matchMethod:'manual',matchedOrderAt:now,reason}).where(eq(bank.id,event.id));
   await cashAudit(db,actorId,'sepay.confirm','sepay_transaction',event.id,
     {orderId,paymentId,receiptLinked:true,method:'manual',source,reason,receiptDate:date,bankDate:sepayPaidDate(event.transactionAt)});
