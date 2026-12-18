@@ -263,9 +263,22 @@ globalThis.ContractDocument = (() => {
       : cell.replace(/<w:p\b(?:(?!<w:p\b)[\s\S])*?<\/w:p>/g, p => /<w:t\b/.test(p) ? p : ''));
     let result = replaceTokens(expandItems(source, quote.items || [], documentType), values);
     result = result.replace('Hôm nay, ngày      tháng      năm 2025, chúng tôi gồm:', `Hôm nay, ngày ${date.day} tháng ${date.month} năm ${date.year}, chúng tôi gồm:`);
-    result = result.replace('TP Cần Thơ, ngày 04 tháng 06 năm 2025', `TP Cần Thơ, ngày ${date.day} tháng ${date.month} năm ${date.year}`);
+    // A request header cannot borrow the contract date, even in a custom template.
+    if(documentType==='TAM_UNG') result=result.replace('TP Cần Thơ, ngày 04 tháng 06 năm 2025','');
+    else result = result.replace('TP Cần Thơ, ngày 04 tháng 06 năm 2025', `TP Cần Thơ, ngày ${date.day} tháng ${date.month} năm ${date.year}`);
     result = result.replace('ký ngày  07  tháng 05  năm 2025', `ký ngày ${date.day} tháng ${date.month} năm ${date.year}`);
     result = result.replace('Phương thức thanh toán: Chuyển khoản.', () => xml(`Phương thức thanh toán: ${paymentMethod}`));
+    if(documentType==='TAM_UNG' && quote.contractStatus && !quote.actualSignedDate && !quote.archivedSigningLabel){
+      // Word may split the reference across runs. Leave unrelated paragraphs and saved edits intact.
+      result=result.replace(/<w:p\b[\s\S]*?<\/w:p>/g,p=>{
+        const text=[...p.matchAll(/<w:t\b[^>]*>([^<]*)<\/w:t>/g)].map(m=>m[1]).join('');
+        const clause=quote.contractStatus==='draft'?'dự thảo chưa ký':'chưa xác định ngày ký';
+        const changed=text.replace(/ký ngày\s+.*?\s*giữa/i,clause+' giữa');
+        if(changed===text)return p;
+        let first=true;
+        return p.replace(/(<w:t\b[^>]*>)[^<]*(<\/w:t>)/g,(_,a,b)=>{const v=first?changed:'';first=false;return a+v+b;});
+      });
+    }
     if(documentType==='HDKT')result=result.replace(/<w:p\b[\s\S]*?<\/w:p>/g, paragraph=>{
       const text=[...paragraph.matchAll(/<w:t\b[^>]*>([^<]*)<\/w:t>/g)].map(m=>m[1]).join('');
       const value=/^\s*Hôm nay,\s*ngày/i.test(text)?`Hôm nay, ngày ${date.day} tháng ${date.month} năm ${date.year}, chúng tôi gồm:`
@@ -384,7 +397,8 @@ globalThis.ContractDocument = (() => {
       files[path] = strToU8(strFromU8(files[path]).replace(/<w:drawing\b[\s\S]*?<\/w:drawing>/g, drawing => !drawing.includes('r:embed="rId4"') ? drawing : drawing.replace(/<(wp:extent|a:ext) cx="(\d+)" cy="\d+"\/>/g, (_, tag, width) => '<' + tag + ' cx="' + width + '" cy="' + Math.round(Number(width) * 1420 / 2048) + '"/>')));
     }
     if (!files[path]) throw new Error('Mẫu HĐKT không hợp lệ.');
-    const filledQuote = {...quote,...(details?.signedDate?{quote_date:details.signedDate}:{}), contractDetails: details || {}, customer: {...(quote.customer || {}), contact_name: details?.representativeName ?? quote.customer?.contact_name ?? quote.customer?.contact ?? ''}, contractTitle: details?.representativeTitle || ''};
+    const printedDate=documentType==='TAM_UNG' ? quote.actualSignedDate || quote.archivedSigningLabel || details?.signedDate : details?.signedDate;
+    const filledQuote = {...quote,...(printedDate?{quote_date:printedDate}:{}), contractDetails: details || {}, customer: {...(quote.customer || {}), contact_name: details?.representativeName ?? quote.customer?.contact_name ?? quote.customer?.contact ?? ''}, contractTitle: details?.representativeTitle || ''};
     files[path] = strToU8(buildXml(strFromU8(files[path]), filledQuote, contractNumber, documentType));
     addWebSourceFooter(files, quote, documentType);
     const oldTypography = zipSync(files, {level: 6});
@@ -432,7 +446,9 @@ globalThis.ContractDocument = (() => {
     const untouched=p=>!protectedText.has(p)&&!editedContent.has(text(p));
     const generic=v=>!String(v||'').trim()||/^theo th[oỏ][aả] thu[aậ]n\b/i.test(String(v).trim());
     const address=[details.deliveryAddress,quote.delivery_address].find(v=>!generic(v));
-    const signed=dateParts(details.signedDate||quote.quote_date);
+    const request=details.advanceRequestDate;
+    const issued=/^\d{4}-\d{2}-\d{2}$/.test(request) && Number.isFinite(Date.parse(request+'T00:00:00Z'))
+      && new Date(request+'T00:00:00Z').toISOString().slice(0,10)===request ? dateParts(request) : null;
     const place=String(details.issuePlace||'Cần Thơ').trim();
     index=0;
     source=source.replace(/<w:p\b[\s\S]*?<\/w:p>/g,p=>{
@@ -445,8 +461,8 @@ globalThis.ContractDocument = (() => {
       }
       if(documentType==='TAM_UNG'){
         next=next.replace(/hợp đồng số này/g,'hợp đồng nêu trên').replace(/giữa(?=CÔNG TY)/g,'giữa ');
-        if(/Độc lập\s*[–-]\s*Tự do\s*[–-]\s*Hạnh phúc/.test(old)&&![...source.matchAll(/<w:p\b[\s\S]*?<\/w:p>/g)].some(m=>/^.{1,80}, ngày \d{1,2} tháng \d{1,2} năm \d{4}\s*$/.test(text(m[0])))){
-          return p+'<w:p><w:pPr><w:jc w:val="right"/></w:pPr><w:r><w:rPr><w:rFonts w:ascii="Times New Roman" w:hAnsi="Times New Roman"/><w:sz w:val="24"/></w:rPr><w:t xml:space="preserve">'+xml(place)+`, ngày ${signed.day} tháng ${signed.month} năm ${signed.year}`+'</w:t></w:r></w:p>';
+        if(issued && /Độc lập\s*[–-]\s*Tự do\s*[–-]\s*Hạnh phúc/.test(old)&&![...source.matchAll(/<w:p\b[\s\S]*?<\/w:p>/g)].some(m=>/^.{1,80}, ngày \d{1,2} tháng \d{1,2} năm \d{4}\s*$/.test(text(m[0])))){
+          return p+'<w:p><w:pPr><w:jc w:val="right"/></w:pPr><w:r><w:rPr><w:rFonts w:ascii="Times New Roman" w:hAnsi="Times New Roman"/><w:sz w:val="24"/></w:rPr><w:t xml:space="preserve">'+xml(place)+`, ngày ${issued.day} tháng ${issued.month} năm ${issued.year}`+'</w:t></w:r></w:p>';
         }
       }
       if(documentType==='BBNT'){

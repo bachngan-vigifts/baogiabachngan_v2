@@ -15,8 +15,8 @@ try{for(const width of [1440,390])for(const brand of ['BN','VG']){
  await page.evaluate(async brand=>{
   const {openContractDocs}=await import('/contract-ui.js');
   const line={sku:'A',name:'Sản phẩm trùng',unit:'Bộ',qty:1,unitPrice:100000,amount:100000,taxRate:8};
-  const detail={order:{id:'o',quoteId:'q',quoteType:brand==='VG'?'VIGIFTS':'B2B',quoteNo:'BG_TEST',customerName:'KHÁCH THỬ',address:'Đồng Tháp',subtotal:200000,tax:16000,total:216000},contract:{id:'k',contractNo:'LOCAL-LEGACY',legalEntity:brand,canEdit:true,canEditFinancial:false,canChangeDocumentVersion:false,revision:1,signedDate:'2026-12-09',depositRate:50,paymentDays:5,data:{}},lines:[{...line},{...line}]};
-  const api=async(path,method,body)=>{if(path==='/quotes/q')return {data:{rows:[{...line,printDescription:'Logo thứ nhất'},{...line,printDescription:'Logo thứ hai'}]}};if(method==='PUT'){globalThis.writes=(globalThis.writes||0)+1;globalThis.saved=structuredClone(body);detail.contract.data=structuredClone(body.details);return {};}return {};};
+  const detail={order:{id:'o',quoteId:'q',quoteType:brand==='VG'?'VIGIFTS':'B2B',quoteNo:'BG_TEST',customerName:'KHÁCH THỬ',address:'Đồng Tháp',subtotal:200000,tax:16000,total:216000},contract:{id:'k',contractNo:'LOCAL-LEGACY',legalEntity:brand,canEdit:true,canEditFinancial:false,canChangeDocumentVersion:false,revision:1,status:'draft',signedDate:null,depositRate:50,paymentDays:5,data:{plannedSigningDate:'2026-12-09'}},lines:[{...line},{...line,name:"Mẫu thứ hai"}]};
+  const api=async(path,method,body)=>{if(path==='/quotes/q')return {data:{rows:[{...detail.lines[1],printDescription:'Logo thứ hai'},{...detail.lines[0],printDescription:'Logo thứ nhất'}]}};if(method==='PUT'){globalThis.writes=(globalThis.writes||0)+1;globalThis.saved=structuredClone(body);detail.contract.data=structuredClone(body.details);return {};}return {};};
   globalThis.toasts=[];globalThis.fixture={detail,api,toast:message=>toasts.push(message)};globalThis.reopen=()=>openContractDocs(fixture);await reopen();
  },brand);
  const ready=()=>page.waitForFunction(()=>document.querySelector('.contract-docs')?.getAttribute('aria-busy')==='false'&&document.querySelector('.cd-frame')?.contentDocument.querySelector('[data-word-index]'),null,{timeout:60000});
@@ -32,20 +32,24 @@ try{for(const width of [1440,390])for(const brand of ['BN','VG']){
   const downloading=page.waitForEvent('download');await page.locator('[data-one]').click();check(await readFile(await(await downloading).path()),type);
  }
  const downloading=page.waitForEvent('download');await page.locator('[data-zip]').click();const zip=unzipSync(await readFile(await(await downloading).path()));for(const type of ['HDKT','TAM_UNG','BBNT'])check(zip[type+'.docx'],type);
- // Manager may opt in, but new-version ambiguity is enforced immediately before save.
- await page.locator('[data-x]').last().click();await page.evaluate(()=>{fixture.detail.contract.canChangeDocumentVersion=true;return reopen();});await ready();
+ // Draft legacy rows with different notes must also fail closed in the original version.
+ // Inject the ambiguity only for the rejection scenario.
+ await page.locator('[data-x]').last().click();await page.evaluate(()=>{fixture.detail.contract.canChangeDocumentVersion=true;fixture.detail.lines[1].name=fixture.detail.lines[0].name;return reopen();});
+ await page.locator('[data-status]').filter({hasText:'Cần đối chiếu'}).waitFor();
+ assert.equal(await page.locator('[data-notes] select').count(),2);
  assert.equal(await page.locator('[data-d="documentQualityVersion"]').isDisabled(),false);
  await page.locator('[data-d="representativeTitle"]').fill('Nháp chưa lưu vẫn giữ');
  const previousWrites=await page.evaluate(()=>writes);
  await page.locator('[data-d="documentQualityVersion"]').selectOption('1');await page.locator('[data-refresh]').click();await page.waitForFunction(()=>document.querySelector('.contract-docs').getAttribute('aria-busy')==='false');
- assert.match(await page.locator('[data-status]').innerText(),/trùng sản phẩm có mô tả khác nhau/);
+ assert.match(await page.locator('[data-status]').innerText(),/Cần đối chiếu/);
  await page.evaluate(()=>{toasts=[];});await page.locator('[data-save]').click();
- await page.waitForFunction(()=>toasts.some(t=>/trùng sản phẩm/.test(t))&&document.querySelector('.contract-docs').getAttribute('aria-busy')==='false');
+ await page.waitForFunction(()=>toasts.some(t=>/Cần đối chiếu/.test(t))&&document.querySelector('.contract-docs').getAttribute('aria-busy')==='false');
  assert.equal(await page.evaluate(()=>writes),previousWrites,'failed preflight must not send PUT');
  assert.equal(await page.evaluate(()=>fixture.detail.contract.data.details.documentQualityVersion),0);
  assert.equal(await page.locator('[data-d="representativeTitle"]').inputValue(),'Nháp chưa lưu vẫn giữ');
  await page.locator('[data-d="documentQualityVersion"]').selectOption('0');await page.locator('[data-save]').click();
  await page.waitForFunction(n=>writes===n+1,previousWrites);
+ await page.evaluate(()=>{fixture.detail.lines[1].name='Mẫu thứ hai';});
  await page.locator('[data-x]').last().click();await page.evaluate(()=>reopen());await ready();
  assert.equal(await page.locator('[data-d="documentQualityVersion"]').inputValue(),'0');
  assert.equal(await page.locator('[data-d="representativeTitle"]').inputValue(),'Nháp chưa lưu vẫn giữ');
