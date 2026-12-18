@@ -68,7 +68,8 @@ test('luồng bán hàng: báo giá → đơn đặt hàng → HĐKT → lịch 
   const dup = await call('/orders', emp, 'POST', { quoteId: quote.data.id });
   assert.equal(dup.data.code, 'ORDER_EXISTS'); assert.match(dup.data.error ?? dup.data.message ?? JSON.stringify(dup.data), /đã có HĐKT/, 'báo giá đã lập HĐKT thì không sinh đơn hàng');
   await approveFixtureOrder({db,call},`/orders/${o.data.id}/status`,mgr,'PUT',{ status: 'confirmed', verified: true, costWarningsReviewed: true }); // Manager duyệt HĐKT (tạo ra luôn là nháp)
-  assert.equal((await call(`/contracts/${k.data.id}`, mgr, 'PUT', { status: 'signed', signedDate: '2026-10-06' })).status, 200);
+  const ready=(await call('/orders/'+o.data.id,mgr)).data.contract;
+  assert.equal((await call(`/contracts/${k.data.id}`, mgr, 'PUT', { status: 'signed', revision:ready.revision,quoteRevision:ready.quoteRevision,signedDate: '2026-10-06' })).status, 200);
   let d = (await call('/orders/' + o.data.id, emp)).data;
   // Bản in đơn đặt hàng: người phụ trách / người soạn kèm theo đơn.
   assert.ok(d.order.ownerName && d.order.createdByName !== undefined && d.order.createdByCustomer === false && typeof d.order.customerCode === 'string');
@@ -347,7 +348,7 @@ test('đơn / HĐKT sinh từ báo giá luôn là nháp chờ Manager duyệt; c
   assert.equal(updated.order.status, 'confirmed');
   assert.equal(updated.contract.value, updated.order.total);
   assert.equal(updated.schedules.reduce((sum: number, x: any) => sum + x.amount, 0), updated.order.total);
-  assert.equal((await call(`/contracts/${k.data.id}`, mgr, 'PUT', { status: 'signed', signedDate: '2026-10-09' })).status, 200);
+  assert.equal((await call(`/contracts/${k.data.id}`, mgr, 'PUT', { status: 'signed', revision:updated.contract.revision,quoteRevision:updated.contract.quoteRevision,signedDate: '2026-10-09' })).status, 200);
 });
 
 

@@ -105,6 +105,13 @@ type Tx = Parameters<Parameters<StaffEnv['db']['transaction']>[0]>[0];
 const viewer = (c: Ctx) => (c.state.session as SessionState).member;
 const nowIso = () => new Date().toISOString();
 const isDate = (v: unknown) => typeof v === 'string' && /^\d{4}-\d{2}-\d{2}$/.test(v) && !Number.isNaN(Date.parse(v + 'T00:00:00Z'));
+function checkRequestDate(data: unknown) {
+  const date = (data as {details?: {advanceRequestDate?: unknown}} | null)?.details?.advanceRequestDate;
+  if (date !== undefined && date !== '' && (!isDate(date) || new Date(String(date)+'T00:00:00Z').toISOString().slice(0,10)!==date))
+    throw new AppError(400,'Ngày lập đề nghị tạm ứng không hợp lệ.');
+}
+
+
 const text = (v: unknown, max = 500) => { if (v !== undefined && v !== null && typeof v !== 'string') throw new AppError(400, 'Dữ liệu không hợp lệ.'); return String(v ?? '').trim().slice(0, max); };
 const money = (v: unknown, what: string) => { const n = Number(v); if (!Number.isFinite(n) || n < 0 || n > 1e13) throw new AppError(400, `${what} không hợp lệ.`); return Math.round(n); };
 
@@ -379,6 +386,8 @@ export async function syncDraftOrderFromQuote(tx: Tx, quote: QuoteRow, member: {
   if (!order || (order.status !== 'draft' && member.role !== 'manager')) return;
   const data = JSON.parse(quote.data), lines = orderLinesFromQuote(data);
   const [k] = await tx.select().from(salesContracts).where(and(eq(salesContracts.orderId, order.id), ne(salesContracts.status, 'cancelled'))).limit(1).for('update');
+  if (k && (k.status==='signed' || k.status==='completed' || JSON.parse(k.data).packageIssue))
+    throw new AppError(409,'Không thể đồng bộ báo giá vào hồ sơ đã ký hoặc phát hành.','CONTRACT_DOCUMENT_LOCKED');
   const buyer = contractBuyer(data);
   const buyerId = buyer?.id || null;
   const changedBuyer = buyerId !== order.customerId || (k && buyerId !== k.customerId);
@@ -709,7 +718,9 @@ export function registerSalesRoutes(router: Router<StaffEnv>, options: { purchas
         canIssueInvoice: canIssueInvoice(viewer(c)), canCreateSapo: !order.sapoOrderId && (canSalesCreateSapo(viewer(c), order) || editable), canEdit: editable, canCancel:cancellable,
         // Đơn Sapo đã đẩy (mã đang giữ chỗ "pending:…" khi đang đẩy thì chưa tính).
         sapoOrderCode: order.sapoOrderId ? order.sapoOrderCode : null,
-        sapoOrderUrl: order.sapoOrderId ? `${(c.env.sapoAdminBase || DEFAULT_SAPO_BASE).replace(/\/+$/, '')}/orders/${encodeURIComponent(order.sapoOrderId)}` : '' }, lines:displayedLines, contract: contract[0] ? { ...contract[0], representativeContacts, canManageTemplates: viewer(c).role === 'manager', canChangeDocumentVersion: viewer(c).role === 'manager', canEditFinancial: viewer(c).role === 'manager', canEdit: editable, canCancel:cancellable, data: JSON.parse(contract[0].data) } : null,
+        sapoOrderUrl: order.sapoOrderId ? `${(c.env.sapoAdminBase || DEFAULT_SAPO_BASE).replace(/\/+$/, '')}/orders/${encodeURIComponent(order.sapoOrderId)}` : '' }, lines:displayedLines, contract: contract[0] ? { ...contract[0], representativeContacts, canManageTemplates: viewer(c).role === 'manager', canChangeDocumentVersion: editable && viewer(c).role==='manager' && contract[0].status==='draft' && !contract[0].signedDate && !JSON.parse(contract[0].data).packageIssue,
+          canEditFinancial: editable && viewer(c).role==='manager' && ['draft','signed'].includes(contract[0].status),
+          canEdit: editable && contract[0].status==='draft' && !contract[0].signedDate && !JSON.parse(contract[0].data).packageIssue, canCancel:cancellable, data: JSON.parse(contract[0].data) } : null,
       deliveries: ships.map(s => ({ ...s,codSettlement:settlements?.get(s.id)??null,...confirmations.get(s.id),canConfirm:canConfirmDelivery(viewer(c),order),canCancel:!isWarehouseMember(viewer(c))&&canConfirmDelivery(viewer(c),order),lines: shipLines.filter(l => l.deliveryId === s.id), photos: shipPhotos.get(s.id) ?? [] })),
       // Phiếu đã huỷ vẫn trả về (hiện gạch ngang + lý do) nhưng không tính vào đã thu.
       schedules, payments: payments.map(p => ({ ...p, voidedByName: p.voidedBy ? person(p.voidedBy)?.name ?? '' : '' })),
@@ -1226,6 +1237,7 @@ export function registerSalesRoutes(router: Router<StaffEnv>, options: { purchas
     const paymentDays = Number(body.paymentDays ?? sourceTerms.paymentDays ?? await balancePaymentDays(c.env.db, quoteTermsSource(quote)));
     if (!(depositRate >= 0 && depositRate <= 100)) throw new AppError(400, 'Tỷ lệ đặt cọc phải từ 0 đến 100%.');
     if (!Number.isInteger(paymentDays) || paymentDays < 0 || paymentDays > 3650) throw new AppError(400, 'Số ngày thanh toán không hợp lệ.');
+    checkRequestDate(body.details);
     const signedDate = body.signedDate ? String(body.signedDate) : sourceTerms.signedDate || vietnamDate().iso;
     if (!isDate(signedDate)) throw new AppError(400, 'Ngày ký không hợp lệ.');
     const data = JSON.parse(quote.data);
@@ -1257,6 +1269,9 @@ export function registerSalesRoutes(router: Router<StaffEnv>, options: { purchas
           if (taken) throw new AppError(409, `Số HĐKT ${customNo} đã dùng cho HĐKT khác. Vui lòng đổi số.`, 'CONTRACT_NO_EXISTS');
         }
         const documentData: Record<string, unknown> = body.details && typeof body.details === 'object' && !Array.isArray(body.details) ? body.details as Record<string, unknown> : {};
+        delete documentData.collectionChanges;
+        delete documentData.packageIssue;
+        delete documentData.versionApproval; delete documentData.signedSource;
         const documentDetails = documentData.details && typeof documentData.details === 'object' && !Array.isArray(documentData.details) ? documentData.details : {};
         await tx.insert(salesContracts).values({
           id, contractNo, orderId: oid, quoteId: quote.id, customerId: order!.customerId, legalEntity: entity, status: 'draft', signedDate: null,
@@ -1297,8 +1312,76 @@ export function registerSalesRoutes(router: Router<StaffEnv>, options: { purchas
       const [contract] = await tx.select().from(salesContracts).where(eq(salesContracts.id, c.params.id!)).limit(1).for('update');
       if (!contract) throw new AppError(404, 'Không tìm thấy HĐKT.');
       if (contract.status !== 'draft' && me.role !== 'manager') throw new AppError(403, 'HĐKT đã ký / hoàn tất. Chỉ Manager được chỉnh sửa hoặc huỷ.', 'CONTRACT_APPROVED');
+      const originalDocument = JSON.parse(contract.data);
+      const signing = contract.status==='draft' && body.status==='signed' && (!contract.signedDate || contract.signedDate===body.signedDate) && isDate(body.signedDate)
+        && new Date(String(body.signedDate)+'T00:00:00Z').toISOString().slice(0,10)===body.signedDate
+        && Object.keys(body).every(key=>['revision','status','signedDate','returnDetail','quoteRevision','sourceChoices'].includes(key));
+      // Signed documents are immutable. Only the separate operational schedule may change.
+      const collectionOnly = contract.status === 'signed' && me.role === 'manager'
+        && (body.depositRate !== undefined || body.paymentDays !== undefined)
+        && Object.keys(body).every(key => ['revision','depositRate','paymentDays','returnDetail'].includes(key));
+      if (collectionOnly && body.revision === undefined)
+        throw new AppError(409,'Mở lại hồ sơ để kiểm tra phiên bản trước khi điều chỉnh lịch thu.','CONTRACT_CHANGED');
+      if (!collectionOnly && !signing && (contract.status !== 'draft' || contract.signedDate || originalDocument.packageIssue) &&
+          (!['completed','cancelled'].includes(String(body.status)) || Object.keys(body).some(key => !['status','revision','returnDetail'].includes(key))))
+        throw new AppError(409,'Hồ sơ đã khóa. Không thể đổi nội dung hoặc phiên bản trình bày.','CONTRACT_DOCUMENT_LOCKED');
       if (body.revision !== undefined && (!Number.isSafeInteger(body.revision) || body.revision !== contract.revision))
         throw new AppError(409, 'HĐKT đã thay đổi. Vui lòng mở lại trước khi lưu.', 'CONTRACT_CHANGED');
+      const verifySource = async () => {
+        // Check the current persisted source under the same transaction/lock as the upgrade.
+        // The browser separately builds DOCX: this guard verifies data, not Word rendering.
+        const sourceId=contract.quoteId??found.order.quoteId;
+        const ambiguous = () => new AppError(409,'Thiếu nguồn hoặc trùng sản phẩm. Cần đối chiếu từng dòng báo giá và đơn hàng.','CONTRACT_DOCUMENT_AMBIGUOUS');
+        if(!sourceId || (found.order.quoteId && found.order.quoteId!==sourceId))throw ambiguous();
+        const [source]=await tx.select({data:quotations.data,revision:quotations.revision}).from(quotations).where(eq(quotations.id,sourceId)).limit(1).for('update');
+        if(!source)throw ambiguous();
+        const raw=JSON.parse(source.data).rows;
+        if(!Array.isArray(raw))throw ambiguous();
+        const norm=(v:unknown)=>String(v??'').normalize('NFC').trim().replace(/\s+/gu,' ');
+        const rows=raw.filter(r=>r && norm(r.name) && Number(r.qty)>0);
+        const lines=await tx.select().from(salesOrderLines).where(eq(salesOrderLines.orderId,found.order.id)).for('update');
+        if(!lines.length || rows.length!==lines.length)throw ambiguous();
+        const identity=(r:{sku?:unknown;manualLine?:boolean;name?:unknown;unit?:unknown})=>
+          JSON.stringify([r.manualLine===true?'':String(r.sku||'').trim(),norm(r.name),norm(r.unit)]);
+        // Never match by price, quantity or position. A manual choice refers to
+        // a specific quote revision and the original (unfiltered) row index.
+        if(signing && (body.revision!==contract.revision || body.quoteRevision!==source.revision))
+          throw new AppError(409,'Mở lại hồ sơ để xác nhận đúng phiên bản báo giá và HĐKT.','CONTRACT_CHANGED');
+        const selected=new Map<string,number>();
+        if(signing && body.sourceChoices!==undefined){
+          if(!Array.isArray(body.sourceChoices))throw ambiguous();
+          for(const pick of body.sourceChoices){
+            if(!pick || !Number.isSafeInteger(pick.index) || selected.has(pick.lineId))throw ambiguous();
+            selected.set(pick.lineId,pick.index);
+          }
+        }
+        const used=new Set<number>();
+        const mapped=lines.map(line=>{
+          const exact=rows.filter(r=>identity(r)===identity(line));
+          const explicit=selected.has(line.id);
+          const row=explicit?raw[selected.get(line.id)!]:exact.length===1?exact[0]:null;
+          // Renamed rows can be confirmed only for the same non-empty SKU and unit.
+          if(!row || !rows.includes(row) || (identity(row)!==identity(line) &&
+            (!explicit || !line.sku || row.manualLine || String(row.sku||'').trim()!==line.sku.trim() || norm(row.unit)!==norm(line.unit))))throw ambiguous();
+          const index=raw.indexOf(row);
+          if(used.has(index))throw ambiguous();
+          used.add(index);selected.delete(line.id);
+          const {manualDescription,bundleContents,printDescription,packagingDescription}=row;
+          return {lineId:line.id,index,explicit,printing:Number(row.printFee)>0,notes:{manualDescription,bundleContents,printDescription,packagingDescription}};
+        });
+        if(selected.size)throw ambiguous();
+        return {sourceId,revision:source.revision,actorId:me.id,at:nowIso(),mapped};
+      };
+      if(body.markPackageIssued!==undefined){
+        if(me.role!=='manager')throw new AppError(403,'Chỉ Manager được ghi nhận phát hành.');
+        if(body.markPackageIssued!==true || contract.revision!==body.revision || Object.keys(body).some(k=>!['revision','markPackageIssued'].includes(k)))
+          throw new AppError(409,'Lưu hồ sơ riêng trước khi xác nhận phát hành.');
+        const at=nowIso();
+        await verifySource();
+        const packageIssue={at,actorId:me.id,revision:contract.revision};
+        await tx.update(salesContracts).set({data:JSON.stringify({...originalDocument,packageIssue}),updatedAt:at,revision:contract.revision+1}).where(eq(salesContracts.id,contract.id));
+        return;
+      }
       if (contract.status === 'cancelled' && body.status !== undefined && body.status !== 'cancelled') throw new AppError(409,'HĐKT đã huỷ, không mở lại riêng trạng thái hợp đồng.');
       // Nhận tiền trước duyệt vẫn là thực thu: không huỷ HĐKT để bỏ qua khoản đã nhận.
       if (body.status === 'cancelled') {
@@ -1313,7 +1396,13 @@ export function registerSalesRoutes(router: Router<StaffEnv>, options: { purchas
       if (body.status !== undefined) { if (!CONTRACT_STATUSES.includes(body.status as never)) throw new AppError(400, 'Trạng thái HĐKT không hợp lệ.'); set.status = body.status as never; }
       if ((body.status === 'signed' || body.status === 'completed') && found.order.status === 'draft') throw new AppError(409, 'HĐKT chưa được Manager duyệt (đơn đang chờ duyệt), chưa đánh dấu ký được.', 'ORDER_NOT_APPROVED');
       if(body.status==='completed')await assertCrmOrderCompletion(tx,found.order.id);
-      if (body.signedDate !== undefined) { if (body.signedDate && !isDate(body.signedDate)) throw new AppError(400, 'Ngày ký không hợp lệ.'); set.signedDate = (body.signedDate as string) || null; }
+      if ((body.signedDate!==undefined || body.status==='signed') && !signing)
+        throw new AppError(409,'Chỉ ghi ngày ký tại bước xác nhận ký hợp đồng.','CONTRACT_DOCUMENT_LOCKED');
+      if (signing) {
+        const signedSource=await verifySource();
+        set.data=JSON.stringify({...originalDocument,signedSource});
+        set.signedDate=String(body.signedDate);
+      }
       if (body.depositRate !== undefined) {
         const rate = Number(body.depositRate);
         if (!Number.isFinite(rate) || rate < 0 || rate > 100) throw new AppError(400, 'Tỷ lệ đặt cọc phải từ 0 đến 100%.');
@@ -1324,10 +1413,28 @@ export function registerSalesRoutes(router: Router<StaffEnv>, options: { purchas
         if (!Number.isInteger(days) || days < 0 || days > 3650) throw new AppError(400, 'Số ngày thanh toán không hợp lệ.');
         set.paymentDays = days;
       }
+      if (collectionOnly) {
+        if ([body.depositRate,body.paymentDays].some(v=>v!==undefined && typeof v!=='number'))
+          throw new AppError(400,'Nhập số cụ thể cho điều khoản thu.');
+        const before = {depositRate:contract.depositRate,paymentDays:contract.paymentDays};
+        const after = {depositRate:set.depositRate ?? before.depositRate,paymentDays:set.paymentDays ?? before.paymentDays};
+        if (before.depositRate===after.depositRate && before.paymentDays===after.paymentDays) return;
+        const doc = JSON.parse(contract.data);
+        const changes = doc.collectionChanges ?? [];
+        if (!Array.isArray(changes)) throw new AppError(409,'Cần đối chiếu lịch sử điều chỉnh lịch thu.');
+        // First entry retains the original terms used by the Word renderer.
+        changes.push({actorId:me.id,at:set.updatedAt,revision:contract.revision+1,before,after});
+        set.data=JSON.stringify({...doc,collectionChanges:changes});
+      }
       if (body.paymentMethod !== undefined) set.paymentMethod = text(body.paymentMethod, 1000);
       if (body.deliveryAddress !== undefined) set.deliveryAddress = text(body.deliveryAddress, 2000);
       if (body.details !== undefined) {
         const data=body.details&&typeof body.details==='object'&&!Array.isArray(body.details)?{...body.details as Record<string,unknown>}:{};
+        checkRequestDate(data);
+        delete data.collectionChanges;
+        delete data.packageIssue;
+        delete data.versionApproval; delete data.signedSource;
+        if(originalDocument.versionApproval)data.versionApproval=originalDocument.versionApproval;
         // A normal draft edit must not upgrade (or implicitly downgrade) the document.
         const previousDetails=JSON.parse(contract.data).details;
         const previousVersion=Number(previousDetails?.documentQualityVersion)===1?1:0;
@@ -1337,22 +1444,15 @@ export function registerSalesRoutes(router: Router<StaffEnv>, options: { purchas
         if(requestedVersion!==0&&requestedVersion!==1)throw new AppError(400,'Phiên bản trình bày hồ sơ không hợp lệ.');
         if(requestedVersion!==previousVersion&&me.role!=='manager')throw new AppError(403,'Chỉ Manager được đổi phiên bản trình bày hồ sơ.','CONTRACT_DOCUMENT_VERSION_FORBIDDEN');
         if(previousVersion===0&&requestedVersion===1){
-          // Check the current persisted source under the same transaction/lock as the upgrade.
-          // The browser separately builds DOCX: this guard verifies data, not Word rendering.
-          const sourceId=contract.quoteId??found.order.quoteId;
-          if(sourceId){
-            const [source]=await tx.select({data:quotations.data}).from(quotations).where(eq(quotations.id,sourceId)).limit(1).for('update');
-            if(!source)throw new AppError(409,'Không tìm thấy báo giá nguồn để kiểm tra phiên bản hồ sơ.');
-            const rows=(JSON.parse(source.data).rows||[]).filter((r:any)=>String(r.name||'').trim()&&Number(r.qty)>0);
-            const lines=await tx.select().from(salesOrderLines).where(eq(salesOrderLines.orderId,found.order.id));
-            const norm=(v:unknown)=>String(v||'').trim();
-            for(const line of lines){
-              const matches=rows.filter((r:any)=>norm(r.name)===norm(line.name)&&norm(r.unit)===norm(line.unit)&&(!line.sku||norm(r.sku||r.code)===norm(line.sku)));
-              const descriptions=new Set(matches.map((r:any)=>JSON.stringify([r.bundleContents||'',r.printDescription||'',r.packagingDescription||''])));
-              if(descriptions.size>1)throw new AppError(409,'Chưa thể chuyển phiên bản: các dòng báo giá trùng sản phẩm có mô tả khác nhau; cần đối chiếu trước khi lưu.','CONTRACT_DOCUMENT_AMBIGUOUS');
-            }
-          }
+          await verifySource();
         }
+        if(requestedVersion!==previousVersion){
+          if(body.revision!==contract.revision || body.confirmUnissued!==true || body.status!==undefined || body.signedDate!==undefined)
+            throw new AppError(409,'Manager cần xác nhận hồ sơ chưa phát hành trước khi đổi mẫu.','CONTRACT_ISSUE_UNCONFIRMED');
+          data.versionApproval={actorId:me.id,at:set.updatedAt,revision:contract.revision,previousVersion,requestedVersion};
+        }
+        if(previousDetails?.advanceRequestDate && !Object.hasOwn(incomingDetails,'advanceRequestDate'))
+          incomingDetails.advanceRequestDate=previousDetails.advanceRequestDate;
         data.details={...incomingDetails,documentQualityVersion:requestedVersion};
         if(data.edits!==undefined){
           if(!data.edits||typeof data.edits!=='object'||Array.isArray(data.edits)||Object.keys(data.edits).some(k=>!['HDKT','TAM_UNG','BBNT'].includes(k)))throw new AppError(400,'Loại hồ sơ chỉnh sửa không hợp lệ.');
