@@ -310,7 +310,7 @@ test('kế hoạch báo giá: sai tổng rollback cả đơn; HĐKT lưu phiếu
   const {quotations}=await import('../../src/modules/quotes/schema.ts');
   const [qr]=await s.db.select().from(quotations).where(eq(quotations.id,q));const data=JSON.parse(qr!.data);data.customerTaxCode='1800000000';
   await s.db.update(quotations).set({data:JSON.stringify(data)}).where(eq(quotations.id,q));
-  const k=await s.call('/contracts',s.emp,'POST',{quoteId:q,contractNo:'TEST-PLAN',legalEntity:'BN',warehouseId:'vig',stockPlan:[{sku:'LY1',qty:50,type:'stock'},{sku:'LY1',qty:20,type:'incoming',note:'Phiếu xin lấy trước'}]});
+  const k=await s.call('/contracts',s.emp,'POST',{quoteId:q,contractNo:'TEST-PLAN',deliveryAddress:'Kho nhận hàng thử nghiệm',legalEntity:'BN',warehouseId:'vig',stockPlan:[{sku:'LY1',qty:50,type:'stock'},{sku:'LY1',qty:20,type:'incoming',note:'Phiếu xin lấy trước'}]});
   assert.equal(k.status,201,JSON.stringify(k.data));
   assert.equal((await s.db.select().from(packingSlips).where(eq(packingSlips.orderId,k.data.orderId))).length,2);
   const approved=await approveFixtureOrder(s,`/orders/${k.data.orderId}/status`,s.mgr,'PUT',{status:'confirmed',verified:true,costWarningsReviewed:true});
