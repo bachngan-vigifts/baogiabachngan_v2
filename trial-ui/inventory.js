@@ -1,3 +1,4 @@
+import { openLockStock } from './lock-stock.js';
 import { initAdjustmentQueue } from './inventory-adjustments.js';
 import { openWarehouseSplit } from './warehouse-split.js';
 /**
@@ -126,6 +127,7 @@ export function initInventory({ api, root, toast, confirmBox }) {
         } catch (e) { toast(e.message || 'Không chốt được.', 'err'); }
       }));
     }
+    if (s.canApproveAdjustment) openingTools.append(btn('Tồn kho Lock · CRM / Excel', 'btn secondary', () => openLockStock(api)));
     if (s.canApproveAdjustment) openingTools.append(btn('Tách kho', 'btn ghost', () => openWarehouseSplit({ api, toast, confirmBox }, load).catch(e => toast(e.message || 'Không mở được.', 'err'))));
     if (s.warehouseRestricted) info.append(el('p', 'muted small', 'Sổ kho của nhân viên Kho chỉ hiển thị KHO VIGIFTS.'));
     updatePage();

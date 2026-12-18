@@ -1,3 +1,4 @@
+import { registerLockStock } from './lock-stock.ts';
 import type {PurchaseProjectionViewer} from '../../../core/contracts/purchase-projection.ts';
 import { and, asc, desc, eq, inArray, sql } from 'drizzle-orm';
 import { can } from '../../staff/domain/permissions.ts';
@@ -67,6 +68,7 @@ export const incomingLookup: {canPurchase?:(m:PurchaseProjectionViewer)=>boolean
 export function registerInventoryRoutes(router: Router<StaffEnv>, deps: {
   heldQuantitiesOf?: (db: StaffEnv['db'], skus: string[], warehouseIds: string[]) => Promise<{ sku: string; warehouseId: string | null; qty: number }[]>;
 } = {}) {
+  registerLockStock(router,stockWarehouses);
   registerStocktakeRoutes(router,ledgerWarehouses);
   registerAdjustmentRoutes(router,ledgerWarehouses);
   router.get('/stock-warehouses', async c => {
