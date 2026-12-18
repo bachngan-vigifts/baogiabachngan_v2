@@ -79,7 +79,7 @@ test('Sale uses the exact Vigifts header geometry and original quote totals for 
   const table=sale.filter(x=>x.page===1&&x.transform[5]<=tableTop&&x.transform[5]>tableBottom).map(x=>x.str).join(' ');
   assert.doesNotMatch(table,/SECRET_|VAT|CK|ĐVT|Mã hàng/);
  }
- await c.buildPdf(state(),assets,{images}); // Neutral legal header does not require a foreign letterhead.
+ await assert.rejects(()=>c.buildPdf(state(),assets,{images}),/tiêu đề Vigifts/);
 });
 
 test('ordinary HRC, B2B and Vigifts PDF exports retain their original product columns',async()=>{
