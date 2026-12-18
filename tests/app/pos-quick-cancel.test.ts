@@ -10,7 +10,7 @@ import {returnAccount} from '../../src/modules/sales/api/pos-return-credit.ts';
 import {shiftReport} from '../../src/modules/sales/api/pos-store.ts';
 import {posShifts} from '../../src/modules/sales/pos-schema.ts';
 const ok=(r:any,status=200)=>{assert.equal(r.status,status,JSON.stringify(r.data));return r.data;};
-async function fixture(extra={}){const f=await setup(),s=await f.open(),o=ok(await f.call('/pos/checkout',f.emp,'POST',f.cart(s.id,extra)),201);
+async function fixture(extra:Record<string,unknown>={}){const f=await setup(),s=await f.open(),o=ok(await f.call('/pos/checkout',f.emp,'POST',extra.method==='transfer'?await f.paidQr(s.id,extra):f.cart(s.id,extra)),201);
  const path='/pos/orders/'+o.id+'/quick-cancel';const preview=ok(await f.call(path,f.mgr));
  const body={key:crypto.randomUUID(),revision:preview.revision,shiftId:s.id,reason:'Bill ghi nhầm, đã nhận lại đủ hàng và trả tiền',confirmed:true,reference:''};
  return {...f,s,o,path,preview,body};}

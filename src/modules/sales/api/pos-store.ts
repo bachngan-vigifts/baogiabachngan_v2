@@ -16,6 +16,7 @@ import { cashLock, cashShiftTotals, cashAudit, openingCashComparison } from './c
 import { cashEntries } from '../cash-schema.ts';
 import { and, asc, count, desc, eq, inArray, isNull, ne, or, sql } from 'drizzle-orm';
 import { AppError } from '../../../core/errors.ts';
+import { TRANSFER_SEPAY_ONLY } from '../domain/statuses.ts';
 import type { StaffEnv, SessionState } from '../../staff/api/auth-routes.ts';
 import { can } from '../../staff/domain/permissions.ts';
 import { employees, positions } from '../../staff/schema.ts';
@@ -398,7 +399,9 @@ export async function checkout(env: StaffEnv, m: PosMember, b: Record<string, un
   const depositAmount = flow ? 0 : posMoney(b.depositAmount ?? 0, 'Tiền thu trước COD');
   if (depositAmount > 0 && mode !== 'cod') throw new AppError(400, 'Thu trước chỉ áp dụng cho đơn giao COD.');
   if (depositAmount > 0 && !method) throw new AppError(400, 'Chọn hình thức thu trước COD.');
-  const sepay = posSepayDepositSelection(b.sepayDeposit, mode === 'cod' && method === 'transfer' && depositAmount > 0 && !b.paymentRequestId && b.confirmed !== true);
+  // Khoản SePay đã về (khách chuyển không qua QR) được chọn để ghi thu: thu trước COD, hoặc bán tại quầy chuyển khoản.
+  const counterSepay = mode === 'counter' && !flow && !counterDeposit && method === 'transfer' && !b.paymentRequestId;
+  const sepay = posSepayDepositSelection(b.sepayDeposit, (mode === 'cod' && method === 'transfer' && depositAmount > 0 && !b.paymentRequestId && b.confirmed !== true) || counterSepay);
   if (sepay && !canReconcileSepay(m)) throw new AppError(403, 'Bạn chưa được cấp quyền đối soát khoản thu SePay.');
   const selectedDelivery = mode==='cod'?posDeliveryMethod(b.delivery&&typeof b.delivery==='object'?b.delivery as Record<string,unknown>:{}):null;
   const requestHash = sha256Hex(JSON.stringify({ ...emptyCart(b), fulfillmentMode: mode, method, ...(selectedDelivery&&((b.delivery as Record<string,unknown>)?.deliveryMethod)?{delivery:b.delivery}:{}), ...(depositAmount ? { depositAmount } : {}), ...(sepay ? { sepayDeposit: sepay } : {}), ...(counterDeposit ? { counterDeposit: true } : {}), ...(flow ? { saleFlow: flow, initialAmount: b.initialAmount ?? null, confirmed: b.confirmed === true, delivery: b.delivery ?? null } : {}) }));
@@ -483,8 +486,13 @@ export async function checkout(env: StaffEnv, m: PosMember, b: Record<string, un
       }
     }
     if (sepay && paymentRequestId) throw new AppError(409, 'Giỏ này có QR đang xử lý. Kiểm tra QR trước, không gắn thêm khoản SePay.');
-    const sepayEvent = sepay ? await requirePosSepayDeposit(tx, sepay.id, c.register.bankAccount, s.registerId, depositAmount, posNow()) : null;
+    if (sepay && mode === 'counter' && c.payable <= 0) throw new AppError(400, 'Đơn không còn số phải thu chuyển khoản; không gắn khoản SePay.');
+    const sepayEvent = sepay ? await requirePosSepayDeposit(tx, sepay.id, c.register.bankAccount, s.registerId, mode === 'cod' ? depositAmount : c.payable, posNow()) : null;
     if(depositAmount>0&&method==='transfer'&&b.confirmed!==true&&!qr?.confirmedAt&&!sepayEvent)throw new AppError(400,'Xác nhận cửa hàng đã thực nhận tiền chuyển khoản thu trước.');
+    // Chuyển khoản thu ngay tại quầy chỉ vào sổ khi SePay đã xác nhận (QR đã nhận tiền hoặc khoản SePay đã chọn).
+    // Thu ngân không tự đánh dấu "đã nhận chuyển khoản": phiếu thu tay làm giao dịch SePay về sau không ghép được.
+    const transferNow = method === 'transfer' && (mode === 'cod' ? depositAmount : counterDeposit ? initialAmount : flow ? (b.confirmed === true ? initialAmount : 0) : c.payable) > 0;
+    if (transferNow && !qr?.confirmedAt && !sepayEvent) throw new AppError(409, TRANSFER_SEPAY_ONLY, 'TRANSFER_SEPAY_ONLY');
     if (counterDeposit) {
       if (b.confirmed !== true && !qr?.confirmedAt) throw new AppError(400, 'Xác nhận cửa hàng đã thực nhận tiền cọc.');
       receivedInitial = initialAmount;
@@ -628,9 +636,10 @@ export async function checkout(env: StaffEnv, m: PosMember, b: Record<string, un
         })),
         now,
       );
+      const counterPaymentId = crypto.randomUUID();
       if (c.payable > 0)
         await tx.insert(customerPayments).values({
-          id: crypto.randomUUID(),
+          id: counterPaymentId,
           orderId: id,
           scheduleId,
           customerId: c.customer?.id,
@@ -643,6 +652,7 @@ export async function checkout(env: StaffEnv, m: PosMember, b: Record<string, un
           createdBy: m.id,
           createdAt: now,
         });
+      if (c.payable > 0 && sepayEvent && sepay) await linkPosSepayDeposit(tx, m.id, sepayEvent, id, counterPaymentId, date, now, sepay.reason, 'pos-counter-checkout');
     } else {
       const ship = b.delivery && typeof b.delivery === 'object' ? (b.delivery as Record<string, unknown>) : {};
       if (!posText(ship.address)) throw new AppError(400, 'Nhập địa chỉ giao COD.');
@@ -657,7 +667,7 @@ export async function checkout(env: StaffEnv, m: PosMember, b: Record<string, un
           shiftId: s.id, amount: depositAmount, method: method!, requestKey: key,
           paymentSource: 'pos_cod_deposit', note: 'Thu trước / tạm ứng Ship COD', paidAt: date, createdBy: m.id, createdAt: now,
         });
-        if (sepayEvent && sepay) await linkPosSepayDeposit(tx,m.id,sepayEvent,id,paymentId,date,now,sepay.reason);
+        if (sepayEvent && sepay) await linkPosSepayDeposit(tx,m.id,sepayEvent,id,paymentId,date,now,sepay.reason,'pos-cod-checkout');
       }
     }
     if (c.exchange.allocation) {

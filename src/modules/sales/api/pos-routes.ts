@@ -36,6 +36,7 @@ import { and, asc, desc, eq, getTableColumns, gte, inArray, isNull, lte, ne, not
 import type { Router, RouteContext } from '../../../core/http/router.ts';
 import { json, readJson } from '../../../core/http/router.ts';
 import { AppError } from '../../../core/errors.ts';
+import { TRANSFER_SEPAY_ONLY } from '../domain/statuses.ts';
 import { fold, foldSql, matchAllWords, rankFirst, searchRank } from '../../../core/text/fold.ts';
 import { matchProductWords, productOrder } from '../../catalog/api/product-query.ts';
 import type { StaffEnv, SessionState } from '../../staff/api/auth-routes.ts';
@@ -1411,6 +1412,7 @@ export function registerPosRoutes(router: Router<StaffEnv>) {
         method = b.method === 'cash' ? 'cash' : b.method === 'transfer' ? 'transfer' : null;
       if (!method || b.confirmed !== true)
         throw new AppError(400, 'Chọn hình thức và xác nhận cửa hàng đã thực nhận tiền COD.');
+      if (method === 'transfer') throw new AppError(409, TRANSFER_SEPAY_ONLY, 'TRANSFER_SEPAY_ONLY');
       const result = await c.env.db.transaction(async (tx) => {
         await cashLock(tx);
         const s = await saleShiftOf(tx, m, posText(b.shiftId), true);

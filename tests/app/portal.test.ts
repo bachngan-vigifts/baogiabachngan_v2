@@ -2,6 +2,7 @@ import {approveFixtureOrder} from '../helpers/approval-cost-fixture.ts';
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { createTestDb } from '../helpers/postgres.ts';
+import { sepayReceipt } from '../helpers/sepay-receipt.ts';
 import { seedStaff, PASSWORD } from '../helpers/staff-fixture.ts';
 import { createAppRouter } from '../../src/app/router.ts';
 import { customers, customerStaff } from '../../src/modules/customers/schema.ts';
@@ -147,7 +148,8 @@ test('khách tạo báo giá → nhân viên phụ trách duyệt → khách xá
   assert.deepEqual([orders[0].payments, orders[0].receivable.due], [[], 2_604_000]);
   assert.equal((await call('/receivables', emp)).data.receivables.length, 1);
   assert.equal((await call('/portal/orders/' + o.data.orderId + '/cancel', k.cookie, 'POST', {})).status, 409, 'đã xác nhận thì khách không huỷ');
-  assert.equal((await call('/payments', emp, 'POST', { orderId: o.data.orderId, amount: 1_000_000, paidAt: '2026-10-06', method: 'transfer' })).status, 201);
+  assert.equal((await call('/payments', emp, 'POST', { orderId: o.data.orderId, amount: 1_000_000, paidAt: '2026-10-06', method: 'transfer' })).status, 409, 'chuyển khoản chỉ ghi qua SePay');
+  await sepayReceipt(db, o.data.orderId, 1_000_000, { paidAt: '2026-10-06', createdBy: 'emp' });
   const paid = (await call('/portal/orders', k.cookie)).data.orders.find((x: any) => x.id === o.data.orderId);
   assert.deepEqual([paid.receivable.paid, paid.receivable.balance, paid.payments[0].amount, paid.payments[0].method], [1_000_000, 1_604_000, 1_000_000, 'transfer']);
   assert.equal((await approveFixtureOrder({db,call},'/orders/' + o.data.orderId + '/status',mgr,'PUT',{ status: 'confirmed', verified: true, costWarningsReviewed: true })).status, 409);

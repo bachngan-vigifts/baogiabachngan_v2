@@ -86,7 +86,7 @@ test('POS options chỉ trả quầy đúng chức vụ và ẩn ca cũ thuộc 
   assert.equal((await call('/pos/shifts/' + shift.id, emp)).status, 403);
 });
 test('POS: bill tạm và QR chỉ yêu cầu, không tạo đơn/ghi thu/trừ tồn; giá do server tính', async () => {
-  const { db, call, emp, open, cart } = await setup(),
+  const { db, call, emp, open, cart, sepayPay } = await setup(),
     s = await open(),
     b = cart(s.id);
   const preview = await call('/pos/preview', emp, 'POST', {
@@ -111,6 +111,9 @@ test('POS: bill tạm và QR chỉ yêu cầu, không tạo đơn/ghi thu/trừ 
     paymentRequestId: qr.data.id,
   });
   assert.equal(noConfirm.status, 400);
+  const manual = await call('/pos/checkout', emp, 'POST', { ...b, method: 'transfer', confirmed: true, paymentRequestId: qr.data.id });
+  assert.equal(manual.status, 409, 'thu ngân không tự xác nhận khi SePay chưa báo');
+  await sepayPay(qr.data);
   const paid = await call('/pos/checkout', emp, 'POST', {
     ...b,
     method: 'transfer',
@@ -524,7 +527,7 @@ test('POS: không chốt lại tồn Sapo đè lên hàng đã bán; giảm 100%
   assert.equal(reset.status, 409, JSON.stringify(reset.data));
   assert.equal((await db.select().from(stockBalances))[0]!.qty, 9);
 });
-test('POS: COD đóng gói rồi giao chỉ trừ kho một lần; chuyển khoản COD không cộng tiền két', async () => {
+test('POS: COD đóng gói rồi giao chỉ trừ kho một lần; chuyển khoản COD không ghi tay tại quầy, không cộng tiền két', async () => {
   const { db, call, emp, mgr, open, cart } = await setup(),
     s = await open();
   const order = await call(
@@ -575,17 +578,18 @@ test('POS: COD đóng gói rồi giao chỉ trừ kho một lần; chuyển kho�
   const done = await call('/deliveries/' + delivery.id + '/status', mgr, 'PUT', { status: 'delivered', carrier: 'Xe công ty', shippingFee: 50000 });
   assert.equal(done.status, 200, JSON.stringify(done.data));
   assert.equal((await db.select().from(stockBalances))[0]!.qty, 8);
+  // Khách chuyển khoản tiền COD: không ghi tay tại quầy, ghép giao dịch ở trang đối soát SePay.
   const collected = await call('/pos/cod/' + delivery.id + '/collect', emp, 'POST', {
     shiftId: s.id,
     key: crypto.randomUUID(),
     method: 'transfer',
     confirmed: true,
   });
-  assert.equal(collected.status, 201, JSON.stringify(collected.data));
+  assert.equal(collected.status, 409, JSON.stringify(collected.data));
+  assert.equal(collected.data.code, 'TRANSFER_SEPAY_ONLY');
   const report = (await call('/pos/shifts/' + s.id, emp)).data;
   assert.equal(report.cash, 0);
-  assert.equal(report.transfer, 194400);
+  assert.equal(report.transfer, 0);
   assert.equal(report.expectedCash, 500000);
-  assert.equal(report.cod.receivedInShift.amount, 194400);
-  assert.equal(report.cod.pending.count, 0);
+  assert.equal(report.cod.pending.count, 1);
 });

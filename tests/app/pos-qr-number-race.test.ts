@@ -17,34 +17,36 @@ import { posQrOrderNumbers, normalizePosReference, matchesPosQrReference, reserv
 
 const orderNo = async (f: Awaited<ReturnType<typeof setup>>, id: string) => (await f.db.select().from(salesOrders).where(eq(salesOrders.id, id)))[0]!.orderNo;
 
-test('đơn tiền mặt chen vào khi QR đang chờ; thu ngân tự xác nhận chuyển khoản → đơn vẫn đúng số trên QR', async () => {
+test('đơn tiền mặt chen vào khi QR đang chờ; thu ngân không tự xác nhận chuyển khoản; SePay báo về → đơn vẫn đúng số trên QR', async () => {
   const f = await setup(), shift = await f.open();
   const cartA = f.cart(shift.id);
   const qr = await f.call('/pos/qr', f.emp, 'POST', cartA); assert.equal(qr.status, 200, JSON.stringify(qr.data));
   // Đơn khác chen vào lúc khách đang quét mã.
   const cash = await f.call('/pos/checkout', f.emp, 'POST', f.cart(shift.id, { rows: [{ sku: '00123', qty: 1 }] })); assert.equal(cash.status, 201, JSON.stringify(cash.data));
   assert.notEqual(await orderNo(f, cash.data.id), qr.data.orderNo, 'đơn chen vào không lấy số đã giữ cho QR');
-  // Thu ngân tích "đã nhận chuyển khoản" khi SePay chưa báo; giao diện cũ không gửi mã QR.
+  // Thu ngân tích "đã nhận chuyển khoản" khi SePay chưa báo: bị chặn, không ghi thu tay.
+  const manual = await f.call('/pos/checkout', f.emp, 'POST', { ...cartA, key: crypto.randomUUID(), method: 'transfer', confirmed: true });
+  assert.equal(manual.status, 409, JSON.stringify(manual.data)); assert.equal(manual.data.code, 'TRANSFER_SEPAY_ONLY');
+  // SePay báo về (ngân hàng bỏ dấu nội dung): khớp đúng QR.
+  const r = await f.router.handle(new Request('https://trial.test/api/staff/integrations/sepay/pos-payment', { method: 'POST', headers: { authorization: 'Apikey test-sepay-key', 'content-type': 'application/json' }, body: JSON.stringify({ transferType: 'in', transferAmount: qr.data.amount, accountNumber: '123456', code: 'bank-race', content: qr.data.content.normalize('NFD').replace(/[̀-ͯ]/g, '').replace(/đ/g, 'd').replace(/_/g, ' ') }) }), f.env);
+  const hook = await r.json() as any; assert.equal(r.status, 200, JSON.stringify(hook)); assert.equal(hook.paymentRequestId, qr.data.id);
+  // Giao diện cũ không gửi mã QR: đơn tự gắn khoản QR đã nhận, giữ đúng số in trên nội dung chuyển khoản.
   const saved = await f.call('/pos/checkout', f.emp, 'POST', { ...cartA, key: crypto.randomUUID(), method: 'transfer', confirmed: true });
   assert.equal(saved.status, 201, JSON.stringify(saved.data));
   assert.equal(await orderNo(f, saved.data.id), qr.data.orderNo, 'đơn giữ đúng số in trên nội dung chuyển khoản');
   const [order] = await f.db.select().from(salesOrders).where(eq(salesOrders.id, saved.data.id));
   assert.equal(order!.posPaymentRequestId, qr.data.id, 'đơn gắn với yêu cầu QR');
-  // SePay báo về sau: khớp đúng QR đã gắn đơn, không tạo khoản lơ lửng.
-  const r = await f.router.handle(new Request('https://trial.test/api/staff/integrations/sepay/pos-payment', { method: 'POST', headers: { authorization: 'Apikey test-sepay-key', 'content-type': 'application/json' }, body: JSON.stringify({ transferType: 'in', transferAmount: qr.data.amount, accountNumber: '123456', code: 'bank-race', content: qr.data.content.normalize('NFD').replace(/[̀-ͯ]/g, '').replace(/đ/g, 'd').replace(/_/g, ' ') }) }), f.env);
-  const hook = await r.json() as any; assert.equal(r.status, 200, JSON.stringify(hook)); assert.equal(hook.paymentRequestId, qr.data.id); assert.equal(hook.alreadyConfirmed, true);
 });
 
-test('không gắn nhầm QR: giỏ khác, tiền mặt, QR hết hạn hoặc QR đã dùng → cấp số mới như cũ', async () => {
+test('không gắn nhầm QR: giỏ khác, tiền mặt, QR hết hạn → cấp số mới như cũ / không ghi thu tay', async () => {
   const f = await setup(), shift = await f.open();
   const cartA = f.cart(shift.id), qr = await f.call('/pos/qr', f.emp, 'POST', cartA); assert.equal(qr.status, 200);
   const cash = await f.call('/pos/checkout', f.emp, 'POST', { ...cartA, key: crypto.randomUUID() }); assert.equal(cash.status, 201, JSON.stringify(cash.data));
   assert.notEqual(await orderNo(f, cash.data.id), qr.data.orderNo, 'tiền mặt không lấy QR');
-  const other = await f.call('/pos/checkout', f.emp, 'POST', { ...f.cart(shift.id, { rows: [{ sku: '00123', qty: 1 }] }), method: 'transfer', confirmed: true }); assert.equal(other.status, 201, JSON.stringify(other.data));
+  const other = await f.call('/pos/checkout', f.emp, 'POST', await f.paidQr(shift.id, { rows: [{ sku: '00123', qty: 1 }] })); assert.equal(other.status, 201, JSON.stringify(other.data));
   assert.notEqual(await orderNo(f, other.data.id), qr.data.orderNo, 'giỏ khác không lấy QR');
   await f.db.update(posPaymentRequests).set({ expiresAt: '2000-01-01T00:00:00Z' }).where(eq(posPaymentRequests.id, qr.data.id));
-  const late = await f.call('/pos/checkout', f.emp, 'POST', { ...cartA, key: crypto.randomUUID(), method: 'transfer', confirmed: true }); assert.equal(late.status, 201, JSON.stringify(late.data));
-  assert.notEqual(await orderNo(f, late.data.id), qr.data.orderNo, 'QR hết hạn không gắn');
+  const late = await f.call('/pos/checkout', f.emp, 'POST', { ...cartA, key: crypto.randomUUID(), method: 'transfer', confirmed: true }); assert.equal(late.status, 409, 'QR hết hạn chưa nhận tiền: không gắn, không ghi thu tay');
 });
 
 test('số đơn POS có mã cửa hàng; ngân hàng bỏ dấu "_" vẫn khớp; đơn cũ không mã vẫn đọc được', async () => {

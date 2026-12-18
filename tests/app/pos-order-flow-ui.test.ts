@@ -72,7 +72,7 @@ async function dom(fn: () => Promise<void>) {
     (globalThis as any).document = old;
   }
 }
-test('xác nhận khoản chờ yêu cầu thực nhận và tham chiếu; tên khách chỉ là văn bản', () =>
+test('khoản chờ chuyển khoản không có nút xác nhận tay (chỉ qua SePay); tên khách chỉ là văn bản', () =>
   dom(async () => {
     const calls: any[] = [],
       errors: string[] = [];
@@ -115,19 +115,10 @@ test('xác nhận khoản chờ yêu cầu thực nhận và tham chiếu; tên 
     const dlg = doc.body.children[0]!;
     assert.ok(dlg.textContent.includes(a.order.customerName));
     assert.equal(dlg.querySelectorAll('img').length, 0);
-    await button(dlg, 'Xác nhận đã nhận tiền').onclick();
+    // Khoản chờ chuyển khoản không còn xác nhận tay: không có nút/ô xác nhận, chỉ hướng dẫn ghép qua SePay.
+    assert.ok(!dlg.textContent.includes('Xác nhận đã nhận tiền'));
+    assert.ok(dlg.textContent.includes('đối soát SePay'));
     assert.equal(calls.filter((c) => c.method === 'POST').length, 0);
-    assert.equal(errors.length, 1);
-    input(dlg, 'Mã tham chiếu chuyển khoản').value = 'BANK-1';
-    input(dlg, 'Cửa hàng đã thực nhận đúng khoản này').checked = true;
-    await button(dlg, 'Xác nhận đã nhận tiền').onclick();
-    const post = calls.find((c) => c.method === 'POST');
-    assert.equal(post.path, '/pos/order-flow-intents/i/confirm');
-    assert.deepEqual(post.b, {
-      shiftId: 's',
-      confirmed: true,
-      reference: 'BANK-1',
-    });
   }));
 test('phiếu cọc và ship phân biệt thực thu, chờ và còn lại; báo cáo không đưa pending vào két', () => {
   const bill = {
