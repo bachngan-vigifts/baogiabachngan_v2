@@ -21,6 +21,7 @@ test('POS: ghi chú vào preview/đơn/bill/payload; QR giữ hiệu lực khi s
   const body = { ...initial, key: crypto.randomUUID(), note, method: 'transfer', confirmed: true, paymentRequestId: qr.data.id };
   const after = await f.call('/pos/preview', f.emp, 'POST', body);
   assert.equal(after.data.fingerprint, before.data.fingerprint, 'Ghi chú không thay đổi yêu cầu thu tiền');
+  await f.sepayPay(qr.data);
   const sale = await f.call('/pos/checkout', f.emp, 'POST', body);
   assert.equal(sale.status, 201, JSON.stringify(sale.data)); assert.equal(sale.data.note, note); assert.equal(sale.data.total, 194400);
   const order = (await f.call('/orders/' + sale.data.id, f.mgr)).data.order;

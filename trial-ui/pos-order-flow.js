@@ -188,28 +188,11 @@ export async function openPosOrderFlows({
     if (o.note) m.content.append(el('p', '', 'Ghi chú: ' + o.note));
     for (const i of a.intents.filter((i) => i.status === 'pending')) {
       const card = el('section', 'pos-flow-card'),
-        ref = field('Mã tham chiếu chuyển khoản'),
-        check = field('Cửa hàng đã thực nhận đúng khoản này', 'checkbox'),
         reason = field('Lý do huỷ khoản chờ');
       card.append(
         el('h3', '', 'Chờ chuyển khoản ' + money(i.amount)),
         el('p', 'pos-note', 'Tạo lúc ' + date(i.createdAt) + '. Chưa ghi thu.'),
-        ref.box,
-        check.box,
-        m.button(
-          'Xác nhận đã nhận tiền',
-          async () => {
-            if (!check.input.checked || !ref.input.value.trim())
-              throw Error('Đánh dấu đã nhận tiền và nhập mã tham chiếu.');
-            await api('/pos/order-flow-intents/' + i.id + '/confirm', 'POST', {
-              shiftId: shift.id,
-              confirmed: true,
-              reference: ref.input.value.trim(),
-            });
-            await refresh(id);
-          },
-          'btn primary',
-        ),
+        el('p', 'pos-note', 'Chuyển khoản chỉ ghi nhận qua đối soát SePay: ghép giao dịch ngân hàng với đơn ở trang Thanh toán SePay, rồi huỷ khoản chờ này.'),
         reason.box,
         m.button('Huỷ khoản chờ', async () => {
           if (!reason.input.value.trim()) throw new Error('Nhập lý do trước khi huỷ khoản chờ.');
@@ -239,10 +222,7 @@ export async function openPosOrderFlows({
       if (a.remaining > 0 || a.saleFlow === 'deposit') {
         const card = el('section', 'pos-flow-card'),
           amount = field('Số tiền thu thêm', 'number', a.remaining),
-          method = select('Phương thức', [
-            ['cash', 'Tiền mặt đã thực nhận'],
-            ['transfer', 'Chuyển khoản'],
-          ]),
+          method = select('Phương thức', [['cash', 'Tiền mặt đã thực nhận']]),
           confirmed = field('Cửa hàng đã thực nhận chuyển khoản', 'checkbox'),
           reference = field('Mã tham chiếu (nếu có)'),
           pickup = field('Giao đủ hàng tại quầy sau khi thu đủ', 'checkbox');
@@ -270,7 +250,7 @@ export async function openPosOrderFlows({
           el(
             'p',
             'pos-note',
-            'Chuyển khoản chưa nhận chỉ lưu yêu cầu chờ. Hệ thống kiểm lại tồn trước khi thu thêm.',
+            'Chuyển khoản chỉ ghi nhận qua đối soát SePay (trang Thanh toán SePay), không ghi tay tại đây. Hệ thống kiểm lại tồn trước khi thu thêm.',
           ),
           m.button(
             a.saleFlow === 'deposit'

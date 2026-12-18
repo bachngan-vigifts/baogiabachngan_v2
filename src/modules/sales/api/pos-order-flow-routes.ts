@@ -3,6 +3,7 @@ import { invoiceTasksChanged } from './invoice-task-hooks.ts';
 import { foldSql, matchAllWords } from '../../../core/text/fold.ts';
 import { and, desc, eq, inArray, sql } from 'drizzle-orm';
 import { AppError } from '../../../core/errors.ts';
+import { TRANSFER_SEPAY_ONLY } from '../domain/statuses.ts';
 import type { Router, RouteContext } from '../../../core/http/router.ts';
 import { json, readJson } from '../../../core/http/router.ts';
 import type { SessionState, StaffEnv } from '../../staff/api/auth-routes.ts';
@@ -158,6 +159,9 @@ export function registerPosOrderFlowRoutes(router: Router<StaffEnv>) {
         method = b.method;
       if (!['cash', 'transfer'].includes(String(method)))
         throw new AppError(400, 'Chọn tiền mặt/chuyển khoản.');
+      // Chuyển khoản không ghi tay / không tạo khoản chờ xác nhận tay: phân bổ giao dịch ngân hàng ở trang SePay.
+      if (method === 'transfer' && Number(b.amount) > 0)
+        throw new AppError(409, TRANSFER_SEPAY_ONLY, 'TRANSFER_SEPAY_ONLY');
       const hash = sha256Hex(
         JSON.stringify({
           orderId: c.params.id,
@@ -302,78 +306,11 @@ export function registerPosOrderFlowRoutes(router: Router<StaffEnv>) {
     },
     'business',
   );
+  // Khoản chờ chuyển khoản không còn xác nhận tay: phân bổ giao dịch ngân hàng vào đơn ở trang SePay.
   router.post(
     '/pos/order-flow-intents/:id/confirm',
-    async (c) => {
-      const b = await readJson(c.req, 4000);
-      if (b.confirmed !== true)
-        throw new AppError(400, 'Xác nhận cửa hàng đã thực nhận chuyển khoản.');
-      const reference = posText(b.reference, 200);
-      if (!reference)
-        throw new AppError(400, 'Nhập mã tham chiếu chuyển khoản.');
-      return json(
-        await c.env.db.transaction(async (tx) => {
-          await cashLock(tx);
-          const [i] = await tx
-            .select()
-            .from(posPaymentIntents)
-            .where(eq(posPaymentIntents.id, c.params.id!));
-          if (!i) throw new AppError(404, 'Không tìm thấy khoản chờ.');
-          const o = await source(c, tx, i.orderId),
-            s = await flowCurrent(tx, actor(c), posText(b.shiftId), o);
-          if (i.status === 'confirmed') {
-            if (i.reference !== reference)
-              throw new AppError(
-                409,
-                'Khoản thu đã xác nhận với tham chiếu khác.',
-              );
-            return { ...(await flowAccount(tx, o)), replayed: true };
-          }
-          if (i.status !== 'pending' || o.status === 'cancelled')
-            throw new AppError(409, 'Yêu cầu đã huỷ.');
-          const a = await flowAccount(tx, o);
-          if (i.amount > a.remaining)
-            throw new AppError(
-              409,
-              'Đơn đã có khoản thu khác; đối chiếu trước khi ghi thêm.',
-            );
-          const paymentId = await recordFlowMoney(
-            tx,
-            o,
-            actor(c),
-            s.id,
-            i.requestKey,
-            i.amount,
-            'transfer',
-            reference,
-            i.kind,
-          );
-          const at = new Date().toISOString();
-          await tx
-            .update(posPaymentIntents)
-            .set({
-              status: 'confirmed',
-              confirmedBy: actor(c).id,
-              confirmedAt: at,
-              confirmedShiftId: s.id,
-              paymentId,
-              reference,
-            })
-            .where(eq(posPaymentIntents.id, i.id));
-          if (a.saleFlow === 'prepaid' && i.amount === a.remaining) {
-            try {
-              await holdFlowOrder(tx, o, actor(c));
-            } catch (error) {
-              if (
-                !(error instanceof AppError) ||
-                error.code !== 'POS_STOCK_SHORT'
-              )
-                throw error;
-            }
-          }
-          return flowAccount(tx, o);
-        }),
-      );
+    async () => {
+      throw new AppError(409, TRANSFER_SEPAY_ONLY, 'TRANSFER_SEPAY_ONLY');
     },
     'business',
   );

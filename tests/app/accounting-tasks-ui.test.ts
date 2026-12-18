@@ -79,7 +79,7 @@ test('làm ngay trên dòng việc: Ghi thu / Ghi số HĐ / Ghi trả NCC mở 
   assert.equal(String(field('amount').value), '300000', 'điền sẵn số quá hạn');
   await nodes(dlg).find(e => e.tagName === 'form')!.events.submit!({ preventDefault() {} });
   const pay = calls.find(x => x.path === '/payments')!; assert.equal(pay.method, 'POST');
-  assert.deepEqual([pay.b.key, pay.b.orderId, pay.b.amount, pay.b.method], ['key-300000', 'order-1', 300000, 'transfer']);
+  assert.deepEqual([pay.b.key, pay.b.orderId, pay.b.amount, pay.b.method], ['key-300000', 'order-1', 300000, 'cash'], 'thu nợ không còn chọn chuyển khoản (chỉ qua SePay)');
 });
 
 test('kiểm tra trước khi xuất HĐ và khung "Cần kiểm tra": cảnh báo đúng, chỉ dùng text, link chỉ tới chứng từ / sổ quỹ', () => {

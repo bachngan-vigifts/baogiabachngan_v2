@@ -16,6 +16,7 @@ import { cashLock, cashShiftTotals, cashAudit, openingCashComparison } from './c
 import { cashEntries } from '../cash-schema.ts';
 import { and, asc, count, desc, eq, inArray, isNull, ne, or, sql } from 'drizzle-orm';
 import { AppError } from '../../../core/errors.ts';
+import { TRANSFER_SEPAY_ONLY } from '../domain/statuses.ts';
 import type { StaffEnv, SessionState } from '../../staff/api/auth-routes.ts';
 import { can } from '../../staff/domain/permissions.ts';
 import { employees, positions } from '../../staff/schema.ts';
@@ -485,6 +486,10 @@ export async function checkout(env: StaffEnv, m: PosMember, b: Record<string, un
     if (sepay && paymentRequestId) throw new AppError(409, 'Giỏ này có QR đang xử lý. Kiểm tra QR trước, không gắn thêm khoản SePay.');
     const sepayEvent = sepay ? await requirePosSepayDeposit(tx, sepay.id, c.register.bankAccount, s.registerId, depositAmount, posNow()) : null;
     if(depositAmount>0&&method==='transfer'&&b.confirmed!==true&&!qr?.confirmedAt&&!sepayEvent)throw new AppError(400,'Xác nhận cửa hàng đã thực nhận tiền chuyển khoản thu trước.');
+    // Chuyển khoản thu ngay tại quầy chỉ vào sổ khi SePay đã xác nhận (QR đã nhận tiền hoặc khoản SePay đã chọn).
+    // Thu ngân không tự đánh dấu "đã nhận chuyển khoản": phiếu thu tay làm giao dịch SePay về sau không ghép được.
+    const transferNow = method === 'transfer' && (mode === 'cod' ? depositAmount : counterDeposit ? initialAmount : flow ? (b.confirmed === true ? initialAmount : 0) : c.payable) > 0;
+    if (transferNow && !qr?.confirmedAt && !sepayEvent) throw new AppError(409, TRANSFER_SEPAY_ONLY, 'TRANSFER_SEPAY_ONLY');
     if (counterDeposit) {
       if (b.confirmed !== true && !qr?.confirmedAt) throw new AppError(400, 'Xác nhận cửa hàng đã thực nhận tiền cọc.');
       receivedInitial = initialAmount;

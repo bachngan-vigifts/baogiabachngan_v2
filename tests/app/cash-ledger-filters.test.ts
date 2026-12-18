@@ -10,7 +10,7 @@ const range = '?from=2026-01-01&to=2027-01-01';
 test('cash ledger filters run before pagination/totals and retain cash-only default and staff scope', async () => {
   const f = await setup(), shift = await f.open();
   for (const method of ['cash', 'transfer']) {
-    const result = await f.call('/pos/checkout', f.emp, 'POST', f.cart(shift.id, { method, confirmed: true }));
+    const result = await f.call('/pos/checkout', f.emp, 'POST', method === 'transfer' ? await f.paidQr(shift.id) : f.cart(shift.id, { method, confirmed: true }));
     assert.equal(result.status, 201, JSON.stringify(result.data));
   }
   const now = new Date().toISOString();

@@ -20,11 +20,13 @@ test('QR cọc: đúng số tiền, SePay xác nhận, COD ghi một phiếu thu
  assert.equal((await f.db.select().from(deliveries))[0]!.codAmount,194400-amount);
  assert.equal((await f.call('/pos/qr/'+qr.data.id+'/status',f.emp)).data.consumed,true);
 });
-test('QR cọc 100% vẫn là QR cọc; xác nhận tay trước webhook không ghi thu hai lần',async()=>{
+test('QR cọc 100% vẫn là QR cọc; không xác nhận tay trước webhook, webhook rồi chốt đơn không ghi thu hai lần',async()=>{
  const f=await setup(),shift=await f.open(),base=f.cart(shift.id);
  const q=await f.call('/pos/qr',f.emp,'POST',{...base,depositAmount:194400});assert.equal(q.status,200);
  assert.equal((await f.call('/pos/checkout',f.emp,'POST',{...base,method:'transfer',confirmed:true,paymentRequestId:q.data.id})).status,409);
  const body={...base,key:crypto.randomUUID(),fulfillmentMode:'cod',delivery,depositAmount:194400,method:'transfer',confirmed:true,paymentRequestId:q.data.id};
+ assert.equal((await f.call('/pos/checkout',f.emp,'POST',body)).status,409,'xác nhận tay trước webhook bị chặn');
+ await f.sepayPay(q.data);
  const r=await f.call('/pos/checkout',f.emp,'POST',body);assert.equal(r.status,201,JSON.stringify(r.data));assert.equal(r.data.codAmount,0);
  assert.equal((await f.call('/pos/checkout',f.emp,'POST',body)).status,201);assert.equal((await f.db.select().from(customerPayments)).length,1);
  const late=await f.router.handle(new Request('https://trial.test/api/staff/integrations/sepay/pos-payment',{method:'POST',headers:{authorization:'Apikey test-sepay-key','content-type':'application/json'},body:JSON.stringify({transferType:'in',transferAmount:194400,accountNumber:'123456',content:q.data.content})}),f.env);assert.equal(late.status,200);assert.equal((await f.db.select().from(customerPayments)).length,1);

@@ -58,9 +58,11 @@ test('COD refuses to create a second receipt when a manual candidate or open QR 
   const qr=await f.call('/pos/qr',f.emp,'POST',cart);assert.equal(qr.status,200,JSON.stringify(qr.data));
   const selection={id,reason:'Đã kiểm tra khoản chuyển gốc',confirmed:true};
   assert.equal((await f.call('/pos/checkout',f.mgr,'POST',{...cart,sepayDeposit:selection})).status,409);
+  assert.equal((await f.call('/pos/checkout',f.emp,'POST',{...cart,confirmed:true,paymentRequestId:qr.data.id})).status,409,'không tự xác nhận khi SePay chưa báo');
+  await f.sepayPay(qr.data);
   assert.equal((await f.call('/pos/checkout',f.emp,'POST',{...cart,confirmed:true,paymentRequestId:qr.data.id})).status,201);
   const rejected=await f.call('/pos/checkout',f.mgr,'POST',{...cart,key:crypto.randomUUID(),sepayDeposit:selection});
   assert.equal(rejected.status,409,JSON.stringify(rejected.data));
   assert.equal((await f.db.select().from(customerPayments)).length,1);
-  assert.equal((await f.db.select().from(sepayTransactions))[0]!.paymentId,null);
+  assert.equal((await f.db.select().from(sepayTransactions).where(eq(sepayTransactions.id,id)))[0]!.paymentId,null);
 });

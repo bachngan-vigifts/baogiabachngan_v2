@@ -4132,7 +4132,8 @@ for (const k of RECEIVABLE_FILTERS) $('#receivables-' + k).addEventListener('cha
  * ĐỐI CHIẾU SAO KÊ (bank-statement.js): tải file → tự ghép với công nợ → người dùng tick từng dòng → ghi thu (Chuyển khoản).
  * Dòng ghép theo số đơn / HĐKT được chọn sẵn; dòng chỉ trùng số tiền là gợi ý, phải tự tick. Mã chống lặp theo giao dịch ngân hàng.
  */
-$('#bank-statement-open').addEventListener('click', () => {
+// Ghi thu từ sao kê tay đã khoá (chuyển khoản chỉ ghi qua đối soát SePay); giữ hàm cho đến khi gỡ hẳn.
+$('#bank-statement-open')?.addEventListener('click', () => {
   const el = (tag, cls, text) => { const n = document.createElement(tag); if (cls) n.className = cls; if (text != null) n.textContent = text; return n; };
   const dlg = el('dialog', 'acct-quick bank-dialog'), box = el('div', 'bank-body'), head = el('div', 'bank-head');
   const title = el('h2', '', 'Đối chiếu sao kê ngân hàng'), close = el('button', 'icon-btn', '×'); close.type = 'button'; close.setAttribute('aria-label', 'Đóng'); close.addEventListener('click', () => dlg.close());

@@ -23,3 +23,5 @@ export const PROGRESS_STAGES = ['approve', 'export', 'sample', 'production', 'de
 /** Giữ hàng cho báo giá (treo tồn 5 ngày): đang giữ → bỏ giữ / hết hạn / đã lập đơn (tự bỏ treo). */
 export const HOLD_STATUSES = ['active', 'released', 'expired', 'converted'] as const;
 export const HOLD_DAYS = 5;
+/** Phiếu thu chuyển khoản chỉ được tạo từ đối soát SePay; ghi tay sẽ làm giao dịch SePay về sau không ghép được. */
+export const TRANSFER_SEPAY_ONLY = 'Chuyển khoản chỉ được ghi nhận qua đối soát SePay. Vào trang SePay để ghép giao dịch ngân hàng với đơn; không tạo phiếu thu chuyển khoản thủ công.';

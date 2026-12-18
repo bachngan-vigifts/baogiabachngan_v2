@@ -402,6 +402,7 @@ test('Đổi hàng: tín dụng dùng đúng một lần, chỉ ghi thu chênh l
     ).status,
     409,
   );
+  await f.sepayPay(qr);
   const replacement = ok(
     await f.call('/pos/checkout', f.emp, 'POST', {
       ...body,
