@@ -1,3 +1,5 @@
+import { posRegisters } from '../../src/modules/sales/pos-schema.ts';
+import { stockBalances } from '../../src/modules/inventory/schema.ts';
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { eq } from 'drizzle-orm';
@@ -83,4 +85,74 @@ test('bán tại quầy chuyển khoản không qua QR: chọn giao dịch SePay
   assert.equal((await f.call('/pos/checkout',f.mgr,'POST',cart)).data.replayed,true);
   assert.equal((await f.call('/pos/checkout',f.mgr,'POST',{...cart,key:crypto.randomUUID()})).status,409,'giao dịch đã gắn không dùng lại');
   assert.equal((await f.db.select().from(customerPayments)).length,1);
+});
+
+test('Bán thường links only the selected advance to a partial or full counter deposit, once',async()=>{
+ const f=await setup(),shift=await f.open();
+ for(const amount of [50000,194400]){
+  const id=crypto.randomUUID(),transactionAt=new Date(Date.now()-86400000).toISOString();
+  const payload=JSON.stringify({gateway:'Vietcombank',accountNumber:'123456'});
+  await f.db.insert(sepayTransactions).values({id,providerId:id,transferType:'in',amount,accountNumber:'123456',
+    transactionAt,content:'Khach gui truoc',payload,receivedAt:transactionAt,status:'unmatched'});
+  const path='/pos/counter-deposit/sepay-candidates?'+new URLSearchParams({shiftId:shift.id,registerId:f.registerId,amount:String(amount)});
+  const list=await f.call(path,f.mgr);
+  assert.deepEqual(list.data.candidates.map((c:any)=>c.id),[id]);
+  const sepayDeposit={id,confirmed:true,reason:'Khách đã chuyển trước khi đặt hàng'};
+  const body=f.cart(shift.id,{counterDeposit:true,initialAmount:amount,method:'transfer',confirmed:true,sepayDeposit});
+  const checkout=(b:Record<string,unknown>=body,cookie=f.mgr)=>f.call('/pos/checkout',cookie,'POST',b);
+  assert.equal((await checkout(body,f.emp)).status,403);
+  assert.equal((await checkout({...body,paymentRequestId:'qr'})).status,400);
+  assert.equal((await checkout({...body,initialAmount:amount-1})).status,409);
+  if(amount===50000){
+   assert.equal((await f.call(path,f.emp)).status,403);
+   const [reg]=await f.db.select().from(posRegisters).where(eq(posRegisters.id,f.registerId));
+   const other=eq(posRegisters.id,'other');
+   await f.db.insert(posRegisters).values({...reg!,id:'other',name:'Other desk',bankAccount:'123 456',bankAccountName:'VIGIFTS',active:false});
+   assert.equal((await f.call(path.replace(f.registerId,'other'),f.mgr)).status,400);
+   for(const patch of [{bankAccountName:'VIGIFTS'},{bankAccountName:'UNKNOWN'},{bankAccountName:'BACH NGAN',bankCode:''}]){
+    await f.db.update(posRegisters).set(patch).where(other);
+    assert.deepEqual((await f.call(path,f.mgr)).data,{candidates:[]});
+    assert.deepEqual((await f.call(path+'&purpose=legacy',f.mgr)).data,{candidates:[]});
+    const denied=await checkout();
+    assert.equal(denied.status,409);
+    assert.doesNotMatch(JSON.stringify(denied.data),/VIGIFTS|Other desk|123 456|UNKNOWN/i);
+   }
+   assert.equal((await f.db.select().from(salesOrders)).length,0);
+   assert.equal((await f.db.select().from(customerPayments)).length,0);
+   assert.equal((await f.db.select().from(stockBalances))[0]!.qty,10);
+   assert.equal((await f.db.select().from(sepayTransactions))[0]!.status,'unmatched');
+   for(const patch of [{bankCode:'VCB',bankAccountName:'BACH NGAN'},{bankCode:'ACB',bankAccountName:'VIGIFTS'}]){
+    await f.db.update(posRegisters).set(patch).where(other);
+    assert.equal((await f.call(path,f.mgr)).data.candidates[0].id,id);
+   }
+  }
+  for(const invalid of ['{}',...['0123456','123-456','',123456,undefined].map(accountNumber=>JSON.stringify({accountNumber,gateway:'VCB'})),JSON.stringify({gateway:'ACB',accountNumber:'123456'})]){
+   await f.db.update(sepayTransactions).set({payload:invalid}).where(eq(sepayTransactions.id,id));
+   if(invalid==='{}'){
+    const legacy=path.replace('/counter-deposit/sepay-candidates','/sepay-deposit-candidates');
+    const old=(await f.call(legacy,f.mgr)).data.candidates[0];
+    assert.equal(old.id,id);
+    assert.equal((await checkout({...body,purpose:'legacy',sepayDeposit:{...sepayDeposit,id:old.id,purpose:'legacy'}})).status,409);
+    assert.equal((await checkout({...body,fulfillmentMode:'cod',depositAmount:amount})).status,400);
+    assert.equal((await f.db.select().from(sepayTransactions).where(eq(sepayTransactions.id,id)))[0]!.paymentId,null);
+   }
+   assert.deepEqual((await f.call(path,f.mgr)).data.candidates,[]);
+   assert.equal((await checkout()).status,409);
+  }
+  await f.db.update(posRegisters).set({bankAccount:' 123 456 '}).where(eq(posRegisters.id,f.registerId));
+  await f.db.update(sepayTransactions).set({accountNumber:'123\t456',payload:JSON.stringify({gateway:'VCB',accountNumber:'12\u00a03456'})}).where(eq(sepayTransactions.id,id));
+  assert.equal((await f.call(path,f.mgr)).data.candidates[0].accountLast4,'3456');
+  const sale=await checkout();
+  assert.equal(sale.status,201,JSON.stringify(sale.data));
+  assert.equal(sale.data.remaining,194400-amount);
+  assert.equal((await checkout()).data.replayed,true);
+  assert.equal((await checkout({...body,rows:[{...body.rows[0],qty:3}]})).status,409);
+  assert.equal((await checkout({...body,key:crypto.randomUUID()})).status,409);
+  const payments=await f.db.select().from(customerPayments).where(eq(customerPayments.orderId,sale.data.id));
+  assert.equal(payments.length,1);assert.equal(payments[0]!.amount,amount);
+  assert.equal(payments[0]!.paymentSource,'pos_deposit');
+  const [event]=await f.db.select().from(sepayTransactions).where(eq(sepayTransactions.id,id));
+  assert.equal(event!.paymentId,payments[0]!.id);assert.equal(event!.orderId,sale.data.id);
+  assert.deepEqual((await f.call(path,f.mgr)).data.candidates,[]);
+ }
 });

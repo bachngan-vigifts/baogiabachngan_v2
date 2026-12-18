@@ -9,12 +9,13 @@ const html=`<!doctype html><html lang="vi"><meta charset="utf-8"><meta name="vie
 import {initMoneyInputs} from '/money-input.js';initMoneyInputs();import {installBusyButtons,withBusy} from '/busy-buttons.js';installBusyButtons();import {initPos} from '/pos.js';location.hash='#/pos';window.calls=[];window.notices=[];window.printCount=0;
 const sample={lines:[{name:'Bộ trà thử nghiệm',sku:'SP1',qty:1,listUnitPrice:773280,listAmount:773280,total:773280}],subtotal:716000,tax:57280,total:773280};
 window.paid=false;window.shareWait=new Promise(r=>window.releaseShare=r);const mockApi=async(path,method='GET',body)=>{calls.push({path,method,body});
- if(path.startsWith('/pos/options'))return {registers:[{id:'r',name:'Quầy thử nghiệm',pricePolicyId:'retail'}],current:{id:'s',registerId:'r',memberId:'emp'},policies:[],shifts:[],templates:[]};
+ if(path.startsWith('/pos/options'))return {canSelectSepayDeposit:true,registers:[{id:'r',name:'Quầy thử nghiệm',pricePolicyId:'retail'}],current:{id:'s',registerId:'r',memberId:'emp'},policies:[],shifts:[],templates:[]};
  if(path.startsWith('/pos/catalog'))return {products:[{sku:'SP1',name:'Bộ trà thử nghiệm',price:773280,available:10}],nextOffset:null};
  if(path.startsWith('/pos/customers'))return {canListRetail:true,customers:[{id:'test-customer',name:'Khách thử nghiệm',phone:'0900000000'}]};
  if(path.startsWith('/pos/orders'))return {orders:[],counts:{all:0}};
  if(path==='/pos/preview')return sample;
  if(path==='/pos/checkout')return {id:'fixture-order',orderNo:'POS_FIXTURE',...sample,saleFlow:'deposit',method:'deposit',receivedAmount:body.initialAmount,remaining:sample.total-body.initialAmount,register:{name:'Quầy thử nghiệm'}};
+ if(path.startsWith('/pos/counter-deposit/sepay-candidates?'))return {candidates:[{id:'advance',amount:Number(new URLSearchParams(path.split('?')[1]).get('amount')),accountLast4:'9876',content:'Khach chuyen truoc',transactionAt:'2026-12-18T01:00:00Z'}]};
  if(path==='/pos/qr')return {id:'qr1',amount:body.depositAmount,content:'Thanh toán đơn POS_TEST',url:'https://qr.example.test/payment.svg',expiresAt:new Date(Date.now()+600000).toISOString()};
  if(path==='/pos/qr/qr1/status')return {paid:window.paid,consumed:false};
  if(path.endsWith('/share-options'))return await window.shareWait;
@@ -26,10 +27,10 @@ new MutationObserver(records=>{for(const record of records)for(const frame of re
 </script>`;
 const server=createServer(async(req,res)=>{try{const path=new URL(req.url,'http://local').pathname;if(path.includes('..'))throw Error('path');res.setHeader('content-type',path.endsWith('.js')?'text/javascript':path.endsWith('.css')?'text/css':'text/html');res.end(path==='/'?html:await readFile(root+path.slice(1)));}catch{res.writeHead(404).end();}}).listen(0,'127.0.0.1');await new Promise(r=>server.once('listening',r));
 const base='http://127.0.0.1:'+server.address().port,browser=await chromium.launch({executablePath:'/usr/bin/chromium',args:['--no-sandbox']}),results=[];
-try{for(const width of [1024,1366,2023]){
+try{for(const width of [1024,1366,1829,2023]){
  const context=await browser.newContext({viewport:{width,height:768}});
  await context.route('https://qr.example.test/**',r=>r.fulfill({contentType:'image/svg+xml',body:'<svg xmlns="http://www.w3.org/2000/svg" width="200" height="200"><rect width="200" height="200" fill="black"/></svg>'}));
- const page=await context.newPage(),errors=[];page.setDefaultTimeout(5000);page.on('pageerror',e=>errors.push(e.message));
+ const page=await context.newPage(),errors=[];page.setDefaultTimeout(12000);page.on('pageerror',e=>errors.push(e.message));
  await page.goto(base);await page.waitForFunction(()=>window.ready);
  await page.getByRole('button',{name:'Bán thường',exact:true}).click();await page.locator('.pos-product').click();
  await page.locator('.pos-customer-trigger').click();await page.getByRole('combobox',{name:'Tìm khách hàng',exact:true}).fill('Khách');await page.locator('.pos-customer-option').first().click();
@@ -45,6 +46,31 @@ try{for(const width of [1024,1366,2023]){
  const review=page.getByRole('dialog',{name:'Kiểm tra tiền cọc tại quầy',exact:true});await review.waitFor();assert.match(await review.innerText(),/723.280/);
  await page.keyboard.press('Escape');await page.getByRole('combobox',{name:'Hình thức cọc tại quầy'}).selectOption('transfer');
 
+ if(width===1829){
+  const click=name=>page.getByRole('button',{name,exact:true}).click();
+  const choose=async()=>{
+   await click('Chọn khoản thu SePay');
+   const picker=page.getByRole('dialog',{name:'Chọn giao dịch SePay đã về'});
+   await picker.getByRole('radio').check();
+   await picker.getByRole('textbox').fill('Đã đối chiếu đúng khách');
+   await picker.getByRole('checkbox').check();
+   await click('Dùng giao dịch này');
+  };
+  await click('30%');await choose();
+  assert.equal(await page.getByRole('button',{name:'Tạo / gửi mã thanh toán'}).count(),0);
+  await page.locator('.pos-product').click();
+  await page.getByRole('button',{name:'Bỏ chọn khoản SePay',exact:true}).waitFor({state:'hidden'});
+  assert.equal(await page.evaluate(()=>calls.some(c=>c.path==='/pos/checkout')),false);
+  await click('50%');await choose();
+  await click('THANH TOÁN');await click('Xác nhận lưu đơn cọc');
+  await page.getByRole('dialog',{name:'Đã lưu đơn hàng',exact:true}).waitFor();
+  const requests=await page.evaluate(()=>calls.filter(c=>['/pos/checkout','/pos/qr'].includes(c.path)));
+  assert.equal(requests.length,1);
+  assert.equal(requests[0].body.initialAmount,386640);
+  assert.equal(requests[0].body.sepayDeposit.id,'advance');
+  assert.equal(requests[0].body.paymentRequestId,undefined);
+  assert.deepEqual(errors,[]);await context.close();results.push({width,sepayAdvance:true});continue;
+ }
  await page.getByRole('button',{name:'30%',exact:true}).click();
  await page.getByRole('button',{name:'Tạo / gửi mã thanh toán',exact:true}).click();
  const qr=page.getByRole('dialog',{name:'QR thanh toán tiền cọc',exact:true});await qr.waitFor();

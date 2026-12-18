@@ -2543,14 +2543,46 @@ export function initPos({ api, root, toast, user, confirmBox, go, onCloseShift, 
     const confirmed=el('input'),confirmation=el('label','pos-note pos-cod-confirm'),error=el('p','error');confirmed.type='checkbox';
     confirmation.append(confirmed,document.createTextNode(' Tôi xác nhận cửa hàng đã thực nhận tiền cọc'));
     const hint=el('p','pos-note','Có cọc: lưu đơn giữ hàng, thu phần còn lại khi nhận hàng trong “Đơn cọc đang xử lý”. Không cọc: thanh toán thường.');
-    let qr=null;
+    let qr=null, selected=null;
+    const identity=()=>JSON.stringify([counterSepayIdentity(),method.value,input.value]);
+    const linked=()=>selected && selected.identity===identity() && !qr?.snapshot() && !st.qr;
+    const bankBox=el('div','pos-deposit-controls pos-sepay-deposit-picker');
+    const bankStatus=el('p','pos-note');
+    bankStatus.setAttribute('role','status');
+    const choose=button('Chọn khoản thu SePay','btn secondary',()=>{
+      if(choose.disabled || !active() || !st.preview)return;
+      run(()=>pickBankCredit(Number(input.value),identity,(entry,reason,identity)=>{
+        if(!input.isConnected || qr.snapshot() || st.qr)return;
+        selected={entry,reason,identity};
+        changed();
+      },'counter-deposit'));
+    });
+    const clear=button('Bỏ chọn khoản SePay','btn secondary small',()=>{selected=null;confirmed.checked=false;changed();});
+    bankBox.append(choose,clear,bankStatus);
     const total=()=>st.preview?.total||0;
     const valid=()=>input.value!==''&&Number.isSafeInteger(Number(input.value))&&Number(input.value)>=0&&Number(input.value)<=total();
-    const refresh=()=>{qr?.refresh();input.max=String(total());hosts.onDeposit({remaining:valid()?money(total()-Number(input.value)):'—'});confirmation.hidden=Number(input.value)===0;error.textContent=valid()?'':'Nhập tiền cọc từ 0 đến tổng đơn, không có số lẻ.';};
+    const refresh=()=>{
+      if(selected && !linked()){selected=null;confirmed.checked=false;}
+      qr?.refresh();
+      const amount=Number(input.value), hasQr=!!qr?.snapshot() || !!st.qr;
+      input.max=String(total());
+      hosts.onDeposit({remaining:valid()?money(total()-amount):'—'});
+      confirmation.hidden=amount===0 || method.value==='transfer';
+      bankBox.hidden=!st.options?.canSelectSepayDeposit || method.value!=='transfer';
+      choose.hidden=!!selected;
+      clear.hidden=!selected;
+      choose.disabled=!valid() || amount<=0 || hasQr;
+      if(selected){
+        confirmed.checked=true;
+        bankStatus.textContent='SePay · '+money(amount)+' · TK …'+selected.entry.accountLast4+' · '+new Date(selected.entry.transactionAt).toLocaleString('vi-VN',{timeZone:'Asia/Ho_Chi_Minh'});
+      }else if(hasQr)bankStatus.textContent='Giỏ đã có QR. Kiểm tra mã gốc trước khi thu tiền.';
+      else bankStatus.textContent=choose.disabled?'Nhập tiền cọc hợp lệ để chọn giao dịch.':'Chọn khoản khách đã chuyển trước khi lập đơn.';
+      error.textContent=valid()?'':'Nhập tiền cọc từ 0 đến tổng đơn, không có số lẻ.';
+    };
     const changed=()=>{refresh();saveDraft();};
-    qr=depositQrControls({el,button,modal,api,money,input,method,confirmed,total,payload,owner:()=>user()?.id,restore:recovered?.depositQr,changed});
+    qr=depositQrControls({el,button,modal,api,money,input,method,confirmed,total,payload,owner:()=>user()?.id,restore:recovered?.depositQr,externalSelected:linked,changed});
     input.addEventListener('input',()=>{confirmed.checked=false;changed();});method.addEventListener('change',()=>{confirmed.checked=false;changed();});confirmed.addEventListener('change',changed);
-    hosts.depositHost.replaceChildren(methodBox,input,qr.box,confirmation,hint,error);
+    hosts.depositHost.replaceChildren(methodBox,input,qr.box,bankBox,confirmation,hint,error);
     refresh();
     return {
       draft:()=>({deposit:input.value,method:method.value,depositQr:qr.snapshot()}),
@@ -2559,8 +2591,9 @@ export function initPos({ api, root, toast, user, confirmBox, go, onCloseShift, 
       hasDeposit:()=>!valid()||Number(input.value)!==0||!!qr.snapshot(),
       checkout(){
         if(!valid()||Number(input.value)<=0)return toast('Nhập tiền cọc hợp lệ. Nếu đã tạo QR, giữ đúng số cọc để hoàn tất.','err');
+        if(method.value==='transfer'&&!linked()&&!qr.requestId())return toast('Chọn khoản thu SePay hoặc chờ xác nhận QR.','err');
         if(!confirmed.checked)return toast('Chỉ lưu cọc khi cửa hàng đã thực nhận tiền.','err');
-        const known=qr.snapshot();
+        const known=qr.snapshot(), bankSelection=linked()?selected:null;
         if(known&&(!qr.requestId()||method.value!=='transfer'))return toast('Khôi phục đúng giỏ và khoản QR trước khi lưu cọc.','err');
         if(st.qr)return toast('Hoàn tất QR thanh toán đang có trước khi lưu cọc.','err');
         const identity=JSON.stringify({cart:payload(),amount:input.value,method:method.value});
@@ -2568,9 +2601,9 @@ export function initPos({ api, root, toast, user, confirmBox, go, onCloseShift, 
         m.form.append(el('p','',`Tổng đơn: ${money(total())} · Đã nhận: ${money(Number(input.value))} · Còn lại: ${money(total()-Number(input.value))}`),el('p','pos-note','Đơn giữ hàng để nhận sau. Mở “Đơn cọc đang xử lý” để thu nốt và giao hàng.'),save);
         m.form.addEventListener('submit',async event=>{
           event.preventDefault();if(st.busy||st.pending||!active()||!st.preview||!requireCustomer())return;
-          if(!valid()||!confirmed.checked||identity!==JSON.stringify({cart:payload(),amount:input.value,method:method.value})){m.close();return toast('Giỏ hoặc tiền cọc đã đổi. Kiểm tra lại trước khi lưu.','err');}
+          if(!valid()||!confirmed.checked||(bankSelection && (!linked() || bankSelection!==selected))||identity!==JSON.stringify({cart:payload(),amount:input.value,method:method.value})){m.close();return toast('Giỏ hoặc tiền cọc đã đổi. Kiểm tra lại trước khi lưu.','err');}
           save.disabled=true;
-          const result=await submit({...payload(),key:key(),counterDeposit:true,initialAmount:Number(input.value),method:method.value,confirmed:true,...(qr.requestId()?{paymentRequestId:qr.requestId()}: {})},()=>m.close());
+          const result=await submit({...payload(),key:key(),counterDeposit:true,initialAmount:Number(input.value),method:method.value,confirmed:true,...(bankSelection?{sepayDeposit:{id:bankSelection.entry.id,reason:bankSelection.reason,confirmed:true}}:{}),...(qr.requestId()?{paymentRequestId:qr.requestId()}: {})},()=>m.close());
           if(result==='unknown')m.close();else save.disabled=false;
         });m.show();
       },
@@ -2854,7 +2887,15 @@ export function initPos({ api, root, toast, user, confirmBox, go, onCloseShift, 
     if (!active() || !st.preview || !st.cart.length) return toast('Mở ca và chọn hàng trước.', 'err');
     if (st.qr?.paid) return toast('QR đã nhận tiền, bấm Thu tiền & in để hoàn tất.', 'err');
     if (st.qr?.id && Date.now() < Date.parse(st.qr.expiresAt)) return toast('Giỏ đang có mã QR chờ khách chuyển. Chờ QR hết hạn rồi mới chọn giao dịch SePay, tránh thu hai lần.', 'err');
-    const amount = Number(st.preview.payable ?? st.preview.total), identity = counterSepayIdentity();
+    return pickBankCredit(Number(st.preview.payable ?? st.preview.total), counterSepayIdentity, (picked, reason, identity) => {
+      st.sepayPick = {id:picked.id, reason, identity};
+      nodes.confirm.checked = true;
+      nodes.transferLabel.textContent = 'Đã chọn giao dịch SePay ' + money(picked.amount) + ' · ' + new Date(picked.transactionAt).toLocaleString('vi-VN', { timeZone: 'Asia/Ho_Chi_Minh' });
+      refreshPay();
+    });
+  }
+  async function pickBankCredit(amount, currentIdentity, onSelect, purpose = '') {
+    const identity = currentIdentity();
     if (!(amount > 0)) return toast('Đơn không còn số phải thu chuyển khoản.', 'err');
     const picker = modal('Chọn giao dịch SePay đã về');
     const status = el('p', 'pos-note', 'Đang tải giao dịch chưa gắn…'); status.setAttribute('role', 'status');
@@ -2862,9 +2903,10 @@ export function initPos({ api, root, toast, user, confirmBox, go, onCloseShift, 
     picker.show();
     try {
       const q = new URLSearchParams({ registerId: st.register.id, shiftId: st.shift.id, amount: String(amount) });
-      const result = await api('/pos/sepay-deposit-candidates?' + q);
+      const endpoint = purpose === 'counter-deposit' ? '/pos/counter-deposit/sepay-candidates?' : '/pos/sepay-deposit-candidates?';
+      const result = await api(endpoint + q);
       if (!picker.dlg.open) return;
-      if (identity !== counterSepayIdentity()) { status.textContent = 'Giỏ đã đổi. Đóng và mở lại để kiểm tra.'; return; }
+      if (identity !== currentIdentity()) { status.textContent = 'Giỏ đã đổi. Đóng và mở lại để kiểm tra.'; return; }
       const entries = Array.isArray(result.candidates) ? result.candidates : [];
       if (!entries.length) { status.textContent = 'Không có giao dịch chưa gắn khớp số tiền và tài khoản quầy. Chờ SePay báo về hoặc dùng mã QR.'; return; }
       status.textContent = 'Chọn giao dịch theo ngày và nội dung. Không chọn chỉ vì trùng số tiền.';
@@ -2874,11 +2916,9 @@ export function initPos({ api, root, toast, user, confirmBox, go, onCloseShift, 
       const verifyLabel = el('label', 'pos-note'); verifyLabel.append(verify, document.createTextNode(' Tôi đã kiểm đúng khách, ngày chuyển và khoản này chưa được ghi thu.'));
       let picked = null;
       const use = button('Dùng giao dịch này', 'btn primary', () => {
-        if (!picked || !verify.checked || reason.input.value.trim().length < 10 || identity !== counterSepayIdentity()) return;
-        st.sepayPick = { id: picked.id, reason: reason.input.value.trim(), identity };
-        nodes.confirm.checked = true;
-        nodes.transferLabel.textContent = 'Đã chọn giao dịch SePay ' + money(picked.amount) + ' · ' + new Date(picked.transactionAt).toLocaleString('vi-VN', { timeZone: 'Asia/Ho_Chi_Minh' });
-        picker.close(); refreshPay();
+        if (!picked || !verify.checked || reason.input.value.trim().length < 10 || identity !== currentIdentity()) return;
+        onSelect(picked,reason.input.value.trim(),identity);
+        picker.close();
       });
       const sync = () => { use.disabled = !picked || !verify.checked || reason.input.value.trim().length < 10; };
       for (const entry of entries) {
