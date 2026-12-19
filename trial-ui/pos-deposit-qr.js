@@ -7,7 +7,13 @@ export function depositQrControls({el,button,modal,api,money,input,method,confir
   const matches=()=>request&&request.identity===identity();
   const valid=()=>input.value!==''&&Number.isSafeInteger(Number(input.value))&&Number(input.value)>0&&Number(input.value)<=total();
   const sameOwner=()=>{const known=request?.identity||attempt?.identity;try{return !known||JSON.parse(known).owner===owner();}catch{return false;}};
-  for(const percent of [30,50,100])presets.append(button(percent+'%','btn secondary small',()=>{input.value=String(Math.round(total()*percent/100));input.dispatchEvent(new Event('input',{bubbles:true}));}));
+  const choices=[30,50,100].map(percent=>button(percent+'%','btn secondary small',()=>{
+    const due=total();
+    if(!(due>0))return;
+    input.value=String(Math.round(due*percent/100));
+    input.dispatchEvent(new Event('input',{bubbles:true}));
+  }));
+  presets.append(...choices);
   async function check(d){
     try{
       const result=await api('/pos/qr/'+d.id+'/status');
@@ -87,6 +93,7 @@ export function depositQrControls({el,button,modal,api,money,input,method,confir
     finally{creating=false;refresh();}
   });
   function refresh(){
+    for(const choice of choices)choice.disabled=!(total()>0);
     status.className='pos-note'+(lastError&&!request?' pos-deposit-error':'');
     create.hidden=method.value!=='transfer'||externalSelected();
     box.className='pos-deposit-controls'+(create.hidden?' is-cash':'');
@@ -104,7 +111,7 @@ export function depositQrControls({el,button,modal,api,money,input,method,confir
     else if(request&&(state==='expired'||Date.parse(request.expiresAt)<=Date.now()))status.textContent='QR hết hạn. Kiểm tra trạng thái và tài khoản nhận trước khi dùng lại mã; không yêu cầu khách trả lần nữa nếu đã chuyển.';
     else if(request&&state==='waiting')status.textContent='Chờ chuyển khoản tiền cọc '+money(request.amount)+'.';
     else if(request||attempt)status.textContent='Chưa xác minh được trạng thái QR. Kiểm tra lại; không yêu cầu khách chuyển thêm.';
-    else status.textContent=method.value==='transfer'?'Chọn mức cọc hoặc nhập tiền, rồi tạo QR hoặc xác nhận đã nhận tiền.':'Chọn mức cọc hoặc nhập tiền, rồi xác nhận khi đã nhận tiền mặt.';
+    else status.textContent=method.value==='transfer'?'Nhập tiền cọc, rồi tạo QR và chờ SePay xác nhận. Nếu khách đã chuyển, kiểm tra khoản thu SePay trước khi tiếp tục.':'Chọn mức cọc hoặc nhập tiền, rồi xác nhận khi đã nhận tiền mặt.';
   }
   const timer=setInterval(async()=>{
     if(disposed||!input.isConnected){clearInterval(timer);return;}
@@ -112,5 +119,5 @@ export function depositQrControls({el,button,modal,api,money,input,method,confir
     polling=true;try{await check(request);}finally{polling=false;}
   },2000);
   box.append(presets,create,status);refresh();
-  return {box,refresh,snapshot:()=>request||attempt?{...request,creationAttempt:attempt}:null,requestId:()=>matches()?request.id:undefined,dispose:()=>{disposed=true;clearInterval(timer);}};
+  return {box,refresh,snapshot:()=>request||attempt?{...request,creationAttempt:attempt}:null,requestId:()=>sameOwner()&&matches()&&state==='paid'&&request.paid?request.id:undefined,dispose:()=>{disposed=true;clearInterval(timer);}};
 }
