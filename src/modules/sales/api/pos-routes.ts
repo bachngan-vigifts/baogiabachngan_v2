@@ -1,4 +1,4 @@
-import {receiveQrCredit} from './pos-qr-credit.ts';
+import {receiveQrCredit,qrDestination} from './pos-qr-credit.ts';
 import {selectedQrEvidence} from './pos-store.ts';
 import { qrEvidence, type Recovery } from './pos-qr-recovery.ts';
 import { requireCancelApproval, markCancelApprovalUsed } from './cancel-request-routes.ts';
@@ -20,7 +20,7 @@ import {posStockSnapshot,posStockDelta,posScanCodes,posBrandScope} from './pos-s
 import {ledgerWarehouses} from './pos-stock.ts';
 import {webOrderBucket} from '../domain/web-order-outcome.ts';
 import { applyWebsiteCancel, websiteCancelled } from './web-order-customer-cancel.ts';
-import { nextPosOrderNo, posOrderPrefixFor } from './pos-number.ts';
+import { nextPosOrderNo } from './pos-number.ts';
 import { posQrContent, reservedPosOrderNo, normalizePosReference, matchesPosQrReference, posQrOrderNumbers } from '../domain/pos-qr-reference.ts';
 import { posCustomerIssue } from '../domain/pos-customer.ts';
 import { filterPosOrderBoard } from '../domain/pos-order-board.ts';
@@ -329,7 +329,7 @@ export function registerPosRoutes(router: Router<StaffEnv>) {
         .innerJoin(posShifts, eq(posShifts.id, posPaymentRequests.shiftId))
         .innerJoin(posRegisters, eq(posRegisters.id, posShifts.registerId))
         .where(or(
-          ...posQrOrderNumbers(normalized).map(no => sql`${posPaymentRequests.cart} like ${'%"reservedOrderNo":"' + no + '"%'} `),
+          ...posQrOrderNumbers(normalized).map(no => sql`${posPaymentRequests.cart}::jsonb->>'reservedOrderNo' = ${no}`),
           sql`position(('POS' || left(upper(replace(${posPaymentRequests.id},'-','')),12)) in ${normalized}) > 0`,
         )).orderBy(desc(posPaymentRequests.createdAt));
       const matches = rows.filter(x => matchesPosQrReference(x.request, normalized));
@@ -1338,8 +1338,7 @@ export function registerPosRoutes(router: Router<StaffEnv>) {
         const calc = await calculateCart(tx, b);
         const customerIssue = posCustomerIssue(calc.customer);
         if (customerIssue) throw new AppError(400, customerIssue, 'POS_CUSTOMER_REQUIRED');
-        if (!calc.register.bankCode || !calc.register.bankAccount)
-          throw new AppError(409, 'Manager cần cấu hình ngân hàng cho quầy.');
+        const prefix=await qrDestination(tx,calc.register,existing);
         if (calc.payable <= 0) throw new AppError(400, 'Số tiền QR phải lớn hơn 0.');
         const codDepositAmount=b.depositAmount===undefined?null:posMoney(b.depositAmount,'Tiền cọc');
         if(codDepositAmount!==null&&(codDepositAmount<=0||codDepositAmount>calc.total||calc.exchange.amount))throw new AppError(400,'Tiền cọc phải lớn hơn 0, không vượt tổng đơn và không dùng tiền đổi hàng.');
@@ -1354,7 +1353,7 @@ export function registerPosRoutes(router: Router<StaffEnv>) {
           const [paid]=await tx.select({id:posPaymentRequests.id}).from(posPaymentRequests).where(and(eq(posPaymentRequests.shiftId,s.id),eq(posPaymentRequests.fingerprint,calc.fingerprint),sql`${posPaymentRequests.confirmedAt} is not null`,sql`not exists(select 1 from ${salesOrders} where ${salesOrders.posPaymentRequestId}=${posPaymentRequests.id})`)).limit(1);
           if(paid)throw new AppError(409,'Giỏ đã có QR nhận tiền. Hoàn tất hoặc đối soát khoản đó trước khi tạo mã mới.');
         }
-        const reservedOrderNo = await nextPosOrderNo(tx, vietnamDate().iso, await posOrderPrefixFor(tx, calc.register));
+        const reservedOrderNo = await nextPosOrderNo(tx, vietnamDate().iso, prefix);
         const now = posNow(),
           [request] = await tx
             .insert(posPaymentRequests)
@@ -1394,6 +1393,7 @@ export function registerPosRoutes(router: Router<StaffEnv>) {
       const shift=await saleShiftOf(tx,m,request.shiftId,true);assertOpen(shift,m);
       if(shift.id!==posText(b.shiftId)||shift.registerId!==posText(b.registerId))throw new AppError(409,'QR không thuộc ca/quầy này.');
       const cart=JSON.parse(request.cart),calc=await calculateCart(tx,b);
+      await qrDestination(tx,calc.register,request);
       if(!cart.codDepositAmount||cart.codDepositAmount!==posMoney(b.depositAmount,'Tiền cọc')||request.amount!==cart.codDepositAmount||request.fingerprint!==calc.fingerprint||cart.qrDisplayRevokedAt)throw new AppError(409,'Giỏ hoặc QR đã đổi; cần kiểm tra khoản cũ.');
       const [used]=await tx.select({id:salesOrders.id}).from(salesOrders).where(eq(salesOrders.posPaymentRequestId,request.id)).limit(1);
       if(request.confirmedAt||used)throw new AppError(409,'QR đã nhận tiền hoặc đã dùng; không yêu cầu khách trả lại.');

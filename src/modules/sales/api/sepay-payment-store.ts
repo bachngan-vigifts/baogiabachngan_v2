@@ -1,3 +1,4 @@
+import {checkPriorDeposit} from './pos-qr-credit.ts';
 import {creditUnclaimed,assertUnclaimed,sharedSource,priorReceipt} from './sepay-credit-guard.ts';
 import {assertSepayReconcileTarget,type SepayReconcileMember} from './sepay-reconcile-access.ts';
 import {orderScopeFor} from './routes.ts';
@@ -145,7 +146,11 @@ export async function ingestPayment(
     // A POS reference belongs to the original QR. Never match by proximity
     // or attach it to another document, including on a delayed sync.
     if(sepayPosIntent(payment.content)){
-      if(manual)throw new AppError(409,'Kiểm tra QR gốc tại POS trước khi đối soát.');
+      if(manual){
+        await cashLock(tx);
+        await checkPriorDeposit(tx,old!,manual.orderId,manual.existingPaymentId);
+        return applyNearbySepay(tx,payment,old,now,actorId,manual,undefined,manualViewer);
+      }
       const mixed=webQrReferences(payment.content).length>0;
       const pending={status:mixed?'review' as const:'unmatched' as const,orderId:null,paymentId:null,webOrderId:null,reason:mixed?'Có cả mã POS và Web. Cần kiểm tra chứng từ.':'Chờ đối chiếu QR POS và phiếu thu gốc.'};
       if(!old)await tx.insert(sepayTransactions).values({...payment,...pending,id:crypto.randomUUID(),receivedAt:now});

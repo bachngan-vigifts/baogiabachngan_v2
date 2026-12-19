@@ -1,3 +1,7 @@
+import {AppError} from '../../../core/errors.ts';
+import {posOrderPrefixFor} from './pos-number.ts';
+import {customerPayments,salesOrders} from '../schema.ts';
+import {sepayPaymentAllocations} from '../sepay-allocation-schema.ts';
 import {and,eq,sql} from 'drizzle-orm';
 import {sepayTransactions as bank} from '../../integrations/schema.ts';
 import {parseSepayBankTransaction} from '../../integrations/domain/sepay-payment.ts';
@@ -7,21 +11,35 @@ import {sepayReconciliationStates as states} from '../sepay-allocation-schema.ts
 import {assertUnclaimed,conflict,matchesStore,qrBinding,sameBinding,pendingQr} from './sepay-credit-guard.ts';
 import {onlyIssuedReference} from './pos-qr-recovery.ts';
 import {cashLock,type CashDb} from './cash-store.ts';
-import {posAccount} from './pos-bank-destination.ts';
+import {bankDestination,posAccount} from './pos-bank-destination.ts';
 
 type RequestRow=typeof posPaymentRequests.$inferSelect;
 type Credit=typeof bank.$inferSelect;
+
+// Resolve the store from the authenticated register and its warehouse. Never
+// reserve a generic number that the bank callback cannot safely attribute.
+export async function qrDestination(db:CashDb,reg:typeof posRegisters.$inferSelect,q?:RequestRow){
+  const prefix=await posOrderPrefixFor(db,reg);
+  if(!reg.active || prefix==='POS' || !await bankDestination(db,reg))
+    throw new AppError(409,'Chưa xác định được cửa hàng, ngân hàng nhận hoặc pháp nhân của quầy. Quản lý cần kiểm tra cấu hình trước khi tạo QR.');
+  if(q){
+    const cart=JSON.parse(q.cart), no=reservedPosOrderNo(q.cart);
+    if(!no?.startsWith(prefix+'_') || cart.registerId!==reg.id || cart.shiftId!==q.shiftId ||
+       cart.qrBank?.bankCode!==reg.bankCode || cart.qrBank.bankAccountName!==reg.bankAccountName ||
+       posAccount(cart.qrBank.bankAccount)!==posAccount(reg.bankAccount))throw conflict();
+  }
+  return prefix;
+}
 
 async function validate(db:CashDb,q:RequestRow,e:Credit){
   const cart=JSON.parse(q.cart),no=reservedPosOrderNo(q.cart);
   const [row]=await db.select({reg:posRegisters}).from(posShifts)
     .innerJoin(posRegisters,eq(posRegisters.id,posShifts.registerId)).where(eq(posShifts.id,q.shiftId));
   if(!row || !no || !onlyIssuedReference(e.content,no) || e.transferType!=='in' || e.amount!==q.amount ||
-    cart.registerId!==row.reg.id || cart.shiftId!==q.shiftId || cart.qrBank?.bankCode!==row.reg.bankCode ||
-    cart.qrBank.bankAccountName!==row.reg.bankAccountName || posAccount(cart.qrBank.bankAccount)!==posAccount(row.reg.bankAccount) ||
     !await matchesStore(db,row.reg,e) || !Number.isFinite(Date.parse(e.transactionAt)) ||
     Date.parse(e.transactionAt)<Math.floor(Date.parse(q.createdAt)/1000)*1000 ||
     (cart.sepayCredit && !sameBinding(cart.sepayCredit,e)))throw conflict();
+  await qrDestination(db,row.reg,q);
   if(e.orderId||e.paymentId||e.webOrderId||!pendingQr(e))throw conflict();
   await assertUnclaimed(db,e.id,e.providerId);
   const [state]=await db.select().from(states).where(eq(states.transactionId,e.id));
@@ -71,4 +89,30 @@ export async function checkConfirmedQr(db:CashDb,q:RequestRow){
   if(!event)throw conflict();
   await validate(db,q,event);
   return event;
+}
+
+// Historical deposit checkouts created a receipt and consumed the QR, but
+// sometimes left SePay unlinked. Only an explicit choice of the existing
+// receipt can resolve that case. Caller holds provider, bank and cash locks.
+export async function checkPriorDeposit(db:CashDb,e:Credit,orderId:string,paymentId?:string){
+  const reject=()=>new AppError(409,'Cần chọn đúng phiếu cọc chuyển khoản của đơn QR gốc. Thiếu chứng từ hoặc có nhiều phiếu trùng, chưa gắn SePay.');
+  if(!paymentId || orderId.startsWith('web:') || e.webOrderId || e.paymentId || e.status==='matched' ||
+      (e.orderId && e.orderId!==orderId))throw reject();
+  const [order]=await db.select().from(salesOrders).where(eq(salesOrders.id,orderId));
+  if(!order?.posPaymentRequestId || order.channel!=='pos' || ['draft','cancelled'].includes(order.status))throw reject();
+  const [q]=await db.select().from(posPaymentRequests).where(eq(posPaymentRequests.id,order.posPaymentRequestId));
+  if(!q?.confirmedAt || q.shiftId!==order.shiftId || reservedPosOrderNo(q.cart)!==order.orderNo ||
+     JSON.parse(q.cart).codDepositAmount!==e.amount || Date.parse(e.transactionAt)>Date.parse(q.expiresAt))throw reject();
+  const rows=await db.select().from(customerPayments).where(and(eq(customerPayments.orderId,orderId),
+    eq(customerPayments.method,'transfer'),eq(customerPayments.amount,e.amount),
+    sql`${customerPayments.voidedAt} is null`)).limit(2);
+  const receipt=rows[0];
+  if(rows.length!==1 || !receipt || receipt.id!==paymentId || receipt.shiftId!==order.shiftId ||
+    !['pos_deposit','pos_cod_deposit'].includes(receipt.paymentSource) ||
+    (receipt.reference && receipt.reference!==order.orderNo))throw reject();
+  const [used]=await db.select({id:bank.id}).from(bank).where(eq(bank.paymentId,paymentId)).limit(1);
+  const [allocated]=await db.select({id:sepayPaymentAllocations.id}).from(sepayPaymentAllocations)
+    .where(and(eq(sepayPaymentAllocations.paymentId,paymentId),sql`${sepayPaymentAllocations.voidedAt} is null`)).limit(1);
+  if(used||allocated)throw reject();
+  await validate(db,q,e);
 }

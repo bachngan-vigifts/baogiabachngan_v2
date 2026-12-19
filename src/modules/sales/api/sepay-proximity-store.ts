@@ -249,7 +249,9 @@ export async function nearbySepayTargets(
         receiptDate: receipt.paidAt,
         blocked:
           blocked ||
-          (!manual && receipt.paymentSource==='vietqr' ? 'Phiếu QR cũ thiếu liên kết SePay. Cần đối chiếu chứng từ gốc.' :
+          (o.posPaymentRequestId && ['pos_deposit','pos_cod_deposit'].includes(receipt.paymentSource) && (!posIntent || !manual)
+            ? 'Phiếu cọc QR cần chọn đúng giao dịch mang mã đơn gốc để đối chiếu.' :
+          !manual && receipt.paymentSource==='vietqr' ? 'Phiếu QR cũ thiếu liên kết SePay. Cần đối chiếu chứng từ gốc.' :
           bindings.some((binding) => binding.paymentId === receipt.id)
             ? "Phiếu thu đã gắn giao dịch SePay khác."
             : ""),

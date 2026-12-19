@@ -1,0 +1,91 @@
+import test from 'node:test';
+import assert from 'node:assert/strict';
+import {eq} from 'drizzle-orm';
+import {setupSepay} from '../helpers/sepay-fixture.ts';
+import {posPaymentRequests as requests,posRegisters as registers} from '../../src/modules/sales/pos-schema.ts';
+import {salesOrders,customerPayments as receipts} from '../../src/modules/sales/schema.ts';
+import {sepayTransactions as bank} from '../../src/modules/integrations/schema.ts';
+import {warehouses} from '../../src/modules/catalog/schema.ts';
+
+async function issue(){
+ const f=await setupSepay(),shift=await f.open();
+ const body=f.cart(shift.id,{method:'transfer',confirmed:true});
+ const make=()=>f.call('/pos/qr',f.mgr,'POST',{...body,key:crypto.randomUUID()});
+ return {...f,body,make};
+}
+test('Hide-display and replace basket preserve original QR identity without auto-sale',async()=>{
+ const f=await issue(),q=await f.make();
+ assert.equal(q.status,200);
+ const hide=await f.call('/pos/qr/'+q.data.id+'/hide-display',f.emp,'POST',{});
+ assert.equal(hide.status,200,JSON.stringify(hide.data));
+ const other=await f.call('/pos/qr',f.emp,'POST',{...f.body,key:crypto.randomUUID(),rows:[{sku:'00123',qty:1}]});
+ assert.equal(other.status,200);
+ await f.sepayPay(q.data);
+ await f.sepayPay(q.data);
+ const all=await f.db.select().from(requests);
+ assert.deepEqual(all.filter(x=>x.confirmedAt).map(x=>x.id),[q.data.id]);
+ assert.ok(JSON.parse(all.find(x=>x.id===q.data.id)!.cart).qrDisplayRevokedAt);
+ assert.equal((await f.db.select().from(salesOrders)).length,0);
+ assert.equal((await f.db.select().from(receipts)).length,0);
+ assert.equal((await f.db.select().from(bank))[0]!.status,'unmatched');
+});
+test('Generic POS rejects unresolved shop before reservation, accepts authoritative warehouse',async()=>{
+ const f=await issue();
+ await f.db.update(registers).set({name:'Quầy chung'}).where(eq(registers.id,f.registerId));
+ assert.equal((await f.make()).status,409);
+ assert.equal((await f.db.select().from(requests)).length,0);
+ await f.db.update(warehouses).set({name:'Kho Minh Long'}).where(eq(warehouses.id,'pos-wh'));
+ const q=await f.make();assert.equal(q.status,200);assert.match(q.data.orderNo,/^POS_ML_001_/);
+ await f.sepayPay(q.data);
+ assert.equal((await f.call('/pos/checkout',f.mgr,'POST',{...f.body,paymentRequestId:q.data.id})).status,201);
+});
+test('Issuance rejects unknown receiving bank, holder and contradictory entity before issuing any QR',async()=>{
+ const f=await issue();
+ const [reg]=await f.db.select().from(registers).where(eq(registers.id,f.registerId));
+ for(const bad of [{bankCode:'UNKNOWN'},{bankCode:'VCB',bankAccountName:'UNKNOWN'},{bankAccountName:'BACH NGAN',bankAccount:'12-3456'}]){
+   await f.db.update(registers).set(bad).where(eq(registers.id,f.registerId));
+   assert.equal((await f.make()).status,409);
+ }
+ await f.db.update(registers).set({bankAccount:'123456'}).where(eq(registers.id,f.registerId));
+ await f.db.insert(registers).values({...reg!,id:'second',name:'Quầy khác',bankAccount:'123 456',bankAccountName:'VIGIFTS'});
+ assert.equal((await f.make()).status,409);
+ assert.equal((await f.db.select().from(requests)).length,0);
+});
+for(const mode of ['COD','counter','allocation','race'])test('Explicit match of historical QR deposit preserves receipt '+mode,async()=>{
+ const cod=mode==='COD';
+ const f=await issue(),amount=50000;
+ const q=await f.call('/pos/qr',f.emp,'POST',{...f.body,depositAmount:amount});
+ assert.equal(q.status,200);await f.sepayPay(q.data);
+ const extra=cod?{fulfillmentMode:'cod',delivery:{deliveryMethod:'anh_chinh',address:'Địa chỉ thử'},depositAmount:amount}:{counterDeposit:true,initialAmount:amount};
+ const sale=await f.call('/pos/checkout',f.emp,'POST',{...f.body,...extra,paymentRequestId:q.data.id});
+ assert.equal(sale.status,201,JSON.stringify(sale.data));
+ const [credit]=await f.db.select().from(bank),[qr]=await f.db.select().from(requests);
+ const cart=JSON.parse(qr!.cart);delete cart.sepayCredit;
+ await f.db.update(requests).set({cart:JSON.stringify(cart)});
+ await f.db.update(bank).set({status:'unmatched',paymentId:null,orderId:null,matchedOrderAt:null});
+ const before=await f.db.select().from(receipts),payment=before[0]!;
+ const confirm=()=>f.confirm(credit!.id,f.choice(sale.data.id,{existingPaymentId:payment.id}));
+ assert.equal((await f.confirm(credit!.id,f.choice(sale.data.id))).status,409);
+ await f.db.insert(receipts).values({...payment,id:'duplicate',requestKey:'another'});
+ assert.equal((await confirm()).status,409);
+ await f.db.delete(receipts).where(eq(receipts.id,'duplicate'));
+ const preview=await f.call('/sepay/orders/'+sale.data.id+'?transactionId='+credit!.id,f.mgr);
+ assert.equal(preview.status,200,JSON.stringify(preview.data));
+ assert.equal(preview.data.canCreate,false);
+ assert.deepEqual(preview.data.existingReceipts.map((p:{id:string})=>p.id),[payment.id]);
+ const key=crypto.randomUUID();
+ const allocate=()=>f.call('/sepay/transactions/'+credit!.id+'/allocations',f.mgr,'POST',{
+   clientKey:key,expectedRevision:0,lines:[{targetId:sale.data.id,amount,existingPaymentId:payment.id}]});
+ if(mode==='allocation'||mode==='race'){
+   const results=mode==='race'?await Promise.all([allocate(),confirm()]):[await allocate()];
+   assert.equal(results.filter(x=>x.status===200).length,1,JSON.stringify(results));
+   if(results[0]!.status===200)assert.equal((await allocate()).status,200);
+   assert.deepEqual(await f.db.select().from(receipts),before);
+   return;
+ }
+ const result=await confirm();
+ assert.equal(result.status,200,JSON.stringify(result.data));
+ assert.equal((await confirm()).status,200);
+ assert.equal((await f.db.select().from(bank))[0]!.paymentId,payment.id);
+ assert.deepEqual(await f.db.select().from(receipts),before);
+});

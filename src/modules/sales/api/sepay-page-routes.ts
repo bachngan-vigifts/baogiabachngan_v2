@@ -1,3 +1,4 @@
+import {checkPriorDeposit} from './pos-qr-credit.ts';
 import { registerSepayWebRefunds, webRefundSchemaReady } from './sepay-web-refunds.ts';
 import {sepayPosReceiptSources} from '../domain/sepay-pos-receipt.ts';
 import {sepayReferenceCandidates,sepayInvoiceCandidates} from '../../integrations/domain/sepay-payment.ts';
@@ -464,7 +465,14 @@ export function registerSepayPageRoutes(router: Router<StaffEnv>): void {
           if(event && (event.status==='matched'||event.paymentId))throw new AppError(409,'Giao dịch đã được xử lý. Tải lại để kiểm tra.');
           if(event) {
             const [selected]=c.params.id!.startsWith('web:')?[]:await tx.select({channel:orders.channel}).from(orders).where(eq(orders.id,c.params.id!)).limit(1);
-            if(c.params.id!.startsWith('web:')||selected?.channel==='pos')return previewNearbySepay(tx,parseSepayPayment(JSON.parse(event.payload)),c.params.id!);
+            if(c.params.id!.startsWith('web:')||selected?.channel==='pos'){
+              const preview=await previewNearbySepay(tx,parseSepayPayment(JSON.parse(event.payload)),c.params.id!);
+              if(sepayPosIntent(event.content)){
+                const [receipt]=preview.existingReceipts;
+                await checkPriorDeposit(tx,event,c.params.id!,receipt?.id);
+              }
+              return preview;
+            }
           }
           const [row] = await tx
             .select({

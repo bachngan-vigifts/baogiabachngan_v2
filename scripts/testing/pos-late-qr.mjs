@@ -29,7 +29,7 @@ try{for(const width of [390,1280]){
  const page=await context.newPage(),errors=[];page.on('pageerror',e=>errors.push(e.message));await page.goto(base);await page.waitForFunction(()=>window.ready);
  page.setDefaultTimeout(3000);
  const search=page.locator('input[placeholder*=barcode]:visible,input[placeholder*=vạch]:visible').first();await search.fill('SP1');await page.locator('.pos-product:visible').first().click();await page.locator('.pos-customer-trigger').click();await page.getByRole('combobox',{name:'Tìm khách hàng',exact:true}).fill('Khách');await page.locator('.pos-customer-option').first().click();
- await page.waitForFunction(()=>calls.some(c=>c.path==="/pos/preview"),null,{timeout:3000});
+ await page.waitForFunction(()=>calls.some(c=>c.path==="/pos/preview"&&c.body?.customerId==="test-customer"),null,{timeout:3000});
  if(width===390)await page.getByRole('button',{name:'Thanh toán',exact:true}).click();
  await page.locator('[data-method="transfer"]:visible').first().click();
  await page.locator('.pos-counter-sepay:visible').click();

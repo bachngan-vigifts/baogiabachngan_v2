@@ -1,3 +1,4 @@
+import {checkPriorDeposit} from './pos-qr-credit.ts';
 import {assertUnclaimed,matchesStore,sharedSource} from './sepay-credit-guard.ts';
 import {sepayPosIntent} from '../domain/sepay-page.ts';
 import {sepayPosReceiptSources} from '../domain/sepay-pos-receipt.ts';
@@ -98,7 +99,12 @@ export function registerSepayAllocationRoutes(router:Router<StaffEnv>){
    for(const r of rows)await assertSepayReconcileTarget(tx,who(c),r.targetId);
    const [prior]=await tx.select().from(batches).where(and(eq(batches.createdBy,who(c).id),eq(batches.clientKey,key)));
    if(prior){if(prior.requestHash!==hash)fail('Mã thao tác đã dùng cho nội dung khác.');return {...JSON.parse(prior.result),replayed:true};}
-   if(sepayPosIntent(e.content))fail('Khoản có mã QR POS cần kiểm tra tại quầy gốc.');
+   if(sepayPosIntent(e.content)){
+     const r=rows[0]!;
+     if(rows.length!==1 || r.amount!==e.amount || r.expectedAmount!==e.amount || r.ghnFee)
+       fail('Chỉ gắn toàn bộ khoản QR vào đúng phiếu cọc gốc.');
+     await checkPriorDeposit(tx,e,r.targetId,r.existingPaymentId);
+   }
    await assertUnclaimed(tx,e.id,e.providerId);
    if((await tx.select({needed:allocationNeedsReview(e.id)}).from(bank).where(eq(bank.id,e.id)))[0]?.needed)fail('Tổng đơn web đã thay đổi; cần đối soát lại trước khi phân bổ thêm.');
    const [state]=await tx.select().from(states).where(eq(states.transactionId,e.id));
@@ -126,6 +132,8 @@ export function registerSepayAllocationRoutes(router:Router<StaffEnv>){
      if(r.ghnFee){const [g]=await tx.select({code:ghnCodeOf(orderId)}).from(orders).where(eq(orders.id,orderId));if(!g?.code)fail('Đơn chưa có vận đơn GHN; không cấn trừ phí GHN.');}
      if(r.existingPaymentId){
       const [p]=await tx.select().from(payments).where(eq(payments.id,r.existingPaymentId)).for('update');
+      if(o.posPaymentRequestId && p && ['pos_deposit','pos_cod_deposit'].includes(p.paymentSource) && !sepayPosIntent(e.content))
+        fail('Phiếu cọc QR cần giao dịch có đúng mã đơn gốc.');
       if(p?.paymentSource==='ghn_cod'){
        // GHN already collected the full COD from the customer; the bank only shows COD minus carrier fees.
        if(p.orderId!==orderId||p.voidedAt||r.expectedAmount!==p.amount||r.ghnFee>=p.amount)fail('Phiếu "GHN đã thu COD" không khớp số COD đối chiếu.');
