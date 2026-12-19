@@ -115,7 +115,7 @@ export function initPos({ api, root, toast, user, confirmBox, go, onCloseShift, 
   let customerPaymentRun = 0;
   let searchTimer,
     previewTimer,
-    previewSeq = 0,
+    previewSeq = 0, previewError = '', exactTender = false,
     searchSeq = 0,
     searchInputVersion = 0,
     pendingUser = '',
@@ -157,7 +157,7 @@ export function initPos({ api, root, toast, user, confirmBox, go, onCloseShift, 
   }
   const invoiceLocked=()=>st.busy||st.pending||st.qr||st.exchangeAllocationId||workspace.invoiceSwitching||workspace.recovery||workspace.recoveryError||nodes.deliveryEditor?.busy()||nodes.counterEditor?.locked();
   function resetInvoice(){
-    clearTimeout(previewTimer);++previewSeq;++customerPaymentRun;st.resumePaymentAt=0;
+    resetPrice();++customerPaymentRun;st.resumePaymentAt=0;
     nodes.counterEditor?.dispose();nodes.counterEditor=null;workspace.counterDepositDraft=null;nodes.deliveryEditor=null;workspace.deliveryDraft=null;
     st.cart=[];st.customer=null;st.serviceFees=[];st.shippingFee='';st.note='';st.promotionOptOutReason='';st.voucher=emptyVoucher();st.exchangeAllocationId='';st.preview=null;st.qr=null;st.method='cash';st.policy=st.register.pricePolicyId;workspace.tendered='';workspace.draftScope='';workspace.recoveryError='';
   }
@@ -263,6 +263,7 @@ export function initPos({ api, root, toast, user, confirmBox, go, onCloseShift, 
     workspace.recent=[];workspace.mode='scan';workspace.tendered='';workspace.draftScope='';workspace.recoveryError='';
     st.register = null;
     st.policy = '';
+    resetPrice();
     st.cart = [];
     st.customer = null;
     st.serviceFees = []; st.shippingFee = ''; st.note = ''; st.promotionOptOutReason = ''; st.voucher = emptyVoucher(); st.exchangeAllocationId = '';
@@ -311,17 +312,29 @@ export function initPos({ api, root, toast, user, confirmBox, go, onCloseShift, 
       ...(x.note?.trim()?{note:x.note}:{}),
     })),
   });
-  function invalidate() {
-    if(nodes.checkoutError)nodes.checkoutError.textContent='';
+  function resetPrice() {
+    // Invalidate an in-flight response immediately, before the debounce starts.
+    clearTimeout(previewTimer);
+    ++previewSeq;
+    previewError = '';
     st.preview = null;
+    if (exactTender) {
+      workspace.tendered = '';
+      if (nodes.tender) nodes.tender.value = '';
+      exactTender = false;
+    }
+  }
+  function priceLabel() { return previewError ? 'Chưa tính được' : 'Đang tính…'; }
+  function invalidate() {
+    resetPrice();
+    if(nodes.checkoutError)nodes.checkoutError.textContent='';
     nodes.counterEditor?.refresh();
     nodes.deliveryEditor?.invalidate();
     const previousQr=st.qr;st.qr=null;st.sepayPick=null;
     saveDraft();
     if(previousQr?.id)api('/pos/qr/'+encodeURIComponent(previousQr.id)+'/hide-display','POST',{}).catch(()=>{});
     updateQrPanel();
-    for (const line of lineTotals.values()) line.unit.textContent = 'Đang tính…';
-    updateMobileDock();
+    updateTotals();
     if (nodes.confirm) { nodes.confirm.checked = false; nodes.confirm.disabled = true; }
     if (nodes.transferLabel) nodes.transferLabel.textContent = TRANSFER_WAIT;
     refreshPay();
@@ -430,7 +443,7 @@ export function initPos({ api, root, toast, user, confirmBox, go, onCloseShift, 
       null;
     if (!st.register || ![st.register.pricePolicyId, st.register.secondPricePolicyId].includes(st.policy))
       st.policy = st.register?.pricePolicyId || '';
-    if(st.cart.length&&previousScope!==JSON.stringify(scope())){const paid=!!st.qr?.paid;st.cart=[];st.customer=null;st.qr=null;st.preview=null;st.serviceFees=[];st.voucher=emptyVoucher();st.shippingFee='';st.note='';st.promotionOptOutReason='';st.exchangeAllocationId='';workspace.tendered='';workspace.recoveryError=paid?'QR ở quầy/ca trước đã nhận tiền; cần đối soát trước khi bán tiếp.':'';toast('Nháp quầy/ca trước được giữ riêng; không chuyển giỏ sang quầy/ca mới.','err');}
+    if(st.cart.length&&previousScope!==JSON.stringify(scope())){const paid=!!st.qr?.paid;resetPrice();st.cart=[];st.customer=null;st.qr=null;st.preview=null;st.serviceFees=[];st.voucher=emptyVoucher();st.shippingFee='';st.note='';st.promotionOptOutReason='';st.exchangeAllocationId='';workspace.tendered='';workspace.recoveryError=paid?'QR ở quầy/ca trước đã nhận tiền; cần đối soát trước khi bán tiếp.':'';toast('Nháp quầy/ca trước được giữ riêng; không chuyển giỏ sang quầy/ca mới.','err');}
     const embeddedStock = d.stockSnapshot?.version === 1;
     stockPreloadSupported = embeddedStock || d.stockSnapshotVersion === 1;
     firstCatalogRead = stockPreloadSupported && !embeddedStock;
@@ -1137,6 +1150,7 @@ export function initPos({ api, root, toast, user, confirmBox, go, onCloseShift, 
       catch (e) { return toast('Chưa nhả được tiền đổi hàng: ' + e.message, 'err'); }
     }
     clearDraft();workspace.tendered='';workspace.recoveryError='';
+    resetPrice();
     st.cart = []; st.customer = null; st.serviceFees = []; st.shippingFee = ''; st.note = ''; st.promotionOptOutReason = ''; st.voucher = emptyVoucher(); st.exchangeAllocationId = ''; st.preview = null; st.qr = null; st.method = 'cash';
     draw(); if (st.register) await search(false);
   }
@@ -1188,12 +1202,12 @@ export function initPos({ api, root, toast, user, confirmBox, go, onCloseShift, 
     }
     nodes.methods = methods;
     const tender = el('div', 'pos-payment-cash'), moneyFields = el('div', 'pos-tender'), f = field('Khách thanh toán', 'number');
-    f.input.min = '0'; f.input.step = '1'; f.input.inputMode = 'numeric'; f.input.placeholder = '0'; f.input.value=workspace.tendered;f.input.addEventListener('input',()=>{workspace.tendered=f.input.value;saveDraft();refreshPay();}); nodes.tender = f.input;
+    f.input.min = '0'; f.input.step = '1'; f.input.inputMode = 'numeric'; f.input.placeholder = '0'; f.input.value=workspace.tendered;f.input.addEventListener('input',()=>{exactTender=false;workspace.tendered=f.input.value;saveDraft();refreshPay();}); nodes.tender = f.input;
     nodes.change = el('b', 'pos-change', '0 đ'); const cb = el('div', 'pos-change-card'); cb.append(el('span', 'pos-note', 'Tiền thừa trả khách'), nodes.change); moneyFields.append(f.box);
     const quick = el('div', 'pos-cash-quick');
     nodes.cashSuggestions=[];
     for(let i=0;i<4;i++){
-      const b=button('', 'btn secondary',()=>{nodes.tender.value=b.dataset.amount;workspace.tendered=nodes.tender.value;saveDraft();refreshPay();});
+      const b=button('', 'btn secondary',()=>{if(b.disabled||!st.preview)return;exactTender=i===0;nodes.tender.value=b.dataset.amount;workspace.tendered=nodes.tender.value;saveDraft();refreshPay();});
       nodes.cashSuggestions.push(b);quick.append(b);
     }
     tender.append(moneyFields, quick, cb); nodes.tenderBox = tender;
@@ -1261,7 +1275,7 @@ export function initPos({ api, root, toast, user, confirmBox, go, onCloseShift, 
     nodes.reference=mountPosReference({page,head,left,right,board:orderBoard,searchRow:row,nodes,user:user(),register:st.register,workspace,
       action:{cancel:()=>run(cancelCurrentOrder),orders:()=>web.click(),returns:openReturns,print:()=>run(printTemporary),web:()=>{orderBoard.hidden=false;st.orderStatus='web';run(loadOrderBoard);}},
       onMode:id=>{if(id!=='grid'&&nodes.counterEditor?.locked()){toast('Hoàn tất hoặc đối soát QR tiền cọc trước khi đổi chế độ.','err');return false;}if(st.busy||st.pending||nodes.deliveryEditor?.busy())return false;if((id==='delivery'||id==='grid')&&st.qr){toast('Hoàn tất hoặc đối soát QR hiện tại trước khi chuyển sang giao hàng.','err');return false;}workspace.mode=id;st.catalogDisplayPage=0;renderProducts();if(id==='grid')run(()=>fillCatalogPage());return true;},
-      onDelivery:hosts=>{if(!nodes.deliveryEditor)nodes.deliveryEditor=codForm(hosts);},
+      onDelivery:hosts=>{if(!nodes.deliveryEditor)nodes.deliveryEditor=codForm(hosts);else if(st.preview)nodes.deliveryEditor.refresh();},
       onCounterDeposit:hosts=>{nodes.counterEditor=counterDepositForm(hosts);},
       onCheckout:openPayment,
     });
@@ -1538,14 +1552,26 @@ export function initPos({ api, root, toast, user, confirmBox, go, onCloseShift, 
   function updateTotals() {
     nodes.totals.replaceChildren();
     const d = st.preview;
+    nodes.previewNotice?.remove();
+    if (!d) for (const line of lineTotals.values()) {
+      line.unit.textContent = priceLabel();
+      line.amount.textContent = '—';
+    }
+    if (previewError && st.cart.length) {
+      const notice = el('div','pos-warning pos-price-error',previewError + ' ');
+      notice.setAttribute('role','alert');
+      notice.append(button('Tính lại','btn secondary',()=>{if(previewError&&!st.busy&&!st.pending)run(preview);}));
+      nodes.lines.prepend(notice);
+      nodes.previewNotice = notice;
+    }
     if(nodes.promotion)promotionPanel({root:nodes.promotion,program:d?.promotion||st.promotionProgram,manager:user()?.role==='manager',onConfigure:()=>run(async()=>{await configurePromotion({api,register:st.register,document,toast});st.promotionProgram=(await api('/pos/promotions?registerId='+encodeURIComponent(st.register.id))).program;invalidate();updateTotals();}),reason:st.promotionOptOutReason,onReason:value=>{if(value&&value.length<5){toast('Lý do cần ít nhất 5 ký tự.','err');return;}st.promotionOptOutReason=value;invalidate();}});
     for (const [label, value] of [
-      ['Tạm tính', d ? money(d.total + d.discount) : st.cart.length ? 'Đang tính…' : '0 đ'],
+      ['Tạm tính', d ? money(d.total + d.discount) : st.cart.length ? priceLabel() : '0 đ'],
       ['Giảm giá', d ? '−' + money(d.discount - (d.voucher?.amount || 0)) : '—'],
       ...(d?.voucher?.amount ? [['Mã giảm giá' + (d.voucher.code ? ' ' + d.voucher.code : ''), '−' + money(d.voucher.amount)]] : []),
       ...((d?.fees?.services ?? (d?.fees?.service ? [d.fees.service] : [])).filter(f => f.amount).map(f => [f.name + ' (trước thuế)', money(f.subtotal)])),
       ['VAT', d ? money(d.tax) : '—'],
-      ['Cần thu', d ? money(d.payable ?? d.total) : st.cart.length ? 'Đang tính…' : '0 đ'],
+      ['Cần thu', d ? money(d.payable ?? d.total) : st.cart.length ? priceLabel() : '0 đ'],
       ...(d?.exchange?.amount ? [['Tiền đổi hàng áp dụng', '−'+money(d.exchange.amount)],['Khách cần trả thêm',money(d.payable)]]:[]),
     ]) {
       if (label === 'Cần thu') nodes.totals.append(nodes.shippingField);
@@ -1572,14 +1598,14 @@ export function initPos({ api, root, toast, user, confirmBox, go, onCloseShift, 
     const count = st.cart.reduce((n, x) => n + Number(x.qty || 0), 0), d = st.preview;
     nodes.mobileCartCount.textContent = `Đơn hiện tại · ${count} món`;
     nodes.mobileCartCustomer.textContent = st.customer?.name || 'Chưa chọn khách hàng';
-    nodes.mobileCartTotal.textContent = d ? money(d.payable ?? d.total) : count ? 'Đang tính…' : '0 đ';
+    nodes.mobileCartTotal.textContent = d ? money(d.payable ?? d.total) : count ? priceLabel() : '0 đ';
     // Viewing the order/customer is useful even before adding the first product.
   }
   function refreshPay() {
     if (!nodes.pay) return;
     const invalid = workspace.recovery||workspace.invoiceSwitching||!!workspace.recoveryError||!active() || !st.preview || !st.cart.length || !!st.pending || st.busy;
     nodes.pay.disabled = invalid;
-    nodes.reference?.update({quantity:st.cart.reduce((n,x)=>n+Number(x.qty||0),0),total:st.preview?money(st.preview.total):st.cart.length?'Đang tính…':'0 đ',valid:!invalid});
+    nodes.reference?.update({quantity:st.cart.reduce((n,x)=>n+Number(x.qty||0),0),total:st.preview?money(st.preview.total):st.cart.length?priceLabel():'0 đ',valid:!invalid});
     nodes.counterEditor?.refresh();
     if(st.preview)nodes.deliveryEditor?.refresh();
     if (nodes.temp) nodes.temp.disabled = invalid;
@@ -1596,7 +1622,7 @@ export function initPos({ api, root, toast, user, confirmBox, go, onCloseShift, 
       nodes.modalPay.setAttribute('aria-busy', String(st.busy));
     }
     for (const b of nodes.methods?.querySelectorAll('button') || []) b.disabled = st.busy||!!st.pending||!!st.qr?.paid&&b.dataset.method!=='transfer';
-    if(desktopPos()){if(nodes.pcDue)nodes.pcDue.textContent=st.preview?money(st.preview.payable??st.preview.total):st.cart.length?'Đang tính…':'0 đ';if(nodes.pcDueLabel)nodes.pcDueLabel.textContent=st.method==='cod'?'SHIPPER THU HỘ':'KHÁCH CẦN TRẢ';}
+    if(desktopPos()){if(nodes.pcDue)nodes.pcDue.textContent=st.preview?money(st.preview.payable??st.preview.total):st.cart.length?priceLabel():'0 đ';if(nodes.pcDueLabel)nodes.pcDueLabel.textContent=st.method==='cod'?'SHIPPER THU HỘ':'KHÁCH CẦN TRẢ';}
     const cashDue=Math.max(0,Number(st.preview?.payable??st.preview?.total??0));
     const suggestions=[cashDue];
     for(const step of [10000,50000,100000,200000,500000,1000000]){
@@ -1617,23 +1643,31 @@ export function initPos({ api, root, toast, user, confirmBox, go, onCloseShift, 
     for (const i of [...(nodes.feeControls?.querySelectorAll('input,textarea,button') || []), ...(nodes.shippingField?.querySelectorAll('input') || [])]) i.disabled = !!st.pending || st.busy;
   }
   async function preview() {
+    clearTimeout(previewTimer);
     const seq = ++previewSeq;
+    const cart = st.cart;
+    const current = () => seq === previewSeq && cart === st.cart;
+    previewError = '';
     if (!active() || !st.cart.length) {
       st.preview = null;
       updateTotals();
       return;
     }
     try {
-      const d = await api('/pos/preview', 'POST', payload());
-      if (seq !== previewSeq) return;
+      const body = payload();
+      st.preview = null;
+      updateTotals();
+      const d = await api('/pos/preview', 'POST', body);
+      if (!current()) return;
       st.preview = d;
       if(st.qr&&st.qr.amount!==(d.payable??d.total)){workspace.recoveryError='QR không còn khớp số tiền của giỏ; cần kiểm tra giao dịch.';}
       updateTotals();saveDraft();
     } catch (e) {
-      if (seq !== previewSeq) return;
+      if (!current()) return;
       st.preview = null;
+      previewError = 'Chưa tính được giá. ' + (e.message || 'Vui lòng thử lại.');
       updateTotals();
-      toast(e.message, 'err');
+      toast(previewError, 'err');
     }
   }
   /** Short-lived, register/price-policy scoped snapshots; never used as checkout authority. */
@@ -2391,6 +2425,7 @@ export function initPos({ api, root, toast, user, confirmBox, go, onCloseShift, 
           if (opened.openingReconciliationId) toast('Đã mở ca bán hàng. Chênh lệch đầu ca đã gửi tra soát tại Sổ quỹ.');
           m.lock(false, b);
           m.close();
+          resetPrice();
           st.cart = [];
           await load();
         } finally {
@@ -2733,7 +2768,7 @@ export function initPos({ api, root, toast, user, confirmBox, go, onCloseShift, 
       picker.show();
       try{
         const q=new URLSearchParams({registerId:st.register.id,shiftId:st.shift.id,amount:String(amount)});
-        const result=await api('/pos/sepay-deposit-candidates?'+q);
+        const result=await api('/pos/sepay-deposit-candidates?purpose=cod&'+q);
         if(!picker.dlg.open)return;
         if(identity!==depositIdentity()||depositQr?.snapshot()){status.textContent='Giỏ hoặc QR đã đổi. Đóng và mở lại để kiểm tra.';return;}
         const entries=Array.isArray(result.candidates)?result.candidates:[];
@@ -3038,6 +3073,7 @@ export function initPos({ api, root, toast, user, confirmBox, go, onCloseShift, 
       onSaved?.();
       paymentModal?.close();
       persistPending(null);clearDraft();workspace.tendered='';workspace.recoveryError='';
+      resetPrice();
       st.cart = [];
       st.customer = null;
       st.serviceFees = []; st.shippingFee = ''; st.note = ''; st.promotionOptOutReason = ''; st.voucher = emptyVoucher(); st.exchangeAllocationId = '';

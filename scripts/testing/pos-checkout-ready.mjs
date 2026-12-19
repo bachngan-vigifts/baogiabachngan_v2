@@ -68,6 +68,49 @@ try {
    await page.waitForFunction(()=>document.querySelector('.pos-qty input'));
    const qty=page.locator('.pos-qty input').first();await qty.fill(String(4+index));await qty.dispatchEvent('change');
    await page.locator('.pos-customer-trigger').click();await page.locator('.pos-customer-option').filter({hasText:'Nguyễn Khách kiểm thử'}).click();
+   if(mode==='cash'){
+     // Hold real preview responses until the next edit or the next successful response.
+     const ready=()=>page.waitForFunction(()=>!document.querySelector('.pos-cash-quick button, .pos-open-payment').disabled);
+     const blocked=async()=>assert.equal(await page.evaluate(()=>document.querySelector('.pos-cash-quick button, .pos-open-payment').disabled &&
+       [...document.querySelectorAll('.pos-cash-quick button')].every(b=>b.disabled)),true);
+     await ready();
+     if(width>850)await page.getByRole('button',{name:'Đủ tiền'}).click();
+     const held=[];
+     await page.route('**/api/pos/preview',async route=>{
+       const response=await route.fetch().catch(e=>{if(!page.isClosed())throw e;});
+       held.push({route,response});
+     });
+     async function edit(n){
+       const arrived=page.waitForRequest(r=>r.url().endsWith('/api/pos/preview')&&r.postDataJSON().rows[0].qty===n);
+       await qty.fill(String(n));await arrived;
+     }
+     async function take(){
+       for(let i=0;i<200&&!held.length;i++)await page.waitForTimeout(25);
+       assert.ok(held.length);return held.shift();
+     }
+     const flush=()=>page.evaluate(()=>new Promise(resolve=>requestAnimationFrame(()=>requestAnimationFrame(()=>resolve()))));
+     await edit(2);const first=await take();
+     await qty.fill('3');
+     await first.route.fulfill({response:first.response});await flush();
+     const staleEnabled = await page.evaluate(()=>!document.querySelector('.pos-cash-quick button, .pos-open-payment').disabled);
+     const second=await take();assert.equal(staleEnabled,false,'an obsolete price enabled checkout during debounce');
+     await edit(6);const third=await take();
+     await third.route.fulfill({response:third.response});await ready();
+     await second.route.fulfill({response:second.response});await flush();
+     if(width>850){
+       const cash=page.getByRole('button',{name:'Đủ tiền'});
+       assert.equal(await cash.getAttribute('data-amount'),String((await third.response.json()).total));
+       assert.equal(await page.locator('.pos-tender input').inputValue(),'');
+     }
+     await edit(4+index);const failed=await take();
+     await failed.route.fulfill({status:503,json:{error:'Lỗi tính giá thử nghiệm'}});
+     const retry=page.locator('.pos-price-error button');await retry.waitFor({timeout:3000});
+     await blocked();assert.equal(checkoutCount(),before);
+     assert.doesNotMatch(await page.locator('#view-pos').innerText(),/Đang tính…/);
+     await page.unroute('**/api/pos/preview');await retry.click();await ready();
+     assert.equal(await retry.count(),0);assert.equal(checkoutCount(),before);
+     console.log('OK',width,'preview race + 503 + retry');
+   }
    if(width===390){await page.waitForFunction(()=>!document.querySelector('.pos-open-payment').disabled);await page.locator('.pos-open-payment').click();}
 
    const host=page.locator(width>850?'.pos-checkout':'.pos-payment-modal');

@@ -92,7 +92,11 @@ export function depositQrControls({el,button,modal,api,money,input,method,confir
     }
     finally{creating=false;refresh();}
   });
+  // Switching sale modes temporarily detaches the same deposit editor.
+  // Restart polling on remount or QR creation without keeping abandoned editors alive.
+  let timer=null;
   function refresh(){
+    if(!disposed && request && !request.paid && timer===null)timer=setInterval(poll,2000);
     for(const choice of choices)choice.disabled=!(total()>0);
     status.className='pos-note'+(lastError&&!request?' pos-deposit-error':'');
     create.hidden=method.value!=='transfer'||externalSelected();
@@ -113,11 +117,11 @@ export function depositQrControls({el,button,modal,api,money,input,method,confir
     else if(request||attempt)status.textContent='Chưa xác minh được trạng thái QR. Kiểm tra lại; không yêu cầu khách chuyển thêm.';
     else status.textContent=method.value==='transfer'?'Nhập tiền cọc, rồi tạo QR và chờ SePay xác nhận. Nếu khách đã chuyển, kiểm tra khoản thu SePay trước khi tiếp tục.':'Chọn mức cọc hoặc nhập tiền, rồi xác nhận khi đã nhận tiền mặt.';
   }
-  const timer=setInterval(async()=>{
-    if(disposed||!input.isConnected){clearInterval(timer);return;}
+  async function poll(){
+    if(disposed||!input.isConnected||request?.paid){clearInterval(timer);timer=null;return;}
     if(polling||creating||!request||request.paid||!sameOwner())return;
     polling=true;try{await check(request);}finally{polling=false;}
-  },2000);
+  }
   box.append(presets,create,status);refresh();
   return {box,refresh,snapshot:()=>request||attempt?{...request,creationAttempt:attempt}:null,requestId:()=>sameOwner()&&matches()&&state==='paid'&&request.paid?request.id:undefined,dispose:()=>{disposed=true;clearInterval(timer);}};
 }
