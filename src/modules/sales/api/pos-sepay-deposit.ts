@@ -1,3 +1,4 @@
+import { qrReviewHints } from './pos-qr-recovery.ts';
 import { bankDestination, matchesAccount, posAccount } from './pos-bank-destination.ts';
 import type { posRegisters } from '../pos-schema.ts';
 import { and, desc, eq, gte, inArray, isNull, lte, sql } from 'drizzle-orm';
@@ -50,14 +51,16 @@ function eligible(account: string, amount: number, now: string, flow:ReceiptFlow
     sql`not exists(select 1 from ${states} where ${states.transactionId}=${bank.id})`);
 }
 const timestampOk = (s: string) => /^\d{4}-\d{2}-\d{2}T.*Z$/.test(s) && Number.isFinite(Date.parse(s));
-export async function posSepayDepositCandidates(db: CashDb, counter: typeof posRegisters.$inferSelect, amount: number, now: string, flow: ReceiptFlow) {
+export async function posSepayDepositCandidates(db: CashDb, counter: typeof posRegisters.$inferSelect, amount: number, now: string, flow: ReceiptFlow, reviewShift?:string) {
   const account = accountFor(counter.bankAccount,flow);
-  if (!account || !Number.isSafeInteger(amount) || amount < 1) return [];
+  if (!account || !Number.isSafeInteger(amount) || amount < 1) return {candidates:[]};
   const rows = await db.select({id:bank.id, amount:bank.amount, transactionAt:bank.transactionAt, content:bank.content, payload:bank.payload})
     .from(bank).where(eligible(account,amount,now,flow)).orderBy(desc(bank.transactionAt),desc(bank.id)).limit(100);
   const destination=flow === 'counter-deposit' ? await bankDestination(db,counter) : undefined;
-  return rows.filter(r => (flow === 'legacy' || destination?.(r.payload)) && timestampOk(r.transactionAt) && posDepositMemoAllowed(r.content)).slice(0,20)
+  const candidates=rows.filter(r => (flow === 'legacy' || destination?.(r.payload)) && timestampOk(r.transactionAt) && posDepositMemoAllowed(r.content)).slice(0,20)
     .map(r => ({id:r.id,amount:r.amount,transactionAt:r.transactionAt, content:r.content.slice(0,240), accountLast4:account.slice(-4)}));
+  const qrHints=reviewShift ? await qrReviewHints(db,counter,reviewShift,rows.filter(r=>timestampOk(r.transactionAt))) : [];
+  return qrHints.length ? {candidates,qrHints} : {candidates};
 }
 
 /** Same provider → row → cash lock order as detailed SePay allocations. */

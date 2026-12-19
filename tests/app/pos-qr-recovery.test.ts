@@ -104,3 +104,22 @@ test('revalidate QR credit, stock and shift at commit even after successful prev
  assert.equal((await f.db.select().from(bank))[0]!.status,'unmatched');
  assert.ok((await f.db.select().from(qr)).every(r=>!r.confirmedAt));
 });
+
+test('new basket sees original QR as review only, including previous shift',async t=>{
+ t.mock.timers.enable({apis:['Date'],now:Date.parse('2026-12-18T10:10:00Z')});
+ const f=await fixture();
+ const url='/pos/sepay-deposit-candidates?'+new URLSearchParams({shiftId:f.shift.id,registerId:f.registerId,amount:String(f.credit.amount)});
+ assert.deepEqual((await f.call(url,f.mgr)).data,{candidates:[]});
+ const read=async()=> (await f.call(url+'&qrReview=1',f.mgr)).data;
+ assert.deepEqual(await read(),{candidates:[],qrHints:[{orderNo:f.reference,reason:'review'}]});
+ await f.db.update(bank).set({payload:'{}'});
+ assert.deepEqual(await read(),{candidates:[]});
+ await f.db.update(bank).set({payload:f.credit.payload,transactionAt:f.stamp(-2600)});
+ assert.deepEqual(await read(),{candidates:[],qrHints:[{orderNo:f.reference,reason:'outside-window'}]});
+ await f.db.update(bank).set({transactionAt:f.credit.transactionAt});
+ await f.db.update(posShifts).set({businessDate:'2026-12-17'});
+ assert.deepEqual(await read(),{candidates:[],qrHints:[{orderNo:f.reference,reason:'other-shift'}]});
+ assert.equal((await f.call(f.path,f.mgr)).status,409);
+ assert.equal((await f.db.select().from(salesOrders)).length,0);
+ assert.equal((await f.db.select().from(customerPayments)).length,0);
+});
