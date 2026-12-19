@@ -29,7 +29,7 @@ test('normal counter QR deposit keeps QR reference, waits for receipt, replay an
  const body={...base,key:crypto.randomUUID(),counterDeposit:true,initialAmount:50000,method:'transfer',paymentRequestId:q.data.id};
  ok(await f.call('/pos/checkout',f.emp,'POST',body),409);
  ok(await f.call('/pos/checkout',f.emp,'POST',{...body,confirmed:true}),409);
- const hook=()=>f.router.handle(new Request('https://trial.test/api/staff/integrations/sepay/pos-payment',{method:'POST',headers:{authorization:'Apikey test-sepay-key','content-type':'application/json'},body:JSON.stringify({transferType:'in',transferAmount:50000,accountNumber:'123456',content:q.data.content})}),f.env);
+ const hook=()=>f.router.handle(new Request('https://trial.test/api/staff/integrations/sepay/pos-payment',{method:'POST',headers:{authorization:'Apikey test-sepay-key','content-type':'application/json'},body:JSON.stringify({gateway:'VCB',transferType:'in',transferAmount:50000,accountNumber:'123456',content:q.data.content})}),f.env);
  assert.equal((await hook()).status,200);
  ok(await f.call('/pos/checkout',f.emp,'POST',{...body,initialAmount:60000}),409);
  ok(await f.call('/pos/checkout',f.emp,'POST',{...body,method:'cash',confirmed:true}),409);
