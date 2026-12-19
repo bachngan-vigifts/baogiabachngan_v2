@@ -467,7 +467,7 @@ export function registerSepayPageRoutes(router: Router<StaffEnv>): void {
           if(event) {
             const [selected]=c.params.id!.startsWith('web:')?[]:await tx.select({channel:orders.channel}).from(orders).where(eq(orders.id,c.params.id!)).limit(1);
             if(c.params.id!.startsWith('web:')||selected?.channel==='pos'){
-              requireCreditTime(event);
+              if(selected?.channel==='pos' || sepayPosIntent(event.content))requireCreditTime(event);
               const preview=await previewNearbySepay(tx,parseSepayPayment(JSON.parse(event.payload)),c.params.id!);
               if(sepayPosIntent(event.content)){
                 const [receipt]=preview.existingReceipts;
@@ -609,7 +609,7 @@ export function registerSepayPageRoutes(router: Router<StaffEnv>): void {
         .limit(1);
       if (!event) throw new AppError(404, "Không tìm thấy giao dịch SePay.");
       if(event.transferType!=='in')throw new AppError(409,'Tiền ra không được xác nhận ghi thu.');
-      requireCreditTime(event);
+      if(sepayPosIntent(event.content))requireCreditTime(event);
       let payment;
       try {
         payment = parseSepayPayment(JSON.parse(event.payload));

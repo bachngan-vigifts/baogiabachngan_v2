@@ -138,3 +138,13 @@ for(const route of ['confirm','allocate'] as const){
   });
  }
 }
+
+test('Repeated and mixed QR references cannot link the original deposit via either route',async()=>{
+ const {f,credit,preview,confirm,allocate,before}=await historical(false);
+ for(const content of [credit.content+' '+credit.content,credit.content+' POSML99830112026',credit.content+' WEB12345']){
+  await f.db.update(bank).set({content,payload:JSON.stringify({...JSON.parse(credit.payload),content})});
+  for(const run of [preview,confirm,allocate])assert.equal((await run()).status,409);
+  assert.deepEqual(await f.db.select().from(receipts),before);
+  assert.equal((await f.db.select().from(bank))[0]!.paymentId,null);
+ }
+});

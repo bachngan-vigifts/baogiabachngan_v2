@@ -100,3 +100,19 @@ test('A manual confirmation cannot consume a different provider from the selecte
  assert.equal((await f.confirm('credit',f.choice('web:target'))).status,409);
  assert.equal((await f.db.select().from(bank)).filter(r=>r.status==='matched').length,0);
 });
+
+test('Stored POS reference with legacy raw time cannot be redirected to CRM or Web',async()=>{
+ const s=await scenario('VCB');
+ const order=await s.order('HIST_CRM',{total:s.payload.transferAmount});
+ const local=new Date(Date.parse(s.payload.transactionDate)+7*3600000).toISOString().slice(0,-1);
+ await s.db.update(bank).set({payload:JSON.stringify({...s.payload,transactionDate:local})});
+ for(const targetId of [order.id,'web:target']){
+  assert.equal((await s.confirm('credit',s.choice(targetId))).status,409);
+  const result=await s.call('/sepay/transactions/credit/allocations',s.mgr,'POST',{
+    clientKey:crypto.randomUUID(),expectedRevision:0,lines:[{targetId,amount:s.payload.transferAmount,paymentReviewed:true}]});
+  assert.equal(result.status,409);
+ }
+ assert.equal((await s.db.select().from(allocations)).length,0);
+ assert.equal((await s.db.select().from(payments)).length,0);
+ assert.equal((await s.db.select().from(bank))[0]!.paymentId,null);
+});

@@ -89,7 +89,9 @@ export async function ingestPayment(
       throw new AppError(409,'Chứng từ và mã SePay không khớp giao dịch đã chọn.');
     firstSeen=!old;
     if (old) {
-      if(manual)requireCreditTime(old);
+      // A non-POS receipt keeps the SePay parser's historical ICT convention.
+      // Check QR evidence under the provider lock, independent of the requested target.
+      if(manual && sepayPosIntent(old.content))requireCreditTime(old);
       if (
         old.transferType !== payment.transferType ||
         old.amount !== payment.amount ||
@@ -180,6 +182,7 @@ export async function ingestPayment(
       const [originalSource]=old?.orderId?await tx.select({channel:salesOrders.channel}).from(salesOrders).where(eq(salesOrders.id,old.orderId)).limit(1):[];
       if(originalSource?.channel==='pos'&&manual.orderId.startsWith('web:') || old?.webOrderId&&!manual.orderId.startsWith('web:'))throw new AppError(409,'Giao dịch đã xác định nguồn POS/web; không gắn sang luồng khác.');
       const [selected] = manual.orderId.startsWith('web:') ? [] : await tx.select({channel:salesOrders.channel}).from(salesOrders).where(eq(salesOrders.id,manual.orderId)).limit(1);
+      if(selected?.channel==='pos')requireCreditTime(old!);
       if (manual.orderId.startsWith('web:') || selected?.channel === 'pos') return applyNearbySepay(tx,payment,old,now,actorId,manual,undefined,manualViewer);
       await assertSepayCrmSource(tx, old!);
     }
