@@ -556,54 +556,105 @@ test(
     await f.client.exec(
       "create function test_sepay_delay() returns trigger language plpgsql as $$ begin perform pg_sleep(0.3); return NEW; end $$; create trigger test_sepay_delay before insert on customer_payments for each row execute function test_sepay_delay()",
     );
-    for (const same of [true, false]) {
-      const o = await f.order(same ? "RACESAME114" : "RACEDIFFERENT115");
-      const p = f.payload(o.orderNo, same ? 100000 : 70000);
-      const results = await Promise.all([
-        f.hook(p),
-        f.hook(same ? p : { ...p, id: crypto.randomUUID() }),
-      ]);
-      assert.ok(
-        results.every((r) => r.status === 200),
-        JSON.stringify(results),
-      );
-      assert.equal((await f.receipts(o.id)).length, 1);
-      assert.equal((await f.receipts(o.id))[0]!.amount, same ? 100000 : 70000);
-      if (!same) assert.ok(results.some((r) => r.data.status === "review"));
+    const inbox = async (providerId: string) => {
+      const rows = await f.db.select().from(sepayTransactions)
+        .where(eq(sepayTransactions.providerId, providerId));
+      assert.equal(rows.length, 1);
+      return rows[0]!;
+    };
+    const confirm = (id: string, orderId: string) =>
+      f.call("/sepay/transactions/" + id + "/confirm", f.mgr, "POST", {
+        orderId, confirmed: true, reason: "Đã đối chiếu khoản thanh toán một phần với khách hàng",
+      });
+
+    const exact = await f.order("RACESAME114");
+    const full = f.payload(exact.orderNo);
+    const replays = await Promise.all([f.hook(full), f.hook(full)]);
+    const exactReceipts = await f.receipts(exact.id);
+    assert.equal(exactReceipts.length, 1);
+    const [receipt] = exactReceipts;
+    assert.equal(receipt!.amount, 100000);
+    assert.equal((await inbox(full.id)).paymentId, receipt!.id);
+    for (const r of replays) {
+      assert.equal(r.status, 200);
+      assert.equal(r.data.status, "matched");
+      assert.equal(r.data.paymentId, receipt!.id);
     }
+    assert.equal(replays.filter(r => r.data.duplicate).length, 1);
+
+    const order = await f.order("RACEDIFFERENT115");
+    const credits = [f.payload(order.orderNo, 70000), f.payload(order.orderNo, 70000)];
+    const responses = await Promise.all(credits.map(p => f.hook(p)));
+    for (const r of responses) {
+      assert.equal(r.status, 200);
+      assert.equal(r.data.status, "review");
+      assert.equal(r.data.orderId, order.id);
+    }
+    const pending = await Promise.all(credits.map(p => inbox(p.id)));
+    for (const e of pending) {
+      assert.equal(e.status, "review");
+      assert.equal(e.paymentId, null);
+      assert.equal(e.amount, 70000);
+      assert.match(e.reason, /chưa khớp công nợ/);
+    }
+    assert.equal((await f.receipts(order.id)).length, 0);
+    assert.equal((await returnAccount(f.db, order.id)).balance, 100000);
+
+    const attempts = await Promise.all(pending.map(e => confirm(e.id, order.id)));
+    assert.deepEqual(attempts.map(r => r.status).sort(), [200, 409], JSON.stringify(attempts));
+    const winner = attempts.findIndex(r => r.status === 200);
+    const loser = 1 - winner;
+    assert.match(attempts[loser]!.data.error, /vượt công nợ/);
+    const paid = await inbox(credits[winner]!.id);
+    assert.equal(paid.status, "matched");
+    assert.equal(paid.matchMethod, "manual");
+    assert.deepEqual(await inbox(credits[loser]!.id), pending[loser]);
+    const payments = await f.receipts(order.id);
+    assert.equal(payments.length, 1);
+    assert.equal(payments[0]!.amount, 70000);
+    assert.equal(payments[0]!.id, paid.paymentId);
+    assert.equal(payments[0]!.reference, "SEPAY:" + paid.providerId);
+    assert.equal(payments[0]!.paidAt, "2026-11-08");
+    assert.equal((await returnAccount(f.db, order.id)).balance, 30000);
+    assert.equal((await confirm(paid.id, order.id)).status, 200);
+    assert.equal((await confirm(pending[loser]!.id, order.id)).status, 409);
+    assert.deepEqual(await f.receipts(order.id), payments);
+
     const manual = await f.order("RACEMANUAL120");
-    const mixed = await Promise.all([
-      f.hook(f.payload(manual.orderNo, 70000)),
-      f.call("/payments", f.mgr, "POST", {
-        orderId: manual.id,
-        amount: 70000,
-        paidAt: "2026-11-08",
-        method: "transfer",
-        key: crypto.randomUUID(),
-      }),
-    ]);
-    assert.equal(mixed[0].status, 200);
-    assert.ok([201, 400].includes(mixed[1].status), JSON.stringify(mixed));
-    assert.equal(
-      (await f.receipts(manual.id)).reduce((n, p) => n + p.amount, 0),
-      70000,
-    );
-    const cancel = await f.order("RACECANCEL121");
-    await Promise.all([
-      f.hook(f.payload(cancel.orderNo, 70000)),
-      f.call("/orders/" + cancel.id + "/status", f.mgr, "PUT", {
-        status: "cancelled",
-      }),
-    ]);
-    const [fresh] = await f.db
-      .select()
-      .from(salesOrders)
-      .where(eq(salesOrders.id, cancel.id));
-    assert.ok(
-      fresh!.status !== "cancelled" ||
-        (await f.receipts(cancel.id)).length === 0,
-      "a cancelled order cannot acquire a concurrent receipt",
-    );
+    const partial = f.payload(manual.orderNo, 70000);
+    const postReceipt = (method: string) => f.call("/payments", f.mgr, "POST", {
+      orderId: manual.id, amount: 70000, paidAt: "2026-11-08", method, key: crypto.randomUUID(),
+    });
+    const [hook, transfer] = await Promise.all([f.hook(partial), postReceipt("transfer")]);
+    assert.equal(hook.status, 200);
+    assert.equal(hook.data.status, "review");
+    assert.equal(transfer.status, 409);
+    assert.equal(transfer.data.code, "TRANSFER_SEPAY_ONLY");
+    assert.equal((await f.receipts(manual.id)).length, 0);
+    // Preserve competition with an allowed receipt writer under the order lock.
+    const event = await inbox(partial.id);
+    const [bank, cash] = await Promise.all([confirm(event.id, manual.id), postReceipt("cash")]);
+    assert.deepEqual([bank.status, cash.status], bank.status === 200 ? [200, 400] : [409, 201]);
+    const mixed = await f.receipts(manual.id);
+    assert.equal(mixed.length, 1);
+    assert.equal(mixed[0]!.amount, 70000);
+    assert.equal((await inbox(partial.id)).paymentId, bank.status === 200 ? mixed[0]!.id : null);
+    assert.equal((await returnAccount(f.db, manual.id)).balance, 30000);
+
+    for (const amount of [70000, 100000]) {
+      const cancel = await f.order(amount === 70000 ? "RACECANCEL121" : "RACECANCEL122");
+      const [payment, cancellation] = await Promise.all([
+        f.hook(f.payload(cancel.orderNo, amount)),
+        f.call("/orders/" + cancel.id + "/status", f.mgr, "PUT", { status: "cancelled" }),
+      ]);
+      assert.equal(payment.status, 200);
+      const [fresh] = await f.db.select().from(salesOrders).where(eq(salesOrders.id, cancel.id));
+      const cancelled = fresh!.status === "cancelled";
+      assert.equal(cancellation.status, cancelled ? 200 : 409, JSON.stringify(cancellation.data));
+      if (amount === 70000) assert.ok(cancelled);
+      assert.equal((await f.receipts(cancel.id)).length, cancelled ? 0 : 1);
+      assert.equal(payment.data.status === "matched", !cancelled);
+    }
   },
 );
 
