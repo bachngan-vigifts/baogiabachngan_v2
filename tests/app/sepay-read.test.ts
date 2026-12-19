@@ -8,7 +8,7 @@ import {customerPayments} from '../../src/modules/sales/schema.ts';
 import {readSepayDay, SEPAY_READ_LIMIT} from '../../src/modules/integrations/api/sepay-read.ts';
 
 const token='TEST_SEPAY_READ_TOKEN_ONLY',day='2026-11-09';
-const row=(id='123456789',extra:Record<string,unknown>={})=>({id,account_number:'123456',transaction_date:day+' 00:30:00',amount_in:'100000.00',amount_out:'0.00',transaction_content:'CRM_READ_001',...extra});
+const row=(id='123456789',extra:Record<string,unknown>={})=>({id,bank_brand_name:'Vietcombank',account_number:'123456',transaction_date:day+' 00:30:00',amount_in:'100000.00',amount_out:'0.00',transaction_content:'CRM_READ_001',...extra});
 function provider(rows:Record<string,unknown>[],seen:string[]=[]):typeof fetch {
  return async(input,init)=>{const u=new URL(String(input));seen.push(u.href);
   assert.equal(u.origin,'https://my.sepay.vn');assert.ok(['/userapi/transactions/list','/userapi/transactions/count'].includes(u.pathname));

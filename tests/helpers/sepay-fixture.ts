@@ -51,7 +51,7 @@ export async function setupSepay() {
   ) => {
     const payload = {
       id: crypto.randomUUID(),
-      transferType: "in",
+      gateway:"VCB",transferType: "in",
       transferAmount: amount,
       accountNumber: "123456",
       content,

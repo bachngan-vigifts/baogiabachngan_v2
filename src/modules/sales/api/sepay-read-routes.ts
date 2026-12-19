@@ -1,5 +1,8 @@
+import {creditUnclaimed,priorReceipt,matchesStore} from './sepay-credit-guard.ts';
+import {hasDetailedSepay} from './sepay-allocation-store.ts';
+import {posRegisters,webStoreOrders} from '../pos-schema.ts';
 import {notifySepayBankMovements} from './sepay-bank-notifications.ts';
-import { inArray, sql } from 'drizzle-orm';
+import { and, eq, inArray, sql } from 'drizzle-orm';
 import { AppError } from '../../../core/errors.ts';
 import { json, readJson, type Router } from '../../../core/http/router.ts';
 import type { StaffEnv, SessionState } from '../../staff/api/auth-routes.ts';
@@ -20,7 +23,7 @@ export async function pullSepayToday(env: StaffEnv, actorId: string) {
     // All writers use the same provider-ID locks. Sort batch locks before any row read.
     const ids = [...new Set([...result.payments,...debits].map(p => p.providerId))].sort();
     if (ids.length) await tx.execute(sql`select pg_advisory_xact_lock(hashtext('sepay:' || id)) from (select jsonb_array_elements_text(${JSON.stringify(ids)}::jsonb) as id order by id) keys`);
-    const existing = ids.length ? await tx.select().from(bank).where(inArray(bank.providerId, ids)) : [];
+    const existing = ids.length ? await tx.select().from(bank).where(inArray(bank.providerId, ids)).for("update") : [];
     const known = new Map(existing.map(p => [p.providerId, p]));
     const at = new Date().toISOString(), additions: (typeof bank.$inferInsert)[] = [];
     let duplicate = 0;
@@ -31,8 +34,17 @@ export async function pullSepayToday(env: StaffEnv, actorId: string) {
           throw new AppError(409, 'ID SePay đã có nhưng số tiền, tài khoản, nội dung hoặc thời điểm khác. Chưa nhập đợt này; cần đối soát.');
         duplicate++;
         if (!old.paymentId && !old.orderId && old.status !== 'matched') {
+          if(await hasDetailedSepay(tx,old.id))continue;
           const decision=await decideWebSepay(tx,p);
-          if(decision)await saveWebSepay(tx,p,decision,old,actorId);
+          if(!decision || (old.webOrderId && old.webOrderId!==decision.webOrderId))continue;
+          const [free]=await tx.select({id:bank.id}).from(bank).where(and(eq(bank.id,old.id),creditUnclaimed()));
+          if(!free)continue;
+          if(decision.webOrderId){
+            const [target]=await tx.select({reg:posRegisters}).from(webStoreOrders)
+              .innerJoin(posRegisters,eq(webStoreOrders.registerId,posRegisters.id)).where(eq(webStoreOrders.id,decision.webOrderId));
+            if(!target || !await matchesStore(tx,target.reg,old))continue;
+          }
+          await saveWebSepay(tx,p,decision,old,actorId);
         }
         continue;
       }
@@ -41,7 +53,7 @@ export async function pullSepayToday(env: StaffEnv, actorId: string) {
         payload: p.payload, status: 'review' as const, reason: 'Đã tải từ API SePay; chờ đối soát, chưa ghi thu.',
         orderId: null, paymentId: null, webOrderId:null,matchMethod:'reference' as const,matchedOrderAt:null, receivedAt: at };
       const decision=await decideWebSepay(tx,p);
-      if(decision){
+      if(decision && !await priorReceipt(tx,p.providerId)){
         // Flush this special target immediately so another provider ID in this batch sees the proof.
         await saveWebSepay(tx,p,decision,undefined,actorId);
         known.set(p.providerId,{...row,...decision,webOrderId:decision.webOrderId});

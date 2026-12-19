@@ -1,3 +1,5 @@
+import {matchesStore} from './sepay-credit-guard.ts';
+import {sepayPosIntent} from '../domain/sepay-page.ts';
 import { customerRefundMemo } from '../domain/refund-bank-memo.ts';
 import { assertDebitAvailable, debitAvailability, refundEvidenceMode } from './refund-debit-evidence.ts';
 import { and, eq, desc, sql, isNull } from 'drizzle-orm';
@@ -26,14 +28,15 @@ async function source(db: CashDb, c: Context, lock: boolean, receiptId=c.params.
   const query = db.select().from(bank).where(and(eq(bank.id,receiptId), eq(bank.transferType,'in')));
   const [receipt] = await (lock ? query.for('update') : query);
   if (!receipt?.webOrderId || receipt.status !== 'matched' || receipt.paymentId || receipt.orderId) throw unavailable();
-  const [order] = await db.select({ orderNo:webStoreOrders.orderNo, account: posRegisters.bankAccount, currency: webStoreOrders.currency })
+  const [order] = await db.select({ reg:posRegisters, orderNo:webStoreOrders.orderNo, account: posRegisters.bankAccount, currency: webStoreOrders.currency })
     .from(webStoreOrders).innerJoin(posRegisters,eq(posRegisters.id,webStoreOrders.registerId))
     .where(and(eq(webStoreOrders.id,receipt.webOrderId),sepayWebOrderScope(member)));
   const registers = await db.select({accountNumber:posRegisters.bankAccount,accountName:posRegisters.bankAccountName}).from(posRegisters);
   const company = sepayEntityMap(registers).get(receipt.accountNumber);
   if (!order || order.currency !== 'VND' || order.account.replace(/\s+/g,'') !== receipt.accountNumber ||
       !company || company === 'unassigned' || !Number.isSafeInteger(receipt.amount) || receipt.amount <= 0) throw unavailable();
-  return { receipt, orderNo:order.orderNo, webOrderId: receipt.webOrderId, member };
+  if(lock && (sepayPosIntent(receipt.content)||!await matchesStore(db,order.reg,receipt)))throw unavailable();
+  return { reg:order.reg,receipt, orderNo:order.orderNo, webOrderId: receipt.webOrderId, member };
 }
 async function history(db: CashDb, receiptId: string) {
   return db.select({id:refunds.id,amount:refunds.amount, providerId:bank.providerId, createdAt:refunds.createdAt, reason:refunds.reason})
@@ -63,8 +66,9 @@ export function registerSepayWebRefunds(router: Router<StaffEnv>) {
       throw new AppError(400,'Cần kết luận và căn cứ đối chiếu sổ hoàn cũ cho riêng giao dịch này.');
     return json(await c.env.db.transaction(async tx => {
       if (typeof b.receiptId!=='string' || typeof b.providerId!=='string') throw unavailable();
-      const {receipt,orderNo}=await source(tx,c,true,b.receiptId);
+      const {reg,receipt,orderNo}=await source(tx,c,true,b.receiptId);
       const debit=await candidate(tx,b.providerId,receipt,orderNo,true);
+      if(!await matchesStore(tx,reg,debit))throw unavailable();
       if (debit.id!==c.params.id) throw unavailable();
       const [previous] = await tx.select({decision:sql<string>`decision`,evidence:sql<string>`evidence`,by:sql<string>`reviewed_by`})
         .from(sql`refund_debit_reviews`).where(sql`debit_id=${debit.id}`);
@@ -82,14 +86,14 @@ export function registerSepayWebRefunds(router: Router<StaffEnv>) {
     }));
   },'business');
   router.get(path,async c => {
-    const {receipt,member,orderNo} = await source(c.env.db,c,false);
+    const {reg,receipt,member,orderNo} = await source(c.env.db,c,false);
     const links = await history(c.env.db,receipt.id);
     const remaining = receipt.amount - links.reduce((sum,r) => sum+r.amount,0);
     const provider = c.url.searchParams.get('provider');
     if (provider === null) return json({links,remaining,canVoid:member.role==='manager'});
     const row = await candidate(c.env.db,provider,receipt,orderNo,false);
     const [used] = await c.env.db.select({id:refunds.debitId}).from(refunds).where(and(eq(refunds.debitId,row.id),isNull(refunds.voidedAt)));
-    if (used || row.amount > remaining) throw unavailable();
+    if (used || row.amount > remaining || sepayPosIntent(receipt.content) || !await matchesStore(c.env.db,reg,receipt) || !await matchesStore(c.env.db,reg,row)) throw unavailable();
     const availability=await debitAvailability(c.env.db,row.id);
     if (availability==='review' && member.role==='manager' && c.url.searchParams.get('review')==='1')
       return json({reviewRequired:true,debitId:row.id,reason:'Còn phiếu hoàn chuyển khoản cũ chưa phân loại. Đối chiếu chứng từ gốc cho riêng giao dịch này.'});
@@ -123,9 +127,9 @@ export function registerSepayWebRefunds(router: Router<StaffEnv>) {
     if (b.confirmed !== true || !reason || reason.length > 500 || typeof providerId !== 'string')
       throw new AppError(400,'Cần xác nhận chứng từ và nhập lý do.');
     return json(await c.env.db.transaction(async tx => {
-      const {receipt,webOrderId,member,orderNo} = await source(tx,c,true);
+      const {reg,receipt,webOrderId,member,orderNo} = await source(tx,c,true);
       const debit = await candidate(tx,providerId,receipt,orderNo,true);
-      if (b.amount !== debit.amount || b.webOrderId !== webOrderId) throw unavailable();
+      if (!await matchesStore(tx,reg,debit) || b.amount !== debit.amount || b.webOrderId !== webOrderId) throw unavailable();
       const [request] = await tx.select().from(refunds).where(eq(refunds.id,linkId));
       if (request) {
         if (request.receiptId === receipt.id && request.debitId === debit.id && request.reason === reason && request.createdBy === member.id) return {replayed:true};

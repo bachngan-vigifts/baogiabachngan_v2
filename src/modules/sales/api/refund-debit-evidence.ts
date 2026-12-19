@@ -1,3 +1,5 @@
+import {bankDestination} from './pos-bank-destination.ts';
+import {providerMatches} from './sepay-credit-guard.ts';
 import { salesOrders } from '../schema.ts';
 import { customerRefundMemo } from '../domain/refund-bank-memo.ts';
 import { and, desc, eq, isNull, ne, sql } from 'drizzle-orm';
@@ -33,7 +35,7 @@ export async function refundEvidenceMode(db: CashDb) {
   return row ? (row.active ? 'active' : 'legacy') : 'unavailable';
 }
 async function scopedAccount(db:CashDb, drawer:string, register?:string|null, warehouse?:string|null) {
-  const rows=await db.select({id:posRegisters.id,drawer:posRegisters.cashDrawerId,warehouse:posRegisters.warehouseId,active:posRegisters.active,
+  const rows=await db.select({reg:posRegisters,id:posRegisters.id,drawer:posRegisters.cashDrawerId,warehouse:posRegisters.warehouseId,active:posRegisters.active,
     accountNumber:posRegisters.bankAccount,accountName:posRegisters.bankAccountName}).from(posRegisters);
   const inScope=rows.filter(r=>r.active && r.drawer===drawer && (!register || r.id===register) && (!warehouse || r.warehouse===warehouse));
   const accounts=new Set(inScope.map(r=>r.accountNumber.replace(/\s+/g,'')));
@@ -41,7 +43,9 @@ async function scopedAccount(db:CashDb, drawer:string, register?:string|null, wa
   const [account]=accounts, entity=sepayEntityMap(rows).get(account!);
   // Bank movements carry an account, not a register ID. A shared account cannot identify a single counter.
   if (rows.some(r=>r.accountNumber.replace(/\s+/g,'')===account && !inScope.includes(r))) return null;
-  return entity && entity!=='unassigned' ? account : null;
+  if(!entity || entity==='unassigned' || inScope.length!==1)return null;
+  const matches=await bankDestination(db,inScope[0]!.reg);
+  return matches?{number:account!,matches}:null;
 }
 // SePay ingestion stores the bank's ICT instant as ISO UTC. Compare instants, including
 // legacy ISO values with an explicit offset, independently of the DB session timezone.
@@ -71,8 +75,8 @@ export async function refundEvidenceOptions(db:CashDb, member:CashMember, drawer
   // SQL narrows each page. The final Unicode content check can exclude additional rows.
   let cursor: {at:string;id:string} | undefined;
   while (base.candidates.length < limit) {
-    const rows=await db.select({id:bank.id,provider:bank.providerId,at:bank.transactionAt,amount:bank.amount,content:bank.content})
-      .from(bank).where(and(eq(bank.accountNumber,account),eq(bank.amount,amount),eq(bank.transferType,'out'),ne(bank.status,'matched'),
+    const rows=await db.select({id:bank.id,provider:bank.providerId,payload:bank.payload,at:bank.transactionAt,amount:bank.amount,content:bank.content})
+      .from(bank).where(and(eq(bank.accountNumber,account.number),eq(bank.amount,amount),eq(bank.transferType,'out'),ne(bank.status,'matched'),
         isNull(bank.paymentId),isNull(bank.orderId),isNull(bank.webOrderId),sql`not ${detailedSepay(bank.id)}`,
         sql`${bank.content} ~ '[^[:space:]]' and not (${foldSql(bank.content)} ~ ${PAYROLL_TRANSFER_PATTERN})`,
         window, cursor && sql`(${evidenceInstant},${bank.id}) < (${cursor.at}::timestamptz,${cursor.id})`,
@@ -82,7 +86,7 @@ export async function refundEvidenceOptions(db:CashDb, member:CashMember, drawer
             or exists(select from refund_debit_reviews where debit_id=sepay_transactions.id and decision='available'))`
       )).orderBy(desc(evidenceInstant),desc(bank.id)).limit(limit);
     for (const r of rows) {
-      if (!customerRefundMemo(r.content,orderNo,'pos-crm')) continue;
+      if (!account.matches(r.payload) || !providerMatches({providerId:r.provider,payload:r.payload,accountNumber:account.number}) || !customerRefundMemo(r.content,orderNo,'pos-crm')) continue;
       base.candidates.push({id:r.id,label:`SePay ${r.provider} · ${new Date(r.at).toLocaleString('vi-VN',{timeZone:'Asia/Ho_Chi_Minh'})} · ${r.amount.toLocaleString('vi-VN')} ₫`});
       if (base.candidates.length === limit) break;
     }
@@ -108,7 +112,7 @@ export async function refundDebitEvidence(db: CashDb, member: CashMember, method
   const orderNo=await originalOrderNo(db,orderId,true);
   const account=await scopedAccount(db,drawerId,register,warehouse);
   if (!row || row.transferType !== 'out' || row.amount !== amount || row.status==='matched' || row.orderId || row.webOrderId || row.paymentId ||
-    !customerRefundMemo(row.content,orderNo,'pos-crm') || !account || row.accountNumber!==account ||
+    !customerRefundMemo(row.content,orderNo,'pos-crm') || !account || row.accountNumber!==account.number || !account.matches(row.payload) || !providerMatches(row) ||
     await hasDetailedSepay(db,row.id))
     throw new AppError(409,'Chứng từ tiền ra không hợp lệ trong phạm vi két.');
   await assertDebitAvailable(db,row.id);

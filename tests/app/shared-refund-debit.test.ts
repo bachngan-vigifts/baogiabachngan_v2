@@ -17,7 +17,7 @@ test('web and CRM compete for one debit, void releases only its owner, failed co
   await f.open(f.mgr);
   await f.db.insert(webStoreOrders).values({id:'web',source:'minhlong',externalId:'web',orderNo:'DH-claim',registerId:f.registerId,
     status:'cancelled',total:amount,currency:'VND',orderedAt:at,updatedAt:at});
-  const base={amount,accountNumber:account,transactionAt:at,receivedAt:at,payload:'{}',content:'Hoàn cho khách DH-claim'};
+  const base={amount,accountNumber:account,transactionAt:at,receivedAt:at,payload:JSON.stringify({gateway:'VCB',accountNumber:account}),content:'Hoàn cho khách DH-claim'};
   await f.db.insert(bank).values([{...base,id:'in',providerId:'in',transferType:'in',status:'matched',webOrderId:'web'},
     {...base,id:'out',providerId:'provider-out',transferType:'out',status:'review'}]);
   const path='/sepay/transactions/in/web-refunds';
@@ -60,7 +60,7 @@ test('legacy text remains untouched; a Manager reviews the original evidence for
   await f.client.exec('UPDATE refund_evidence_rollout SET active=true WHERE version=1');
   const before=await f.db.select().from(posRefunds);
   await f.db.insert(webStoreOrders).values({id:'legacy-web',source:'minhlong',externalId:'w',orderNo:'W',registerId:f.registerId,status:'cancelled',total:amount,orderedAt:at,updatedAt:at});
-  const base={amount,accountNumber:'123456',transactionAt:at,receivedAt:at,payload:'{}',content:'Hoàn khách đơn W'};
+  const base={amount,accountNumber:'123456',transactionAt:at,receivedAt:at,payload:JSON.stringify({gateway:'VCB',accountNumber:'123456'}),content:'Hoàn khách đơn W'};
   await f.db.insert(bank).values([{...base,id:'ri',providerId:'ri',transferType:'in',status:'matched',webOrderId:'legacy-web'},
     ...['d1','d2'].map(id=>({...base,id,providerId:id,transferType:'out',status:'review' as const}))]);
   const debitFixture={...base,transferType:'out',status:'review' as const};

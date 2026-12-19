@@ -173,10 +173,11 @@ test('POS production: checkout gửi đúng số đơn, chi nhánh và nhân vi�
 test('POS SePay: đúng mã, tài khoản và số tiền thì tự xác nhận QR; sai tiền không ghi nhận', async () => {
   const f = await setup(), s = await f.open(), b = f.cart(s.id), qr = await f.call('/pos/qr', f.emp, 'POST', b);
   assert.equal(qr.status, 200, JSON.stringify(qr.data));
+  const bankTime=new Date().toISOString();
   const webhook = async (amount: number) => {
     const r = await f.router.handle(new Request(origin + '/api/staff/integrations/sepay/pos-payment', {
       method: 'POST', headers: { origin, 'content-type': 'application/json', authorization: 'Apikey test-sepay-key' },
-      body: JSON.stringify({ id: 92704, transferType: 'in', transferAmount: amount, accountNumber: '123456', code: qr.data.content, content: qr.data.content + ' thanh toan' }),
+      body: JSON.stringify({ id:'qr-test',gateway:'VCB',transactionDate:bankTime,transferType: 'in', transferAmount: amount, accountNumber: '123456', code: qr.data.content, content: qr.data.content + ' thanh toan' }),
     }), f.env);
     return { status: r.status, data: await r.json() as any };
   };

@@ -84,6 +84,8 @@ test('GHN quick cancellation reserves a verified debit in the same transaction a
    accountNumber:'123456',transactionAt:at,receivedAt:at,payload:'{}',content:'Hoàn khách',status:'review'});
  const choices=f.path+'/refund-evidence?shiftId='+f.shift.id;
  assert.equal((await f.call(choices,f.emp)).status,403);
+ assert.deepEqual(ok(await f.call(choices,f.mgr)).candidates,[],'Thiếu ngân hàng nhận nên chưa đủ chứng cứ');
+ await f.db.update(sepayTransactions).set({payload:JSON.stringify({gateway:'VCB',accountNumber:'123456'})}).where(eq(sepayTransactions.id,'ghn-debit'));
  assert.deepEqual(ok(await f.call(choices,f.mgr)).candidates.map((x:{id:string})=>x.id),['ghn-debit']);
  const body={...f.body,method:'transfer',reference:'Phiếu mẫu',evidenceKind:'sepay',sepayDebitId:'ghn-debit'};
  ok(await f.call(f.path,f.mgr,'POST',body));
