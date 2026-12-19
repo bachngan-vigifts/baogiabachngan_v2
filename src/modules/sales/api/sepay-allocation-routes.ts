@@ -1,3 +1,4 @@
+import {requireCreditTime} from './pos-credit-time.ts';
 import {checkPriorDeposit} from './pos-qr-credit.ts';
 import {assertUnclaimed,matchesStore,sharedSource} from './sepay-credit-guard.ts';
 import {sepayPosIntent} from '../domain/sepay-page.ts';
@@ -126,7 +127,7 @@ export function registerSepayAllocationRoutes(router:Router<StaffEnv>){
     }else{
      orderId=r.targetId;const [o]=await tx.select().from(orders).where(eq(orders.id,orderId)).for('update');if(!o||o.status==='cancelled')fail('Đơn không còn hiệu lực.');total=o!.total;
      if(o.channel==='crm'){await assertSepayCrmSource(tx,e);if(!await sharedSource(tx,e))fail('Chưa xác nhận ngân hàng nhận tiền.');}
-     else{const [reg]=await tx.select({store:registers}).from(posShifts).innerJoin(registers,eq(registers.id,posShifts.registerId)).where(eq(posShifts.id,o.shiftId||''));if(!reg||!await matchesStore(tx,reg.store,e))fail('Tài khoản nhận không khớp quầy POS.');}
+     else{requireCreditTime(e);const [reg]=await tx.select({store:registers}).from(posShifts).innerJoin(registers,eq(registers.id,posShifts.registerId)).where(eq(posShifts.id,o.shiftId||''));if(!reg||!await matchesStore(tx,reg.store,e))fail('Tài khoản nhận không khớp quầy POS.');}
      const [contract]=await tx.select({no:contracts.contractNo}).from(contracts).where(eq(contracts.orderId,orderId));
      if(!await sepayManualAccountApproved(tx,c.env,e.accountNumber,contract?.no))fail('Tài khoản ngân hàng chưa được duyệt ghi thu.');
      if(r.ghnFee){const [g]=await tx.select({code:ghnCodeOf(orderId)}).from(orders).where(eq(orders.id,orderId));if(!g?.code)fail('Đơn chưa có vận đơn GHN; không cấn trừ phí GHN.');}

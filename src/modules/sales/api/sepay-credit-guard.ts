@@ -1,3 +1,4 @@
+import {proofInstant} from './pos-credit-time.ts';
 import {sha256Hex} from '../../staff/domain/session.ts';
 import { and, eq, sql, type SQL } from 'drizzle-orm';
 import { AppError } from '../../../core/errors.ts';
@@ -60,7 +61,7 @@ export function qrBinding(e:Credit){
   return {id:e.id,providerId:e.providerId,transactionAt:e.transactionAt,contentHash:sha256Hex(e.content)};
 }
 export function sameBinding(ref:ReturnType<typeof qrBinding>,e:Credit){
-  return ref.id===e.id && ref.providerId===e.providerId && ref.transactionAt===e.transactionAt &&
+  return ref.id===e.id && ref.providerId===e.providerId && proofInstant(ref.transactionAt)===proofInstant(e.transactionAt) &&
     ref.contentHash===sha256Hex(e.content);
 }
 // API imports used review for unassigned rows. No other review reason is eligible.

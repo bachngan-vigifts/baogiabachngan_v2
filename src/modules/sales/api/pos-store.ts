@@ -565,6 +565,8 @@ export async function checkout(env: StaffEnv, m: PosMember, b: Record<string, un
     const ghnShip = mode === 'cod' && selectedDelivery?.method==='ghn' ? parseGhnShip(shipInput) : null;
     const now = posNow(),
       date = vietnamDate().iso;
+    const paidCredit=normalCredit ?? sepayEvent ?? evidence?.credit;
+    const paidDate=paidCredit ? sepayPaidDate(paidCredit.transactionAt) : date;
     const id = crypto.randomUUID(),
       orderNo = await orderNoForCheckout(tx, date, qr, await posOrderPrefixFor(tx, c.register));
     const snapshot = {
@@ -660,10 +662,10 @@ export async function checkout(env: StaffEnv, m: PosMember, b: Record<string, un
       await tx.insert(posOrderReservations).values(orderLines.map(line => ({ id: crypto.randomUUID(), orderId: id, orderLineId: line.id, warehouseId: c.register.warehouseId, qty: line.qty, status: 'active', expiresAt: flowHoldUntil(now, flow === 'prepaid' && receivedInitial === c.total), createdBy: m.id, createdAt: now, updatedAt: now })));
       if (receivedInitial > 0) {
         const paymentId = crypto.randomUUID();
-        await tx.insert(customerPayments).values({ id: paymentId, orderId: id, scheduleId, customerId: c.customer?.id, shiftId: s.id, amount: receivedInitial, method: method!, requestKey: key, paymentSource: flow === 'deposit' ? 'pos_deposit' : 'pos_prepaid', note: flow === 'deposit' ? 'Đặt cọc nhận sau' : 'Ship trả trước', paidAt: normalCredit ? sepayPaidDate(normalCredit.transactionAt) : date, createdBy: m.id, createdAt: now });
+        await tx.insert(customerPayments).values({ id: paymentId, orderId: id, scheduleId, customerId: c.customer?.id, shiftId: s.id, amount: receivedInitial, method: method!, requestKey: key, paymentSource: flow === 'deposit' ? 'pos_deposit' : 'pos_prepaid', note: flow === 'deposit' ? 'Đặt cọc nhận sau' : 'Ship trả trước', paidAt: paidDate, createdBy: m.id, createdAt: now });
         await linkQr(id,paymentId);
         if (counterDeposit && sepay && sepayEvent)
-          await linkPosSepayDeposit(tx,m.id,sepayEvent,id,paymentId,date,now,sepay.reason,'pos-counter-deposit');
+          await linkPosSepayDeposit(tx,m.id,sepayEvent,id,paymentId,paidDate,now,sepay.reason,'pos-counter-deposit');
       }
       else await tx.insert(posPaymentIntents).values({ id: crypto.randomUUID(), orderId: id, requestedShiftId: s.id, kind: flow === 'deposit' ? 'deposit' : 'prepaid', method: 'transfer', amount: initialAmount, requestKey: key, requestHash, status: 'pending', createdBy: m.id, createdAt: now });
       if (flow === 'prepaid') {
@@ -698,15 +700,15 @@ export async function checkout(env: StaffEnv, m: PosMember, b: Record<string, un
           method: method!,
           requestKey: key,
           paymentSource: qr ? 'vietqr' : 'pos',
-          paidAt: normalCredit ? sepayPaidDate(normalCredit.transactionAt) : selected ? sepayPaidDate(selected.credit.transactionAt) : date,
+          paidAt: paidDate,
           ...(selected?{reference:orderNo,note:'Gắn QR gốc qua SePay tại ca hiện tại'}:{}),
           createdBy: m.id,
           createdAt: now,
         });
       await linkQr(id,counterPaymentId);
-      if (evidence) await linkPosSepayDeposit(tx,m.id,evidence.credit,id,counterPaymentId,date,now,
+      if (evidence) await linkPosSepayDeposit(tx,m.id,evidence.credit,id,counterPaymentId,paidDate,now,
         'Khôi phục QR từ giao dịch SePay khớp mã '+orderNo,'pos-counter-checkout');
-      if (c.payable > 0 && sepayEvent && sepay) await linkPosSepayDeposit(tx, m.id, sepayEvent, id, counterPaymentId, selected?sepayPaidDate(selected.credit.transactionAt):date, now, sepay.reason, 'pos-counter-checkout');
+      if (c.payable > 0 && sepayEvent && sepay) await linkPosSepayDeposit(tx, m.id, sepayEvent, id, counterPaymentId, paidDate, now, sepay.reason, 'pos-counter-checkout');
     } else {
       const ship = b.delivery && typeof b.delivery === 'object' ? (b.delivery as Record<string, unknown>) : {};
       if (!posText(ship.address)) throw new AppError(400, 'Nhập địa chỉ giao COD.');
@@ -719,10 +721,10 @@ export async function checkout(env: StaffEnv, m: PosMember, b: Record<string, un
         await tx.insert(customerPayments).values({
           id: paymentId, orderId: id, scheduleId, customerId: c.customer?.id,
           shiftId: s.id, amount: depositAmount, method: method!, requestKey: key,
-          paymentSource: 'pos_cod_deposit', note: 'Thu trước / tạm ứng Ship COD', paidAt: normalCredit ? sepayPaidDate(normalCredit.transactionAt) : date, createdBy: m.id, createdAt: now,
+          paymentSource: 'pos_cod_deposit', note: 'Thu trước / tạm ứng Ship COD', paidAt: paidDate, createdBy: m.id, createdAt: now,
         });
         await linkQr(id,paymentId);
-        if (sepayEvent && sepay) await linkPosSepayDeposit(tx,m.id,sepayEvent,id,paymentId,date,now,sepay.reason,'pos-cod-checkout');
+        if (sepayEvent && sepay) await linkPosSepayDeposit(tx,m.id,sepayEvent,id,paymentId,paidDate,now,sepay.reason,'pos-cod-checkout');
       }
     }
     if (c.exchange.allocation) {

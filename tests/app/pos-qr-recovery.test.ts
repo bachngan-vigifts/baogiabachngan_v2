@@ -28,7 +28,7 @@ async function fixture(){
   else await f.db.insert(qr).values({...original!,...data,id:crypto.randomUUID(),requestKey:crypto.randomUUID()});
  }
  const id=crypto.randomUUID(),credit={id,providerId:id,transferType:'in',accountNumber:'123456',amount:original!.amount,transactionAt:stamp(-3580),
-  content:'MBVCB.100000.REFTEST.Thanh toan don '+reference.replaceAll('_','')+'.CT tu 111111 KHACH TEST tai ACB GD 999',status:'unmatched' as const,receivedAt:stamp(-3300),payload:JSON.stringify({source:'sepay_api',accountNumber:'123456',sepayApi:{bank_brand_name:'Vietcombank',account_number:'123456'}})};
+  content:'MBVCB.100000.REFTEST.Thanh toan don '+reference.replaceAll('_','')+'.CT tu 111111 KHACH TEST tai ACB GD 999',status:'unmatched' as const,receivedAt:stamp(-3300),payload:JSON.stringify({source:'sepay_api',transactionDate:stamp(-3580),accountNumber:'123456',sepayApi:{transaction_date:stamp(-3580),bank_brand_name:'Vietcombank',account_number:'123456'}})};
  await f.db.insert(bank).values(credit);
  const path='/pos/qr-recovery?'+new URLSearchParams({reference,shiftId:shift.id});
  const recovery={id,providerId:credit.providerId,shiftId:shift.id,orderNo:reference,qrId:original!.id};
@@ -47,7 +47,7 @@ test('late POS checkout recovers only the bank-referenced original among four QR
  const sibling=(await f.db.select().from(qr)).find(r=>r.id!==f.recovery.qrId)!;
  assert.equal((await f.submit(f.mgr,{...f.recovery,qrId:sibling.id,orderNo:JSON.parse(sibling.cart).reservedOrderNo})).status,409);
  await f.db.update(posRegisters).set({bankAccount:' 123 456 '});
- await f.db.update(bank).set({accountNumber:'12\t3456',payload:JSON.stringify({source:'sepay_api',accountNumber:'123456',sepayApi:{bank_brand_name:'VCB',account_number:'123\u00a0456'}})});
+ await f.db.update(bank).set({accountNumber:'12\t3456',payload:JSON.stringify({source:'sepay_api',transactionDate:f.credit.transactionAt,accountNumber:'123456',sepayApi:{transaction_date:f.credit.transactionAt,bank_brand_name:'VCB',account_number:'123\u00a0456'}})});
  assert.equal((await f.call(f.path,f.mgr)).data.account,'3456');
  const results=await Promise.all([f.submit(),f.submit()]);
  for(const r of results){assert.equal(r.status,201,JSON.stringify(r.data));assert.equal(r.data.orderNo,f.reference);}
@@ -332,4 +332,30 @@ test('PG: provider changed during bank lock wait cannot redeem a cached preview'
  });
  for(const r of await jobs)assert.equal(r.status,409);
  await noSale(f);
+});
+
+test('QR timing is rechecked after webhook at both previews, recovery, selection and normal checkout',async t=>{
+ t.mock.timers.enable({apis:['Date'],now:Date.parse('2026-12-18T12:10:00Z')});
+ const f=await fixture(),p=claim(f);
+ await f.sepayPay(f.credit);
+ const target=eq(qr.id,f.recovery.qrId);
+ const [before]=await f.db.select().from(qr).where(target);
+ const blocked=async()=>{
+  for(const run of [p.preview,()=>p.submit(),()=>f.call(f.path,f.mgr),()=>f.submit(),p.normal]){
+   const response=await run();
+   assert.equal(response.status,409,String(run)+' '+JSON.stringify(response.data));
+  }
+  await noSale(f);
+  assert.equal((await f.db.select().from(customerPayments)).length,0);
+  assert.equal((await f.db.select().from(qr).where(target))[0]!.confirmedAt,before!.confirmedAt);
+ };
+ await f.db.update(qr).set({createdAt:''}).where(target);
+ await blocked();
+ await f.db.update(qr).set({createdAt:before!.createdAt}).where(target);
+ await f.db.update(bank).set({payload:JSON.stringify({...JSON.parse(f.credit.payload),transactionDate:f.stamp(-3579)})}).where(eq(bank.id,f.credit.id));
+ await blocked();
+ await f.db.update(bank).set({payload:f.credit.payload}).where(eq(bank.id,f.credit.id));
+ assert.equal((await p.submit()).status,201);
+ assert.equal((await p.submit()).data.replayed,true);
+ assert.equal((await f.db.select().from(customerPayments)).length,1);
 });

@@ -1,8 +1,9 @@
+import {bankTimeValid,requireCreditTime,proofInstant} from './pos-credit-time.ts';
 import {creditUnclaimed,providerMatches} from './sepay-credit-guard.ts';
 import { qrReviewHints } from './pos-qr-recovery.ts';
 import { bankDestination, matchesAccount, posAccount } from './pos-bank-destination.ts';
 import type { posRegisters } from '../pos-schema.ts';
-import { and, desc, eq, gte, inArray, isNull, lte, sql } from 'drizzle-orm';
+import { and, desc, eq, gte, inArray, isNull, sql } from 'drizzle-orm';
 import { AppError } from '../../../core/errors.ts';
 import { sepayTransactions as bank } from '../../integrations/schema.ts';
 import { sepayPaidDate } from '../../integrations/domain/sepay-payment.ts';
@@ -39,19 +40,19 @@ function eligible(account: string, amount: number, now: string) {
   return and(creditUnclaimed(),eq(bank.transferType,'in'), eq(bank.amount,amount),
     matchesAccount(bank.accountNumber,account),
     inArray(bank.status,['unmatched','review']), isNull(bank.orderId), isNull(bank.webOrderId), isNull(bank.paymentId),
-    gte(bank.transactionAt,since), lte(bank.transactionAt,now),
+    sql`case when ${bank.transactionAt} ~ '(Z|[+-][0-9]{2}:[0-9]{2})$' and pg_input_is_valid(${bank.transactionAt},'timestamptz')
+      then ${bank.transactionAt}::timestamptz between ${since}::timestamptz and ${now}::timestamptz else false end`,
     sql`not exists(select 1 from ${states} where ${states.transactionId}=${bank.id})`);
 }
-const timestampOk = (s: string) => /^\d{4}-\d{2}-\d{2}T.*Z$/.test(s) && Number.isFinite(Date.parse(s));
 export async function posSepayDepositCandidates(db: CashDb, counter: typeof posRegisters.$inferSelect, amount: number, now: string, reviewShift?:string) {
   const account = posAccount(counter.bankAccount);
   if (!account || !Number.isSafeInteger(amount) || amount < 1) return {candidates:[]};
   const rows = await db.select({id:bank.id, amount:bank.amount, transactionAt:bank.transactionAt, content:bank.content, providerId:bank.providerId,accountNumber:bank.accountNumber,payload:bank.payload})
     .from(bank).where(eligible(account,amount,now)).orderBy(desc(bank.transactionAt),desc(bank.id)).limit(100);
   const destination=await bankDestination(db,counter);
-  const candidates=rows.filter(r => (providerMatches(r) && destination?.(r.payload)) && timestampOk(r.transactionAt) && posDepositMemoAllowed(r.content)).slice(0,20)
+  const candidates=rows.filter(r => (providerMatches(r) && destination?.(r.payload)) && bankTimeValid(r) && posDepositMemoAllowed(r.content)).slice(0,20)
     .map(r => ({id:r.id,amount:r.amount,transactionAt:r.transactionAt, content:r.content.slice(0,240), accountLast4:account.slice(-4)}));
-  const qrHints=reviewShift ? await qrReviewHints(db,counter,reviewShift,rows.filter(r=>timestampOk(r.transactionAt))) : [];
+  const qrHints=reviewShift ? await qrReviewHints(db,counter,reviewShift,rows.filter(r=>Number.isFinite(proofInstant(r.transactionAt)))) : [];
   return qrHints.length ? {candidates,qrHints} : {candidates};
 }
 
@@ -69,7 +70,8 @@ export async function requirePosSepayDeposit(db: CashDb, id: string, counter: ty
   const [r] = account ? await db.select({id:bank.id, amount:bank.amount, transferType:bank.transferType, transactionAt:bank.transactionAt, content:bank.content, providerId:bank.providerId,accountNumber:bank.accountNumber,payload:bank.payload})
     .from(bank).where(and(eq(bank.id,id),eligible(account,amount,now))).limit(1) : [];
   const destination=await bankDestination(db,counter);
-  if (!r || (!providerMatches(r) || !destination?.(r.payload)) || !timestampOk(r.transactionAt) || !posDepositMemoAllowed(r.content))
+  if(r)requireCreditTime(r);
+  if (!r || (!providerMatches(r) || !destination?.(r.payload)) || !posDepositMemoAllowed(r.content))
     throw new AppError(409, 'Khoản SePay không còn đủ điều kiện: kiểm tra số tiền, tài khoản quầy hoặc giao dịch đã gắn. Chưa ghi thu.');
   // A manually recorded receipt may have no bank link yet. Prefer linking it in SePay
   // over writing another receipt, even though matching amount alone is not proof of identity.
@@ -91,5 +93,5 @@ export async function linkPosSepayDeposit(db: CashDb, actorId: string, event: {i
     sql`not exists(select 1 from ${states} where ${states.transactionId}=${bank.id})`)).returning({id:bank.id});
   if(!linked)throw new AppError(409,'Khoản SePay đã có chứng từ. Chưa ghi thu.');
   await cashAudit(db,actorId,'sepay.confirm','sepay_transaction',event.id,
-    {orderId,paymentId,receiptLinked:true,method:source==='pos-qr'?'reference':'manual',source,reason,receiptDate:date,bankDate:sepayPaidDate(event.transactionAt)});
+    {orderId,paymentId,receiptLinked:true,method:source==='pos-qr'?'reference':'manual',source,reason,receiptDate:date,bankAt:event.transactionAt,recordedAt:now,bankDate:sepayPaidDate(event.transactionAt)});
 }

@@ -74,8 +74,8 @@ test('callback reservation cannot be switched to another provider or bank; repea
 test('Pull before callback leaves a pending QR; conflicting credit blocks checkout',async()=>{
  const f=await scenario('VCB');
  await f.db.update(bank).set({status:'review',reason:'Đã tải từ API SePay; chờ đối soát, chưa ghi thu.',
-   payload:JSON.stringify({source:'sepay_api',id:f.payload.id,accountNumber:'123456',
-     sepayApi:{id:f.payload.id,bank_brand_name:'Vietcombank',account_number:'123456'}})});
+   payload:JSON.stringify({source:'sepay_api',transactionDate:f.payload.transactionDate,id:f.payload.id,accountNumber:'123456',
+     sepayApi:{transaction_date:f.payload.transactionDate,id:f.payload.id,bank_brand_name:'Vietcombank',account_number:'123456'}})});
  assert.equal((await f.hook()).status,200);
  const [event]=await f.db.select().from(bank);
  assert.equal(event!.status,'review');assert.equal(event!.orderId,null);

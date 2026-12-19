@@ -1,3 +1,4 @@
+import {requireCreditTime,proofInstant,qrTimeValid} from './pos-credit-time.ts';
 import {creditUnclaimed,providerMatches,sameBinding,pendingQr} from './sepay-credit-guard.ts';
 import { bankDestination, matchesAccount, posAccount } from './pos-bank-destination.ts';
 import { posOrderPrefixFor } from './pos-number.ts';
@@ -55,21 +56,20 @@ export async function qrEvidence(db:CashDb, shiftId:string, orderNo:string, sele
   if(!matchesDestination)throw blocked();
   const credits=await db.select().from(bank).where(and(eq(bank.transferType,'in'),
     matchesAccount(bank.accountNumber,account),eq(bank.amount,qr.amount),
-    sql`${bank.transactionAt} >= ${qr.createdAt} and ${bank.transactionAt} <= ${qr.expiresAt}`,
     sql`position(${normalizePosReference(orderNo)} in regexp_replace(upper(${bank.content}), '[^A-Z0-9]', '', 'g'))>0`)).limit(2);
   const credit=credits[0];
+  if(credit)requireCreditTime(credit,qr);
   if(!credit || credits.length!==1 || !pendingQr(credit) || credit.orderId || credit.paymentId ||
-    credit.webOrderId || !Number.isFinite(Date.parse(credit.transactionAt)) || Date.parse(credit.transactionAt)>Date.now() ||
+    credit.webOrderId ||
     sepayPaidDate(credit.transactionAt)!==shift.businessDate)throw blocked();
   if(selection) {
-    const stamp=Date.parse(credit.transactionAt);
-    if(!/^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}(?:\.\d+)?Z$/.test(credit.transactionAt) ||
-      !(Date.parse(qr.createdAt)<=stamp && stamp<=Date.parse(qr.expiresAt)) || stamp<Date.now()-14*86400000 ||
-      (prior && !(stamp<=Date.parse(shift.closedAt!))) || !cart.customerId ||
+    const stamp=proofInstant(credit.transactionAt);
+    if(stamp<Date.now()-14*86400000 ||
+      (prior && !(stamp<=proofInstant(shift.closedAt))) || !cart.customerId ||
       orderNo.split('_')[3]!==shift.businessDate.split('-').reverse().join(''))throw blocked();
     const [duplicate]=await db.select({id:bank.id}).from(bank).where(and(ne(bank.id,credit.id),
       eq(bank.transferType,'in'),matchesAccount(bank.accountNumber,account),
-      sql`${bank.transactionAt} >= ${qr.createdAt} and position(${normalizePosReference(orderNo)} in regexp_replace(upper(${bank.content}), '[^A-Z0-9]', '', 'g'))>0`)).limit(1);
+      sql`position(${normalizePosReference(orderNo)} in regexp_replace(upper(${bank.content}), '[^A-Z0-9]', '', 'g'))>0`)).limit(1);
     const [alternative]=await db.select({id:salesOrders.id}).from(salesOrders).where(and(
       eq(salesOrders.customerId,cart.customerId),eq(salesOrders.total,qr.amount),
       sql`${salesOrders.orderDate} >= ${shift.businessDate}`)).limit(1);
@@ -127,7 +127,7 @@ export async function qrReviewHints(db:CashDb, register:typeof posRegisters.$inf
        posAccount(cart.qrBank?.bankAccount)!==posAccount(register.bankAccount) ||
        cart.qrBank.bankAccountName!==register.bankAccountName || cart.exchangeAllocationId || cart.codDepositAmount!==undefined)return [];
     const sameShift=!closed && qr.shiftId===shiftId && date===vietnamDate().iso;
-    const inTime=credit.transactionAt>=qr.createdAt && credit.transactionAt<=qr.expiresAt;
+    const inTime=qrTimeValid(qr,credit);
     return [{orderNo,reason:!sameShift?'other-shift':!inTime?'outside-window':qr.confirmedAt?'confirmed':'review'}];
   }).slice(0,10);
 }

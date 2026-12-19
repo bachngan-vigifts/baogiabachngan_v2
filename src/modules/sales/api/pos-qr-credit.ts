@@ -1,3 +1,4 @@
+import {requireCreditTime,proofInstant} from './pos-credit-time.ts';
 import {AppError} from '../../../core/errors.ts';
 import {posOrderPrefixFor} from './pos-number.ts';
 import {customerPayments,salesOrders} from '../schema.ts';
@@ -32,12 +33,12 @@ export async function qrDestination(db:CashDb,reg:typeof posRegisters.$inferSele
 }
 
 async function validate(db:CashDb,q:RequestRow,e:Credit){
+  requireCreditTime(e,q);
   const cart=JSON.parse(q.cart),no=reservedPosOrderNo(q.cart);
   const [row]=await db.select({reg:posRegisters}).from(posShifts)
     .innerJoin(posRegisters,eq(posRegisters.id,posShifts.registerId)).where(eq(posShifts.id,q.shiftId));
   if(!row || !no || !onlyIssuedReference(e.content,no) || e.transferType!=='in' || e.amount!==q.amount ||
-    !await matchesStore(db,row.reg,e) || !Number.isFinite(Date.parse(e.transactionAt)) ||
-    Date.parse(e.transactionAt)<Math.floor(Date.parse(q.createdAt)/1000)*1000 ||
+    !await matchesStore(db,row.reg,e) ||
     (cart.sepayCredit && !sameBinding(cart.sepayCredit,e)))throw conflict();
   await qrDestination(db,row.reg,q);
   if(e.orderId||e.paymentId||e.webOrderId||!pendingQr(e))throw conflict();
@@ -62,8 +63,10 @@ export async function receiveQrCredit(db:CashDb,body:Record<string,unknown>,id:s
   if(!event)[event]=await db.insert(bank).values({...p,id:crypto.randomUUID(),receivedAt:new Date().toISOString(),status:'unmatched'}).returning();
   await cashLock(db);
   const [q]=await db.select().from(posPaymentRequests).where(eq(posPaymentRequests.id,id)).for('update');
-  if(!q||!event||event.amount!==p.amount||event.content!==p.content||event.transactionAt!==p.transactionAt||
+  if(!q||!event||event.amount!==p.amount||event.content!==p.content||proofInstant(event.transactionAt)!==proofInstant(p.transactionAt)||
     posAccount(event.accountNumber)!==posAccount(p.accountNumber)||event.transferType!==p.transferType)throw conflict();
+  requireCreditTime(p,q);
+  requireCreditTime(event,q);
   return {q,event,async replay(orderId:string){
     const [row]=await db.select({reg:posRegisters}).from(posShifts)
       .innerJoin(posRegisters,eq(posRegisters.id,posShifts.registerId)).where(eq(posShifts.id,q.shiftId));
@@ -102,7 +105,7 @@ export async function checkPriorDeposit(db:CashDb,e:Credit,orderId:string,paymen
   if(!order?.posPaymentRequestId || order.channel!=='pos' || ['draft','cancelled'].includes(order.status))throw reject();
   const [q]=await db.select().from(posPaymentRequests).where(eq(posPaymentRequests.id,order.posPaymentRequestId));
   if(!q?.confirmedAt || q.shiftId!==order.shiftId || reservedPosOrderNo(q.cart)!==order.orderNo ||
-     JSON.parse(q.cart).codDepositAmount!==e.amount || Date.parse(e.transactionAt)>Date.parse(q.expiresAt))throw reject();
+     JSON.parse(q.cart).codDepositAmount!==e.amount)throw reject();
   const rows=await db.select().from(customerPayments).where(and(eq(customerPayments.orderId,orderId),
     eq(customerPayments.method,'transfer'),eq(customerPayments.amount,e.amount),
     sql`${customerPayments.voidedAt} is null`)).limit(2);
@@ -115,4 +118,11 @@ export async function checkPriorDeposit(db:CashDb,e:Credit,orderId:string,paymen
     .where(and(eq(sepayPaymentAllocations.paymentId,paymentId),sql`${sepayPaymentAllocations.voidedAt} is null`)).limit(1);
   if(used||allocated)throw reject();
   await validate(db,q,e);
+  // Allocation must verify the same source as the quick confirmation path.
+  let raw;
+  try { raw=parseSepayBankTransaction(JSON.parse(e.payload)); }
+  catch { throw reject(); }
+  if(raw.providerId!==e.providerId || raw.transferType!==e.transferType || raw.amount!==e.amount ||
+     raw.accountNumber!==e.accountNumber || raw.content!==e.content ||
+     proofInstant(raw.transactionAt)!==proofInstant(e.transactionAt))throw reject();
 }

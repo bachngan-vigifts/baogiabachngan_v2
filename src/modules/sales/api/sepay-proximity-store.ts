@@ -1,3 +1,4 @@
+import {bankTimeValid,proofInstant} from './pos-credit-time.ts';
 import {matchesStore} from './sepay-credit-guard.ts';
 import {sepayPosReceiptSources} from '../domain/sepay-pos-receipt.ts';
 import {assertSepayReconcileTarget,type SepayReconcileMember} from './sepay-reconcile-access.ts';
@@ -380,7 +381,11 @@ export async function applyNearbySepay(
     reason = decision.reason;
     if (decision.status === "matched") {
       target = decision.target;
-      if (target.blocked) {
+      if (target.kind==='pos' && (!bankTimeValid(p) || (old && (!bankTimeValid(old) ||
+          proofInstant(old.transactionAt)!==proofInstant(p.transactionAt))))) {
+        status='review';
+        reason='Chờ rà soát thời gian ngân hàng. Chưa gắn phiếu POS.';
+      } else if (target.blocked) {
         status = "review";
         reason = target.blocked;
       }

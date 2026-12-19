@@ -1,3 +1,4 @@
+import {proofInstant,requireCreditTime} from './pos-credit-time.ts';
 import {checkPriorDeposit} from './pos-qr-credit.ts';
 import {creditUnclaimed,assertUnclaimed,sharedSource,priorReceipt} from './sepay-credit-guard.ts';
 import {assertSepayReconcileTarget,type SepayReconcileMember} from './sepay-reconcile-access.ts';
@@ -88,12 +89,13 @@ export async function ingestPayment(
       throw new AppError(409,'Chứng từ và mã SePay không khớp giao dịch đã chọn.');
     firstSeen=!old;
     if (old) {
+      if(manual)requireCreditTime(old);
       if (
         old.transferType !== payment.transferType ||
         old.amount !== payment.amount ||
         old.accountNumber !== payment.accountNumber ||
         old.content !== payment.content ||
-        old.transactionAt !== payment.transactionAt
+        proofInstant(old.transactionAt) !== proofInstant(payment.transactionAt)
       )
         throw new AppError(
           409,

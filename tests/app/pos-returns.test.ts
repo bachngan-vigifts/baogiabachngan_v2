@@ -680,7 +680,7 @@ test('QR đổi hàng hết giữ chỗ: ngân hàng đến muộn không dùng 
   );
   await f.db
     .update(posPaymentRequests)
-    .set({ expiresAt: '2000-01-01T00:00:00Z' })
+    .set({ createdAt:new Date(Date.now()-10000).toISOString(),expiresAt:new Date(Date.now()-1000).toISOString() })
     .where(eq(posPaymentRequests.id, qr.id));
   await f.db
     .update(posExchangeAllocations)
@@ -696,7 +696,7 @@ test('QR đổi hàng hết giữ chỗ: ngân hàng đến muộn không dùng 
     }),
     201,
   );
-  const bankTime=new Date().toISOString();
+  const bankTime=new Date(Date.now()-5000).toISOString();
   for (let i = 0; i < 2; i++) {
     const response = await f.router.handle(
       new Request(

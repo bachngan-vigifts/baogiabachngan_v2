@@ -51,8 +51,7 @@ test('Issuance rejects unknown receiving bank, holder and contradictory entity b
  assert.equal((await f.make()).status,409);
  assert.equal((await f.db.select().from(requests)).length,0);
 });
-for(const mode of ['COD','counter','allocation','race'])test('Explicit match of historical QR deposit preserves receipt '+mode,async()=>{
- const cod=mode==='COD';
+async function historical(cod:boolean){
  const f=await issue(),amount=50000;
  const q=await f.call('/pos/qr',f.emp,'POST',{...f.body,depositAmount:amount});
  assert.equal(q.status,200);await f.sepayPay(q.data);
@@ -65,6 +64,14 @@ for(const mode of ['COD','counter','allocation','race'])test('Explicit match of 
  await f.db.update(bank).set({status:'unmatched',paymentId:null,orderId:null,matchedOrderAt:null});
  const before=await f.db.select().from(receipts),payment=before[0]!;
  const confirm=()=>f.confirm(credit!.id,f.choice(sale.data.id,{existingPaymentId:payment.id}));
+ const preview=()=>f.call('/sepay/orders/'+sale.data.id+'?transactionId='+credit!.id,f.mgr);
+ const allocate=()=>f.call('/sepay/transactions/'+credit!.id+'/allocations',f.mgr,'POST',{
+   clientKey:crypto.randomUUID(),expectedRevision:0,lines:[{targetId:sale.data.id,amount,existingPaymentId:payment.id}]});
+ return {f,confirm,preview,allocate,amount,before,payment,sale,credit:credit!,qr:qr!};
+}
+for(const mode of ['COD','counter','allocation','race'])test('Explicit match of historical QR deposit preserves receipt '+mode,async()=>{
+ const cod=mode==='COD';
+ const {f,confirm,amount,before,payment,sale,credit}=await historical(cod);
  assert.equal((await f.confirm(credit!.id,f.choice(sale.data.id))).status,409);
  await f.db.insert(receipts).values({...payment,id:'duplicate',requestKey:'another'});
  assert.equal((await confirm()).status,409);
@@ -89,3 +96,45 @@ for(const mode of ['COD','counter','allocation','race'])test('Explicit match of 
  assert.equal((await f.db.select().from(bank))[0]!.paymentId,payment.id);
  assert.deepEqual(await f.db.select().from(receipts),before);
 });
+
+const at=(seconds:number)=>new Date(Date.parse('2026-12-18T10:00:00Z')+seconds*1000).toISOString();
+for(const route of ['confirm','allocate'] as const){
+ for(const reason of ['missing','conflict','other']){
+  test('QR time '+route+' blocks '+reason,async t=>{
+   t.mock.timers.enable({apis:['Date'],now:Date.parse(at(1200))});
+   const h=await historical(route==='allocate'),{f,credit}=h;
+   const invalid=reason==='missing'?[{start:''},{end:''}]:reason==='conflict'?[{raw:at(301)}]:
+    [{start:'2026-02-30T10:00:00Z'},{end:'invalid'},{start:at(901)},{end:at(0)},
+     {start:at(0).slice(0,-1)},{end:at(900).slice(0,-1)},{when:at(-0.001)},{when:at(900.001)},
+     {when:''},{when:at(300).slice(0,-1)},{raw:''},{raw:undefined},{raw:'2026-12-18T17:05:00'},
+     {raw:'2026-12-18T10:05:00-00:00'},{extra:{transaction_time:at(299)}},{extra:{sepayApi:{transaction_date:at(299)}}},{extra:{source:'sepay_api'}},
+     {extra:{source:'sepay_api',sepayApi:{bank_brand_name:'VCB',account_number:'123456',transaction_date:at(301)}}}];
+   for(const v of invalid as {start?:string;end?:string;when?:string;raw?:string;extra?:object}[]){
+     const when=v.when??at(300);
+     await f.db.update(requests).set({createdAt:v.start??at(0),expiresAt:v.end??at(900)});
+     await f.db.update(bank).set({transactionAt:when,payload:JSON.stringify({...JSON.parse(credit.payload),
+       transactionDate:'raw' in v?v.raw:when,...v.extra})});
+     const read=await h.preview(),write=await h[route]();
+     assert.equal(write.status,409,JSON.stringify({v,status:write.status,data:write.data}));
+     assert.equal(read.status,409,JSON.stringify(v));
+     assert.equal((await f.db.select().from(bank))[0]!.paymentId,null);
+     assert.deepEqual(await f.db.select().from(receipts),h.before);
+   }
+  });
+ }
+ for(const edge of ['start','end','ICT','offset']){
+  test('QR time '+route+' accepts '+edge,async t=>{
+    t.mock.timers.enable({apis:['Date'],now:Date.parse(at(1200))});
+    const h=await historical(route==='allocate'),{f,credit}=h;
+    const when=edge==='start'?at(0):edge==='end'?at(900):at(300);
+    const raw=edge==='ICT'?'2026-12-18 17:05:00':when;
+    await f.db.update(requests).set({createdAt:at(0),expiresAt:at(900)});
+    await f.db.update(bank).set({transactionAt:edge==='offset'?'2026-12-18T17:05:00+07:00':when,
+      payload:JSON.stringify({...JSON.parse(credit.payload),transactionDate:raw})});
+    assert.equal((await h.preview()).status,200);
+    const result=await h[route]();
+    assert.equal(result.status,200,JSON.stringify(result.data));
+    assert.deepEqual(await f.db.select().from(receipts),h.before);
+  });
+ }
+}
