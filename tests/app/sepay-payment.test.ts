@@ -57,7 +57,7 @@ async function fixture() {
     extra: Record<string, unknown> = {},
   ) => ({
     id: crypto.randomUUID(),
-    transferType: "in",
+    gateway:"VCB",transferType: "in",
     transferAmount: amount,
     accountNumber: "123456",
     content,

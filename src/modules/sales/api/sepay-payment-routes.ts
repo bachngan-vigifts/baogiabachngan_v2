@@ -78,7 +78,7 @@ export function registerSepayPaymentRoutes(router: Router<StaffEnv>): void {
       }
       return json({
         success: true,
-        ...(await ingestPayment(c.env, payment, actorId)),
+        ...(await ingestPayment(c.env, payment, actorId,undefined,'all',undefined,row.id)),
       });
     },
     "admin",

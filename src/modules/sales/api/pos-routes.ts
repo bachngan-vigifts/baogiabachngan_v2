@@ -1,3 +1,4 @@
+import {receiveQrCredit} from './pos-qr-credit.ts';
 import {selectedQrEvidence} from './pos-store.ts';
 import { qrEvidence, type Recovery } from './pos-qr-recovery.ts';
 import { requireCancelApproval, markCancelApprovalUsed } from './cancel-request-routes.ts';
@@ -338,15 +339,17 @@ export function registerPosRoutes(router: Router<StaffEnv>) {
       if (account && account !== hit.bankAccount.replace(/\s+/g, '')) throw new AppError(400, 'Tài khoản nhận tiền không thuộc quầy POS này.');
       if (Math.round(amount) !== Math.round(hit.request.amount)) throw new AppError(409, 'Số tiền SePay không khớp yêu cầu QR POS.');
       const requiresReconciliation=await c.env.db.transaction(async tx=>{
-        await cashLock(tx);
-        const [request]=await tx.select().from(posPaymentRequests).where(eq(posPaymentRequests.id,hit.request.id));
+        const {q:request,reserve,replay}=await receiveQrCredit(tx,b,hit.request.id);
         const allocationId=JSON.parse(request!.cart).exchangeAllocationId;
         const [allocation]=allocationId?await tx.select().from(posExchangeAllocations).where(eq(posExchangeAllocations.id,allocationId)):[];
         const late=!!allocationId&&(!allocation||allocation.status==='cancelled');
         // A delayed retry must not rewrite the original closed shift's QR after selection.
         const [used]=await tx.select({id:salesOrders.id}).from(salesOrders).where(eq(salesOrders.posPaymentRequestId,hit.request.id)).limit(1);
-        if(!used && !request!.confirmedAt){
-          await tx.update(posPaymentRequests).set({confirmedAt:posNow()}).where(eq(posPaymentRequests.id,request!.id));
+        if(used)await replay(used.id);
+        else {
+          const cart=await reserve();
+          if(request.confirmedAt)return late;
+          await tx.update(posPaymentRequests).set({confirmedAt:posNow(),cart}).where(eq(posPaymentRequests.id,request!.id));
           if(late){const [shift]=await tx.select().from(posShifts).where(eq(posShifts.id,request!.shiftId));await cashAudit(tx,shift!.memberId,'late-exchange-transfer','pos-qr',request!.id,{amount,allocationId,requiresReconciliation:true});}
         }
         return late;
@@ -1236,7 +1239,7 @@ export function registerPosRoutes(router: Router<StaffEnv>) {
     if(s.registerId!==posText(q.get('registerId'),100))throw new AppError(400,'Quầy không khớp ca.');
     const register=await registerOf(c.env.db,s.registerId);
     const amount=posMoney(q.get('amount'),'Tiền thu trước');
-    return json(await posSepayDepositCandidates(c.env.db,register,amount,posNow(),flow,
+    return json(await posSepayDepositCandidates(c.env.db,register,amount,posNow(),
       flow==='legacy' && q.get('qrReview')==='1' ? s.id : undefined));
   };
   router.get('/pos/counter-deposit/sepay-candidates',depositCandidates('counter-deposit'),'business');

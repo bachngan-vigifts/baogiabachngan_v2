@@ -130,9 +130,12 @@ export async function setup(opts: { viaClaw?: boolean; productBrand?: string } =
    * `cookie`: người tạo QR, mặc định nhân viên mở ca.
    */
   /** Webhook SePay báo đã nhận đủ tiền cho mã QR (đường thật duy nhất ghi nhận chuyển khoản tại quầy). */
-  const sepayPay = async (qr: { amount: number; content: string }) => {
-    const r = await router.handle(new Request(origin + '/api/staff/integrations/sepay/pos-payment', { method: 'POST', headers: { authorization: 'Apikey test-sepay-key', 'content-type': 'application/json' }, body: JSON.stringify({ transferType: 'in', transferAmount: qr.amount, accountNumber: '123456', content: qr.content }) }), env);
-    assert.equal(r.status, 200, await r.clone().text());
+  const events = new Map<string,{id:string;transactionDate:string}>();
+  const sepayPay = async (qr: { amount: number; content: string; providerId?:string;transactionAt?:string },expected=200) => {
+    const event=events.get(qr.content)??{id:qr.providerId??crypto.randomUUID(),transactionDate:qr.transactionAt??new Date().toISOString()};
+    events.set(qr.content,event);
+    const r = await router.handle(new Request(origin + '/api/staff/integrations/sepay/pos-payment', { method: 'POST', headers: { authorization: 'Apikey test-sepay-key', 'content-type': 'application/json' }, body: JSON.stringify({ ...event,gateway:'VCB',transferType: 'in', transferAmount: qr.amount, accountNumber: '123456', content: qr.content }) }), env);
+    assert.equal(r.status, expected, await r.clone().text());
   };
   const paidQr = async (shiftId: string, extra: Record<string, unknown> = {}, cookie = emp) => {
     const body = cart(shiftId, { method: 'transfer', ...extra });

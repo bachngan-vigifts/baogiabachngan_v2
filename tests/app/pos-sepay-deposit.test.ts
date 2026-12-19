@@ -13,7 +13,7 @@ test('COD selects a scoped existing bank credit and records exactly one deposit'
   const transactionAt=new Date(Date.now()-86400000).toISOString();
   const add=async (extra:Partial<typeof sepayTransactions.$inferInsert>={})=>{
     const id=crypto.randomUUID();
-    await f.db.insert(sepayTransactions).values({id,providerId:id,transferType:'in',amount,accountNumber:'123456',transactionAt,content:'Khach gui tien coc',payload:'{}',receivedAt:transactionAt,status:'unmatched',...extra});
+    await f.db.insert(sepayTransactions).values({id,providerId:id,transferType:'in',amount,accountNumber:'123456',transactionAt,content:'Khach gui tien coc',payload:JSON.stringify({gateway:'VCB',accountNumber:'123456'}),receivedAt:transactionAt,status:'unmatched',...extra});
     return id;
   };
   const bank=await add();
@@ -55,7 +55,7 @@ test('COD selects a scoped existing bank credit and records exactly one deposit'
 
 test('COD refuses to create a second receipt when a manual candidate or open QR already exists', async () => {
   const f=await setup(), shift=await f.open(), amount=60000, id=crypto.randomUUID(), now=new Date(Date.now()-5000).toISOString();
-  await f.db.insert(sepayTransactions).values({id,providerId:id,transferType:'in',amount,accountNumber:'123456',transactionAt:now,content:'Khach gui tien',payload:'{}',receivedAt:now,status:'unmatched'});
+  await f.db.insert(sepayTransactions).values({id,providerId:id,transferType:'in',amount,accountNumber:'123456',transactionAt:now,content:'Khach gui tien',payload:JSON.stringify({gateway:'VCB',accountNumber:'123456'}),receivedAt:now,status:'unmatched'});
   const cart=f.cart(shift.id,{fulfillmentMode:'cod',method:'transfer',depositAmount:amount,delivery:{deliveryMethod:'anh_chinh',address:'Địa chỉ thử'}});
   const qr=await f.call('/pos/qr',f.emp,'POST',cart);assert.equal(qr.status,200,JSON.stringify(qr.data));
   const selection={id,reason:'Đã kiểm tra khoản chuyển gốc',confirmed:true};
@@ -63,6 +63,10 @@ test('COD refuses to create a second receipt when a manual candidate or open QR 
   assert.equal((await f.call('/pos/checkout',f.emp,'POST',{...cart,confirmed:true,paymentRequestId:qr.data.id})).status,409,'không tự xác nhận khi SePay chưa báo');
   await f.sepayPay(qr.data);
   assert.equal((await f.call('/pos/checkout',f.emp,'POST',{...cart,confirmed:true,paymentRequestId:qr.data.id})).status,201);
+  // Simulate an older COD receipt that predates the durable bank link.
+  const [existing]=await f.db.select().from(customerPayments);
+  assert.ok(existing);
+  await f.db.delete(sepayTransactions).where(eq(sepayTransactions.paymentId,existing.id));
   const rejected=await f.call('/pos/checkout',f.mgr,'POST',{...cart,key:crypto.randomUUID(),sepayDeposit:selection});
   assert.equal(rejected.status,409,JSON.stringify(rejected.data));
   assert.equal((await f.db.select().from(customerPayments)).length,1);
@@ -71,7 +75,7 @@ test('COD refuses to create a second receipt when a manual candidate or open QR 
 
 test('bán tại quầy chuyển khoản không qua QR: chọn giao dịch SePay đã về, ghi thu đúng một lần và gắn giao dịch', async () => {
   const f=await setup(), shift=await f.open(), amount=194400, id=crypto.randomUUID(), at=new Date(Date.now()-60000).toISOString();
-  await f.db.insert(sepayTransactions).values({id,providerId:id,transferType:'in',amount,accountNumber:'123456',transactionAt:at,content:'Khach chuyen tien mua ly',payload:'{}',receivedAt:at,status:'unmatched'});
+  await f.db.insert(sepayTransactions).values({id,providerId:id,transferType:'in',amount,accountNumber:'123456',transactionAt:at,content:'Khach chuyen tien mua ly',payload:JSON.stringify({gateway:'VCB',accountNumber:'123456'}),receivedAt:at,status:'unmatched'});
   const selection={id,reason:'Khách chuyển khoản tự gõ số tài khoản',confirmed:true};
   const cart=f.cart(shift.id,{method:'transfer',confirmed:true,sepayDeposit:selection});
   assert.equal((await f.call('/pos/checkout',f.emp,'POST',cart)).status,403,'cần quyền đối soát SePay');
@@ -131,8 +135,8 @@ test('Bán thường links only the selected advance to a partial or full counte
    if(invalid==='{}'){
     const legacy=path.replace('/counter-deposit/sepay-candidates','/sepay-deposit-candidates');
     const old=(await f.call(legacy,f.mgr)).data.candidates[0];
-    assert.equal(old.id,id);
-    assert.equal((await checkout({...body,purpose:'legacy',sepayDeposit:{...sepayDeposit,id:old.id,purpose:'legacy'}})).status,409);
+    assert.equal(old,undefined);
+    assert.equal((await checkout({...body,purpose:'legacy',sepayDeposit:{...sepayDeposit,id,purpose:'legacy'}})).status,409);
     assert.equal((await checkout({...body,fulfillmentMode:'cod',depositAmount:amount})).status,400);
     assert.equal((await f.db.select().from(sepayTransactions).where(eq(sepayTransactions.id,id)))[0]!.paymentId,null);
    }

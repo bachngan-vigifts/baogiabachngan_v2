@@ -243,7 +243,7 @@ test('explicit provider reference on a manual receipt without shift blocks all Q
  const orderId=await manualOrder(f);
  await f.db.insert(customerPayments).values({id:'prior-receipt',orderId,amount:1000,method:'transfer',paidAt:'2026-12-16',
    reference:'SEPAY:'+f.credit.providerId,createdBy:'emp',createdAt:f.stamp(-7000)});
- await f.sepayPay(f.credit);
+ await f.sepayPay(f.credit,409);
  for(const r of [await p.preview(),await p.submit(),await f.submit(),await p.normal()])assert.equal(r.status,409,JSON.stringify(r.data));
  await noSale(f);
  assert.equal((await f.db.select().from(customerPayments)).length,1);
@@ -284,7 +284,7 @@ test('active refund wins despite stale unmatched status, including verified QR',
  const f=await fixture(),p=claim(f),{link}=await refundFixture(f);
  assert.equal((await p.preview()).status,200);
  await f.db.insert(sepayWebRefunds).values(link);
- await f.sepayPay(f.credit);
+ await f.sepayPay(f.credit,409);
  for(const r of [await p.preview(),await p.submit(),await f.submit(),await p.normal()])assert.equal(r.status,409,JSON.stringify(r.data));
  await noSale(f);
  assert.equal((await f.db.select().from(customerPayments)).length,0);
@@ -297,7 +297,7 @@ test('PG: concurrent refund under the bank row lock invalidates both previews', 
  let jobs!:Promise<any[]>;
  await f.db.transaction(async tx=>{
    await tx.select().from(bank).where(eq(bank.id,f.credit.id)).for('update');
-   jobs=Promise.all([p.submit(),f.submit(),f.sepayPay(f.credit)]);
+   jobs=Promise.all([p.submit(),f.submit(),f.sepayPay(f.credit,409)]);
    await tx.insert(sepayWebRefunds).values(link);
    await tx.execute(sql`select pg_sleep(0.35)`);
  });

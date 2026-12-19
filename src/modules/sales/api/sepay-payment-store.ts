@@ -1,3 +1,4 @@
+import {creditUnclaimed,assertUnclaimed,sharedSource,priorReceipt} from './sepay-credit-guard.ts';
 import {assertSepayReconcileTarget,type SepayReconcileMember} from './sepay-reconcile-access.ts';
 import {orderScopeFor} from './routes.ts';
 import {hasDetailedSepay} from './sepay-allocation-store.ts';
@@ -34,7 +35,7 @@ import {
   sepayPosIntent,
   type SepayManualChoice,
 } from "../domain/sepay-page.ts";
-import {decideWebSepay,saveWebSepay,isLockWebQrPayment} from './sepay-web-store.ts';
+import {webQrReferences,decideWebSepay,saveWebSepay,isLockWebQrPayment} from './sepay-web-store.ts';
 import { applyNearbySepay } from './sepay-proximity-store.ts';
 
 export async function assertSepayCrmSource(
@@ -69,6 +70,7 @@ export async function ingestPayment(
   manual?: SepayManualChoice,
   mode: 'all' | 'web' | 'nearby' = 'all',
   manualViewer?:SepayReconcileMember,
+  expectedId?:string,
 ) {
   let firstSeen=false;
   const result=await env.db.transaction(async (tx) => {
@@ -80,7 +82,9 @@ export async function ingestPayment(
       .select()
       .from(sepayTransactions)
       .where(eq(sepayTransactions.providerId, payment.providerId))
-      .limit(1);
+      .limit(1).for("update");
+    if(expectedId!==undefined && old?.id!==expectedId)
+      throw new AppError(409,'Chứng từ và mã SePay không khớp giao dịch đã chọn.');
     firstSeen=!old;
     if (old) {
       if (
@@ -138,6 +142,33 @@ export async function ingestPayment(
         "Không thể xác nhận giao dịch chưa có trong sổ SePay.",
       );
     const now = new Date((env.nowSec?.() ?? Date.now()/1000)*1000).toISOString();
+    // A POS reference belongs to the original QR. Never match by proximity
+    // or attach it to another document, including on a delayed sync.
+    if(sepayPosIntent(payment.content)){
+      if(manual)throw new AppError(409,'Kiểm tra QR gốc tại POS trước khi đối soát.');
+      const mixed=webQrReferences(payment.content).length>0;
+      const pending={status:mixed?'review' as const:'unmatched' as const,orderId:null,paymentId:null,webOrderId:null,reason:mixed?'Có cả mã POS và Web. Cần kiểm tra chứng từ.':'Chờ đối chiếu QR POS và phiếu thu gốc.'};
+      if(!old)await tx.insert(sepayTransactions).values({...payment,...pending,id:crypto.randomUUID(),receivedAt:now});
+      return {duplicate:!!old,...pending,...(old?{orderId:old.orderId,webOrderId:old.webOrderId,status:old.status,reason:old.reason}:{})};
+    }
+    await cashLock(tx);
+    if(!old){
+      if(await priorReceipt(tx,payment.providerId)){
+        const review={status:'review' as const,orderId:null,paymentId:null,webOrderId:null,reason:'Đã có chứng từ theo mã SePay, cần kiểm tra trước khi gắn.'};
+        await tx.insert(sepayTransactions).values({...payment,...review,id:crypto.randomUUID(),receivedAt:now});
+        return {duplicate:false,...review};
+      }
+    }
+    if(old){
+      if(manual)await assertUnclaimed(tx,old.id,old.providerId);
+      else {
+        const [free]=await tx.select({id:sepayTransactions.id}).from(sepayTransactions)
+          .where(and(eq(sepayTransactions.id,old.id),creditUnclaimed()));
+        if(!free)return {duplicate:true,status:old.status,orderId:old.orderId,paymentId:old.paymentId,
+          webOrderId:old.webOrderId,reason:old.reason};
+      }
+      payment={...payment,payload:old.payload};
+    }
     if (manual) {
       const [originalSource]=old?.orderId?await tx.select({channel:salesOrders.channel}).from(salesOrders).where(eq(salesOrders.id,old.orderId)).limit(1):[];
       if(originalSource?.channel==='pos'&&manual.orderId.startsWith('web:') || old?.webOrderId&&!manual.orderId.startsWith('web:'))throw new AppError(409,'Giao dịch đã xác định nguồn POS/web; không gắn sang luồng khác.');
@@ -218,6 +249,7 @@ export async function ingestPayment(
         let accountAllowed = manual
           ? await sepayManualAccountApproved(tx,env,payment.accountNumber,contract?.contractNo)
           : (env.sepayReceiptAccounts || []).includes(payment.accountNumber);
+        if(target.channel==='crm' && accountAllowed)accountAllowed=await sharedSource(tx,payment);
         approvedAccount = accountAllowed && target.channel === "crm";
         if(target.channel==='crm'&&sepayPosIntent(payment.content)) blockedReason='Giao dịch có mã QR POS; không tự gắn sang chứng từ CRM.';
         if (target.channel === "pos") {

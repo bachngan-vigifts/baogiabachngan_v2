@@ -1,3 +1,5 @@
+import {assertUnclaimed,matchesStore,sharedSource} from './sepay-credit-guard.ts';
+import {sepayPosIntent} from '../domain/sepay-page.ts';
 import {sepayPosReceiptSources} from '../domain/sepay-pos-receipt.ts';
 import {and,asc,desc,eq,ilike,inArray,isNull,isNotNull,or,sql} from 'drizzle-orm';
 import {AppError} from '../../../core/errors.ts';
@@ -43,7 +45,7 @@ async function readEvent(c:Ctx,db:CashDb,lock=false){
  assertSepayReconcileAccess(who(c));
  const [hint]=await db.select().from(bank).where(eq(bank.id,c.params.id!));if(!hint)fail('Không tìm thấy giao dịch.',404);
  if(lock){await db.execute(sql`select pg_advisory_xact_lock(hashtext(${'sepay:'+hint.providerId}))`);await db.select({id:bank.id}).from(bank).where(eq(bank.id,hint.id)).for('update');}
- const [event]=await db.select().from(bank).where(eq(bank.id,hint.id));if(event!.transferType!=='in')fail('Chỉ phân bổ tiền vào.');
+ const [event]=await db.select().from(bank).where(eq(bank.id,hint.id));if(!event||event.providerId!==hint.providerId)fail('Giao dịch vừa thay đổi.');if(event!.transferType!=='in')fail('Chỉ phân bổ tiền vào.');
  if(event!.webOrderId)await assertSepayReconcileTarget(db,who(c),'web:'+event!.webOrderId);
  if(event!.orderId)await assertSepayReconcileTarget(db,who(c),event!.orderId);
  for(const a of await allocationRows(db,hint.id))await assertSepayReconcileTarget(db,who(c),a.webOrderId?'web:'+a.webOrderId:a.orderId!);
@@ -96,6 +98,8 @@ export function registerSepayAllocationRoutes(router:Router<StaffEnv>){
    for(const r of rows)await assertSepayReconcileTarget(tx,who(c),r.targetId);
    const [prior]=await tx.select().from(batches).where(and(eq(batches.createdBy,who(c).id),eq(batches.clientKey,key)));
    if(prior){if(prior.requestHash!==hash)fail('Mã thao tác đã dùng cho nội dung khác.');return {...JSON.parse(prior.result),replayed:true};}
+   if(sepayPosIntent(e.content))fail('Khoản có mã QR POS cần kiểm tra tại quầy gốc.');
+   await assertUnclaimed(tx,e.id,e.providerId);
    if((await tx.select({needed:allocationNeedsReview(e.id)}).from(bank).where(eq(bank.id,e.id)))[0]?.needed)fail('Tổng đơn web đã thay đổi; cần đối soát lại trước khi phân bổ thêm.');
    const [state]=await tx.select().from(states).where(eq(states.transactionId,e.id));
    if(!state&&(e.status==='matched'||e.paymentId))fail('Giao dịch đã khớp nhanh; không phân bổ lại.');
@@ -110,13 +114,13 @@ export function registerSepayAllocationRoutes(router:Router<StaffEnv>){
     if(r.targetId.startsWith('web:')){
      webOrderId=r.targetId.slice(4);const [w]=await tx.select().from(web).where(eq(web.id,webOrderId)).for('update');
      if(!w||w.currency!=='VND'||!['lock','minhlong'].includes(w.source)||webOrderPaymentBlocked(w.status,w.ghnStatus))fail('Đơn web không đủ điều kiện nhận tiền.');
-     const [reg]=await tx.select().from(registers).where(eq(registers.id,w!.registerId));if(!reg?.active||reg.bankAccount.replace(/\s+/g,'')!==e.accountNumber)fail('Tài khoản nhận không thuộc cửa hàng.');
+     const [reg]=await tx.select().from(registers).where(eq(registers.id,w!.registerId));if(!reg||!await matchesStore(tx,reg,e))fail('Tài khoản nhận không thuộc cửa hàng.');
      const p=webOrderPayment(w!,await readWebSepayPaidAt(tx,webOrderId));if(p.paymentEvidence==='conflict'||p.paid===null&&!r.paymentReviewed)fail('Cần đối chiếu thanh toán website trước khi phân bổ.');
      if(r.expectedAmount>(p.outstanding??w!.total))fail('Số nhận vượt còn nợ đơn web.');if(r.ghnFee&&!w!.ghnOrderCode)fail('Đơn web chưa có vận đơn GHN; không cấn trừ phí GHN.');if(r.ghnFee>=r.amount+r.ghnFee)fail('Phí GHN phải nhỏ hơn số COD.');total=w!.total;
     }else{
      orderId=r.targetId;const [o]=await tx.select().from(orders).where(eq(orders.id,orderId)).for('update');if(!o||o.status==='cancelled')fail('Đơn không còn hiệu lực.');total=o!.total;
-     if(o.channel==='crm')await assertSepayCrmSource(tx,e);
-     else{const [reg]=await tx.select({account:registers.bankAccount}).from(posShifts).innerJoin(registers,eq(registers.id,posShifts.registerId)).where(eq(posShifts.id,o.shiftId||''));if(reg?.account.replace(/\s+/g,'')!==e.accountNumber)fail('Tài khoản nhận không khớp quầy POS.');}
+     if(o.channel==='crm'){await assertSepayCrmSource(tx,e);if(!await sharedSource(tx,e))fail('Chưa xác nhận ngân hàng nhận tiền.');}
+     else{const [reg]=await tx.select({store:registers}).from(posShifts).innerJoin(registers,eq(registers.id,posShifts.registerId)).where(eq(posShifts.id,o.shiftId||''));if(!reg||!await matchesStore(tx,reg.store,e))fail('Tài khoản nhận không khớp quầy POS.');}
      const [contract]=await tx.select({no:contracts.contractNo}).from(contracts).where(eq(contracts.orderId,orderId));
      if(!await sepayManualAccountApproved(tx,c.env,e.accountNumber,contract?.no))fail('Tài khoản ngân hàng chưa được duyệt ghi thu.');
      if(r.ghnFee){const [g]=await tx.select({code:ghnCodeOf(orderId)}).from(orders).where(eq(orders.id,orderId));if(!g?.code)fail('Đơn chưa có vận đơn GHN; không cấn trừ phí GHN.');}

@@ -28,7 +28,8 @@ test('đơn tiền mặt chen vào khi QR đang chờ; thu ngân không tự xá
   const manual = await f.call('/pos/checkout', f.emp, 'POST', { ...cartA, key: crypto.randomUUID(), method: 'transfer', confirmed: true });
   assert.equal(manual.status, 409, JSON.stringify(manual.data)); assert.equal(manual.data.code, 'TRANSFER_SEPAY_ONLY');
   // SePay báo về (ngân hàng bỏ dấu nội dung): khớp đúng QR.
-  const r = await f.router.handle(new Request('https://trial.test/api/staff/integrations/sepay/pos-payment', { method: 'POST', headers: { authorization: 'Apikey test-sepay-key', 'content-type': 'application/json' }, body: JSON.stringify({ transferType: 'in', transferAmount: qr.data.amount, accountNumber: '123456', code: 'bank-race', content: qr.data.content.normalize('NFD').replace(/[̀-ͯ]/g, '').replace(/đ/g, 'd').replace(/_/g, ' ') }) }), f.env);
+  const bankTime=new Date().toISOString();
+  const r = await f.router.handle(new Request('https://trial.test/api/staff/integrations/sepay/pos-payment', { method: 'POST', headers: { authorization: 'Apikey test-sepay-key', 'content-type': 'application/json' }, body: JSON.stringify({ id:'qr-test',gateway:'VCB',transactionDate:bankTime,transferType: 'in', transferAmount: qr.data.amount, accountNumber: '123456', code: 'bank-race', content: qr.data.content.normalize('NFD').replace(/[̀-ͯ]/g, '').replace(/đ/g, 'd').replace(/_/g, ' ') }) }), f.env);
   const hook = await r.json() as any; assert.equal(r.status, 200, JSON.stringify(hook)); assert.equal(hook.paymentRequestId, qr.data.id);
   // Giao diện cũ không gửi mã QR: đơn tự gắn khoản QR đã nhận, giữ đúng số in trên nội dung chuyển khoản.
   const saved = await f.call('/pos/checkout', f.emp, 'POST', { ...cartA, key: crypto.randomUUID(), method: 'transfer', confirmed: true });

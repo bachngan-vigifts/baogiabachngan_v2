@@ -98,8 +98,8 @@ test('QR ref matching web and CRM cannot pick either automatically; manual CRM r
 });
 test('API pull upgrades an existing review to web matched and imports a second ID as review, without CRM receipts',async()=>{
  const f=await fixture(),w=await f.sync();f.env.nowSec=()=>Date.parse('2026-11-08T10:00:00+07:00')/1000;f.env.sepayApiToken='TEST_TOKEN_FOR_SEPAY_WEB_ONLY';
- await f.db.insert(bank).values({id:'already-pulled',providerId:'same',transferType:'in',amount:100000,accountNumber:'123456',content:'DH21661',transactionAt:'2026-11-08T03:00:00.000Z',payload:'{}',status:'review',reason:'Chờ đối soát',receivedAt:'2026-11-08T04:00:00Z'});
- const rows=['same','other'].map(id=>({id,account_number:'123456',amount_in:'100000.00',amount_out:'0.00',transaction_date:'2026-11-08 10:00:00',transaction_content:'DH21661'}));
+ await f.db.insert(bank).values({id:'already-pulled',providerId:'same',transferType:'in',amount:100000,accountNumber:'123456',content:'DH21661',transactionAt:'2026-11-08T03:00:00.000Z',payload:JSON.stringify({accountNumber:'123456',gateway:'VCB'}),status:'review',reason:'Chờ đối soát',receivedAt:'2026-11-08T04:00:00Z'});
+ const rows=['same','other'].map(id=>({id,bank_brand_name:'VCB',account_number:'123456',amount_in:'100000.00',amount_out:'0.00',transaction_date:'2026-11-08 10:00:00',transaction_content:'DH21661'}));
  f.env.sepayApiFetch=async input=>Response.json(new URL(String(input)).pathname.endsWith('/count')?{status:200,count_transactions:2}:{status:200,transactions:rows});
  const r=await f.call('/sepay/pull-today',f.mgr,'POST',{});assert.equal(r.status,200,JSON.stringify(r.data));assert.equal(r.data.imported,1);assert.equal(r.data.duplicate,1);
  const stored=await f.db.select().from(bank);assert.equal(stored.filter(x=>x.status==='matched').length,1);assert.equal(stored.find(x=>x.providerId==='same')!.webOrderId,w.id);assert.equal((await f.db.select().from(customerPayments)).length,0);
@@ -114,7 +114,7 @@ test('two provider IDs for one web order serialize to one match on PostgreSQL',{
 
 test('disjoint API batches visiting two web orders in opposite order do not deadlock or double-match',{skip:!process.env.TEST_PG_URL},async()=>{
  const f=await fixture();await f.sync();await f.sync(21662);
- const makeRows=(prefix:string,ids:number[])=>ids.map((id,i)=>({id:prefix+i,account_number:'123456',amount_in:'100000',amount_out:'0',transaction_date:'2026-11-08 10:00:00',transaction_content:'DH'+id}));
+ const makeRows=(prefix:string,ids:number[])=>ids.map((id,i)=>({id:prefix+i,bank_brand_name:'VCB',account_number:'123456',amount_in:'100000',amount_out:'0',transaction_date:'2026-11-08 10:00:00',transaction_content:'DH'+id}));
  const run=async(rows:Record<string,unknown>[])=>{
   const response=await f.router.handle(new Request('https://trial.test/api/staff/sepay/pull-today',{method:'POST',headers:{origin:'https://trial.test',cookie:f.mgr,'content-type':'application/json'},body:'{}'}),{...f.env,nowSec:()=>Date.parse('2026-11-08T10:00:00+07:00')/1000,sepayApiToken:'TEST_TOKEN_WEB_BATCH_CONCURRENCY',sepayApiFetch:async input=>Response.json(new URL(String(input)).pathname.endsWith('/count')?{status:200,count_transactions:rows.length}:{status:200,transactions:rows})});
   assert.equal(response.status,200,await response.text());
@@ -191,6 +191,6 @@ test('Minh Long nearby candidate validation uses ML rather than the Lock prefix'
  const {nearbySepayTargets}=await import('../../src/modules/sales/api/sepay-proximity-store.ts');
  const f=await fixture(),w=await f.sync();
  await f.db.update(web).set({source:'minhlong',orderedAt:'2026-11-08T03:00:00.000Z',orderedAtVerified:true}).where(eq(web.id,w.id));
- const r=await nearbySepayTargets(f.db,{providerId:'ml-candidate',amount:100000,accountNumber:'123456',transactionAt:'2026-11-08T03:00:00.000Z',transferType:'in',content:'ML21661',payload:'{}'},'web:'+w.id);
+ const r=await nearbySepayTargets(f.db,{providerId:'ml-candidate',amount:100000,accountNumber:'123456',transactionAt:'2026-11-08T03:00:00.000Z',transferType:'in',content:'ML21661',payload:JSON.stringify({accountNumber:'123456',gateway:'VCB'})},'web:'+w.id);
  assert.equal(r.targets.length,1);assert.equal(r.targets[0]!.blocked,'');
 });

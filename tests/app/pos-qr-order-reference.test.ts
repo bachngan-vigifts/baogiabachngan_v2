@@ -44,7 +44,8 @@ test('QR reserves a unique real POS number; cashier concurrency, SePay, replay, 
   assert.equal(await orderNoForCheckout(f.db, '2099-01-01', reserved), qa.data.orderNo, 'payment after midnight retains displayed number');
   const now = new Date().toISOString();
   await f.db.insert(posPaymentRequests).values(Array.from({ length: 205 }, () => ({ id: crypto.randomUUID(), shiftId: shift.id, requestKey: crypto.randomUUID(), cart: '{}', fingerprint: 'other', amount: 1, createdAt: '2099-01-01T00:00:00Z', expiresAt: '2099-01-02T00:00:00Z' })));
-  const hook = async (data: object) => { const r = await f.router.handle(new Request('https://trial.test/api/staff/integrations/sepay/pos-payment', { method: 'POST', headers: { authorization: 'Apikey test-sepay-key', 'content-type': 'application/json' }, body: JSON.stringify({ transferType: 'in', transferAmount: qa.data.amount, accountNumber: '123456', code: 'bank-id-01', content: qa.data.content, ...data }) }), f.env); return { status: r.status, data: await r.json() as any }; };
+  const bankTime=new Date().toISOString();
+  const hook = async (data: object) => { const r = await f.router.handle(new Request('https://trial.test/api/staff/integrations/sepay/pos-payment', { method: 'POST', headers: { authorization: 'Apikey test-sepay-key', 'content-type': 'application/json' }, body: JSON.stringify({ id:'qr-test',gateway:'VCB',transactionDate:bankTime,transferType: 'in', transferAmount: qa.data.amount, accountNumber: '123456', code: 'bank-id-01', content: qa.data.content, ...data }) }), f.env); return { status: r.status, data: await r.json() as any }; };
   assert.equal((await hook({ transferAmount: 1 })).status, 409);
   assert.equal((await hook({ accountNumber: 'bad' })).status, 400);
   const paid = await hook({}); assert.equal(paid.status, 200, JSON.stringify(paid.data)); assert.equal(paid.data.paymentRequestId, qa.data.id);
@@ -61,5 +62,5 @@ test('QR reserves a unique real POS number; cashier concurrency, SePay, replay, 
   assert.ok(Number(later!.orderNo.split('_').at(-2)) > Number(abandoned.data.orderNo.split('_').at(-2)), 'expired QR number is never recycled');
   const legacyId = 'abcdefab-1234-4321-0000-111111111111';
   await f.db.insert(posPaymentRequests).values({ id: legacyId, shiftId: shift.id, requestKey: crypto.randomUUID(), cart: '{}', fingerprint: 'legacy', amount: qa.data.amount, createdAt: now, expiresAt: '2099-01-01T00:00:00Z' });
-  const legacy = await hook({ content: 'POS abcdefab1234' }); assert.equal(legacy.status, 200, JSON.stringify(legacy.data)); assert.equal(legacy.data.paymentRequestId, legacyId);
+  const legacy = await hook({ id:'legacy',content: 'POS abcdefab1234' }); assert.equal(legacy.status,409,'QR cũ thiếu thông tin quầy cần đối chiếu');
 });

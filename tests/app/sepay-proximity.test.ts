@@ -599,3 +599,12 @@ test('unissued POS order number never auto-links another same-value nearby sale'
  assert.equal(event!.orderId,null);
  assert.equal((await f.db.select().from(receipts)).length,1);
 });
+
+test('A historical VietQR receipt without provider linkage is review only even at the same time and amount',async()=>{
+ const f=await fixture(),o=await f.pos();
+ await f.db.update(receipts).set({paymentSource:'vietqr'}).where(eq(receipts.id,o.receiptId));
+ const event=await f.incoming('Chuyen khoan',100000);
+ assert.notEqual(event.status,'matched');
+ assert.equal(event.paymentId,null);
+ assert.equal((await f.db.select().from(receipts)).length,1);
+});

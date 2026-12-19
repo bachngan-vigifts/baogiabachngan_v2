@@ -611,7 +611,7 @@ export function registerSepayPageRoutes(router: Router<StaffEnv>): void {
       }
       return json({
         success: true,
-        ...(await ingestPayment(c.env, payment, member(c).id, choice,'all',member(c))),
+        ...(await ingestPayment(c.env, payment, member(c).id, choice,'all',member(c),event.id)),
       });
     },
     "business",

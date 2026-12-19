@@ -23,13 +23,15 @@ export async function retryNearbySepay(env: StaffEnv) {
     .limit(30);
   let matched = 0;
   for (const row of rows) {
-    const payment = parseSepayPayment(JSON.parse(row.payload));
+    let payment;
+    try { payment=parseSepayPayment(JSON.parse(row.payload)); } catch { continue; }
+    if(payment.providerId!==row.providerId)continue;
     const result = await ingestPayment(
       env,
       payment,
       undefined,
       undefined,
-      "nearby",
+      "nearby",undefined,row.id,
     );
     if (result.status === "matched") matched++;
   }
