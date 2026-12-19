@@ -2901,7 +2901,7 @@ export function initPos({ api, root, toast, user, confirmBox, go, onCloseShift, 
     if (st.qr?.paid) return toast('QR đã nhận tiền, bấm Thu tiền & in để hoàn tất.', 'err');
     if (st.qr?.id && Date.now() < Date.parse(st.qr.expiresAt)) return toast('Giỏ đang có mã QR chờ khách chuyển. Chờ QR hết hạn rồi mới chọn giao dịch SePay, tránh thu hai lần.', 'err');
     return pickBankCredit(Number(st.preview.payable ?? st.preview.total), counterSepayIdentity, (picked, reason, identity) => {
-      st.sepayPick = {id:picked.id, reason, identity, qrOrderNo:picked.qrOrderNo};
+      st.sepayPick = {id:picked.id, reason, identity, providerId:picked.providerId, qrOrderNo:picked.qrOrderNo};
       nodes.confirm.checked = true;
       nodes.transferLabel.textContent = 'Đã chọn giao dịch SePay ' + (picked.qrOrderNo ? picked.qrOrderNo+' · ' : '') + money(picked.amount) + ' · ' + new Date(picked.transactionAt).toLocaleString('vi-VN', { timeZone: 'Asia/Ho_Chi_Minh' });
       refreshPay();
@@ -2939,7 +2939,7 @@ export function initPos({ api, root, toast, user, confirmBox, go, onCloseShift, 
             recoverBankQr(hint.orderNo);
           }));
         }
-        if (['review','other-shift'].includes(hint.reason) && user()?.role === 'manager') {
+        if (['review','other-shift','confirmed'].includes(hint.reason) && user()?.role === 'manager') {
           const detail = el('div');
           const valid = () => picker.dlg.open && identity === currentIdentity() && active() && !st.busy && !st.pending && !st.qr?.paid;
           const check = button('Kiểm tra để chọn khoản này', 'btn secondary', async () => {
@@ -2948,7 +2948,7 @@ export function initPos({ api, root, toast, user, confirmBox, go, onCloseShift, 
             detail.textContent = 'Đang kiểm tra đơn, phiếu thu và giỏ hàng…';
             try {
               const data = await api('/pos/qr-selection-preview','POST',{...payload(),qrOrderNo:hint.orderNo});
-              if (!valid() || data.orderNo !== hint.orderNo || data.amount !== amount || !data.id || !data.providerId)
+              if (!valid() || data.orderNo !== hint.orderNo || data.amount !== amount || !data.id || typeof data.providerId!=='string' || !data.providerId.trim())
                 throw Error('Chưa xác minh được giao dịch. Mở lại danh sách.');
               const verify = el('input'); verify.type = 'checkbox';
               const label = el('label');
@@ -3026,7 +3026,7 @@ export function initPos({ api, root, toast, user, confirmBox, go, onCloseShift, 
           approve.disabled = check.disabled = ref.input.disabled = true;
           try {
             const {id,qrId,orderNo} = data;
-            const result = await api('/pos/checkout','POST',{qrRecovery:{id,qrId,orderNo,shiftId},confirmed:true});
+            const result = await api('/pos/checkout','POST',{qrRecovery:{id,providerId:data.providerId,qrId,orderNo,shiftId},confirmed:true});
             detail.replaceChildren();
             status.textContent = 'Đã ghi nhận ' + result.orderNo + '. Kiểm tra đơn trong danh sách trước khi bán tiếp.';
           } catch (e) {
@@ -3061,7 +3061,7 @@ export function initPos({ api, root, toast, user, confirmBox, go, onCloseShift, 
       method: st.method,
       tendered: Number(nodes.tender.value || 0),
       confirmed: st.method === 'transfer',
-      ...(sepayPick ? { sepayDeposit: { id: sepayPick.id, reason: sepayPick.reason, confirmed: true, ...(sepayPick.qrOrderNo ? {qrOrderNo:sepayPick.qrOrderNo,handoverChecked:true} : {}) } } : {}),
+      ...(sepayPick ? { sepayDeposit: { id: sepayPick.id, reason: sepayPick.reason, confirmed: true, ...(sepayPick.qrOrderNo ? {qrOrderNo:sepayPick.qrOrderNo,providerId:sepayPick.providerId,handoverChecked:true} : {}) } } : {}),
       // QR đang hiện (chưa hết hạn) luôn đi kèm, kể cả khi thu ngân tự xác nhận trước SePay: đơn giữ đúng số trên nội dung chuyển khoản.
       ...(st.method === 'transfer' && !sepayPick && (qrId || st.qr?.paid || (st.qr?.id && Date.now() < Date.parse(st.qr.expiresAt))) ? { paymentRequestId: qrId || st.qr.id } : {}),
     });

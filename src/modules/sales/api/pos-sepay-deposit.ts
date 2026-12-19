@@ -1,4 +1,4 @@
-import { qrReviewHints } from './pos-qr-recovery.ts';
+import { creditUnclaimed, qrReviewHints } from './pos-qr-recovery.ts';
 import { bankDestination, matchesAccount, posAccount } from './pos-bank-destination.ts';
 import type { posRegisters } from '../pos-schema.ts';
 import { and, desc, eq, gte, inArray, isNull, lte, sql } from 'drizzle-orm';
@@ -43,7 +43,7 @@ function accountFor(value:string, flow:ReceiptFlow) {
 }
 function eligible(account: string, amount: number, now: string, flow:ReceiptFlow) {
   const since = new Date(Date.parse(now) - windowDays * 86400000).toISOString();
-  return and(eq(bank.transferType,'in'), eq(bank.amount,amount),
+  return and(creditUnclaimed(),eq(bank.transferType,'in'), eq(bank.amount,amount),
     flow === 'counter-deposit' ? matchesAccount(bank.accountNumber,account)
       : sql`regexp_replace(${bank.accountNumber}, '[[:space:]]', '', 'g') = ${account}`,
     inArray(bank.status,['unmatched','review']), isNull(bank.orderId), isNull(bank.webOrderId), isNull(bank.paymentId),
@@ -64,11 +64,12 @@ export async function posSepayDepositCandidates(db: CashDb, counter: typeof posR
 }
 
 /** Same provider → row → cash lock order as detailed SePay allocations. */
-export async function lockPosSepayDeposit(db: CashDb, id: string) {
+export async function lockPosSepayDeposit(db: CashDb, id: string, expected?:string) {
   const [hint] = await db.select({providerId:bank.providerId}).from(bank).where(eq(bank.id,id)).limit(1);
-  if (!hint) throw new AppError(409, 'Không tìm thấy khoản thu SePay đã chọn.');
+  if (!hint || !hint.providerId.trim() || (expected!==undefined && expected!==hint.providerId)) throw new AppError(409, 'Không tìm thấy khoản thu SePay đã chọn.');
   await db.execute(sql`select pg_advisory_xact_lock(hashtext(${'sepay:'+hint.providerId}))`);
-  await db.select({id:bank.id}).from(bank).where(eq(bank.id,id)).for('update');
+  const [locked]=await db.select({providerId:bank.providerId}).from(bank).where(eq(bank.id,id)).for('update');
+  if(locked?.providerId!==hint.providerId)throw new AppError(409,'Mã SePay vừa đổi. Kiểm tra lại giao dịch.');
 }
 
 export async function requirePosSepayDeposit(db: CashDb, id: string, counter: typeof posRegisters.$inferSelect, amount: number, now: string, flow: ReceiptFlow) {

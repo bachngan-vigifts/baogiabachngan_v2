@@ -11,7 +11,7 @@ const sample={lines:[{name:'Bộ trà thử nghiệm',sku:'SP1',qty:1,listUnitPr
 const api=async(path,method='GET',body)=>{calls.push({path,method,body});
  if(path.startsWith('/pos/sepay-deposit-candidates?'))return {candidates:[],qrHints:[{orderNo:'POS_LOCK_008_01012026',reason:window.reason||'review'}]};
  if(path==='/pos/checkout')throw Error('Offline fixture stops at checkout');
- if(path==='/pos/qr-selection-preview'||path.startsWith('/pos/qr-recovery?'))return {orderNo:'POS_LOCK_008_01012026',id:'fixture',qrId:'qr8',providerId:'fake',transactionAt:'2026-01-01T01:00:00Z',rows:[{sku:'TEST',qty:1}],amount:773280,account:'0000',register:'Quầy thử'};
+ if(path==='/pos/qr-selection-preview'||path.startsWith('/pos/qr-recovery?'))return {orderNo:'POS_LOCK_008_01012026',id:'fixture',qrId:'qr8',providerId:window.missing?' ':'fake',transactionAt:'2026-01-01T01:00:00Z',rows:[{sku:'TEST',qty:1}],amount:773280,account:'0000',register:'Quầy thử'};
  if(path.startsWith('/pos/options'))return {canSelectSepayDeposit:true,registers:[{id:'r',name:'Quầy thử nghiệm',pricePolicyId:'retail'}],current:{id:'s',registerId:'r',memberId:'emp'},policies:[],shifts:[],templates:[]};
  if(path.startsWith('/pos/catalog'))return {products:[{sku:'SP1',name:'Bộ trà thử nghiệm',price:773280,available:10}],nextOffset:null};
  if(path.startsWith('/pos/customers'))return {canListRetail:true,customers:[{id:'test-customer',name:'Khách thử nghiệm',phone:'0900000000'}]};
@@ -43,6 +43,14 @@ try{for(const width of [390,1280]){
  assert.equal(await page.getByText('Xem giỏ gốc',{exact:true}).count(),0);
  assert.equal(await page.evaluate(()=>calls.some(c=>c.path==='/pos/checkout')),false);
  assert.equal(await page.evaluate(()=>calls.some(c=>c.path.includes('qrReview=1'))),true);
+ await page.evaluate(()=>window.missing=true);
+ await page.getByText('Kiểm tra để chọn khoản này',{exact:true}).click();
+ await page.getByText(/Chưa xác minh được giao dịch/).waitFor();
+ assert.equal(await page.getByText('Chọn khoản QR này',{exact:true}).count(),0);
+ await page.keyboard.press('Escape');
+ await page.evaluate(()=>{window.reason='confirmed';window.missing=false;});
+ await page.locator('.pos-counter-sepay:visible').click();
+ await page.getByText(/QR đã xác nhận. Kiểm tra giỏ gốc/).waitFor();
  await page.getByText('Kiểm tra để chọn khoản này',{exact:true}).click();
  const choose=page.getByRole('button',{name:'Chọn khoản QR này',exact:true});
  await choose.waitFor();
@@ -62,5 +70,6 @@ try{for(const width of [390,1280]){
  assert.equal(requests[0].body.sepayDeposit.qrOrderNo,'POS_LOCK_008_01012026');
  assert.equal(requests[0].body.sepayDeposit.handoverChecked,true);
  assert.equal(requests[0].body.sepayDeposit.id,'fixture');
+ assert.equal(requests[0].body.sepayDeposit.providerId,'fake');
  assert.deepEqual(errors,[]);console.log('OK',width);await context.close();
  }}finally{await browser.close();server.close();}

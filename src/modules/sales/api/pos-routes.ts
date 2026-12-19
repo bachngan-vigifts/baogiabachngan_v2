@@ -343,7 +343,9 @@ export function registerPosRoutes(router: Router<StaffEnv>) {
         const allocationId=JSON.parse(request!.cart).exchangeAllocationId;
         const [allocation]=allocationId?await tx.select().from(posExchangeAllocations).where(eq(posExchangeAllocations.id,allocationId)):[];
         const late=!!allocationId&&(!allocation||allocation.status==='cancelled');
-        if(!request!.confirmedAt){
+        // A delayed retry must not rewrite the original closed shift's QR after selection.
+        const [used]=await tx.select({id:salesOrders.id}).from(salesOrders).where(eq(salesOrders.posPaymentRequestId,hit.request.id)).limit(1);
+        if(!used && !request!.confirmedAt){
           await tx.update(posPaymentRequests).set({confirmedAt:posNow()}).where(eq(posPaymentRequests.id,request!.id));
           if(late){const [shift]=await tx.select().from(posShifts).where(eq(posShifts.id,request!.shiftId));await cashAudit(tx,shift!.memberId,'late-exchange-transfer','pos-qr',request!.id,{amount,allocationId,requiresReconciliation:true});}
         }
@@ -1275,9 +1277,9 @@ export function registerPosRoutes(router: Router<StaffEnv>) {
       if(body.qrRecovery!==undefined){
         if(actor.role!=='manager'||!canReconcileSepay(actor)) throw new AppError(403,'Cần Manager có quyền đối soát SePay.');
         const r=body.qrRecovery as Recovery;
-        if(!r || body.confirmed!==true || ![r.id,r.qrId,r.orderNo,r.shiftId].every(v=>typeof v==='string'&&v.length>0))
+        if(!r || body.confirmed!==true || ![r.id,r.qrId,r.orderNo,r.shiftId,r.providerId].every(v=>typeof v==='string'&&v.length>0))
           throw new AppError(400,'Cần xác nhận đúng giao dịch và QR gốc.');
-        recovery={id:r.id,qrId:r.qrId,orderNo:r.orderNo,shiftId:r.shiftId};
+        recovery={id:r.id,providerId:r.providerId,qrId:r.qrId,orderNo:r.orderNo,shiftId:r.shiftId};
         await saleShiftOf(c.env.db,actor,r.shiftId);
         const [qr]=await c.env.db.select().from(posPaymentRequests).where(and(eq(posPaymentRequests.id,r.qrId),eq(posPaymentRequests.shiftId,r.shiftId)));
         if(!qr || qr.shiftId!==r.shiftId || reservedPosOrderNo(qr.cart)!==r.orderNo)throw new AppError(409,'QR gốc không khớp.');

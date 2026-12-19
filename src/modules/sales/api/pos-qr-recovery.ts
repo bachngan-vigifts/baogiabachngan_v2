@@ -8,13 +8,50 @@ import { sepayPaidDate } from '../../integrations/domain/sepay-payment.ts';
 import { normalizePosReference, posQrOrderNumbers, reservedPosOrderNo } from '../domain/pos-qr-reference.ts';
 import { vietnamDate } from '../domain/sales.ts';
 import { posPaymentRequests as requests, posRegisters, posShifts } from '../pos-schema.ts';
+import {sepayWebRefunds as refunds} from '../sepay-refund-schema.ts';
+import {cashCollections} from '../cash-collection-schema.ts';
 import {stockMoves} from "../../inventory/schema.ts";
 import { customerPayments, salesOrders } from '../schema.ts';
 import { sepayReconciliationStates } from '../sepay-allocation-schema.ts';
 import type { CashDb } from './cash-store.ts';
 
-export type Recovery = { id:string; qrId:string; orderNo:string; shiftId:string };
+export type Recovery = { id:string; providerId:string; qrId:string; orderNo:string; shiftId:string };
 const blocked = () => new AppError(409,'Chưa đủ chứng cứ duy nhất cho QR này. Kiểm tra ca, giao dịch, đơn và phiếu thu trước khi tiếp tục.');
+
+// This predicate is also checked after locking the bank row and cash ledger.
+// A stale unmatched flag does not release a receipt, allocation or refund.
+export const creditUnclaimed = () => sql`
+  ${bank.providerId} ~ '^[A-Za-z0-9_.-]{1,190}$'
+  and not exists (select 1 from ${refunds} where ${refunds.receiptId}=${bank.id} and ${refunds.voidedAt} is null)
+  and not exists (select 1 from ${customerPayments} where ${customerPayments.voidedAt} is null
+    and (upper(trim(${customerPayments.reference}))=upper('SEPAY:' || ${bank.providerId})
+      or ${customerPayments.requestKey}='sepay:' || ${bank.providerId}))
+  and not exists (select 1 from ${cashCollections} where ${cashCollections.status}='held'
+    and upper(trim(${cashCollections.reference}))=upper('SEPAY:' || ${bank.providerId}))`;
+
+// A normal confirmed QR can reach checkout without the manager picker. Never use
+// this path to bypass a credit already claimed elsewhere. A webhook can precede
+// ingestion of its bank event, so absence of an event retains the live QR flow.
+export async function checkConfirmedQr(db:CashDb,cart:string) {
+  const no=reservedPosOrderNo(cart);
+  if(!no)return;
+  const ref=normalizePosReference(no);
+  const rows=await db.select({id:bank.id,content:bank.content}).from(bank).where(and(
+    eq(bank.transferType,'in'),sql`position(${ref} in regexp_replace(upper(${bank.content}), '[^A-Z0-9]', '', 'g'))>0`
+  )).limit(2);
+  if(!rows.length)return;
+  if(rows.length!==1 || !onlyIssuedReference(rows[0]!.content,no))throw blocked();
+  // cashLock already held. Fail rather than wait on another provider writer.
+  try {
+    const [locked]=await db.select({id:bank.id}).from(bank).where(eq(bank.id,rows[0]!.id)).for('update',{noWait:true});
+    if(!locked)throw blocked();
+  } catch {throw blocked();}
+  const [free]=await db.select({id:bank.id}).from(bank).where(and(eq(bank.id,rows[0]!.id),
+    eq(bank.content,rows[0]!.content),eq(bank.transferType,'in'),isNull(bank.orderId),isNull(bank.paymentId),
+    isNull(bank.webOrderId),eq(bank.status,'unmatched'),creditUnclaimed(),
+    sql`not exists(select 1 from ${sepayReconciliationStates} where ${sepayReconciliationStates.transactionId}=${bank.id})`));
+  if(!free)throw blocked();
+}
 
 // Match a whole issued reference. A bank may wrap it in punctuation, reference
 // numbers and sender details, or strip the separators inside the POS number.
@@ -43,7 +80,7 @@ export async function qrEvidence(db:CashDb, shiftId:string, orderNo:string, sele
   // The existing recovery route still requires the original open shift today.
   const prior=!!selection && shift.id!==shiftId;
   if(prior && (!shift.closedAt || !shift.reportSnapshot))throw blocked();
-  if((!prior && (shift.closedAt || shift.businessDate!==today)) || !register.active || qr.confirmedAt ||
+  if((!prior && (shift.closedAt || shift.businessDate!==today)) || !register.active ||
     reservedPosOrderNo(qr.cart)!==orderNo || cart.registerId!==register.id || cart.shiftId!==shift.id ||
     cart.exchangeAllocationId || cart.codDepositAmount!==undefined || !account ||
     posAccount(cart.qrBank?.bankAccount)!==account || cart.qrBank?.bankCode!==register.bankCode)throw blocked();
@@ -82,6 +119,9 @@ export async function qrEvidence(db:CashDb, shiftId:string, orderNo:string, sele
     if(duplicate || alternative || movement || paid)throw blocked();
   }
   if(!matchesDestination(credit.payload) || !onlyIssuedReference(credit.content,orderNo))throw blocked();
+  const [free]=await db.select({id:bank.id}).from(bank).where(and(eq(bank.id,credit.id),
+    eq(bank.providerId,credit.providerId),creditUnclaimed()));
+  if(!free)throw blocked();
   const [state]=await db.select({id:sepayReconciliationStates.transactionId}).from(sepayReconciliationStates)
     .where(eq(sepayReconciliationStates.transactionId,credit.id)).limit(1);
   const [other]=await db.select({id:requests.id}).from(requests).where(and(eq(requests.shiftId,shift.id),

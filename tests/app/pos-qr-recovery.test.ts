@@ -1,3 +1,7 @@
+import {sql} from 'drizzle-orm';
+import {auditLogs} from '../../src/core/db/schema.ts';
+import {webStoreOrders} from '../../src/modules/sales/pos-schema.ts';
+import {sepayWebRefunds} from '../../src/modules/sales/sepay-refund-schema.ts';
 import {test} from 'node:test';
 import assert from 'node:assert/strict';
 import {eq} from 'drizzle-orm';
@@ -27,7 +31,7 @@ async function fixture(){
   content:'MBVCB.100000.REFTEST.Thanh toan don '+reference.replaceAll('_','')+'.CT tu 111111 KHACH TEST tai ACB GD 999',status:'unmatched' as const,receivedAt:stamp(-3300),payload:JSON.stringify({source:'sepay_api',accountNumber:'123456',sepayApi:{bank_brand_name:'Vietcombank',account_number:'123456'}})};
  await f.db.insert(bank).values(credit);
  const path='/pos/qr-recovery?'+new URLSearchParams({reference,shiftId:shift.id});
- const recovery={id,shiftId:shift.id,orderNo:reference,qrId:original!.id};
+ const recovery={id,providerId:credit.providerId,shiftId:shift.id,orderNo:reference,qrId:original!.id};
  const submit=(cookie=f.mgr,r=recovery)=>f.call('/pos/checkout',cookie,'POST',{qrRecovery:r,confirmed:true});
  return {...f,credit,reference,shift,path,recovery,submit,stamp};
 }
@@ -133,7 +137,7 @@ test('manager explicitly selects a still-unmatched QR from a closed shift only f
  const current=await f.open(f.mgr);
  const body=f.cart(current.id,{method:'transfer',confirmed:true});
  const qrOrderNo=f.reference;
- const pick={id:f.credit.id,confirmed:true,qrOrderNo,handoverChecked:true,reason:'Confirmed handover and no previous receipt'};
+ const pick={id:f.credit.id,providerId:f.credit.providerId,confirmed:true,qrOrderNo,handoverChecked:true,reason:'Confirmed handover and no previous receipt'};
  const preview=(who=f.mgr,extra={})=>f.call('/pos/qr-selection-preview',who,'POST',{...body,qrOrderNo,...extra});
  const submit=(extra={})=>f.call('/pos/checkout',f.mgr,'POST',{...body,sepayDeposit:pick,...extra});
  assert.equal((await preview(f.emp)).status,403);
@@ -165,6 +169,13 @@ test('manager explicitly selects a still-unmatched QR from a closed shift only f
  const [old]=await f.db.select().from(posShifts).where(eq(posShifts.id,f.shift.id));
  assert.equal(old!.closedAt,closedAt);
  assert.equal(old!.reportSnapshot,'{}');
+ await f.sepayPay(f.credit);
+ const [entry]=await f.db.select().from(auditLogs).where(eq(auditLogs.action,'pos.qr-linked'));
+ const trace=JSON.parse(entry!.data);
+ assert.equal(trace.bankAt,f.credit.transactionAt);
+ assert.equal(trace.originalShiftId,f.shift.id);
+ assert.equal(trace.shiftId,current.id);
+ assert.equal(trace.providerId,f.credit.providerId);
  assert.equal((await f.db.select().from(qr).where(eq(qr.id,f.recovery.qrId)))[0]!.confirmedAt,null);
 });
 
@@ -173,7 +184,7 @@ test('select a QR in the current shift only after matching the original cart and
  const f=await fixture();
  await f.db.update(qr).set({expiresAt:f.stamp(-1)}).where(eq(qr.shiftId,f.shift.id));
  const body=f.cart(f.shift.id,{method:'transfer',confirmed:true});
- const pick={id:f.credit.id,confirmed:true,qrOrderNo:f.reference,handoverChecked:true,reason:'Checked original basket and receipt'};
+ const pick={id:f.credit.id,providerId:f.credit.providerId,confirmed:true,qrOrderNo:f.reference,handoverChecked:true,reason:'Checked original basket and receipt'};
  const submit=(extra={})=>f.call('/pos/checkout',f.mgr,'POST',{...body,sepayDeposit:pick,...extra});
  assert.equal((await submit({note:'Different basket'})).status,409);
  assert.equal((await submit({sepayDeposit:{...pick,id:'other'}})).status,409);
@@ -184,4 +195,141 @@ test('select a QR in the current shift only after matching the original cart and
  assert.equal((await submit()).status,201);
  assert.equal((await f.db.select().from(customerPayments)).length,1);
  assert.equal((await f.db.select().from(salesOrders))[0]!.orderNo,f.reference);
+});
+
+
+type F=Awaited<ReturnType<typeof fixture>>;
+function claim(f:F){
+ const body=f.cart(f.shift.id,{method:'transfer',confirmed:true});
+ const pick={id:f.credit.id,providerId:f.credit.providerId,confirmed:true,qrOrderNo:f.reference,
+  handoverChecked:true,reason:'Checked original basket and receipt'};
+ return {
+  preview:()=>f.call('/pos/qr-selection-preview',f.mgr,'POST',{...body,qrOrderNo:f.reference}),
+  submit:(extra={})=>f.call('/pos/checkout',f.mgr,'POST',{...body,sepayDeposit:{...pick,...extra}}),
+  normal:()=>f.call('/pos/checkout',f.emp,'POST',{...body,paymentRequestId:f.recovery.qrId}),
+ };
+}
+async function noSale(f:F){
+ assert.equal((await f.db.select().from(salesOrders).where(eq(salesOrders.orderNo,f.reference))).length,0);
+ assert.equal((await f.db.select().from(stockMoves).where(eq(stockMoves.refNo,f.reference))).length,0);
+ assert.equal((await f.db.select().from(stockBalances))[0]!.qty,10);
+ const [event]=await f.db.select().from(bank).where(eq(bank.id,f.credit.id));
+ assert.equal(event!.status,'unmatched');
+ assert.equal(event!.paymentId,null);
+}
+async function manualOrder(f:F){
+ const id=crypto.randomUUID();
+ await f.db.insert(salesOrders).values({id,orderNo:'OTHER',quoteType:'HRC',customerName:'Test',
+   ownerId:'emp',createdBy:'emp',orderDate:'2026-12-16',status:'confirmed',total:990000,subtotal:990000,
+   createdAt:f.stamp(-100000),updatedAt:f.stamp(-100000)});
+ return id;
+}
+async function refundFixture(f:F){
+ const webOrderId='web',debitId='debit';
+ await f.client.exec('UPDATE refund_evidence_rollout SET active=true WHERE version=1');
+ await f.db.insert(webStoreOrders).values({id:webOrderId,source:'minhlong',externalId:'fixture',orderNo:'FIXTURE',
+   registerId:f.registerId,status:'cancelled',total:f.credit.amount,orderedAt:f.stamp(-7200),updatedAt:f.stamp(-4000)});
+ await f.db.insert(bank).values({...f.credit,id:debitId,providerId:debitId,transferType:'out',
+   transactionAt:f.stamp(-1200),amount:1000,content:'Hoàn tiền đơn FIXTURE',status:'review'});
+ const link={id:crypto.randomUUID(),receiptId:f.credit.id,debitId,webOrderId,amount:1000,reason:'Fixture refund',createdBy:'mgr',createdAt:f.stamp(-500)};
+ const refund=()=>f.call('/sepay/transactions/'+f.credit.id+'/web-refunds',f.mgr,'POST',{
+    providerId:debitId,webOrderId,linkId:link.id,amount:link.amount,reason:link.reason,confirmed:true});
+ return {link,refund};
+}
+test('explicit provider reference on a manual receipt without shift blocks all QR paths',async t=>{
+ t.mock.timers.enable({apis:['Date'],now:Date.parse('2026-12-18T12:10:00Z')});
+ const f=await fixture(),p=claim(f);
+ assert.equal((await p.preview()).status,200);
+ const orderId=await manualOrder(f);
+ await f.db.insert(customerPayments).values({id:'prior-receipt',orderId,amount:1000,method:'transfer',paidAt:'2026-12-16',
+   reference:'SEPAY:'+f.credit.providerId,createdBy:'emp',createdAt:f.stamp(-7000)});
+ await f.sepayPay(f.credit);
+ for(const r of [await p.preview(),await p.submit(),await f.submit(),await p.normal()])assert.equal(r.status,409,JSON.stringify(r.data));
+ await noSale(f);
+ assert.equal((await f.db.select().from(customerPayments)).length,1);
+});
+test('blank, missing or changed provider cannot redeem an earlier preview',async t=>{
+ t.mock.timers.enable({apis:['Date'],now:Date.parse('2026-12-18T12:10:00Z')});
+ const f=await fixture(),p=claim(f);
+ assert.equal((await p.preview()).data.providerId,f.credit.providerId);
+ for(const providerId of ['',undefined,'  '])assert.equal((await p.submit({providerId})).status,403);
+ for(const providerId of ['','   ','swapped']){
+   await f.db.update(bank).set({providerId});
+   if(!providerId.trim())assert.equal((await p.preview()).status,409);
+   assert.equal((await p.submit()).status,409);
+   assert.equal((await f.submit()).status,409);
+ }
+ await noSale(f);
+});
+test('webhook first leaves a pending QR, manager confirms once, webhook timestamp is preserved',async t=>{
+ t.mock.timers.enable({apis:['Date'],now:Date.parse('2026-12-18T12:10:00Z')});
+ const f=await fixture(),p=claim(f);
+ await f.sepayPay(f.credit);
+ const [before]=await f.db.select().from(qr).where(eq(qr.id,f.recovery.qrId));
+ assert.ok(before!.confirmedAt);
+ t.mock.timers.tick(10000);
+ assert.equal((await p.preview()).status,200);
+ await noSale(f);
+ const result=await p.submit();
+ assert.equal(result.status,201,JSON.stringify(result.data));
+ assert.equal((await p.submit()).data.replayed,true);
+ assert.equal((await f.submit()).status,409);
+ assert.equal((await f.db.select().from(qr).where(eq(qr.id,f.recovery.qrId)))[0]!.confirmedAt,before!.confirmedAt);
+ assert.equal((await f.db.select().from(customerPayments)).length,1);
+ assert.equal((await f.db.select().from(stockMoves).where(eq(stockMoves.refNo,f.reference))).length,1);
+ assert.equal((await f.db.select().from(auditLogs).where(eq(auditLogs.action,'sepay.confirm'))).length,1);
+});
+test('active refund wins despite stale unmatched status, including verified QR',async t=>{
+ t.mock.timers.enable({apis:['Date'],now:Date.parse('2026-12-18T12:10:00Z')});
+ const f=await fixture(),p=claim(f),{link}=await refundFixture(f);
+ assert.equal((await p.preview()).status,200);
+ await f.db.insert(sepayWebRefunds).values(link);
+ await f.sepayPay(f.credit);
+ for(const r of [await p.preview(),await p.submit(),await f.submit(),await p.normal()])assert.equal(r.status,409,JSON.stringify(r.data));
+ await noSale(f);
+ assert.equal((await f.db.select().from(customerPayments)).length,0);
+});
+test('PG: concurrent refund under the bank row lock invalidates both previews', {skip:!process.env.TEST_PG_URL},async t=>{
+ t.mock.timers.enable({apis:['Date'],now:Date.parse('2026-12-18T12:10:00Z')});
+ const f=await fixture(),p=claim(f),{link}=await refundFixture(f);
+ assert.equal((await p.preview()).status,200);
+ assert.equal((await f.call(f.path,f.mgr)).status,200);
+ let jobs!:Promise<any[]>;
+ await f.db.transaction(async tx=>{
+   await tx.select().from(bank).where(eq(bank.id,f.credit.id)).for('update');
+   jobs=Promise.all([p.submit(),f.submit(),f.sepayPay(f.credit)]);
+   await tx.insert(sepayWebRefunds).values(link);
+   await tx.execute(sql`select pg_sleep(0.35)`);
+ });
+ const [selection,recovery]=await jobs;
+ assert.equal(selection.status,409);
+ assert.equal(recovery.status,409);
+ await noSale(f);
+ assert.equal((await f.db.select().from(customerPayments)).length,0);
+});
+test('PG: simultaneous webhook, selection, recovery, manual reference and refund API never double collect',{skip:!process.env.TEST_PG_URL},async t=>{
+ t.mock.timers.enable({apis:['Date'],now:Date.parse('2026-12-18T12:10:00Z')});
+ const f=await fixture(),p=claim(f),{refund}=await refundFixture(f),orderId=await manualOrder(f);
+ const [a,b,,manual,other]=await Promise.all([p.submit(),f.submit(),f.sepayPay(f.credit),
+   f.call('/payments',f.mgr,'POST',{orderId,amount:1000,method:'other',reference:'SEPAY:'+f.credit.providerId}),refund()]);
+ assert.deepEqual([a.status,b.status].sort(),[201,409]);
+ assert.equal(manual.status,409,JSON.stringify(manual.data));
+ assert.equal(other.status,409,JSON.stringify(other.data));
+ assert.equal((await f.db.select().from(sepayWebRefunds)).length,0);
+ assert.equal((await f.db.select().from(customerPayments)).length,1);
+ assert.equal((await f.db.select().from(stockMoves).where(eq(stockMoves.refNo,f.reference))).length,1);
+ assert.equal((await f.db.select().from(auditLogs).where(eq(auditLogs.action,'sepay.confirm'))).length,1);
+});
+test('PG: provider changed during bank lock wait cannot redeem a cached preview',{skip:!process.env.TEST_PG_URL},async t=>{
+ t.mock.timers.enable({apis:['Date'],now:Date.parse('2026-12-18T12:10:00Z')});
+ const f=await fixture(),p=claim(f);
+ assert.equal((await p.preview()).status,200);
+ let jobs!:Promise<any[]>;
+ await f.db.transaction(async tx=>{
+   await tx.update(bank).set({providerId:'different-provider'}).where(eq(bank.id,f.credit.id));
+   jobs=Promise.all([p.submit(),f.submit()]);
+   await tx.execute(sql`select pg_sleep(0.35)`);
+ });
+ for(const r of await jobs)assert.equal(r.status,409);
+ await noSale(f);
 });
