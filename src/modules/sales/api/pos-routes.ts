@@ -1,3 +1,4 @@
+import {selectedQrEvidence} from './pos-store.ts';
 import { qrEvidence, type Recovery } from './pos-qr-recovery.ts';
 import { requireCancelApproval, markCancelApprovalUsed } from './cancel-request-routes.ts';
 import { canReconcileSepay } from '../domain/sepay-page.ts';
@@ -1239,6 +1240,17 @@ export function registerPosRoutes(router: Router<StaffEnv>) {
   router.get('/pos/counter-deposit/sepay-candidates',depositCandidates('counter-deposit'),'business');
   router.get('/pos/sepay-deposit-candidates', async c => {
     return depositCandidates('legacy')(c);
+  },'business');
+  router.post('/pos/qr-selection-preview',async c=>{
+    const m=member(c);
+    if(m.role!=='manager'||!canReconcileSepay(m))throw new AppError(403,'Cần quản lý có quyền đối soát SePay.');
+    const b=await readJson(c.req,64000);
+    const s=await saleShiftOf(c.env.db,m,posText(b.shiftId));
+    assertOpen(s,m);
+    if(s.registerId!==b.registerId || s.businessDate!==vietnamDate().iso)throw new AppError(409,'Kiểm tra ca hiện tại.');
+    const orderNo=posText(b.qrOrderNo,80);
+    const {credit,qr}=await selectedQrEvidence(c.env.db,b,orderNo);
+    return json({orderNo,id:credit.id,providerId:credit.providerId,transactionAt:credit.transactionAt,amount:qr.amount});
   },'business');
   router.get('/pos/qr-recovery',async c=>{
     const actor=member(c);

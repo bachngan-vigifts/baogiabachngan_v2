@@ -585,3 +585,17 @@ test('partial COD transfer deposit reconciles to its existing receipt without co
  await f.incoming('Khach coc hang',50000,{id:'cod-deposit-near'});
  const rows=await f.db.select().from(receipts);assert.equal(rows.length,1);assert.equal(rows[0]!.amount,50000);assert.equal(rows[0]!.paymentSource,'pos_cod_deposit');
 });
+
+test('unissued POS order number never auto-links another same-value nearby sale',async()=>{
+ const f=await fixture();
+ await f.pos();
+ const e=await f.incoming('QR - Thanh toan don POSLOCK01508112026 GD TEST',100000,{id:'unissued-pos'});
+ assert.notEqual(e.status,'matched');
+ assert.equal(e.orderId,null);
+ assert.equal(e.paymentId,null);
+ await retryNearbySepay(f.env);
+ const [event]=await f.db.select().from(bank);
+ assert.equal(event!.paymentId,null);
+ assert.equal(event!.orderId,null);
+ assert.equal((await f.db.select().from(receipts)).length,1);
+});

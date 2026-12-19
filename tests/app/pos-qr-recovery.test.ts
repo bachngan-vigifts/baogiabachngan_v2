@@ -5,7 +5,7 @@ import {setup} from '../helpers/pos-fixture.ts';
 import {sepayTransactions as bank} from '../../src/modules/integrations/schema.ts';
 import {posPaymentRequests as qr,posShifts,posRegisters} from '../../src/modules/sales/pos-schema.ts';
 import {salesOrders,customerPayments} from '../../src/modules/sales/schema.ts';
-import {stockBalances} from '../../src/modules/inventory/schema.ts';
+import {stockMoves,stockBalances} from '../../src/modules/inventory/schema.ts';
 import {sepayReconciliationStates as states} from '../../src/modules/sales/sepay-allocation-schema.ts';
 
 async function fixture(){
@@ -122,4 +122,66 @@ test('new basket sees original QR as review only, including previous shift',asyn
  assert.equal((await f.call(f.path,f.mgr)).status,409);
  assert.equal((await f.db.select().from(salesOrders)).length,0);
  assert.equal((await f.db.select().from(customerPayments)).length,0);
+});
+
+test('manager explicitly selects a still-unmatched QR from a closed shift only for its original basket',async t=>{
+ t.mock.timers.enable({apis:['Date'],now:Date.parse('2026-12-18T12:10:00Z')});
+ const f=await fixture();
+ const closedAt=f.stamp(0);
+ await f.db.update(posShifts).set({closedAt,countedCash:0,cashDifference:0,reportSnapshot:'{}'}).where(eq(posShifts.id,f.shift.id));
+ t.mock.timers.tick(86400000);
+ const current=await f.open(f.mgr);
+ const body=f.cart(current.id,{method:'transfer',confirmed:true});
+ const qrOrderNo=f.reference;
+ const pick={id:f.credit.id,confirmed:true,qrOrderNo,handoverChecked:true,reason:'Confirmed handover and no previous receipt'};
+ const preview=(who=f.mgr,extra={})=>f.call('/pos/qr-selection-preview',who,'POST',{...body,qrOrderNo,...extra});
+ const submit=(extra={})=>f.call('/pos/checkout',f.mgr,'POST',{...body,sepayDeposit:pick,...extra});
+ assert.equal((await preview(f.emp)).status,403);
+ assert.equal((await preview(f.mgr,{rows:[{sku:'00123',qty:1}]})).status,409);
+ const read=await preview();
+ assert.equal(read.status,200,JSON.stringify(read.data));
+ assert.equal(read.data.id,f.credit.id);
+ assert.equal((await submit({sepayDeposit:{...pick,handoverChecked:false}})).status,403);
+ assert.equal((await submit({rows:[{sku:'00123',qty:1}]})).status,409);
+ await f.db.update(bank).set({status:'review'});
+ assert.equal((await submit()).status,409);
+ await f.db.update(bank).set({status:'unmatched'});
+ assert.equal((await f.db.select().from(salesOrders)).length,0);
+ assert.equal((await f.db.select().from(customerPayments)).length,0);
+ const results=await Promise.all([submit(),submit()]);
+ for(const r of results)assert.equal(r.status,201,JSON.stringify(r.data));
+ assert.equal(results.filter(r=>r.data.replayed).length,1);
+ assert.equal((await submit({key:crypto.randomUUID()})).status,409);
+ assert.equal((await f.db.select().from(stockMoves).where(eq(stockMoves.refNo,qrOrderNo))).length,1);
+ const orders=await f.db.select().from(salesOrders),receipts=await f.db.select().from(customerPayments);
+ assert.equal(orders.length,1);
+ assert.equal(orders[0]!.orderNo,qrOrderNo);
+ assert.equal(orders[0]!.shiftId,current.id);
+ assert.equal(orders[0]!.orderDate,'2026-12-19');
+ assert.equal(receipts.length,1);
+ assert.equal(receipts[0]!.paidAt,'2026-12-18');
+ assert.equal(receipts[0]!.shiftId,current.id);
+ assert.equal((await f.db.select().from(bank))[0]!.paymentId,receipts[0]!.id);
+ const [old]=await f.db.select().from(posShifts).where(eq(posShifts.id,f.shift.id));
+ assert.equal(old!.closedAt,closedAt);
+ assert.equal(old!.reportSnapshot,'{}');
+ assert.equal((await f.db.select().from(qr).where(eq(qr.id,f.recovery.qrId)))[0]!.confirmedAt,null);
+});
+
+test('select a QR in the current shift only after matching the original cart and rechecking the bank',async t=>{
+ t.mock.timers.enable({apis:['Date'],now:Date.parse('2026-12-18T12:10:00Z')});
+ const f=await fixture();
+ await f.db.update(qr).set({expiresAt:f.stamp(-1)}).where(eq(qr.shiftId,f.shift.id));
+ const body=f.cart(f.shift.id,{method:'transfer',confirmed:true});
+ const pick={id:f.credit.id,confirmed:true,qrOrderNo:f.reference,handoverChecked:true,reason:'Checked original basket and receipt'};
+ const submit=(extra={})=>f.call('/pos/checkout',f.mgr,'POST',{...body,sepayDeposit:pick,...extra});
+ assert.equal((await submit({note:'Different basket'})).status,409);
+ assert.equal((await submit({sepayDeposit:{...pick,id:'other'}})).status,409);
+ await f.db.insert(states).values({transactionId:f.credit.id});
+ assert.equal((await submit()).status,409);
+ await f.db.delete(states);
+ assert.equal((await f.db.select().from(customerPayments)).length,0);
+ assert.equal((await submit()).status,201);
+ assert.equal((await f.db.select().from(customerPayments)).length,1);
+ assert.equal((await f.db.select().from(salesOrders))[0]!.orderNo,f.reference);
 });
