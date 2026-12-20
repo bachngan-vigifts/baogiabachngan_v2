@@ -1,11 +1,11 @@
 import { bankDestination, matchesAccount, posAccount } from './pos-bank-destination.ts';
 import { posOrderPrefixFor } from './pos-number.ts';
 import { sepayInvoiceCandidates } from '../../integrations/domain/sepay-payment.ts';
-import { and, eq, isNull, ne, sql } from 'drizzle-orm';
+import { and, inArray, eq, isNull, ne, sql } from 'drizzle-orm';
 import { AppError } from '../../../core/errors.ts';
 import { sepayTransactions as bank } from '../../integrations/schema.ts';
 import { sepayPaidDate } from '../../integrations/domain/sepay-payment.ts';
-import { normalizePosReference, reservedPosOrderNo } from '../domain/pos-qr-reference.ts';
+import { normalizePosReference, posQrOrderNumbers, reservedPosOrderNo } from '../domain/pos-qr-reference.ts';
 import { vietnamDate } from '../domain/sales.ts';
 import { posPaymentRequests as requests, posRegisters, posShifts } from '../pos-schema.ts';
 import { customerPayments, salesOrders } from '../schema.ts';
@@ -68,4 +68,36 @@ export async function qrEvidence(db:CashDb, shiftId:string, orderNo:string) {
       eq(customerPayments.amount,qr.amount),eq(customerPayments.paidAt,today),isNull(customerPayments.voidedAt))).limit(1);
   if(state || other || order || receipt)throw blocked();
   return {cart,qr,credit,register,account};
+}
+
+// Routing hints only. Never pass a bank ID or allow selecting a QR as manual money.
+export async function qrReviewHints(db:CashDb, register:typeof posRegisters.$inferSelect, shiftId:string,
+  rows:{content:string;payload:string;amount:number;transactionAt:string}[]) {
+  const refs=rows.flatMap(row=>{
+    const [no]=posQrOrderNumbers(normalizePosReference(row.content));
+    return no && onlyIssuedReference(row.content,no) ? [{no,row}] : [];
+  });
+  if(!refs.length)return [];
+  const matches=await bankDestination(db,register);
+  if(!matches)return [];
+  const numbers=refs.filter(x=>matches(x.row.payload)).map(x=>x.no);
+  if(!numbers.length)return [];
+  const found=await db.select({qr:requests,closed:posShifts.closedAt,date:posShifts.businessDate}).from(requests)
+    .innerJoin(posShifts,eq(posShifts.id,requests.shiftId))
+    .where(and(eq(posShifts.registerId,register.id),inArray(sql<string>`${requests.cart}::jsonb->>'reservedOrderNo'`,numbers),
+      sql`not exists(select 1 from ${salesOrders} where ${salesOrders.posPaymentRequestId}=${requests.id}
+        or ${salesOrders.orderNo}=${requests.cart}::jsonb->>'reservedOrderNo')`)).limit(101);
+  if(found.length>100)return [];
+  return found.flatMap(({qr,closed,date})=>{
+    const orderNo=reservedPosOrderNo(qr.cart);
+    const list=refs.filter(x=>x.no===orderNo);
+    const credit=list[0]?.row,cart=JSON.parse(qr.cart);
+    if(!orderNo || list.length!==1 || !credit || !matches(credit.payload) || qr.amount!==credit.amount ||
+       cart.registerId!==register.id || cart.shiftId!==qr.shiftId || cart.qrBank?.bankCode!==register.bankCode ||
+       posAccount(cart.qrBank?.bankAccount)!==posAccount(register.bankAccount) ||
+       cart.qrBank.bankAccountName!==register.bankAccountName || cart.exchangeAllocationId || cart.codDepositAmount!==undefined)return [];
+    const sameShift=!closed && qr.shiftId===shiftId && date===vietnamDate().iso;
+    const inTime=credit.transactionAt>=qr.createdAt && credit.transactionAt<=qr.expiresAt;
+    return [{orderNo,reason:!sameShift?'other-shift':!inTime?'outside-window':qr.confirmedAt?'confirmed':'review'}];
+  }).slice(0,10);
 }

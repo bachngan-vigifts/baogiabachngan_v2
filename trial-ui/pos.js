@@ -2961,12 +2961,32 @@ export function initPos({ api, root, toast, user, confirmBox, go, onCloseShift, 
     picker.show();
     try {
       const q = new URLSearchParams({ registerId: st.register.id, shiftId: st.shift.id, amount: String(amount) });
+      if (!purpose) q.set('qrReview','1');
       const endpoint = purpose === 'counter-deposit' ? '/pos/counter-deposit/sepay-candidates?' : '/pos/sepay-deposit-candidates?';
       const result = await api(endpoint + q);
       if (!picker.dlg.open) return;
       if (identity !== currentIdentity()) { status.textContent = 'Giỏ đã đổi. Đóng và mở lại để kiểm tra.'; return; }
       const entries = Array.isArray(result.candidates) ? result.candidates : [];
-      if (!entries.length) { status.textContent = 'Không có giao dịch chưa gắn khớp số tiền và tài khoản quầy. Chờ SePay báo về hoặc dùng mã QR.'; return; }
+      const hints = !purpose && Array.isArray(result.qrHints) ? result.qrHints : [];
+      if (!purpose) picker.body.append(el('p','pos-note','Khách đã chuyển theo QR cũ? Kiểm tra mã POS trong nội dung chuyển khoản. Không thu lại hoặc gắn vào giỏ mới.'));
+      for (const hint of hints) {
+        const box = el('div','pos-note');
+        box.append(el('strong','',hint.orderNo + ' · Cần đối chiếu riêng'));
+        const message = hint.reason === 'other-shift' ? 'QR thuộc ca khác hoặc ngày trước. Báo quản lý kiểm tra đơn, phiếu thu và xuất kho của ca gốc.'
+          : hint.reason === 'outside-window' ? 'Thời điểm chuyển ngoài hạn QR. Báo quản lý kiểm tra giao dịch.'
+          : hint.reason === 'confirmed' ? 'QR đã xác nhận. Kiểm tra giỏ gốc và đơn đã tạo.'
+          : 'Nhờ quản lý kiểm tra QR trong ca gốc trước khi kết ca.';
+        box.append(el('p','',message));
+        if (hint.reason === 'review' && user()?.role === 'manager') {
+          box.append(button('Xem giỏ gốc', 'btn secondary', () => {
+            if (identity !== currentIdentity()) return toast('Giỏ đã đổi. Mở lại danh sách.', 'err');
+            picker.close();
+            recoverBankQr(hint.orderNo);
+          }));
+        }
+        picker.body.append(box);
+      }
+      if (!entries.length) { status.textContent = 'Không có khoản chuyển có thể gắn trực tiếp vào giỏ này.'; return; }
       status.textContent = 'Chọn giao dịch theo ngày và nội dung. Không chọn chỉ vì trùng số tiền.';
       const group = el('div', 'pos-sepay-deposit-list'), reason = field('Lý do đối soát', 'text');
       reason.input.maxLength = 500;
@@ -2989,8 +3009,9 @@ export function initPos({ api, root, toast, user, confirmBox, go, onCloseShift, 
       picker.body.append(group, reason.box, verifyLabel, use);
     } catch (e) { status.textContent = e.message || 'Chưa tải được giao dịch SePay.'; }
   }
-  function recoverBankQr() {
-    if (st.pending || st.busy || st.cart.length || workspace.recoveryError)
+  function recoverBankQr(source) {
+    const previewOnly = typeof source === 'string' || !!st.cart.length;
+    if (st.pending || st.busy || workspace.recoveryError)
       return toast('Mở một giỏ trống và kiểm tra giao dịch đang chờ trước khi khôi phục QR.', 'err');
     const shiftId = st.shift.id, owner = user().id;
     const dialog = modal('Kiểm tra QR đã chuyển tiền');
@@ -2998,7 +3019,7 @@ export function initPos({ api, root, toast, user, confirmBox, go, onCloseShift, 
     const detail = el('div'), status = el('p', 'pos-note');
     status.setAttribute('role', 'status');
     const valid = () => dialog.dlg.open && user()?.id === owner && st.shift?.id === shiftId && active()
-      && !st.cart.length && !st.pending && !st.busy && !workspace.recoveryError;
+      && (previewOnly || !st.cart.length) && !st.pending && !st.busy && !workspace.recoveryError;
     const check = button('Xem trước', 'btn secondary', async () => {
       const reference = ref.input.value.trim();
       if (!reference || !valid()) return;
@@ -3011,6 +3032,11 @@ export function initPos({ api, root, toast, user, confirmBox, go, onCloseShift, 
         const time = new Date(data.transactionAt).toLocaleString('vi-VN', {timeZone:'Asia/Ho_Chi_Minh'});
         const lines = data.rows.map(row => row.sku + ' × ' + row.qty).join(', ');
         status.textContent = data.register + ' · ' + data.orderNo;
+        if (previewOnly) {
+          detail.append(el('p','',lines),el('p','',money(data.amount)+' · TK …'+data.account+' · '+time),
+            el('p','','Chỉ xem. Giỏ hiện tại được giữ nguyên. Để xử lý, mở giỏ trống trong ca gốc rồi chọn Kiểm tra QR đã chuyển tiền và nhập '+data.orderNo+'.'));
+          return;
+        }
         const approve = button('Tạo đơn và ghi thu một lần', 'btn primary', async () => {
           if (!valid() || reference !== ref.input.value.trim()) return;
           approve.disabled = check.disabled = ref.input.disabled = true;
@@ -3033,6 +3059,7 @@ export function initPos({ api, root, toast, user, confirmBox, go, onCloseShift, 
     ref.input.addEventListener('input', () => {detail.replaceChildren(); status.textContent = '';});
     dialog.body.append(ref.box,check,status,detail,button('Đóng','btn secondary',dialog.close));
     dialog.show();
+    if (typeof source === 'string') { ref.input.value = source; check.click(); }
   }
   async function pay(cod = false, qrId) {
     if(nodes.counterEditor?.locked()&&workspace.mode!=='grid')return toast('Mở Bán thường để hoàn tất QR tiền cọc đang có.','err');
