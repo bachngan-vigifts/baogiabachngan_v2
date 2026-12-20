@@ -64,3 +64,16 @@ export async function bankDestination(db: CashDb, register: Destination) {
     } catch { return false; }
   };
 }
+
+// A confirmed timestamp alone does not prove which bank received a deposit.
+export async function depositDestination(db: CashDb, register: typeof posRegisters.$inferSelect,
+  cart: string, shiftId: string) {
+  const snapshot = JSON.parse(cart);
+  const issued = snapshot.qrBank;
+  if (!issued || snapshot.registerId !== register.id || snapshot.shiftId !== shiftId ||
+      bankCode(issued.bankCode) !== bankCode(register.bankCode) ||
+      posAccount(issued.bankAccount) !== posAccount(register.bankAccount) ||
+      typeof issued.bankAccountName !== 'string' ||
+      sepayHolderEntity(issued.bankAccountName) !== sepayHolderEntity(register.bankAccountName)) return;
+  return bankDestination(db, register);
+}

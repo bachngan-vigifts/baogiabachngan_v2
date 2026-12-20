@@ -414,6 +414,7 @@ test('POS: tìm/quét và giỏ hàng dùng server preview, mặc định giá V
     assert.equal(pay.textContent, 'Thu tiền & in bill');
     assert.equal(pay.disabled, false);
     assert.equal(payment.dataset.busy, undefined);
+    assert.match(payment.textContent,/Hết hàng/);
   } finally {
     Object.assign(globalThis, { document: prevDoc, window: prevWin });
   }
@@ -779,6 +780,13 @@ test('form COD hiển thị thu trước và còn lại, chuyển khoản cần 
     deposit.value = '50000'; await deposit.fire('input'); method.value = 'transfer'; await method.fire('change');
     assert.match(modal.textContent, /Còn thu khi giao58\.000 đ/); assert.equal(save.disabled, true);
     await form.fire('submit'); assert.equal(calls.some(c => c.path === '/pos/checkout'), false);
+    assert.equal(confirmed.disabled, true);
+    confirmed.checked = true; await confirmed.fire('change');
+    assert.equal(save.disabled, true, 'không tự xác nhận chuyển khoản thay SePay');
+    await form.fire('submit');
+    assert.equal(calls.some(c=>c.path==='/pos/checkout'),false);
+    method.value='cash';await method.fire('change');
+    assert.equal(confirmed.disabled,false);
     confirmed.checked = true; await confirmed.fire('change'); assert.equal(save.disabled, false);
     deposit.value = '108001'; await deposit.fire('input'); assert.equal(save.disabled, true);
     deposit.value = '50000'; await deposit.fire('input'); confirmed.checked = true; await confirmed.fire('change');
@@ -796,9 +804,9 @@ test('form COD hiển thị thu trước và còn lại, chuyển khoản cần 
     assert.equal(calls.filter(c => c.path === '/pos/checkout').length, 1, 'bấm trùng không gửi hai lần');
     assert.equal(modal.open, true, 'máy chủ từ chối: giữ form để sửa');
     assert.equal(save.textContent, 'Kiểm tra lại'); assert.equal(modal.dataset.busy, undefined);
-    assert.match(modal.textContent, /Máy chủ chưa tạo đơn/);
+    assert.match(modal.textContent, /Máy chủ chưa tạo đơn.*Kiểm tra payload/);
     const sent = calls.find(c => c.path === '/pos/checkout')!;
-    assert.equal(sent.body.depositAmount, 50000); assert.equal(sent.body.method, 'transfer'); assert.equal(sent.body.confirmed, true);
+    assert.equal(sent.body.depositAmount, 50000); assert.equal(sent.body.method, 'cash'); assert.equal(sent.body.confirmed, false);
     assert.deepEqual([sent.body.delivery.ghnWeight, sent.body.delivery.ghnRequiredNote, sent.body.delivery.ghnDistrictId, sent.body.delivery.ghnWardCode], [500, 'CHOXEMHANGKHONGTHU', 'd1', 'w1'], 'quầy Lock gửi khối lượng + cách xem hàng để tự tạo vận đơn GHN');
     for (const [amount, remaining] of [[50000, 58000], [108000, 0]]) {
       const bill = buildPosPrint(doc, { ...sample, method: 'cod', total: 108000, depositAmount: amount, codAmount: remaining, depositMethod: 'transfer' });
