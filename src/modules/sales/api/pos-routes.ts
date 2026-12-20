@@ -1,5 +1,6 @@
 import {receiveQrCredit,qrDestination} from './pos-qr-credit.ts';
 import {selectedQrEvidence} from './pos-store.ts';
+import { bankDestination, depositDestination } from './pos-bank-destination.ts';
 import { qrEvidence, type Recovery } from './pos-qr-recovery.ts';
 import { requireCancelApproval, markCancelApprovalUsed } from './cancel-request-routes.ts';
 import { canReconcileSepay } from '../domain/sepay-page.ts';
@@ -340,7 +341,16 @@ export function registerPosRoutes(router: Router<StaffEnv>) {
       if (Math.round(amount) !== Math.round(hit.request.amount)) throw new AppError(409, 'Số tiền SePay không khớp yêu cầu QR POS.');
       const requiresReconciliation=await c.env.db.transaction(async tx=>{
         const {q:request,reserve,replay}=await receiveQrCredit(tx,b,hit.request.id);
-        const allocationId=JSON.parse(request!.cart).exchangeAllocationId;
+        const snapshot = JSON.parse(request.cart);
+        const deposit = snapshot.codDepositAmount !== undefined;
+        if (deposit) {
+          const [shift] = await tx.select().from(posShifts).where(eq(posShifts.id,request.shiftId));
+          const register = shift && await registerOf(tx,shift.registerId);
+          const accepts = register && await depositDestination(tx,register,request.cart,request.shiftId);
+          if (amount !== request.amount || !accepts?.(JSON.stringify(b)))
+            throw new AppError(409,'Chưa xác minh được tài khoản nhận cọc của quầy. Cần đối soát.');
+        }
+        const allocationId=snapshot.exchangeAllocationId;
         const [allocation]=allocationId?await tx.select().from(posExchangeAllocations).where(eq(posExchangeAllocations.id,allocationId)):[];
         const late=!!allocationId&&(!allocation||allocation.status==='cancelled');
         // A delayed retry must not rewrite the original closed shift's QR after selection.
@@ -349,7 +359,8 @@ export function registerPosRoutes(router: Router<StaffEnv>) {
         else {
           const cart=await reserve();
           if(request.confirmedAt)return late;
-          await tx.update(posPaymentRequests).set({confirmedAt:posNow(),cart}).where(eq(posPaymentRequests.id,request!.id));
+          await tx.update(posPaymentRequests).set({confirmedAt:posNow(),
+            cart:deposit ? JSON.stringify({...JSON.parse(cart),depositDestinationVerified:true}) : cart}).where(eq(posPaymentRequests.id,request!.id));
           if(late){const [shift]=await tx.select().from(posShifts).where(eq(posShifts.id,request!.shiftId));await cashAudit(tx,shift!.memberId,'late-exchange-transfer','pos-qr',request!.id,{amount,allocationId,requiresReconciliation:true});}
         }
         return late;
@@ -1244,7 +1255,7 @@ export function registerPosRoutes(router: Router<StaffEnv>) {
   };
   router.get('/pos/counter-deposit/sepay-candidates',depositCandidates('counter-deposit'),'business');
   router.get('/pos/sepay-deposit-candidates', async c => {
-    return depositCandidates('legacy')(c);
+    return depositCandidates(c.url.searchParams.get('purpose') === 'cod' ? 'counter-deposit' : 'legacy')(c);
   },'business');
   router.post('/pos/qr-selection-preview',async c=>{
     const m=member(c);
@@ -1342,6 +1353,8 @@ export function registerPosRoutes(router: Router<StaffEnv>) {
         if (calc.payable <= 0) throw new AppError(400, 'Số tiền QR phải lớn hơn 0.');
         const codDepositAmount=b.depositAmount===undefined?null:posMoney(b.depositAmount,'Tiền cọc');
         if(codDepositAmount!==null&&(codDepositAmount<=0||codDepositAmount>calc.total||calc.exchange.amount))throw new AppError(400,'Tiền cọc phải lớn hơn 0, không vượt tổng đơn và không dùng tiền đổi hàng.');
+        if (codDepositAmount !== null && !await bankDestination(tx,calc.register))
+          throw new AppError(409,'Chưa xác minh được ngân hàng nhận cọc của quầy.');
         const qrAmount=codDepositAmount??calc.payable;
         if (existing) {
           if (existing.shiftId !== s.id || existing.fingerprint !== calc.fingerprint || existing.amount!==qrAmount || (JSON.parse(existing.cart).codDepositAmount??null)!==codDepositAmount)

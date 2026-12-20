@@ -1,5 +1,6 @@
 import {checkConfirmedQr} from './pos-qr-credit.ts';
 import {sepayPaidDate} from "../../integrations/domain/sepay-payment.ts";
+import { depositDestination } from './pos-bank-destination.ts';
 import { qrEvidence, type Recovery } from './pos-qr-recovery.ts';
 import { linkPosSepayDeposit, lockPosSepayDeposit, posSepayDepositSelection, requirePosSepayDeposit } from './pos-sepay-deposit.ts';
 import { canReconcileSepay } from '../domain/sepay-page.ts';
@@ -510,6 +511,9 @@ export async function checkout(env: StaffEnv, m: PosMember, b: Record<string, un
       const [used]=await tx.select({id:salesOrders.id}).from(salesOrders).where(eq(salesOrders.posPaymentRequestId,qr.id)).limit(1);
       if(used)throw new AppError(409,'QR đã được ghi nhận vào đơn khác. Không thu lại.');
       if(qrDeposit){
+        if (qr.confirmedAt && (JSON.parse(qr.cart).depositDestinationVerified !== true ||
+            !await depositDestination(tx,c.register,qr.cart,s.id)))
+          throw new AppError(409,'Chưa xác minh được ngân hàng nhận cọc của quầy. Cần đối soát, không thu lại.');
         const [otherPaid]=await tx.select({id:posPaymentRequests.id}).from(posPaymentRequests).where(and(eq(posPaymentRequests.shiftId,s.id),eq(posPaymentRequests.fingerprint,c.fingerprint),sql`${posPaymentRequests.id}<>${qr.id}`,sql`${posPaymentRequests.confirmedAt} is not null`,sql`not exists(select 1 from ${salesOrders} where ${salesOrders.posPaymentRequestId}=${posPaymentRequests.id})`)).limit(1);
         if(otherPaid)throw new AppError(409,'Giỏ có thêm khoản QR đã nhận. Cần đối soát trước khi hoàn tất.');
       }

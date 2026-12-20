@@ -10,11 +10,18 @@ test('QR cọc: đúng số tiền, SePay xác nhận, COD ghi một phiếu thu
  const checkout={...base,key:crypto.randomUUID(),fulfillmentMode:'cod',delivery,depositAmount:amount,method:'transfer',paymentRequestId:qr.data.id};
  assert.equal((await f.call('/pos/checkout',f.emp,'POST',checkout)).status,400,'unpaid QR cannot declare receipt');
   const bankTime=new Date().toISOString();
- const hook=async(n:number)=>{const r=await f.router.handle(new Request('https://trial.test/api/staff/integrations/sepay/pos-payment',{method:'POST',headers:{authorization:'Apikey test-sepay-key','content-type':'application/json'},body:JSON.stringify({id:'qr-test',gateway:'VCB',transactionDate:bankTime,transferType:'in',transferAmount:n,accountNumber:'123456',content:qr.data.content})}),f.env);return r.status;};
+ const hook=async(n:number,gateway='VCB')=>{const r=await f.router.handle(new Request('https://trial.test/api/staff/integrations/sepay/pos-payment',{method:'POST',headers:{authorization:'Apikey test-sepay-key','content-type':'application/json'},body:JSON.stringify({id:'qr-test',gateway,transactionDate:bankTime,transferType:'in',transferAmount:n,accountNumber:'123456',content:qr.data.content})}),f.env);return r.status;};
+ assert.equal(await hook(amount,'ACB'),409);
+ assert.equal(await hook(amount,''),409);
+ assert.equal((await f.call('/pos/qr/'+qr.data.id+'/status',f.emp)).data.paid,false);
  assert.equal(await hook(amount-1),409);assert.equal(await hook(amount),200);assert.equal(await hook(amount),200);
  assert.equal((await f.call('/pos/qr/'+qr.data.id+'/status',f.emp)).data.paid,true);
  assert.equal((await f.call('/pos/checkout',f.emp,'POST',{...checkout,depositAmount:amount+1})).status,409);
  assert.equal((await f.call('/pos/checkout',f.emp,'POST',{...checkout,fulfillmentMode:'counter',depositAmount:0,confirmed:true})).status,409);
+ await f.db.update(posRegisters).set({bankAccountName:'VIGIFTS'}).where(eq(posRegisters.id,f.registerId));
+ assert.equal((await f.call('/pos/checkout',f.emp,'POST',checkout)).status,409);
+ assert.equal((await f.db.select().from(customerPayments)).length,0);
+ await f.db.update(posRegisters).set({bankAccountName:'BACH NGAN'}).where(eq(posRegisters.id,f.registerId));
  const a=await f.call('/pos/checkout',f.emp,'POST',checkout);assert.equal(a.status,201,JSON.stringify(a.data));assert.equal(a.data.depositAmount,amount);
  const b=await f.call('/pos/checkout',f.emp,'POST',checkout);assert.equal(b.data.id,a.data.id);
  const payments=await f.db.select().from(customerPayments);assert.equal(payments.length,1);assert.equal(payments[0]!.amount,amount);assert.equal(payments[0]!.method,'transfer');
@@ -36,7 +43,7 @@ test('QR cọc 100% vẫn là QR cọc; không xác nhận tay trước webhook,
 });
 
 import {eq} from 'drizzle-orm';
-import {posPaymentRequests} from '../../src/modules/sales/pos-schema.ts';
+import {posRegisters,posPaymentRequests} from '../../src/modules/sales/pos-schema.ts';
 test('QR cọc hết hạn: replay cùng key khôi phục mã cũ, gia hạn có xác nhận chưa thu; tiền muộn chỉ ghi một khoản',async()=>{
  const f=await setup(),shift=await f.open(),body={...f.cart(shift.id),depositAmount:50000};
  const first=await f.call('/pos/qr',f.emp,'POST',body);assert.equal(first.status,200);

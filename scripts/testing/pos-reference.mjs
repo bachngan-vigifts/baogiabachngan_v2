@@ -234,7 +234,7 @@ try {
           await page.getByRole('dialog').filter({hasText:'QR thanh toán tiền cọc'}).waitFor();
           assert.equal(qrResults.at(-1).id,qr.id,'renewal never creates a second QR reference');
 
-          const hook=await f.router.handle(new Request('https://trial.test/api/staff/integrations/sepay/pos-payment',{method:'POST',headers:{authorization:'Apikey test-sepay-key','content-type':'application/json'},body:JSON.stringify({transferType:'in',transferAmount:30000,accountNumber:'123456',content:qr.content})}),f.env);assert.equal(hook.status,200);
+          const hook=await f.router.handle(new Request('https://trial.test/api/staff/integrations/sepay/pos-payment',{method:'POST',headers:{authorization:'Apikey test-sepay-key','content-type':'application/json'},body:JSON.stringify({gateway:'VCB',transferType:'in',transferAmount:30000,accountNumber:'123456',content:qr.content})}),f.env);assert.equal(hook.status,200);
           await page.waitForFunction(()=>document.querySelector('.pos-ref-deposited .pos-cod-confirm input')?.checked);
           assert.equal(await page.getByRole('dialog').filter({hasText:'QR thanh toán tiền cọc'}).isVisible(),false,'paid QR closes automatically');
           assert.equal(await deposited.getByRole('button',{name:'Đã nhận tiền cọc',exact:true}).isDisabled(),true);

@@ -18,12 +18,13 @@ test('COD selects a scoped existing bank credit and records exactly one deposit'
   };
   const bank=await add();
   const blocked=await Promise.all([
+    add({payload:'{}'}),add({payload:JSON.stringify({gateway:'ACB',accountNumber:'123456'})}),
     add({accountNumber:'654321'}), add({amount:amount-1}), add({content:'CTCP DICH VU GIAO HANG NHANH-3376043'}),
     add({content:'Thanh toán đơn POS_LOCK_001_22102026'}), add({status:'matched'}),add({transferType:'out'}),
     add({transactionAt:new Date(Date.now()-15*86400000).toISOString()}),add(),
   ]);
   await f.db.insert(sepayReconciliationStates).values({transactionId:blocked.at(-1)!,revision:0});
-  const path='/pos/sepay-deposit-candidates?'+new URLSearchParams({shiftId:shift.id,registerId:f.registerId,amount:String(amount)});
+  const path='/pos/sepay-deposit-candidates?purpose=cod&'+new URLSearchParams({shiftId:shift.id,registerId:f.registerId,amount:String(amount)});
   assert.equal((await f.call(path,f.emp)).status,403);
   assert.equal((await f.call(path.replace(f.registerId,'bad'),f.mgr)).status,400);
   const result=await f.call(path,f.mgr);
@@ -38,6 +39,16 @@ test('COD selects a scoped existing bank credit and records exactly one deposit'
   assert.equal((await f.call('/pos/checkout',f.mgr,'POST',{...checkout,paymentRequestId:'another-qr'})).status,400);
   for(const id of blocked)assert.equal((await f.call('/pos/checkout',f.mgr,'POST',{...checkout,sepayDeposit:{...selection,id}})).status,409);
   assert.equal((await f.db.select().from(customerPayments)).length,0);
+  const [desk]=await f.db.select().from(posRegisters).where(eq(posRegisters.id,f.registerId));
+  await f.db.insert(posRegisters).values({...desk!,id:'conflicting',name:'Other desk',bankAccount:'123 456',bankAccountName:'VIGIFTS',active:false});
+  assert.deepEqual((await f.call(path,f.mgr)).data.candidates,[]);
+  assert.equal((await f.call('/pos/checkout',f.mgr,'POST',{...checkout,purpose:'legacy'})).status,409);
+  await f.db.update(posRegisters).set({bankAccount:'009876'}).where(eq(posRegisters.id,'conflicting'));
+  await f.db.update(posRegisters).set({bankCode:'ACB'}).where(eq(posRegisters.id,f.registerId));
+  assert.equal((await f.call('/pos/checkout',f.mgr,'POST',checkout)).status,409);
+  await f.db.update(posRegisters).set({bankCode:'VCB'}).where(eq(posRegisters.id,f.registerId));
+  assert.equal((await f.db.select().from(salesOrders)).length,0);
+  assert.equal((await f.db.select().from(stockBalances))[0]!.qty,10);
   const raced=await Promise.all([f.call('/pos/checkout',f.mgr,'POST',checkout),f.call('/pos/checkout',f.mgr,'POST',{...checkout,key:crypto.randomUUID()})]);
   assert.deepEqual(raced.map(r=>r.status).sort(),[201,409],JSON.stringify(raced.map(r=>r.data)));
   const done=raced[0]!.status===201?raced[0]!:raced[1]!;
