@@ -1666,6 +1666,8 @@ export function registerSalesRoutes(router: Router<StaffEnv>, options: { purchas
     // Khoá dòng đơn rồi mới tính số còn phải thu: hai lần bấm / hai người ghi cùng lúc không thu vượt.
     await c.env.db.transaction(async tx => {
       await cashLock(tx);
+      // The SEPAY namespace belongs to the locked reconciliation flow.
+      if(/^SEPAY:/i.test(text(body.reference,200).trim())) throw new AppError(409,'Chứng từ SePay phải gắn qua đối soát, không nhập phiếu thủ công.');
       if(requestKey&&order.channel==='crm'){
         const [held]=await tx.select().from(cashCollections).where(eq(cashCollections.requestKey,requestKey));
         if(held){

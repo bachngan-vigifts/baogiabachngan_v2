@@ -70,11 +70,7 @@ export function registerPosQrDisplayRoutes(router:Router<StaffEnv>){
  },'business');
  router.post('/pos/qr/:id/hide-display',async c=>{
   await readJson(c.req,1000);const o=await source(c);
-  // Serialize with the webhook so hiding a QR cannot discard payment evidence.
-  await c.env.db.transaction(async tx=>{
-   const [row]=await tx.select({cart:posPaymentRequests.cart}).from(posPaymentRequests).where(eq(posPaymentRequests.id,o.r.id)).for('update');
-   if(row)await tx.update(posPaymentRequests).set({cart:JSON.stringify({...JSON.parse(row.cart),qrDisplayRevokedAt:new Date().toISOString()})}).where(eq(posPaymentRequests.id,o.r.id));
-  });
+  await c.env.db.update(posPaymentRequests).set({cart:sql`jsonb_set(${posPaymentRequests.cart}::jsonb,'{qrDisplayRevokedAt}',to_jsonb(${new Date().toISOString()}::text))::text`}).where(eq(posPaymentRequests.id,o.r.id));
   return json({ok:true});
  },'business');
  router.get('/pos/qr-display/pending',async c=>{

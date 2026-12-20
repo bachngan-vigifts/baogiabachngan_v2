@@ -109,7 +109,7 @@ test('QR amount excludes the gift and configuration changes invalidate stale che
 test('a paid QR remains detectable after changing the free program; cash checkout cannot collect the same cart again',async()=>{
  const f=await promotionFixture(),body=f.body(),qr=ok(await f.call('/pos/qr',f.emp,'POST',body));
  const original=(await f.db.select().from(posPaymentRequests).where(eq(posPaymentRequests.id,qr.id)))[0]!;
- await f.db.update(posPaymentRequests).set({confirmedAt:new Date().toISOString()}).where(eq(posPaymentRequests.id,qr.id));
+ await f.sepayPay(qr);
  ok(await f.call('/pos/promotions/'+f.registerId,f.mgr,'PUT',{...PROGRAM,revision:1,giftQty:2}));
  const next=ok(await f.call('/pos/preview',f.emp,'POST',{...body,promotionRevision:2}));assert.equal(next.fingerprint,original.fingerprint);
  const refused=await f.call('/pos/checkout',f.emp,'POST',{...body,promotionRevision:2});assert.equal(refused.data.code,'POS_QR_ALREADY_PAID');assert.equal((await f.db.select().from(salesOrders)).length,0);

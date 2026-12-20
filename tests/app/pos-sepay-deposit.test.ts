@@ -13,7 +13,7 @@ test('COD selects a scoped existing bank credit and records exactly one deposit'
   const transactionAt=new Date(Date.now()-86400000).toISOString();
   const add=async (extra:Partial<typeof sepayTransactions.$inferInsert>={})=>{
     const id=crypto.randomUUID();
-    await f.db.insert(sepayTransactions).values({id,providerId:id,transferType:'in',amount,accountNumber:'123456',transactionAt,content:'Khach gui tien coc',payload:JSON.stringify({accountNumber:'123456',gateway:'VCB'}),receivedAt:transactionAt,status:'unmatched',...extra});
+    await f.db.insert(sepayTransactions).values({id,providerId:id,transferType:'in',amount,accountNumber:'123456',transactionAt,content:'Khach gui tien coc',payload:JSON.stringify({transactionDate:transactionAt,gateway:'VCB',accountNumber:'123456'}),receivedAt:transactionAt,status:'unmatched',...extra});
     return id;
   };
   const bank=await add();
@@ -57,6 +57,8 @@ test('COD selects a scoped existing bank credit and records exactly one deposit'
   const [[pay],[event],[ship]]=await Promise.all([f.db.select().from(customerPayments),f.db.select().from(sepayTransactions).where(eq(sepayTransactions.id,bank)),f.db.select().from(deliveries)]);
   assert.equal(pay!.amount,amount);
   assert.equal(pay!.paymentSource,'pos_cod_deposit');
+  assert.equal(pay!.paidAt,new Date(Date.parse(transactionAt)+7*3600000).toISOString().slice(0,10));
+  assert.ok(Date.parse(pay!.createdAt)>Date.parse(transactionAt));
   assert.equal(event!.paymentId,pay!.id);
   assert.equal(event!.status,'matched');
   assert.equal(ship!.codAmount,done.data.total-amount);
@@ -66,7 +68,7 @@ test('COD selects a scoped existing bank credit and records exactly one deposit'
 
 test('COD refuses to create a second receipt when a manual candidate or open QR already exists', async () => {
   const f=await setup(), shift=await f.open(), amount=60000, id=crypto.randomUUID(), now=new Date(Date.now()-5000).toISOString();
-  await f.db.insert(sepayTransactions).values({id,providerId:id,transferType:'in',amount,accountNumber:'123456',transactionAt:now,content:'Khach gui tien',payload:JSON.stringify({accountNumber:'123456',gateway:'VCB'}),receivedAt:now,status:'unmatched'});
+  await f.db.insert(sepayTransactions).values({id,providerId:id,transferType:'in',amount,accountNumber:'123456',transactionAt:now,content:'Khach gui tien',payload:JSON.stringify({transactionDate:now,gateway:'VCB',accountNumber:'123456'}),receivedAt:now,status:'unmatched'});
   const cart=f.cart(shift.id,{fulfillmentMode:'cod',method:'transfer',depositAmount:amount,delivery:{deliveryMethod:'anh_chinh',address:'Địa chỉ thử'}});
   const qr=await f.call('/pos/qr',f.emp,'POST',cart);assert.equal(qr.status,200,JSON.stringify(qr.data));
   const selection={id,reason:'Đã kiểm tra khoản chuyển gốc',confirmed:true};
@@ -74,6 +76,10 @@ test('COD refuses to create a second receipt when a manual candidate or open QR 
   assert.equal((await f.call('/pos/checkout',f.emp,'POST',{...cart,confirmed:true,paymentRequestId:qr.data.id})).status,409,'không tự xác nhận khi SePay chưa báo');
   await f.sepayPay(qr.data);
   assert.equal((await f.call('/pos/checkout',f.emp,'POST',{...cart,confirmed:true,paymentRequestId:qr.data.id})).status,201);
+  // Simulate an older COD receipt that predates the durable bank link.
+  const [existing]=await f.db.select().from(customerPayments);
+  assert.ok(existing);
+  await f.db.delete(sepayTransactions).where(eq(sepayTransactions.paymentId,existing.id));
   const rejected=await f.call('/pos/checkout',f.mgr,'POST',{...cart,key:crypto.randomUUID(),sepayDeposit:selection});
   assert.equal(rejected.status,409,JSON.stringify(rejected.data));
   assert.equal((await f.db.select().from(customerPayments)).length,1);
@@ -82,7 +88,7 @@ test('COD refuses to create a second receipt when a manual candidate or open QR 
 
 test('bán tại quầy chuyển khoản không qua QR: chọn giao dịch SePay đã về, ghi thu đúng một lần và gắn giao dịch', async () => {
   const f=await setup(), shift=await f.open(), amount=194400, id=crypto.randomUUID(), at=new Date(Date.now()-60000).toISOString();
-  await f.db.insert(sepayTransactions).values({id,providerId:id,transferType:'in',amount,accountNumber:'123456',transactionAt:at,content:'Khach chuyen tien mua ly',payload:'{}',receivedAt:at,status:'unmatched'});
+  await f.db.insert(sepayTransactions).values({id,providerId:id,transferType:'in',amount,accountNumber:'123456',transactionAt:at,content:'Khach chuyen tien mua ly',payload:JSON.stringify({transactionDate:at,gateway:'VCB',accountNumber:'123456'}),receivedAt:at,status:'unmatched'});
   const selection={id,reason:'Khách chuyển khoản tự gõ số tài khoản',confirmed:true};
   const cart=f.cart(shift.id,{method:'transfer',confirmed:true,sepayDeposit:selection});
   assert.equal((await f.call('/pos/checkout',f.emp,'POST',cart)).status,403,'cần quyền đối soát SePay');
@@ -102,7 +108,7 @@ test('Bán thường links only the selected advance to a partial or full counte
  const f=await setup(),shift=await f.open();
  for(const amount of [50000,194400]){
   const id=crypto.randomUUID(),transactionAt=new Date(Date.now()-86400000).toISOString();
-  const payload=JSON.stringify({gateway:'Vietcombank',accountNumber:'123456'});
+  const payload=JSON.stringify({transactionDate:transactionAt,gateway:'Vietcombank',accountNumber:'123456'});
   await f.db.insert(sepayTransactions).values({id,providerId:id,transferType:'in',amount,accountNumber:'123456',
     transactionAt,content:'Khach gui truoc',payload,receivedAt:transactionAt,status:'unmatched'});
   const path='/pos/counter-deposit/sepay-candidates?'+new URLSearchParams({shiftId:shift.id,registerId:f.registerId,amount:String(amount)});
@@ -142,8 +148,8 @@ test('Bán thường links only the selected advance to a partial or full counte
    if(invalid==='{}'){
     const legacy=path.replace('/counter-deposit/sepay-candidates','/sepay-deposit-candidates');
     const old=(await f.call(legacy,f.mgr)).data.candidates[0];
-    assert.equal(old.id,id);
-    assert.equal((await checkout({...body,purpose:'legacy',sepayDeposit:{...sepayDeposit,id:old.id,purpose:'legacy'}})).status,409);
+    assert.equal(old,undefined);
+    assert.equal((await checkout({...body,purpose:'legacy',sepayDeposit:{...sepayDeposit,id,purpose:'legacy'}})).status,409);
     assert.equal((await checkout({...body,fulfillmentMode:'cod',depositAmount:amount})).status,400);
     assert.equal((await f.db.select().from(sepayTransactions).where(eq(sepayTransactions.id,id)))[0]!.paymentId,null);
    }
@@ -151,7 +157,7 @@ test('Bán thường links only the selected advance to a partial or full counte
    assert.equal((await checkout()).status,409);
   }
   await f.db.update(posRegisters).set({bankAccount:' 123 456 '}).where(eq(posRegisters.id,f.registerId));
-  await f.db.update(sepayTransactions).set({accountNumber:'123\t456',payload:JSON.stringify({gateway:'VCB',accountNumber:'12\u00a03456'})}).where(eq(sepayTransactions.id,id));
+  await f.db.update(sepayTransactions).set({accountNumber:'123\t456',payload:JSON.stringify({transactionDate:transactionAt,gateway:'VCB',accountNumber:'12\u00a03456'})}).where(eq(sepayTransactions.id,id));
   assert.equal((await f.call(path,f.mgr)).data.candidates[0].accountLast4,'3456');
   const sale=await checkout();
   assert.equal(sale.status,201,JSON.stringify(sale.data));
@@ -162,6 +168,8 @@ test('Bán thường links only the selected advance to a partial or full counte
   const payments=await f.db.select().from(customerPayments).where(eq(customerPayments.orderId,sale.data.id));
   assert.equal(payments.length,1);assert.equal(payments[0]!.amount,amount);
   assert.equal(payments[0]!.paymentSource,'pos_deposit');
+  assert.equal(payments[0]!.paidAt,new Date(Date.parse(transactionAt)+7*3600000).toISOString().slice(0,10));
+  assert.ok(Date.parse(payments[0]!.createdAt)>Date.parse(transactionAt));
   const [event]=await f.db.select().from(sepayTransactions).where(eq(sepayTransactions.id,id));
   assert.equal(event!.paymentId,payments[0]!.id);assert.equal(event!.orderId,sale.data.id);
   assert.deepEqual((await f.call(path,f.mgr)).data.candidates,[]);

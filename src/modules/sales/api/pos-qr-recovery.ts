@@ -1,3 +1,5 @@
+import {requireCreditTime,proofInstant,qrTimeValid} from './pos-credit-time.ts';
+import {creditUnclaimed,providerMatches,sameBinding,pendingQr} from './sepay-credit-guard.ts';
 import { bankDestination, matchesAccount, posAccount } from './pos-bank-destination.ts';
 import { posOrderPrefixFor } from './pos-number.ts';
 import { sepayInvoiceCandidates } from '../../integrations/domain/sepay-payment.ts';
@@ -8,16 +10,17 @@ import { sepayPaidDate } from '../../integrations/domain/sepay-payment.ts';
 import { normalizePosReference, posQrOrderNumbers, reservedPosOrderNo } from '../domain/pos-qr-reference.ts';
 import { vietnamDate } from '../domain/sales.ts';
 import { posPaymentRequests as requests, posRegisters, posShifts } from '../pos-schema.ts';
+import {stockMoves} from "../../inventory/schema.ts";
 import { customerPayments, salesOrders } from '../schema.ts';
 import { sepayReconciliationStates } from '../sepay-allocation-schema.ts';
 import type { CashDb } from './cash-store.ts';
 
-export type Recovery = { id:string; qrId:string; orderNo:string; shiftId:string };
+export type Recovery = { id:string; providerId:string; qrId:string; orderNo:string; shiftId:string };
 const blocked = () => new AppError(409,'Chưa đủ chứng cứ duy nhất cho QR này. Kiểm tra ca, giao dịch, đơn và phiếu thu trước khi tiếp tục.');
 
 // Match a whole issued reference. A bank may wrap it in punctuation, reference
 // numbers and sender details, or strip the separators inside the POS number.
-function onlyIssuedReference(content:string, orderNo:string) {
+export function onlyIssuedReference(content:string, orderNo:string) {
   const parts=orderNo.split('_');
   if (!/^POS_(LOCK|ML)_\d{3,}_\d{8}$/.test(orderNo)) return false;
   const pattern=new RegExp('(?:^|[^A-Z0-9_/-])'+parts.join('[ _-]*')+'(?=$|[^A-Z0-9_/-])','gi');
@@ -28,17 +31,21 @@ function onlyIssuedReference(content:string, orderNo:string) {
 }
 
 // Read again inside checkout after locking the provider, cash ledger and shift.
-export async function qrEvidence(db:CashDb, shiftId:string, orderNo:string) {
+export async function qrEvidence(db:CashDb, shiftId:string, orderNo:string, selection?:{registerId:string}) {
   const rows=await db.select({qr:requests,shift:posShifts,register:posRegisters}).from(requests)
     .innerJoin(posShifts,eq(posShifts.id,requests.shiftId))
     .innerJoin(posRegisters,eq(posRegisters.id,posShifts.registerId))
     .where(sql`${requests.cart}::jsonb->>'reservedOrderNo'=${orderNo}`).limit(2);
   const row=rows[0];
-  if(rows.length!==1 || !row || row.shift.id!==shiftId)throw blocked();
+  if(rows.length!==1 || !row || (selection ? row.register.id!==selection.registerId : row.shift.id!==shiftId))throw blocked();
   const {qr,shift,register}=row;
   const cart=JSON.parse(qr.cart), today=vietnamDate().iso;
   const account=posAccount(register.bankAccount);
-  if(shift.closedAt || shift.businessDate!==today || !register.active || qr.confirmedAt ||
+  // Only an explicit checkout in a verified current shift can claim a prior credit.
+  // The existing recovery route still requires the original open shift today.
+  const prior=!!selection && shift.id!==shiftId;
+  if(prior && (!shift.closedAt || !shift.reportSnapshot))throw blocked();
+  if((!prior && (shift.closedAt || shift.businessDate!==today)) || !register.active ||
     reservedPosOrderNo(qr.cart)!==orderNo || cart.registerId!==register.id || cart.shiftId!==shift.id ||
     cart.exchangeAllocationId || cart.codDepositAmount!==undefined || !account ||
     posAccount(cart.qrBank?.bankAccount)!==account || cart.qrBank?.bankCode!==register.bankCode)throw blocked();
@@ -49,13 +56,36 @@ export async function qrEvidence(db:CashDb, shiftId:string, orderNo:string) {
   if(!matchesDestination)throw blocked();
   const credits=await db.select().from(bank).where(and(eq(bank.transferType,'in'),
     matchesAccount(bank.accountNumber,account),eq(bank.amount,qr.amount),
-    sql`${bank.transactionAt} >= ${qr.createdAt} and ${bank.transactionAt} <= ${qr.expiresAt}`,
     sql`position(${normalizePosReference(orderNo)} in regexp_replace(upper(${bank.content}), '[^A-Z0-9]', '', 'g'))>0`)).limit(2);
   const credit=credits[0];
-  if(!credit || credits.length!==1 || credit.status!=='unmatched' || credit.orderId || credit.paymentId ||
-    credit.webOrderId || !Number.isFinite(Date.parse(credit.transactionAt)) || Date.parse(credit.transactionAt)>Date.now() ||
-    sepayPaidDate(credit.transactionAt)!==today)throw blocked();
-  if(!matchesDestination(credit.payload) || !onlyIssuedReference(credit.content,orderNo))throw blocked();
+  if(credit)requireCreditTime(credit,qr);
+  if(!credit || credits.length!==1 || !pendingQr(credit) || credit.orderId || credit.paymentId ||
+    credit.webOrderId ||
+    sepayPaidDate(credit.transactionAt)!==shift.businessDate)throw blocked();
+  if(selection) {
+    const stamp=proofInstant(credit.transactionAt);
+    if(stamp<Date.now()-14*86400000 ||
+      (prior && !(stamp<=proofInstant(shift.closedAt))) || !cart.customerId ||
+      orderNo.split('_')[3]!==shift.businessDate.split('-').reverse().join(''))throw blocked();
+    const [duplicate]=await db.select({id:bank.id}).from(bank).where(and(ne(bank.id,credit.id),
+      eq(bank.transferType,'in'),matchesAccount(bank.accountNumber,account),
+      sql`position(${normalizePosReference(orderNo)} in regexp_replace(upper(${bank.content}), '[^A-Z0-9]', '', 'g'))>0`)).limit(1);
+    const [alternative]=await db.select({id:salesOrders.id}).from(salesOrders).where(and(
+      eq(salesOrders.customerId,cart.customerId),eq(salesOrders.total,qr.amount),
+      sql`${salesOrders.orderDate} >= ${shift.businessDate}`)).limit(1);
+    const [movement]=await db.select({id:stockMoves.id}).from(stockMoves).where(sql`
+      ${stockMoves.refNo}=${orderNo} or ${stockMoves.refId}=${qr.id}`).limit(1);
+    const [paid]=await db.select({id:customerPayments.id}).from(customerPayments)
+      .leftJoin(posShifts,eq(posShifts.id,customerPayments.shiftId))
+      .where(and(eq(customerPayments.amount,qr.amount),isNull(customerPayments.voidedAt),
+        sql`${customerPayments.paidAt} >= ${shift.businessDate} and
+          (${posShifts.registerId}=${register.id} or ${customerPayments.customerId}=${cart.customerId})`)).limit(1);
+    if(duplicate || alternative || movement || paid)throw blocked();
+  }
+  if(!providerMatches(credit) || (cart.sepayCredit && !sameBinding(cart.sepayCredit,credit)) || !matchesDestination(credit.payload) || !onlyIssuedReference(credit.content,orderNo))throw blocked();
+  const [free]=await db.select({id:bank.id}).from(bank).where(and(eq(bank.id,credit.id),
+    eq(bank.providerId,credit.providerId),creditUnclaimed()));
+  if(!free)throw blocked();
   const [state]=await db.select({id:sepayReconciliationStates.transactionId}).from(sepayReconciliationStates)
     .where(eq(sepayReconciliationStates.transactionId,credit.id)).limit(1);
   const [other]=await db.select({id:requests.id}).from(requests).where(and(eq(requests.shiftId,shift.id),
@@ -97,7 +127,7 @@ export async function qrReviewHints(db:CashDb, register:typeof posRegisters.$inf
        posAccount(cart.qrBank?.bankAccount)!==posAccount(register.bankAccount) ||
        cart.qrBank.bankAccountName!==register.bankAccountName || cart.exchangeAllocationId || cart.codDepositAmount!==undefined)return [];
     const sameShift=!closed && qr.shiftId===shiftId && date===vietnamDate().iso;
-    const inTime=credit.transactionAt>=qr.createdAt && credit.transactionAt<=qr.expiresAt;
+    const inTime=qrTimeValid(qr,credit);
     return [{orderNo,reason:!sameShift?'other-shift':!inTime?'outside-window':qr.confirmedAt?'confirmed':'review'}];
   }).slice(0,10);
 }

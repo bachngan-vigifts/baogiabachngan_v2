@@ -52,6 +52,9 @@ test('Sale Admin/Manager explicitly chooses a store; display-only grant does not
  assert.equal((await f.call(`/pos/qr/${qr.data.id}/status`,f.emp)).status,403,'receiving grants display only, not source counter access');
  assert.equal((await f.call(`/pos/qr/${qr.data.id}/hide-display`,f.mgr,'POST',{})).status,200);
  assert.equal((await f.call('/pos/qr-display/'+qr.data.id,f.emp)).data.display.state,'expired');
+ // Selecting a display destination cannot establish the selling register's shop.
+ assert.equal((await f.call('/pos/qr',f.mgr,'POST',f.cart(s.id))).status,409);
+ await f.db.update(posRegisters).set({name:'Quầy Lock'}).where(eq(posRegisters.id,f.registerId));
  const next=await f.call('/pos/qr',f.mgr,'POST',f.cart(s.id));assert.equal(next.status,200);
  await f.db.update(posPaymentRequests).set({expiresAt:'2000-01-01T00:00:00.000Z'}).where(eq(posPaymentRequests.id,next.data.id));
  assert.equal((await f.call(`/pos/qr/${next.data.id}/share`,f.mgr,'POST',{key:crypto.randomUUID(),targetRegisterId:reg.data.id})).status,409);

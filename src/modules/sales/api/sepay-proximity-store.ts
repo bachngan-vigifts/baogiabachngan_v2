@@ -1,3 +1,5 @@
+import {bankTimeValid,proofInstant} from './pos-credit-time.ts';
+import {matchesStore} from './sepay-credit-guard.ts';
 import {sepayPosReceiptSources} from '../domain/sepay-pos-receipt.ts';
 import {assertSepayReconcileTarget,type SepayReconcileMember} from './sepay-reconcile-access.ts';
 import {webOrderPayment} from '../domain/web-order-payment.ts';
@@ -68,7 +70,7 @@ export type NearTarget = {
 };
 const stampIsUtc = (s: string) =>
   /^\d{4}-\d{2}-\d{2}T.*Z$/.test(s) && Number.isFinite(Date.parse(s));
-const cleanAccount = (s: string | null) => (s || "").replace(/\s+/g, "");
+
 const docIntent = (s: string) =>
   /(?:DH|HDKT|HKT|BG|POS|CRM|WEB)[A-Z0-9]*\d/.test(normalizePosReference(s));
 
@@ -79,6 +81,11 @@ export async function nearbySepayTargets(
   targetId?: string,
   manual = false,
 ) {
+  const checked=new Map<string,boolean>();
+  async function approvedStore(reg:typeof registers.$inferSelect){
+    if(!checked.has(reg.id))checked.set(reg.id,await matchesStore(db,reg,p));
+    return checked.get(reg.id)!;
+  }
   const window = sepayWindow(p.transactionAt),
     refs = webQrReferences(p.content),
     posIntent = sepayPosIntent(p.content);
@@ -92,8 +99,7 @@ export async function nearbySepayTargets(
       : db
           .select({
             order: orders,
-            account: registers.bankAccount,
-            active: registers.active,
+            reg:registers,
           })
           .from(orders)
           .innerJoin(shifts, eq(shifts.id, orders.shiftId))
@@ -121,8 +127,7 @@ export async function nearbySepayTargets(
       : db
           .select({
             order: web,
-            account: registers.bankAccount,
-            active: registers.active,
+            reg:registers,
           })
           .from(web)
           .innerJoin(registers, eq(registers.id, web.registerId))
@@ -214,7 +219,7 @@ export async function nearbySepayTargets(
     )
       blocked = "Mã QR trong giao dịch không thuộc đơn POS này.";
     const approved =
-      row.active && cleanAccount(row.account) === p.accountNumber;
+      await approvedStore(row.reg);
     if (!approved)
       blocked = "Tài khoản nhận không khớp quầy đang hoạt động của đơn POS.";
     const matches = paidRows.filter((receipt) => receipt.orderId === o.id);
@@ -245,7 +250,10 @@ export async function nearbySepayTargets(
         receiptDate: receipt.paidAt,
         blocked:
           blocked ||
-          (bindings.some((binding) => binding.paymentId === receipt.id)
+          (o.posPaymentRequestId && ['pos_deposit','pos_cod_deposit'].includes(receipt.paymentSource) && (!posIntent || !manual)
+            ? 'Phiếu cọc QR cần chọn đúng giao dịch mang mã đơn gốc để đối chiếu.' :
+          !manual && receipt.paymentSource==='vietqr' ? 'Phiếu QR cũ thiếu liên kết SePay. Cần đối chiếu chứng từ gốc.' :
+          bindings.some((binding) => binding.paymentId === receipt.id)
             ? "Phiếu thu đã gắn giao dịch SePay khác."
             : ""),
       });
@@ -284,7 +292,7 @@ export async function nearbySepayTargets(
       blocked = "Dữ liệu nguồn đơn web không hợp lệ.";
     }
     const approved =
-      row.active && cleanAccount(row.account) === p.accountNumber;
+      await approvedStore(row.reg);
     if (!approved)
       blocked = "Tài khoản nhận không khớp quầy đang hoạt động của đơn web.";
     if (bindings.some((binding) => binding.webOrderId === o.id))
@@ -373,7 +381,11 @@ export async function applyNearbySepay(
     reason = decision.reason;
     if (decision.status === "matched") {
       target = decision.target;
-      if (target.blocked) {
+      if (target.kind==='pos' && (!bankTimeValid(p) || (old && (!bankTimeValid(old) ||
+          proofInstant(old.transactionAt)!==proofInstant(p.transactionAt))))) {
+        status='review';
+        reason='Chờ rà soát thời gian ngân hàng. Chưa gắn phiếu POS.';
+      } else if (target.blocked) {
         status = "review";
         reason = target.blocked;
       }
