@@ -199,3 +199,33 @@ test('mẫu xem/in không lặp tên công ty và bộ phận bên cạnh tiêu 
   assert.match(html,/class="slip-letterhead/);
  }
 });
+
+test('hẹn dọn phiếu A4 dọc không được xóa khổ ngang của lần in kế tiếp', async () => {
+  const { readFile } = await import('node:fs/promises');
+  const { runInNewContext } = await import('node:vm');
+  const source = await readFile(new URL('../../trial-ui/print-page.js', import.meta.url), 'utf8');
+  const styles = new Set<{ textContent: string }>();
+  let afterPrint!: () => void;
+  const timers: Array<() => void> = [];
+  const printSheet = runInNewContext(source.replaceAll('export function', 'function') + '\nprintSheet', {
+    document: {
+      title: 'CRM', getElementById: () => ({}),
+      head: { append: styles.add.bind(styles) },
+      createElement: () => ({ dataset: {}, textContent: '', remove() { styles.delete(this); } }),
+    },
+    window: {
+      print() {}, removeEventListener() {},
+      addEventListener(_: string, fn: () => void) { afterPrint = fn; },
+    },
+    setTimeout: (fn: () => void) => timers.push(fn),
+  });
+  printSheet({ page: { size: 'A4 portrait' } });
+  afterPrint();
+  printSheet({ page: { size: 'A4 landscape' } });
+  timers[0]!();
+  assert.equal(styles.size, 1);
+  assert.match([...styles][0]!.textContent, /A4 landscape/);
+  afterPrint();
+  timers[1]!();
+  assert.equal(styles.size, 0);
+});

@@ -117,7 +117,8 @@ export function deliveryPrintData({ seller, order, contract = null, delivery = n
   const recipient = orderRecipient(order, delivery);
   const receiver = [recipient.receiverName, recipient.receiverPhone].filter(Boolean).join(' · ');
   return {
-    kind: 'delivery', seller, brand: brandOf(seller), department: 'Phòng Kinh Doanh', docNo: delivery?.deliveryNo || orderReference(order, contract).number,
+    kind: 'delivery', orderId: order.id, contractOrder: !!contract?.contractNo, deliveryId: delivery?.id,
+    slipId: delivery?.packingSlipId, sapoUrl: order.sapoOrderUrl, seller, brand: brandOf(seller), department: 'Phòng Kinh Doanh', docNo: delivery?.deliveryNo || orderReference(order, contract).number,
     info: [['Số phiếu', delivery?.deliveryNo || ''], [orderReference(order, contract).label, orderReference(order, contract).number], ['Tên khách hàng', order.customerName], ['Người giao', delivery?.senderName || ''],
       ['Địa chỉ giao', delivery?.address || order.address || ''], ['SĐT người giao', delivery?.senderPhone || ''], ['Người nhận', receiver], ['', ''],
       ...(delivery?.carrier ? [['Nhà xe', delivery.carrier], ['SĐT bác tài', delivery.carrierPhone || '']] : [])],
@@ -160,7 +161,7 @@ export function slipSheetHtml(p, { edit = false } = {}) {
   return `<div class="ddh slip${p.kind === 'delivery' ? ' delivery-slip' : ''}">
     ${letterheadImg(p.brand)}
     ${p.codes ? `<div class="ddh-top packing-heading">
-      ${codeBlock(p.codes.crm, 'Phiếu ĐG · CRM', 'Chưa chọn phiếu')}
+      ${codeBlock(p.codes.crm, p.kind === 'delivery' ? 'Phiếu GH · CRM' : 'Phiếu ĐG · CRM', p.kind === 'delivery' ? 'Chưa chọn chuyến' : 'Chưa chọn phiếu')}
       <h1>${kind.title}</h1>
       ${codeBlock(p.codes.sapo, 'Đơn Sapo', p.codes.unavailable ? 'Chưa xác minh được liên kết Sapo' : 'Chưa có liên kết Sapo')}
     </div>` : `<div class="ddh-top"><h1>${kind.title}</h1></div>`}

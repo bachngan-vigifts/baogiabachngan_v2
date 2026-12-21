@@ -7,7 +7,7 @@ import {adjustmentFixture} from '../../tests/helpers/packing-adjustment-fixture.
 const {chromium}=await import(process.env.PLAYWRIGHT_MODULE||'playwright');
 const {scanTarget}=await import('../../trial-ui/packing-qr.js');
 const crm='https://crm.minhlongonline.com';
-for(const url of [crm+'/#/orders/abc',crm+'.fake.test/#/packing/id',crm+'/#/packing/../config','javascript:alert(1)','https://bachngankiengiang.mysapogo.com/admin/orders/123?redirect=out'])assert.equal(scanTarget(url,crm),null);
+for(const url of [crm+'/#/orders/abc?deliverySlip=trip&redirect=evil',crm+'.fake.test/#/orders/abc?deliverySlip=trip',crm+'/#/orders/abc',crm+'.fake.test/#/packing/id',crm+'/#/packing/../config','javascript:alert(1)','https://bachngankiengiang.mysapogo.com/admin/orders/123?redirect=out'])assert.equal(scanTarget(url,crm),null);
 const f=await adjustmentFixture();
 const root=fileURLToPath(new URL('../../trial-ui/',import.meta.url));
 const server=createServer(async(req,res)=>{try{
@@ -29,7 +29,7 @@ try{
  assert.equal((await f.call('/packing-qr-config','')).status,401);
  f.env.sapoAdminBase='https://user:secret@invalid.example/admin';
  assert.equal((await f.call('/packing-qr-config',f.mgr)).data.sapoBase,null);
- let seeded=false;
+ let seeded=false,tripImage;
  for(const base of [undefined, alternate+'/'])for(const width of [1440,390]){
   f.env.sapoAdminBase=base;
   const expected=base?alternate:defaultBase;
@@ -46,7 +46,7 @@ try{
   const page=await context.newPage(),errors=[];page.on('pageerror',e=>errors.push(e.message));
   page.setDefaultTimeout(10000);
   const sapo=prefix+'123456789';
-  const {salesOrders,deliveries,packingSlips,packingSlipLines}=await import('../../src/modules/sales/schema.ts');
+  const {salesOrders,deliveries,deliveryLines,packingSlips,packingSlipLines}=await import('../../src/modules/sales/schema.ts');
   const {eq}=await import('drizzle-orm');
   if(!seeded){
     seeded=true;
@@ -54,6 +54,8 @@ try{
     await f.db.insert(packingSlips).values({id:'second-slip',slipNo:'DG-SECOND',orderId:'adjust-order',status:'sent',createdBy:'emp',createdAt:at,updatedAt:at});
     await f.db.insert(packingSlipLines).values({id:'second-line',slipId:'second-slip',orderLineId:'adjust-line',sku:'PACK-ADJUST',name:'Hàng mẫu',unit:'Bộ',qty:10});
     await f.db.insert(deliveries).values({id:'trip',orderId:'adjust-order',deliveryNo:'GH-test',plannedDate:'2030-01-02',createdBy:'emp',createdAt:at,updatedAt:at});
+    await f.db.insert(deliveries).values({id:'trip-two',orderId:'adjust-order',deliveryNo:'GH-2',plannedDate:'2030-01-03',createdBy:'emp',createdAt:at,updatedAt:at});
+    await f.db.insert(deliveryLines).values([{deliveryId:'trip',orderLineId:'adjust-line',qty:3},{deliveryId:'trip-two',orderLineId:'adjust-line',qty:7}]);
   }
   if(width===1440){
     await f.db.update(salesOrders).set({sapoOrderId:'123456789'}).where(eq(salesOrders.id,'adjust-order'));
@@ -79,19 +81,41 @@ try{
     assert.equal(await imgs.count(),1);
     await dlg.locator('[data-choice]').selectOption('adjust-slip');
     assert.equal(await imgs.count(),2);
-    for(const orientation of ['portrait','landscape']){
-      await dlg.locator('[data-orient]').selectOption(orientation);
-      await page.evaluate(()=>window.printed=0);
-      await dlg.locator('[data-print]').click();
-      await page.waitForFunction(()=>window.printed===2);
-      const pdf=await page.pdf({preferCSSPageSize:true,printBackground:true});
-      const box=pdf.toString('latin1').match(/\/MediaBox\s*\[0 0 ([\d.]+) ([\d.]+)/);
-      assert.ok(box);
-      const [w,h]=box.slice(1).map(Number);
-      assert.ok(Math.abs(w-(orientation==='portrait'?595:842))<2 && Math.abs(h-(orientation==='portrait'?842:595))<2);
+    const checkPdf=async()=> {
+      for(const orientation of ['portrait','landscape']){
+        await dlg.locator('[data-orient]').selectOption(orientation);
+        await page.evaluate(()=>window.printed=0);
+        await dlg.locator('[data-print]').click();
+        await page.waitForFunction(()=>window.printed===2);
+        const pdf=await page.pdf({preferCSSPageSize:true,printBackground:true});
+        const box=pdf.toString('latin1').match(/\/MediaBox\s*\[0 0 ([\d.]+) ([\d.]+)/);
+        assert.ok(box);
+        const [w,h]=box.slice(1).map(Number);
+        assert.ok(Math.abs(w-(orientation==='portrait'?595:842))<2 && Math.abs(h-(orientation==='portrait'?842:595))<2);
+      }
+    };
+    await checkPdf();
+    await dlg.locator('[data-x]').first().click();
+    await page.locator('[data-ship-print-for="adjust-order"]:visible').first().click();
+    await dlg.waitFor();
+    const readCodes=()=>imgs.evaluateAll(async nodes=>Promise.all(nodes.map(async img=>{
+      await img.decode();
+      return (await new ZXingBrowser.BrowserQRCodeReader().decodeFromImageElement(img)).getText();
+    })));
+    for(const id of ['trip','trip-two']){
+      await dlg.locator('[data-choice]').selectOption(id);
+      assert.deepEqual(await readCodes(),[origin+'/#/orders/adjust-order?deliverySlip='+id,sapo]);
     }
+    tripImage=await imgs.first().getAttribute('src');
+    await checkPdf();
+    await dlg.locator('[data-choice]').selectOption('');
+    assert.deepEqual(await readCodes(),[sapo]);
   } else {
     const sources=await imgs.evaluateAll(nodes=>nodes.map(i=>i.src));
+    await dlg.locator('[data-x]').first().click();
+    await page.locator('[data-slip-print="delivery"]:visible').first().click();
+    await dlg.waitFor();
+    const warehouseImage=await imgs.first().getAttribute('src');
     await dlg.locator('[data-x]').first().click();
     await f.db.update(salesOrders).set({sapoOrderId:null}).where(eq(salesOrders.id,'adjust-order'));
     await page.reload();
@@ -100,7 +124,13 @@ try{
     assert.equal(await imgs.count(),1);
     assert.match(await dlg.innerText(),/Chưa có liên kết Sapo/);
     await dlg.locator('[data-x]').first().click();
-    for(const [index,url] of codes.entries()){
+    const scans=[
+      [sources[0],codes[0]],
+      [tripImage,origin+'/#/orders/adjust-order?deliverySlip=trip-two','GH-2'],
+      [warehouseImage,origin+'/#/packing/adjust-slip?deliverySlip=1','DG-ADJUST'],
+      [sources[1],sapo]
+    ];
+    for(const [image,url,number] of scans){
       await page.goto(origin+'/#/home');
       await page.locator('[data-home-scan]').waitFor();
       await page.evaluate(async src=>{
@@ -113,11 +143,17 @@ try{
           const timer=setInterval(()=>stream.active?draw():clearInterval(timer),80);
           return stream;
         };
-      },sources[index]);
-      const reached=index?page.waitForRequest(url):page.waitForURL(url);
+      },image);
+      const reached=url===sapo?page.waitForRequest(url):page.waitForURL(url);
       await page.locator('[data-home-scan]').click();
       await reached;
-      if(!index)await page.locator('[data-slip-print="packing"]').first().waitFor();
+      if(number){
+        await dlg.waitFor();
+        assert.equal(await dlg.locator('.ddh-info b').first().innerText(),number);
+        if(number==='GH-2')assert.equal(await dlg.locator('tbody tr').first().locator('td').nth(6).innerText(),'7');
+        assert.equal(await imgs.count(),1);
+        await dlg.locator('[data-x]').first().click();
+      } else if(url!==sapo)await page.locator('[data-slip-print="packing"]').first().waitFor();
     }
   }
   assert.deepEqual(errors,[]);console.log('PASS',width,codes);await context.close();

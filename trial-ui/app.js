@@ -1134,13 +1134,15 @@ function route() {
   if (view === 'kho') khoHome().load(); else khoHomeUi?.hide();
   if (view === 'stock-lookup') stockLookup().load(new URLSearchParams(query).get('q')||'');
   if (view === 'care') careView().load(id ? decodeURIComponent(id) : '');
-  if (view === 'order') openOrder(id);
+  // Consume QR intent only on navigation, never on background data refresh.
+  const slipMatch = /^deliverySlip=([a-zA-Z0-9_-]+)$/.exec(query);
+  if (view === 'order') openOrder(id, null, slipMatch?.[1]);
   if (view === 'customers') customerScreen(query);
   else centerUi?.invalidate();
   if (view === 'customer') customerDetail().open(decodeURIComponent(id));
   if (view === 'member') memberDetail().open(decodeURIComponent(id), new URLSearchParams(query).get('month') || '', new URLSearchParams(query).get('tab') || '');
   if (view === 'payroll') payrollBoard().open(new URLSearchParams(query).get('month') || '');
-  if (view === 'packing') openPacking(id ? decodeURIComponent(id) : '');
+  if (view === 'packing') openPacking(id ? decodeURIComponent(id) : '', slipMatch?.[1] === '1');
   hideProductSuggest();
 }
 const go = hash => { if (location.hash === hash) route(); else location.hash = hash; };
@@ -4668,7 +4670,7 @@ function appendCancelRequest(targetType,targetId,status,isCurrent,reload){
     strip.append(g.panel);strip.hidden=false;
   }).catch(()=>{});
 }
-async function openOrder(id, confirmed = null) {
+async function openOrder(id, confirmed = null, previewTrip = '') {
   id=decodeURIComponent(id);
   const run = ++orderLoadRun, session = token, route = location.hash;
   const onContracts = location.hash.startsWith('#/contracts/');
@@ -4680,7 +4682,7 @@ async function openOrder(id, confirmed = null) {
   webDocumentMode($('#view-order'),$('#web-order-content'),false);
   $('#order-title').textContent = onContracts ? 'Đang tải HĐKT…' : 'Đang tải đơn…';
   let d;
-  try { d = confirmed || await api('/orders/' + encodeURIComponent(id)); } catch (e) { if(run!==orderLoadRun||session!==token||route!==location.hash)return;toast(e.message, 'err'); if (e.status !== 401) go(onContracts ? '#/contracts' : '#/orders'); return; }
+  try { d = confirmed || await api('/orders/' + encodeURIComponent(id), 'GET', undefined, {fresh:!!previewTrip}); } catch (e) { if(run!==orderLoadRun||session!==token||route!==location.hash)return;toast(e.message, 'err'); if (e.status !== 401) go(onContracts ? '#/contracts' : '#/orders'); return; }
   if(run !== orderLoadRun || session !== token || route !== location.hash)return;
   if(d.document){
     sales.order=d.document;sales.detail=d;
@@ -4848,6 +4850,9 @@ async function openOrder(id, confirmed = null) {
     for (const delivery of d.deliveries.filter(x => x.status === 'delivered' && x.codAmount > d.payments.filter(p => !p.voidedAt && p.deliveryId === x.id).reduce((n, p) => n + p.amount, 0)))
       $('#order-payments').append(posCodReceipt({ api, delivery, onSaved: () => openOrder(o.id) }));
   }
+  if (previewTrip) printDeliveryForOrder(id, previewTrip, d).catch(e => {
+    if(run===orderLoadRun && session===token) toast(e.message,'err');
+  });
   const scheduleParams = new URLSearchParams(route.split('?')[1]||''), scheduleLine = scheduleParams.get('scheduleLine');
   if(scheduleLine){
     scheduleParams.delete('scheduleLine');const rest=scheduleParams.toString(),clean=location.hash.split('?')[0]+(rest?'?'+rest:'');
@@ -5193,7 +5198,8 @@ function clearPackingSession() {
     document.title = 'Bách Ngân';
   }
 }
-async function openPacking(id) {
+async function openPacking(id, previewDelivery = false) {
+  const target = location.hash;
   const session = state.packingSession?.signal;
   if (!session || session.aborted) return;
   const body = $('#packing-body'); body.innerHTML = '<p class="muted card">Đang tải…</p>'; $('#packing-actions').innerHTML = ''; $('#packing-status').innerHTML = '';
@@ -5236,7 +5242,7 @@ async function openPacking(id) {
     return;
   }
   const mine = openPacking.run = Symbol();
-  let d; try { d = await api('/packing/' + encodeURIComponent(id)); } catch (e) { if (openPacking.run === mine) body.innerHTML = `<p class="error card">${esc(e.message)}</p>`; return; }
+  let d; try { d = await api('/packing/' + encodeURIComponent(id), 'GET', undefined, {fresh:previewDelivery}); } catch (e) { if (openPacking.run === mine) body.innerHTML = `<p class="error card">${esc(e.message)}</p>`; return; }
   if (session.aborted || openPacking.run !== mine) return;
   const k = d.slip, o = d.order, needsWarehouse = d.requiresWarehouseIssue ?? (k.source === 'warehouse' || d.lines.some(l => String(l.sku || '').trim())); slipPhotos.length = 0;
   $('#packing-title').textContent = k.slipNo; $('#breadcrumb').textContent = k.slipNo; document.title = k.slipNo + ' · Bách Ngân';
@@ -5284,6 +5290,9 @@ async function openPacking(id) {
     if (list.length === 1) whSel.value = list[0].id; else if (list.some(w => w.id === last)) whSel.value = last;
     drawSlipGate();
   }).catch(() => {});
+  if (previewDelivery && target === location.hash) printFromSlip('delivery').catch(e => {
+    if (!session.aborted) toast(e.message,'err');
+  });
 }
 document.addEventListener('click',async e=>{
   if(e.target.closest?.('[data-packed-adjust]')&&packingView?.canAdjustQuantities){
@@ -5455,14 +5464,14 @@ function openOrderPrint(detail = sales.detail) {
  * `choices` = [{ value, label }] (chọn phiếu / chuyến giao), `build(value)` → dữ liệu bản in.
  */
 async function openSlipPrint({ kind, choices, initial, build }) {
-  const session = state.packingSession?.signal;
+  const session = state.packingSession?.signal, startHash = location.hash;
   if (!session || session.aborted) return;
   let makeQr;
-  if (kind === 'packing') {
+  if (kind === 'packing' || kind === 'delivery') {
     const qr = await import('./packing-qr.js');
     if (session.aborted) return;
     makeQr = await qr.packingCodes(api);
-    if (session.aborted) return;
+    if (session.aborted || location.hash !== startHash) return;
   }
   const k = SLIP_KINDS[kind], dlg = document.createElement('dialog'); dlg.className = 'modal xwide order-print-dialog';
   dlg.innerHTML = `<div class="modal-head"><div><span class="eyebrow">${kind === 'packing' ? 'Phiếu đóng gói' : kind === 'transfer' ? 'Phiếu điều chuyển kho' : 'Phiếu giao hàng'}</span><h2>In ${k.title.toLowerCase()}</h2></div><button type="button" class="icon-btn" data-x aria-label="Đóng">×</button></div>
@@ -5519,16 +5528,19 @@ async function printPackingForOrder(orderId) {
   } });
 }
 /** Phiếu giao hàng của đơn: chọn chuyến giao đã lên lịch, hoặc toàn bộ hàng còn lại. */
-async function printDeliveryForOrder(orderId, deliveryId = '') {
-  const d = await api('/orders/' + encodeURIComponent(orderId)), byId = new Map(d.lines.map(l => [l.id, l]));
+async function printDeliveryForOrder(orderId, deliveryId = '', detail = null) {
+  const session = state.packingSession?.signal, startHash = globalThis.location?.hash;
+  const d = detail || await api('/orders/' + encodeURIComponent(orderId)), byId = new Map(d.lines.map(l => [l.id, l]));
+  if (session?.aborted || startHash !== globalThis.location?.hash) return;
   // Không âm thầm mở chuyến khác nếu dòng lịch vừa bấm không còn tồn tại.
   if (deliveryId && !(d.deliveries || []).some(x => x.id === deliveryId)) throw new Error('Không tìm thấy chuyến giao này. Hãy tải lại lịch giao hàng.');
   await deliveryProductImages(d.lines);
+  if (session?.aborted || startHash !== globalThis.location?.hash) return;
   const trips = (d.deliveries || []).filter(x => x.status !== 'cancelled' || x.id === deliveryId);
   if (!trips.length) throw new Error(NO_SCHEDULE);
   const choices = [...trips.map(x => ({ value: x.id, label: `${x.deliveryNo} · ${fmtDate(x.plannedDate)}${x.timeSlot ? ' ' + x.timeSlot : ''} · ${DELIVERY_STATUS[x.status]?.[0] || x.status}` })), { value: '', label: 'Toàn bộ hàng chưa giao (gộp các chuyến)' }];
   const next = trips.find(x => x.status !== 'delivered');
-  openSlipPrint({ kind: 'delivery', choices, initial: deliveryId || next?.id || (trips.length ? trips.at(-1).id : ''), build: v => {
+  return openSlipPrint({ kind: 'delivery', choices, initial: deliveryId || next?.id || (trips.length ? trips.at(-1).id : ''), build: v => {
     const trip = trips.find(x => x.id === v);
     if(v&&!trip)throw new Error('Không tìm thấy chuyến giao đã chọn. Tải lại lịch giao hàng.');
     const left = d.lines.map(l => ({ ...l, ordered: l.qty, qty: Math.max(0, Math.round((l.qty - (l.deliveredQty || 0)) * 1000) / 1000) })).filter(l => l.qty > 0);
@@ -5539,13 +5551,14 @@ async function printDeliveryForOrder(orderId, deliveryId = '') {
 /** Trang phiếu đóng gói (nhóm Kho không xem được đơn): in phiếu đóng gói / phiếu giao hàng từ chính phiếu. */
 async function printFromSlip(kind) {
   const session = state.packingSession?.signal;
+  const hash = location.hash;
   const d = packingView; if (!d || !session || session.aborted) return;
   if (kind === 'delivery') await deliveryProductImages(d.lines);
-  if (session.aborted) return;
+  if (session.aborted || hash !== location.hash || d !== packingView) return;
   const seller = (SELLERS[d.order.legalEntity] || (d.order.quoteType === 'VIGIFTS' ? SELLERS.VG : SELLERS.BN)).short, me = state.user?.name || '';
   return openSlipPrint({ kind, choices: [], initial: '', build: () => kind === 'packing'
     ? packingPrintData({ seller, order: d.order, slip: d.slip, lines: d.lines }, me)
-    : deliveryPrintData({ seller, order: d.order, delivery: { deliveryNo: d.slip.slipNo, address: d.slip.shipAddress || d.order.address,
+    : deliveryPrintData({ seller, order: d.order, delivery: { packingSlipId: d.slip.id, deliveryNo: d.slip.slipNo, address: d.slip.shipAddress || d.order.address,
         receiverName: d.slip.shipTo === 'workshop' ? d.slip.shipName : orderRecipient(d.order).receiverName, receiverPhone: d.slip.shipPhone, carrier: d.slip.carrierName, carrierPhone: d.slip.carrierPhone },
         lines: d.lines.map(l => ({ ...l, ordered: '' })) }, me) });
 }
