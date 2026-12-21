@@ -1,0 +1,55 @@
+import { test } from 'node:test';
+import assert from 'node:assert/strict';
+import { eq } from 'drizzle-orm';
+import { setup } from '../helpers/pos-fixture.ts';
+import { sepayTransactions } from '../../src/modules/integrations/schema.ts';
+import { posPaymentRequests, posShifts } from '../../src/modules/sales/pos-schema.ts';
+import { customerPayments } from '../../src/modules/sales/schema.ts';
+import { confirmPulledQrCredit } from '../../src/modules/sales/api/pos-qr-credit.ts';
+
+/** Giao dịch tải từ API SePay (không qua webhook), giống dữ liệu production. */
+async function pulled(f: Awaited<ReturnType<typeof setup>>, amount: number, content: string, ms = Date.now() - 1000) {
+  const id = String(Math.floor(Math.random() * 1e9)), t = new Date(Math.floor(ms / 1000) * 1000), at = t.toISOString().replace('.000Z', '.000Z');
+  const ict = new Date(t.getTime() + 7 * 3600_000).toISOString().slice(0, 19).replace('T', ' ');
+  const payload = { id, transferType: 'in', transferAmount: amount, accountNumber: '123456', content, transactionDate: ict, source: 'sepay_api',
+    sepayApi: { id, bank_brand_name: 'VCB', account_number: '123456', transaction_date: ict, amount_out: '0.00', amount_in: amount + '.00', transaction_content: content } };
+  const row = crypto.randomUUID();
+  await f.db.insert(sepayTransactions).values({ id: row, providerId: id, transferType: 'in', amount, accountNumber: '123456', transactionAt: at, content,
+    payload: JSON.stringify(payload), receivedAt: at, status: 'review', reason: 'Đã tải từ API SePay; chờ đối soát, chưa ghi thu.' });
+  return row;
+}
+
+test('SePay tải về theo lịch có đúng mã QR POS: tự xác nhận QR, quầy chốt đơn và gắn giao dịch, không cần tích tay', async () => {
+  const f = await setup(), shift = await f.open(), body = f.cart(shift.id, { method: 'transfer' });
+  const qr = await f.call('/pos/qr', f.emp, 'POST', body); assert.equal(qr.status, 200, JSON.stringify(qr.data));
+  await f.db.update(posPaymentRequests).set({ createdAt: new Date(Date.now() - 10000).toISOString() }).where(eq(posPaymentRequests.id, qr.data.id));
+  const wrong = await pulled(f, qr.data.amount - 1, 'Thanh toan don ' + qr.data.content);
+  assert.equal(await confirmPulledQrCredit(f.db, wrong), null, 'sai số tiền: không xác nhận');
+  await f.db.delete(sepayTransactions).where(eq(sepayTransactions.id, wrong));
+  const id = await pulled(f, qr.data.amount, 'MBVCB.123.Thanh toan don ' + qr.data.content.replace(/_/g, '') + '.CT tu 0111');
+  assert.equal(await confirmPulledQrCredit(f.db, id), qr.data.id);
+  assert.equal(await confirmPulledQrCredit(f.db, id), null, 'chạy lại không xác nhận hai lần');
+  const status = await f.call('/pos/qr/' + qr.data.id + '/status', f.emp); assert.equal(status.data.paid, true);
+  const sale = await f.call('/pos/checkout', f.emp, 'POST', { ...body, key: crypto.randomUUID(), confirmed: true, paymentRequestId: qr.data.id });
+  assert.equal(sale.status, 201, JSON.stringify(sale.data));
+  const [tx] = await f.db.select().from(sepayTransactions).where(eq(sepayTransactions.id, id));
+  const [p] = await f.db.select().from(customerPayments).where(eq(customerPayments.orderId, sale.data.id));
+  assert.deepEqual([tx!.orderId, tx!.paymentId, p!.amount], [sale.data.id, p!.id, qr.data.amount]);
+});
+
+test('không tự xác nhận khi ca tạo QR đã kết hoặc tiền chuyển sau khi QR hết hạn', async () => {
+  const f = await setup(), shift = await f.open(), body = f.cart(shift.id, { method: 'transfer' });
+  const qr = await f.call('/pos/qr', f.emp, 'POST', body); assert.equal(qr.status, 200);
+  await f.db.update(posPaymentRequests).set({ expiresAt: new Date(Date.now() - 60000).toISOString() }).where(eq(posPaymentRequests.id, qr.data.id));
+  const late = await pulled(f, qr.data.amount, 'Thanh toan don ' + qr.data.content);
+  assert.equal(await confirmPulledQrCredit(f.db, late), null, 'chuyển sau hạn QR');
+  const f2 = await setup(), s2 = await f2.open(), b2 = f2.cart(s2.id, { method: 'transfer' });
+  const q2 = await f2.call('/pos/qr', f2.emp, 'POST', b2); assert.equal(q2.status, 200);
+  await f2.db.update(posPaymentRequests).set({ createdAt: new Date(Date.now() - 10000).toISOString() }).where(eq(posPaymentRequests.id, q2.data.id));
+  const credit = await pulled(f2, q2.data.amount, 'Thanh toan don ' + q2.data.content);
+  const closed = await f2.call('/pos/shifts/' + s2.id + '/close', f2.emp, 'POST', { countedCash: 500000 }); assert.equal(closed.status, 200, JSON.stringify(closed.data));
+  assert.ok((await f2.db.select().from(posShifts).where(eq(posShifts.id, s2.id)))[0]!.closedAt);
+  assert.equal(await confirmPulledQrCredit(f2.db, credit), null, 'ca đã kết: để quản lý phục hồi');
+  const [q] = await f2.db.select().from(posPaymentRequests).where(eq(posPaymentRequests.id, q2.data.id));
+  assert.equal(q!.confirmedAt, null);
+});

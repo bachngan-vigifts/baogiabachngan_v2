@@ -7,12 +7,12 @@ import {and,eq,sql} from 'drizzle-orm';
 import {sepayTransactions as bank} from '../../integrations/schema.ts';
 import {parseSepayBankTransaction} from '../../integrations/domain/sepay-payment.ts';
 import {posPaymentRequests,posRegisters,posShifts} from '../pos-schema.ts';
-import {normalizePosReference,reservedPosOrderNo} from '../domain/pos-qr-reference.ts';
+import {normalizePosReference,reservedPosOrderNo,posQrOrderNumbers,matchesPosQrReference} from '../domain/pos-qr-reference.ts';
 import {sepayReconciliationStates as states} from '../sepay-allocation-schema.ts';
 import {assertUnclaimed,conflict,matchesStore,qrBinding,sameBinding,pendingQr} from './sepay-credit-guard.ts';
 import {onlyIssuedReference} from './pos-qr-recovery.ts';
 import {cashLock,type CashDb} from './cash-store.ts';
-import {bankDestination,posAccount} from './pos-bank-destination.ts';
+import {bankDestination,depositDestination,posAccount} from './pos-bank-destination.ts';
 
 type RequestRow=typeof posPaymentRequests.$inferSelect;
 type Credit=typeof bank.$inferSelect;
@@ -125,4 +125,54 @@ export async function checkPriorDeposit(db:CashDb,e:Credit,orderId:string,paymen
   if(raw.providerId!==e.providerId || raw.transferType!==e.transferType || raw.amount!==e.amount ||
      raw.accountNumber!==e.accountNumber || raw.content!==e.content ||
      proofInstant(raw.transactionAt)!==proofInstant(e.transactionAt))throw reject();
+}
+
+/**
+ * Giao dịch SePay tải về theo lịch (API) mang đúng mã QR POS: xác nhận QR như webhook,
+ * để quầy không phải tích tay. Cùng các bước kiểm tra của webhook (mã QR duy nhất, đúng số tiền,
+ * đúng tài khoản/ngân hàng quầy, chuyển trong hạn QR, chưa gắn chứng từ, không có giao dịch trùng mã).
+ * Không ghi phiếu thu: thanh toán tại quầy mới lập đơn và gắn giao dịch.
+ * Trả về id QR đã xác nhận, hoặc null khi không đủ điều kiện (để quản lý đối soát tay).
+ */
+export async function confirmPulledQrCredit(db:CashDb,eventId:string):Promise<string|null>{
+  const [hint]=await db.select().from(bank).where(eq(bank.id,eventId)).limit(1);
+  if(!hint || hint.transferType!=='in' || hint.orderId || hint.paymentId || hint.webOrderId || !pendingQr(hint))return null;
+  const normalized=normalizePosReference(hint.content);
+  const numbers=posQrOrderNumbers(normalized);
+  if(numbers.length!==1)return null;
+  const rows=await db.select().from(posPaymentRequests)
+    .where(sql`${posPaymentRequests.cart}::jsonb->>'reservedOrderNo' = ${numbers[0]!}`);
+  const matches=rows.filter(q=>matchesPosQrReference(q,normalized));
+  if(matches.length!==1)return null;
+  const id=matches[0]!.id;
+  try{
+    return await db.transaction(async tx=>{
+      await tx.execute(sql`select pg_advisory_xact_lock(hashtext(${'sepay:'+hint.providerId}))`);
+      const [event]=await tx.select().from(bank).where(eq(bank.id,hint.id)).for('update');
+      await cashLock(tx);
+      const [q]=await tx.select().from(posPaymentRequests).where(eq(posPaymentRequests.id,id)).for('update');
+      if(!event || !q || q.confirmedAt)return null;
+      const [used]=await tx.select({id:salesOrders.id}).from(salesOrders).where(eq(salesOrders.posPaymentRequestId,q.id)).limit(1);
+      if(used)return null;
+      // Chỉ tự xác nhận khi ca tạo QR còn mở; QR của ca đã kết để quản lý phục hồi theo mã gốc.
+      const [shift]=await tx.select({closedAt:posShifts.closedAt}).from(posShifts).where(eq(posShifts.id,q.shiftId));
+      if(!shift || shift.closedAt)return null;
+      const reg=await validate(tx,q,event);
+      const cart=JSON.parse(q.cart);
+      // Đổi hàng có tín dụng giữ chỗ: tiền đến muộn cần quản lý đối soát, không tự xác nhận.
+      if(cart.exchangeAllocationId)return null;
+      const deposit=cart.codDepositAmount!==undefined;
+      if(deposit){
+        const accepts=await depositDestination(tx,reg,q.cart,q.shiftId);
+        if(!accepts?.(event.payload))return null;
+      }
+      await tx.update(posPaymentRequests).set({confirmedAt:new Date().toISOString(),
+        cart:JSON.stringify({...cart,sepayCredit:qrBinding(event),...(deposit?{depositDestinationVerified:true}:{})})})
+        .where(eq(posPaymentRequests.id,q.id));
+      return q.id;
+    });
+  }catch(e){
+    if(e instanceof AppError)return null;
+    throw e;
+  }
 }
