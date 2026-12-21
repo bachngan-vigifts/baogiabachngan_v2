@@ -5505,7 +5505,7 @@ async function openSlipPrint({ kind, choices, initial, build, verifyTrip }) {
   choice?.addEventListener('change', async () => {
     const v = choice.value, run = ++revision;
     try {
-      if (verifyTrip && v) {
+      if (verifyTrip) {
         block('Đang kiểm tra chuyến giao…');
         await verifyTrip(v);
       }
@@ -5539,8 +5539,8 @@ async function openSlipPrint({ kind, choices, initial, build, verifyTrip }) {
       await Promise.all([...stage.querySelectorAll('.packing-code img')].map(img => img.decode()));
       if (!current()) return;
       // Recheck after decoding, immediately before handing the sheet to the browser.
-      if (verifyTrip && p.deliveryId) {
-        try { await verifyTrip(p.deliveryId); }
+      if (verifyTrip) {
+        try { await verifyTrip(p.deliveryId || ''); }
         catch (err) {
           if (current()) block(err.message);
           throw err;
@@ -5591,22 +5591,49 @@ async function printDeliveryForOrder(orderId, deliveryId = '', detail = null) {
     }
     return trip;
   };
-  const verifyTrip = async id => requireTrip(await load(), id);
-  const d = detail || await load(), byId = new Map(d.lines.map(l => [l.id, l]));
+  const activeTrips = data => {
+    if (!data.deliveries?.length) throw new Error(NO_SCHEDULE);
+    const active = data.deliveries.filter(x => x.status !== 'cancelled');
+    if (!active.length) throw new Error('Tất cả chuyến giao đã hủy. Không thể in phiếu giao hàng.');
+    return active;
+  };
+  const d = detail || await load();
   if (session?.aborted || startHash !== globalThis.location?.hash) return;
   if (deliveryId) requireTrip(d, deliveryId);
+  const trips = activeTrips(d);
+  // Freeze the order response before catalog image enrichment and editable preview.
+  const original = JSON.parse(JSON.stringify({order:d.order, contract:d.contract, lines:d.lines, deliveries:d.deliveries}));
   await deliveryProductImages(d.lines);
   if (session?.aborted || startHash !== globalThis.location?.hash) return;
-  const trips = (d.deliveries || []).filter(x => x.status !== 'cancelled');
-  if (!trips.length) throw new Error(NO_SCHEDULE);
   const choices = [...trips.map(x => ({ value: x.id, label: `${x.deliveryNo} · ${fmtDate(x.plannedDate)}${x.timeSlot ? ' ' + x.timeSlot : ''} · ${DELIVERY_STATUS[x.status]?.[0] || x.status}` })), { value: '', label: 'Toàn bộ hàng chưa giao (gộp các chuyến)' }];
   const next = trips.find(x => x.status !== 'delivered');
-  return openSlipPrint({ kind: 'delivery', choices, verifyTrip, initial: deliveryId || next?.id || (trips.length ? trips.at(-1).id : ''), build: v => {
-    const trip = v ? requireTrip(d, v) : null;
-    const left = d.lines.map(l => ({ ...l, ordered: l.qty, qty: Math.max(0, Math.round((l.qty - (l.deliveredQty || 0)) * 1000) / 1000) })).filter(l => l.qty > 0);
-    const lines = trip ? trip.lines.map(x => { const l = byId.get(x.orderLineId);if(!l||!Number.isFinite(x.qty)||x.qty<=0||x.qty>l.qty)throw new Error('Số lượng chuyến giao không khớp đơn. Kiểm tra lịch trước khi in.');return { ...l, ordered: l.qty, qty: x.qty }; }) : left;
-    return deliveryPrintData({ seller: sellerName(d), order: d.order, contract: d.contract, delivery: trip, lines }, state.user?.name || '');
-  } });
+  const model = (data, id) => {
+    const trip = id ? requireTrip(data, id) : null;
+    const byId = new Map(data.lines.map(l => [l.id, l]));
+    const lines = trip ? trip.lines.map(x => {
+      const l = byId.get(x.orderLineId);
+      if (!l || !Number.isFinite(x.qty) || x.qty <= 0 || x.qty > l.qty) throw new Error('Số lượng chuyến giao không khớp đơn. Kiểm tra lịch trước khi in.');
+      return { ...l, ordered:l.qty, qty:x.qty };
+    }) : data.lines.map(l => ({ ...l, ordered:l.qty, qty:Math.max(0, Math.round((l.qty - (l.deliveredQty || 0)) * 1000) / 1000) })).filter(l => l.qty > 0);
+    return deliveryPrintData({ seller:sellerName(data), order:data.order, contract:data.contract, delivery:trip, lines }, state.user?.name || '');
+  };
+  // Compare server-derived fields, never the user's edited sheet. A combined
+  // sheet also depends on which trips remain, even if outstanding qty is unchanged.
+  const snapshot = (data, id) => {
+    const scope = id ? [requireTrip(data, id)] : activeTrips(data);
+    const schedule = scope.map(t => [t.id, t.plannedDate, t.timeSlot, t.carrier, t.carrierPhone,
+      t.lines.map(l => [l.orderLineId, l.qty])]).sort(([a],[b]) => a.localeCompare(b));
+    return JSON.stringify([schedule, model(data, id)]);
+  };
+  const verifyTrip = async id => {
+    let latest;
+    try { latest = await load(); }
+    catch { throw new Error('Không kiểm tra được dữ liệu giao hàng. Hãy mở lại bản xem trước để kiểm tra và in.'); }
+    if (snapshot(latest, id) !== snapshot(original, id)) {
+      throw new Error('Dữ liệu giao hàng đã thay đổi. Hãy mở lại bản xem trước để kiểm tra và in.');
+    }
+  };
+  return openSlipPrint({ kind:'delivery', choices, verifyTrip, initial:deliveryId || next?.id || trips.at(-1).id, build:id => model(d,id) });
 }
 /** Trang phiếu đóng gói (nhóm Kho không xem được đơn): in phiếu đóng gói / phiếu giao hàng từ chính phiếu. */
 async function printFromSlip(kind) {

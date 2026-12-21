@@ -111,6 +111,7 @@ try{
     tripImage=await imgs.first().getAttribute('src');
     await checkPdf();
     await dlg.locator('[data-choice]').selectOption('');
+    await dlg.locator('.delivery-slip').waitFor();
     assert.deepEqual(await readCodes(),[sapo]);
   } else {
     const sources=await imgs.evaluateAll(nodes=>nodes.map(i=>i.src));
@@ -221,6 +222,77 @@ try{
   await blocked();
   assert.equal(await page.evaluate(()=>window.printed),-1);
   await status('planned');
+  const reopen=async combined=>{
+    await dlg.locator('[data-x]').first().click();
+    await page.goto(url+'trip-two');
+    await choice.waitFor();
+    assert.equal(await choice.inputValue(),'trip-two');
+    if(combined){
+      await choice.selectOption('');
+      await dlg.locator('.delivery-slip').waitFor();
+    }
+    await page.evaluate(()=>window.printed=-1);
+  };
+  const rejectPrint=async message=>{
+    const selected=await choice.inputValue();
+    await print.click();
+    await dlg.locator('[data-sheet]').filter({hasText:message}).waitFor();
+    assert.equal(await choice.inputValue(),selected);
+    assert.equal(await imgs.count(),0);
+    assert.equal(await print.isDisabled(),true);
+    assert.equal(await page.locator('#print-sheet .delivery-slip').count(),0);
+    assert.equal(await page.evaluate(()=>window.printed),-1);
+  };
+  const updateTrip=(id,fields)=>f.db.update(deliveries).set(fields).where(eq(deliveries.id,id));
+  const quantity=qty=>f.db.update(deliveryLines).set({qty}).where(eq(deliveryLines.deliveryId,'trip-two'));
+  const changed='Hãy mở lại bản xem trước';
+  // Navigate through a different hash to reopen the same trip.
+  for(const combined of [false,true]){
+    const open=async()=>{
+      if(page.url()===url+'trip-two'){
+        await dlg.locator('[data-x]').first().click();
+        await page.goto(url+'trip');
+        await choice.waitFor();
+      }
+      await reopen(combined);
+    };
+    await open();
+    await updateTrip('trip-two',{carrier:'Nhà xe mới'});
+    await rejectPrint(changed);
+    await open();
+    await quantity(6);
+    await rejectPrint(changed);
+    await quantity(7);
+    await open();
+    const path='**/api/staff/orders/adjust-order';
+    await page.route(path,r=>r.fulfill({status:503,json:{error:'unavailable'}}));
+    await rejectPrint('Không kiểm tra được dữ liệu giao hàng');
+    await page.unroute(path);
+    await open();
+    await dlg.locator('[data-f="note"]').fill('Ghi chú nhập tay');
+    await print.click();
+    await page.waitForFunction(()=>window.printed>=0);
+    assert.match(await page.locator('#print-sheet .ddh-note').textContent(),/Ghi chú nhập tay/);
+    if(combined){
+      await open();
+      await updateTrip('trip',{status:'cancelled'});
+      await rejectPrint(changed);
+      // A fresh aggregate with one remaining active trip is still supported.
+      await dlg.locator('[data-x]').first().click();
+      await page.reload();
+      await choice.selectOption('');
+      await dlg.locator('.delivery-slip').waitFor();
+      await page.evaluate(()=>window.printed=-1);
+      await print.click();
+      await page.waitForFunction(()=>window.printed>=0);
+      await page.evaluate(()=>window.printed=-1);
+      await status('cancelled');
+      await rejectPrint('Tất cả chuyến giao đã hủy');
+      await updateTrip('trip',{status:'planned'});
+      await status('planned');
+    }
+    await updateTrip('trip-two',{carrier:''});
+  }
   assert.deepEqual(errors,[]);console.log('PASS',width,codes);await context.close();
  }
  const user=(await f.call('/me',f.mgr)).data.user;
