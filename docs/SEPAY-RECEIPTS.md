@@ -11,6 +11,8 @@ API `POST /api/staff/integrations/sepay/payment` nhận webhook bằng `Authoriz
 
 ## Chuyển khoản chỉ ghi qua SePay
 
+**QR tại quầy tự xác nhận từ tác vụ tải SePay (5 phút):** SePay hiện không gọi webhook `/integrations/sepay/pos-payment`, nên `POST /integrations/sepay/pull` sau khi tải giao dịch sẽ xác nhận QR POS bằng đúng các kiểm tra của webhook: nội dung mang đúng một mã QR, đúng số tiền, đúng tài khoản/ngân hàng quầy, thời điểm chuyển nằm trong hạn QR, giao dịch chưa gắn chứng từ, không có giao dịch khác cùng mã, ca tạo QR còn mở. Không ghi phiếu thu; khi thu ngân bấm thanh toán mới lập đơn và gắn giao dịch. QR của ca đã kết, tiền chuyển sau hạn, QR đổi hàng: quản lý phục hồi bằng **Kiểm tra QR đã chuyển tiền**. Nên cấu hình thêm webhook SePay để xác nhận tức thì.
+
 Từ 12/2026 không còn ghi nhận chuyển khoản thủ công ở bất kỳ đâu: phiếu thu CK nhập tay khiến giao dịch SePay về sau không ghép được (ví dụ đơn POS_ML_003_17122026). Server trả `409 TRANSFER_SEPAY_ONLY` cho:
 
 - `POST /payments` (phiếu thu trên đơn hàng / HĐKT, Việc kế toán, ghi thu từ sao kê) với hình thức chuyển khoản, kể cả khi không gửi hình thức (mặc định CK). Tiền mặt / Khác giữ nguyên.
