@@ -25,7 +25,7 @@ export function groupHomeEntries(entries,query='') {
 export function homeTaskHref(scope,filter='priority') {
   return '#/tasks?'+new URLSearchParams({home:'1',view:scope==='all'?'all':'mine',...(filter==='overdue'||filter==='today'?{due:filter}:{})});
 }
-export function initHome({root,api,user,canApprove,go,entries=()=>[],actions=()=>[],approvalFeed,notifications=()=>api('/notifications'),noticeHref=()=>'',openBell=()=>{},markRead=id=>api('/notifications/read','POST',{ids:[id]}),navigationRoot}) {
+export function initHome({root,api,packingSignal,user,canApprove,go,entries=()=>[],actions=()=>[],approvalFeed,notifications=()=>api('/notifications'),noticeHref=()=>'',openBell=()=>{},markRead=id=>api('/notifications/read','POST',{ids:[id]}),navigationRoot}) {
   let stockValueUi=null;
   let active=false,owner='',sequence=0,taskSequence=0,filter='priority',snapshot=null,approvals=null,notes=null,taskError='',approvalError='',noteError='',loading=false,midnight,navFrame;
   const signature=()=>{const u=user();return JSON.stringify([u?.id,u?.role,u?.positionId,u?.perms,u?.approver]);};
@@ -103,7 +103,7 @@ export function initHome({root,api,user,canApprove,go,entries=()=>[],actions=()=
   function hide(){stockValueUi?.close();stockValueUi=null;active=false;sequence++;taskSequence++;clearTimeout(midnight);cancelAnimationFrame(navFrame);observer?.disconnect();}
   function reset(){hide();snapshot=approvals=notes=null;owner='';root.replaceChildren();root.dataset.ready='false';}
   root.addEventListener('click',e=>{
-    if(active && e.target.closest('[data-home-scan]')) return scanPackingCode(api);
+    if(active && e.target.closest('[data-home-scan]')) return scanPackingCode(api, packingSignal());
     const b=e.target.closest('[data-home-action],[data-home-tab],[data-home-stat],[data-home-refresh],[data-home-retry],[data-home-bell],[data-home-notice]');if(!b||!active)return;
     if(b.dataset.homeAction){const a=actions().find(a=>a.key===b.dataset.homeAction);a?.run();}
     else if(b.hasAttribute('data-home-tab')||b.hasAttribute('data-home-stat')){const next=b.dataset.homeTab||b.dataset.homeStat;if(next==='approvals'&&!canApprove())return;filter=next;drawTasks();if(next==='approvals')loadApprovals();else loadTasks();}

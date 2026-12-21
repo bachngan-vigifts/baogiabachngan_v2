@@ -33,7 +33,8 @@ export async function packingCodes(api) {
   };
 }
 
-export async function scanPackingCode(api) {
+export async function scanPackingCode(api, session) {
+  if (!session || session.aborted) return;
   const dlg = document.createElement('dialog');
   dlg.className = 'modal';
   dlg.innerHTML = `<div class="modal-head"><h2>Quét nhanh QR</h2><button class="icon-btn" aria-label="Đóng">×</button></div>
@@ -42,6 +43,7 @@ export async function scanPackingCode(api) {
   const controller = new AbortController();
   const {signal} = controller;
   const close = () => { controller.abort(); dlg.close(); dlg.remove(); };
+  session.addEventListener('abort', close, {once:true, signal});
   dlg.querySelector('button').onclick = close;
   dlg.oncancel = close;
   dlg.onclose = () => { controller.abort(); dlg.remove(); };

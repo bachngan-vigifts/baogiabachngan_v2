@@ -104,7 +104,7 @@ import { hydrateSnapshot, matchRanges, searchProducts as searchCatalog } from '.
 import { defaultPaymentTerms, withPaymentNotes } from './quote-payment.js';
 import { setupNotifications } from './notify.js';
 import { setupDataRefresh } from './auto-refresh.js';
-import { printSheet } from './print-page.js';
+import { printSheet, resetPrintSheet } from './print-page.js';
 import { createPager } from './pager.js';
 import { showAudit } from './audit-ui.js';
 import { watchCsp } from './csp-report.js';
@@ -550,6 +550,7 @@ function showAuth(message = '', { keepToken = false } = {}) {
   if(typeof khoHomeUi!=='undefined')khoHomeUi?.close();
   if(typeof warehouseAssignmentUi!=='undefined')warehouseAssignmentUi?.close();
   stocktakeUi?.close();
+  state.packingSession?.abort();
   state.user = null; dataRefresh?.stop(); if (!keepToken) saveToken('');
   homeUi?.reset(); homeReminderUi?.reset(); homeNotifications?.clear(); notifier?.reset(); tasksUi?.resetQuick();
   $('#workspace').hidden = true; $('#auth').hidden = false; $('#chat-launcher').hidden = true; $('#reminder-launcher').hidden = true; approvalUi?.stop(); if (typeof storeUi !== 'undefined') storeUi?.stop(); if (chatUi) chatUi.hide(); if (typeof pulse !== 'undefined') pulse.stop(); if (typeof qrPhoneUi !== 'undefined') qrPhoneUi?.stop();
@@ -597,11 +598,16 @@ async function enter() {
   finally { loginToHome = false; }
 }
 function applyWorkspaceUser(user) {
+  if (state.user?.id !== user.id) state.packingSession?.abort();
   if (user.role === 'supplier' || user.positionId === 'supplier') {
     location.replace('supplier.html');
     return;
   }
   if (user.role === 'customer' || user.positionId === 'customer') { location.replace('customer.html'); return; } // tài khoản khách: chỉ trang khách hàng
+  if (!state.packingSession || state.packingSession.signal.aborted) {
+    state.packingSession = new AbortController();
+    state.packingSession.signal.addEventListener('abort', clearPackingSession, {once:true});
+  }
   state.user = user;
   $('#workspace').dataset.homeHref = homeHash();
   $('#auth').hidden = true; $('#workspace').hidden = false; $('#reminder-launcher').hidden = false;
@@ -636,7 +642,7 @@ function openWorkspace(user) {
   // xem đã có mốc qua observe(); nhịp /pulse báo có thay đổi thì tick() so sánh đúng các đường dẫn đó và tải lại trang.
 }
 function refreshWorkspaceUser(user) {
-  const access=u=>JSON.stringify([u?.role,u?.positionId,u?.perms,u?.approver,u?.dataScope,u?.departmentId]);
+  const access=u=>JSON.stringify([u?.id,u?.role,u?.positionId,u?.perms,u?.approver,u?.dataScope,u?.departmentId]);
   const previous=access(state.user);
   if(!applyWorkspaceUser(user))return;
   if(previous!==access(user)){homeNotifications?.clear();notifier?.reset();notifier?.start();route();loadAll();}
@@ -659,6 +665,7 @@ $('#logout').addEventListener('click', async () => {
   if (editor.dirty && !await confirmBox('Báo giá đang sửa chưa được lưu. Vẫn đăng xuất?', { ok: 'Đăng xuất' })) return;
   if (session !== token || user !== state.user) return;
   editor.dirty = false;
+  state.packingSession?.abort();
   quoteDeviceDraft.logout();
   try { await api('/logout', 'POST', {}); } catch (e) { if (e.code === 'STALE_SESSION') return; /* vẫn thoát phiên hiện tại khi mất mạng */ }
   // /logout có thể đã xoá token của chính phiên này; không xoá phiên mới đăng nhập.
@@ -5158,7 +5165,22 @@ $('#packing-body').addEventListener('submit', e => {
 /** Trang phiếu đóng gói (#/packing/<id>): kho xem hàng cần đóng, quy cách gợi ý, cân nặng; xác nhận kèm 1–3 ảnh. Không id: danh sách phiếu chờ đóng. */
 const slipPhotos = [];
 let packingView = null; // phiếu đang mở ở #/packing/<id> (cho nút in)
+function clearPackingSession() {
+  packingView = null;
+  slipPhotos.length = 0;
+  openPacking.run = null;
+  for (const id of ['packing-title','packing-status','packing-actions','packing-body']) $('#'+id).replaceChildren();
+  $('#packing-back').removeAttribute('href');
+  resetPrintSheet();
+  $('#print-sheet').replaceChildren();
+  if (location.hash.startsWith('#/packing')) {
+    $('#breadcrumb').textContent = '';
+    document.title = 'Bách Ngân';
+  }
+}
 async function openPacking(id) {
+  const session = state.packingSession?.signal;
+  if (!session || session.aborted) return;
   const body = $('#packing-body'); body.innerHTML = '<p class="muted card">Đang tải…</p>'; $('#packing-actions').innerHTML = ''; $('#packing-status').innerHTML = '';
   $('#view-packing .editor-head').hidden = !id;
   if (!id) {
@@ -5198,8 +5220,9 @@ async function openPacking(id) {
     } catch (e) { if (openPacking.run === mine) body.innerHTML = top + `<p class="error transfer-filter-note">${esc(e.message)}</p></section>`; }
     return;
   }
-  openPacking.run = null;
-  let d; try { d = await api('/packing/' + encodeURIComponent(id)); } catch (e) { body.innerHTML = `<p class="error card">${esc(e.message)}</p>`; return; }
+  const mine = openPacking.run = Symbol();
+  let d; try { d = await api('/packing/' + encodeURIComponent(id)); } catch (e) { if (openPacking.run === mine) body.innerHTML = `<p class="error card">${esc(e.message)}</p>`; return; }
+  if (session.aborted || openPacking.run !== mine) return;
   const k = d.slip, o = d.order, needsWarehouse = d.requiresWarehouseIssue ?? (k.source === 'warehouse' || d.lines.some(l => String(l.sku || '').trim())); slipPhotos.length = 0;
   $('#packing-title').textContent = k.slipNo; $('#breadcrumb').textContent = k.slipNo; document.title = k.slipNo + ' · Bách Ngân';
   $('#packing-status').innerHTML = pill(PACK_STATUS, k.status);
@@ -5417,7 +5440,15 @@ function openOrderPrint(detail = sales.detail) {
  * `choices` = [{ value, label }] (chọn phiếu / chuyến giao), `build(value)` → dữ liệu bản in.
  */
 async function openSlipPrint({ kind, choices, initial, build }) {
-  const makeQr = kind === 'packing' ? await (await import('./packing-qr.js')).packingCodes(api) : null;
+  const session = state.packingSession?.signal;
+  if (!session || session.aborted) return;
+  let makeQr;
+  if (kind === 'packing') {
+    const qr = await import('./packing-qr.js');
+    if (session.aborted) return;
+    makeQr = await qr.packingCodes(api);
+    if (session.aborted) return;
+  }
   const k = SLIP_KINDS[kind], dlg = document.createElement('dialog'); dlg.className = 'modal xwide order-print-dialog';
   dlg.innerHTML = `<div class="modal-head"><div><span class="eyebrow">${kind === 'packing' ? 'Phiếu đóng gói' : kind === 'transfer' ? 'Phiếu điều chuyển kho' : 'Phiếu giao hàng'}</span><h2>In ${k.title.toLowerCase()}</h2></div><button type="button" class="icon-btn" data-x aria-label="Đóng">×</button></div>
     <div class="modal-body"><div class="row-gap print-tools">${choices.length > 1 ? `<label class="inline">${kind === 'packing' ? 'Phiếu' : 'Chuyến giao'} <select data-choice>${choices.map(c => `<option value="${esc(c.value)}"${c.value === initial ? ' selected' : ''}>${esc(c.label)}</option>`).join('')}</select></label>` : ''}
@@ -5435,7 +5466,9 @@ async function openSlipPrint({ kind, choices, initial, build }) {
   const render = v => { p = build(v); if (makeQr) p.codes = makeQr(p); sheet.innerHTML = slipSheetHtml(p, { edit: true }); };
   render(initial ?? choices[0]?.value ?? '');
   dlg.querySelector('[data-choice]')?.addEventListener('change', e => render(e.target.value));
-  const close = () => { dlg.close(); dlg.remove(); };
+  const close = () => { dlg.close(); dlg.replaceChildren(); dlg.remove(); };
+  session.addEventListener('abort', close, {once:true});
+  dlg.addEventListener('close', () => session.removeEventListener('abort', close), {once:true});
   dlg.querySelectorAll('[data-x]').forEach(b => b.addEventListener('click', close)); dlg.addEventListener('close', () => dlg.remove());
   dlg.querySelector('[data-print]').addEventListener('click', async e => {
     const button = e.currentTarget; button.disabled = true;
@@ -5444,11 +5477,13 @@ async function openSlipPrint({ kind, choices, initial, build }) {
       $('#print-sheet').innerHTML = slipSheetHtml(p);
       // The print sheet is a fresh DOM tree: wait for the original banner to decode before opening print.
       await $('#print-sheet .slip-letterhead').decode().catch(() => { throw new Error('Không tải được ảnh tiêu đề. Anh thử in lại.'); });
+      if (session.aborted || !dlg.open) return;
       await Promise.all([...$('#print-sheet').querySelectorAll('.packing-code img')].map(img => img.decode()));
+      if (session.aborted || !dlg.open) return;
       // Phiếu: lề trên 2 cm, trái phải 0,8 cm; khổ A4 dọc / ngang theo lựa chọn.
       printSheet({ page: { size: orient.value === 'landscape' ? 'A4 landscape' : 'A4 portrait', margin: '20mm 8mm 10mm 8mm' }, cls: 'slip-' + orient.value,
         title: `${k.file}-${p.docNo}`.replace(/[^\w.-]+/g, '-') });
-    } catch (ex) { toast(ex.message, 'err'); }
+    } catch (ex) { if (!session.aborted && dlg.open) toast(ex.message, 'err'); }
     finally { button.disabled = false; }
   });
   dlg.showModal();
@@ -5456,7 +5491,10 @@ async function openSlipPrint({ kind, choices, initial, build }) {
 const sellerName = d => sellerOf(d).short;
 /** Phiếu đóng gói của đơn (nhân viên phụ trách / Manager): chọn 1 phiếu đã lập, hoặc cả đơn khi chưa chia phiếu. */
 async function printPackingForOrder(orderId) {
+  const session = state.packingSession?.signal;
+  if (!session || session.aborted) return;
   const [d, pk] = await Promise.all([api('/orders/' + encodeURIComponent(orderId)), api(`/orders/${encodeURIComponent(orderId)}/packing`)]);
+  if (session.aborted) return;
   if (!pk.scheduled) throw new Error(NO_SCHEDULE);
   const live = pk.slips.filter(x => x.status !== 'cancelled').sort((a, b) => a.slipNo.localeCompare(b.slipNo));
   const choices = [...live.map(x => ({ value: x.id, label: `${x.slipNo} · ${x.sourceLabel}${x.sourceNote ? ': ' + x.sourceNote : ''} · ${PACK_STATUS[x.status]?.[0] || x.status}` })), { value: '', label: (d.contract ? 'Cả HĐKT' : 'Cả đơn') + ' (tất cả dòng hàng)' }];
@@ -5485,8 +5523,10 @@ async function printDeliveryForOrder(orderId, deliveryId = '') {
 }
 /** Trang phiếu đóng gói (nhóm Kho không xem được đơn): in phiếu đóng gói / phiếu giao hàng từ chính phiếu. */
 async function printFromSlip(kind) {
-  const d = packingView; if (!d) return;
+  const session = state.packingSession?.signal;
+  const d = packingView; if (!d || !session || session.aborted) return;
   if (kind === 'delivery') await deliveryProductImages(d.lines);
+  if (session.aborted) return;
   const seller = (SELLERS[d.order.legalEntity] || (d.order.quoteType === 'VIGIFTS' ? SELLERS.VG : SELLERS.BN)).short, me = state.user?.name || '';
   return openSlipPrint({ kind, choices: [], initial: '', build: () => kind === 'packing'
     ? packingPrintData({ seller, order: d.order, slip: d.slip, lines: d.lines }, me)
@@ -6154,7 +6194,7 @@ function homeActions(){return [
   ...(can('page.customers')?[{key:'new-customer',label:'Thêm khách hàng',icon:'customers',run:()=>openCustomer()}]:[]),
   ...(can('page.care')?[{key:'new-care',label:'Ghi nhận chăm sóc',icon:'customers',run:()=>careView().openForm({},()=>homeUi?.refresh())}]:[]),
 ];}
-function homeView() { if(homeUi)return Promise.resolve(homeUi);return homeLoading ||= import('./home.js').then(({initHome}) => homeUi = initHome({root:$('#view-home'),api,user:()=>state.user,canApprove,go,
+function homeView() { if(homeUi)return Promise.resolve(homeUi);return homeLoading ||= import('./home.js').then(({initHome}) => homeUi = initHome({root:$('#view-home'),api,packingSignal:()=>state.packingSession?.signal,user:()=>state.user,canApprove,go,
   entries:homeNavigation,actions:homeActions,approvalFeed:sharedApprovalFeed(),notifications:()=>homeNotifications.read('/notifications'),navigationRoot:document.querySelector('.side-nav'),
   noticeHref:n=>{try{const url=new URL(n.url,location.origin);return url.origin===location.origin&&/^#\/[\w-]+/.test(url.hash)&&linkAllowed(url.hash)?url.hash:'';}catch{return'';}},
   markRead:id=>{const who=state.user?.id;return homeNotifications.read('/notifications/read','POST',{ids:[id]}).then(()=>{if(who===state.user?.id)notifier.markRead(id);});},

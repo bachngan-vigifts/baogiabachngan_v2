@@ -122,4 +122,81 @@ try{
   }
   assert.deepEqual(errors,[]);console.log('PASS',width,codes);await context.close();
  }
+ const user=(await f.call('/me',f.mgr)).data.user;
+ for(const scenario of ['scan401','print401','scanLogout','lateStream','switch','refresh','latePrint','lateConfig','refreshPrint','expireScan','expirePrint']){
+   const context=await browser.newContext({viewport:{width:390,height:900},locale:'vi-VN'});
+   const page=await context.newPage(), errors=[];
+   page.on('pageerror',err=>errors.push(err.message));
+   page.setDefaultTimeout(15000);
+   const expired=scenario.startsWith('expire');
+   const holdMe=expired||['switch','refresh','refreshPrint'].includes(scenario);
+   const gate=Promise.withResolvers();
+   await context.route('**/*',async r=>{
+     const url=r.request().url();
+     if(!url.startsWith(origin+'/'))return r.abort();
+     if(url.endsWith('/logout'))return r.fulfill({json:{sessionToken:''}});
+     if(url.endsWith('/me')&&holdMe){
+       await gate.promise;
+       if(expired)return r.fulfill({status:401,json:{error:'Hết phiên'}});
+       return r.fulfill({json:{user:{...user,id:scenario==='switch'?'another-id':user.id,name:'Đã xác thực'}}});
+     }
+     if(url.endsWith('/packing-qr-config')){
+       if(scenario.endsWith('401'))return r.fulfill({status:401,json:{error:'Hết phiên'}});
+       if(scenario==='lateConfig'){await gate.promise;return r.fulfill({json:{sapoBase:defaultBase}});}
+     }
+     return r.continue();
+   });
+   await page.addInitScript(({token,user,scenario})=>{
+     localStorage.setItem('bn-v2-session',token);
+     localStorage.setItem('bn-v2-session-profile',JSON.stringify({session:token,user}));
+     window.calls=0;window.prints=0;window.print=()=>window.prints++;
+     window.BarcodeDetector=class {detect(){return []}};
+     navigator.mediaDevices.getUserMedia=async()=>{
+       window.calls++;
+       const el=document.createElement('canvas');
+       const stream=window.stream=el.captureStream(5);
+       el.getContext('2d').fillRect(0,0,100,100);
+       if(scenario==='lateStream')await new Promise(resolve=>window.releaseStream=resolve);
+       return stream;
+     };
+   },{token:f.mgr.split('=')[1],user,scenario});
+   const printing=['print401','latePrint','lateConfig','refreshPrint','expirePrint'].includes(scenario);
+   await page.goto(origin+(printing?'/#/packing/adjust-slip':'/#/home'));
+   const pending=page.waitForRequest('**/packing-qr-config');
+   await page.locator(printing?'[data-slip-print="packing"]:visible':'[data-home-scan]').first().click();
+   await pending;
+   if(scenario==='latePrint'){
+     await page.locator('.order-print-dialog[open]').waitFor();
+     await page.evaluate(()=>{HTMLImageElement.prototype.decode=()=>new Promise(resolve=>window.releaseDecode=resolve)});
+     await page.locator('.order-print-dialog [data-print]').click();
+     await page.waitForFunction(()=>!!window.releaseDecode);
+   }
+   if(!printing && !scenario.endsWith('401'))await page.waitForFunction(()=>window.stream?.active);
+   if(holdMe && printing)await page.locator('.order-print-dialog[open]').waitFor();
+   if(holdMe)gate.resolve();
+   if(holdMe && !expired){
+     await page.waitForFunction(()=>document.querySelector('#user-name').textContent==='Đã xác thực');
+     if(scenario==='refreshPrint'){
+       await page.locator('.order-print-dialog [data-print]').click();
+       await page.waitForFunction(()=>window.prints===1);
+     }
+     if(scenario==='refresh'){
+       assert.equal(await page.evaluate(()=>window.stream.active&&!!document.querySelector('dialog[open] video')),true);
+     }
+   }
+   if(!expired&&!scenario.endsWith('401')&&scenario!=='switch')await page.evaluate(()=>document.querySelector('#logout').click());
+   if(scenario!=='switch')await page.locator('#auth').waitFor();
+   if(scenario==='lateConfig'){
+     const done=page.waitForResponse('**/packing-qr-config');gate.resolve();await done;
+   }
+   await page.evaluate(async()=>{
+     window.releaseStream?.();window.releaseDecode?.();
+     await new Promise(resolve=>requestAnimationFrame(()=>requestAnimationFrame(resolve)));
+   });
+   assert.equal(await page.locator('dialog[open] video,.order-print-dialog,#packing-body > *,#print-sheet > *').count(),0,scenario);
+   assert.deepEqual(await page.evaluate(()=>[window.calls,!!window.stream?.active,window.prints]),[printing||scenario==='scan401'?0:1,false,scenario==='refreshPrint'?1:0],scenario);
+   assert.deepEqual(errors,[]);
+   console.log('PASS',scenario);
+   await context.close();
+ }
 }finally{await browser.close();server.close();await f.client.close();}
