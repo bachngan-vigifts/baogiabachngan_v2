@@ -2611,14 +2611,14 @@ export function initPos({ api, root, toast, user, confirmBox, go, onCloseShift, 
     const hint=el('p','pos-note','Có cọc: lưu đơn giữ hàng, thu phần còn lại khi nhận hàng trong “Đơn cọc đang xử lý”. Không cọc: thanh toán thường.');
     let qr=null, selected=null;
     const identity=()=>JSON.stringify([counterSepayIdentity(),method.value,input.value]);
-    const linked=()=>selected && selected.identity===identity() && !qr?.snapshot() && !st.qr;
+    const linked=()=>selected && selected.identity===identity() && !qr?.busy() && !st.qr;
     const bankBox=el('div','pos-deposit-controls pos-sepay-deposit-picker');
     const bankStatus=el('p','pos-note');
     bankStatus.setAttribute('role','status');
     const choose=button('Chọn khoản thu SePay','btn secondary',()=>{
       if(choose.disabled || !active() || !st.preview)return;
       run(()=>pickBankCredit(Number(input.value),identity,(entry,reason,identity)=>{
-        if(!input.isConnected || qr.snapshot() || st.qr)return;
+        if(!input.isConnected || qr.busy() || st.qr)return;
         selected={entry,reason,identity};
         changed();
       },'counter-deposit'));
@@ -2630,7 +2630,7 @@ export function initPos({ api, root, toast, user, confirmBox, go, onCloseShift, 
     const refresh=()=>{
       if(selected && !linked()){selected=null;confirmed.checked=false;}
       qr?.refresh();
-      const amount=Number(input.value), hasQr=!!qr?.snapshot() || !!st.qr;
+      const amount=Number(input.value), hasQr=!!qr?.busy() || !!st.qr;
       input.max=String(total());
       hosts.onDeposit({remaining:valid()?money(total()-amount):'—'});
       confirmation.hidden=amount===0 || method.value==='transfer';
@@ -2641,8 +2641,8 @@ export function initPos({ api, root, toast, user, confirmBox, go, onCloseShift, 
       if(selected){
         confirmed.checked=true;
         bankStatus.textContent='SePay · '+money(amount)+' · TK …'+selected.entry.accountLast4+' · '+new Date(selected.entry.transactionAt).toLocaleString('vi-VN',{timeZone:'Asia/Ho_Chi_Minh'});
-      }else if(hasQr)bankStatus.textContent='Giỏ đã có QR. Kiểm tra mã gốc trước khi thu tiền.';
-      else bankStatus.textContent=choose.disabled?'Nhập tiền cọc hợp lệ để chọn giao dịch.':'Chọn khoản khách đã chuyển trước khi lập đơn.';
+      }else if(hasQr)bankStatus.textContent='';
+      else bankStatus.textContent='';
       error.textContent=valid()?'':'Nhập tiền cọc từ 0 đến tổng đơn, không có số lẻ.';
     };
     const changed=()=>{refresh();saveDraft();};
@@ -2747,7 +2747,7 @@ export function initPos({ api, root, toast, user, confirmBox, go, onCloseShift, 
       addressSection,ghnSection,
       ...(!embedded?[manualSection]:[]),
       section('Thu trước', grid(deposit.box, methodBox), confirmation, summary),
-      el('p', 'pos-note', 'Chọn tiền cọc cần thu. Tiền mặt: đánh dấu đã thực nhận. Chuyển khoản: chỉ ghi nhận khi SePay đã xác nhận (QR đã nhận tiền hoặc chọn giao dịch SePay), không đánh dấu thủ công. Phần còn lại thu khi giao.'),
+      el('p', 'pos-note', 'Tiền mặt: tích đã nhận. Chuyển khoản: tạo QR, tiền về tự xác nhận. Phần còn lại thu khi giao.'),
       validation,
     );
     const review = el('div', 'pos-step-body pos-step-review'); review.hidden = true;
@@ -2773,7 +2773,7 @@ export function initPos({ api, root, toast, user, confirmBox, go, onCloseShift, 
     const bankTime=(iso)=>new Date(iso).toLocaleString('vi-VN',{timeZone:'Asia/Ho_Chi_Minh'});
     const chooseSepay=button('Chọn khoản thu SePay','btn secondary',async()=>{
       const amount=Number(deposit.input.value),identity=depositIdentity();
-      if(!st.options?.canSelectSepayDeposit||method.value!=='transfer'||amount<=0||amount>total||depositQr?.snapshot())return;
+      if(!st.options?.canSelectSepayDeposit||method.value!=='transfer'||amount<=0||amount>total||depositQr?.busy())return;
       const picker=modal('Chọn khoản thu SePay');
       const status=el('p','pos-note','Đang tải khoản thu chưa gắn…');status.setAttribute('role','status');
       picker.body.append(el('p','pos-note',money(amount)+' · Đúng tài khoản quầy · 14 ngày gần nhất'),status);
@@ -2782,7 +2782,7 @@ export function initPos({ api, root, toast, user, confirmBox, go, onCloseShift, 
         const q=new URLSearchParams({registerId:st.register.id,shiftId:st.shift.id,amount:String(amount)});
         const result=await api('/pos/sepay-deposit-candidates?purpose=cod&'+q);
         if(!picker.dlg.open)return;
-        if(identity!==depositIdentity()||depositQr?.snapshot()){status.textContent='Giỏ hoặc QR đã đổi. Đóng và mở lại để kiểm tra.';return;}
+        if(identity!==depositIdentity()||depositQr?.busy()){status.textContent='Giỏ hoặc QR đã đổi. Đóng và mở lại để kiểm tra.';return;}
         const entries=Array.isArray(result.candidates)?result.candidates:[];
         if(!entries.length){status.textContent='Không có khoản chưa gắn khớp số tiền và tài khoản quầy.';return;}
         status.textContent='Chọn giao dịch theo ngày và nội dung. Không chọn chỉ vì trùng số tiền.';
@@ -2792,7 +2792,7 @@ export function initPos({ api, root, toast, user, confirmBox, go, onCloseShift, 
         const verifyLabel=el('label','pos-note');verifyLabel.append(verify,document.createTextNode(' Tôi đã kiểm đúng khách, ngày chuyển và khoản này chưa được ghi thu.'));
         let picked=null;
         const use=button('Dùng khoản này','btn primary',()=>{
-          if(!picked||!verify.checked||reason.input.value.trim().length<10||identity!==depositIdentity()||depositQr?.snapshot())return;
+          if(!picked||!verify.checked||reason.input.value.trim().length<10||identity!==depositIdentity()||depositQr?.busy())return;
           confirmed.checked=false;
           sepayDeposit={id:picked.id,reason:reason.input.value.trim(),confirmed:true,identity,transactionAt:picked.transactionAt,accountLast4:picked.accountLast4};
           picker.close();if(reviewing)edit();updateDeposit();
@@ -2830,13 +2830,16 @@ export function initPos({ api, root, toast, user, confirmBox, go, onCloseShift, 
       confirmed.disabled=transfer;
       confirmation.hidden = !valid || n === 0 || transfer;
       if(transfer)confirmed.checked=!!depositQr?.requestId() && !linked;
-      sepayBox.hidden=!st.options?.canSelectSepayDeposit||method.value!=='transfer';
-      chooseSepay.hidden=!!linked;
-      chooseSepay.disabled=!valid||n===0||!!depositQr?.snapshot();
+      sepayBox.hidden=method.value!=='transfer';
+      // Không có quyền đối soát SePay: chỉ hiện hướng dẫn ngắn thay cho nút chọn giao dịch.
+      chooseSepay.hidden=!st.options?.canSelectSepayDeposit;
+      if(linked)chooseSepay.hidden=true;
+      chooseSepay.disabled=!valid||n===0||!!depositQr?.busy();
       clearSepay.hidden=!linked;
       if(linked)sepayStatus.textContent='SePay đã chọn · '+bankTime(linked.transactionAt)+' · '+money(n)+' · •••• '+linked.accountLast4;
-      else if(depositQr?.snapshot())sepayStatus.textContent='Nháp đã có yêu cầu QR nên khóa chọn khoản SePay khác, kể cả khi mã hết hạn. Giữ nháp và xem trạng thái QR. Nếu chưa rõ tiền đã về, đối chiếu tài khoản nhận trước khi tiếp tục.';
-      else if(!valid||n===0)sepayStatus.textContent='Nhập tiền cọc lớn hơn 0 và không vượt tổng đơn để chọn khoản SePay.';
+      else if(depositQr?.busy())sepayStatus.textContent='';
+      else if(!st.options?.canSelectSepayDeposit)sepayStatus.textContent='Khách chuyển không theo QR: nhờ quản lý chọn giao dịch SePay.';
+      else if(!valid||n===0)sepayStatus.textContent='';
       else sepayStatus.textContent=selectionChanged?'Giỏ hoặc tiền cọc đã đổi. Chọn lại khoản SePay.':'';
       depositSummaryRow.firstChild.textContent=linked?'Đã chọn khoản thu SePay':n>0&&!confirmed.checked?'Tiền cọc chờ thu':'Đã thu trước';
       save.disabled = !valid || (n > 0 && !confirmed.checked && !linked);

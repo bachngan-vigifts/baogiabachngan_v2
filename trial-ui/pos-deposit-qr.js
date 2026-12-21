@@ -105,17 +105,17 @@ export function depositQrControls({el,button,modal,api,money,input,method,confir
     const current=identity();if(current!==lastIdentity){confirmed.checked=!!(matches()&&request.paid&&method.value==='transfer');lastIdentity=current;}
     create.disabled=externalSelected()||creating||!valid()||!sameOwner()||!!(matches()&&request.paid)||state==='blocked';
     create.textContent=creating?'Đang kiểm tra / tạo QR…':matches()&&request.paid?'Đã nhận tiền cọc':request&&(state!=='waiting'||Date.parse(request.expiresAt)<=Date.now())?'Kiểm tra trạng thái QR':attempt&&!request?'Kiểm tra kết quả tạo QR':'Tạo / gửi mã thanh toán';
-    if(externalSelected())status.textContent='Đã chọn khoản SePay có sẵn. Không cần tạo mã QR.';
-    else if(creating)status.textContent='Đang kiểm tra mã thanh toán với máy chủ…';
-    else if(lastError&&!request)status.textContent=lastError+(attempt?' · Chưa rõ kết quả; kiểm tra lại cùng mã, không yêu cầu khách chuyển thêm.':'');
-    else if(request&&!matches())status.textContent=request.paid?'QR cũ đã nhận tiền. Khôi phục giỏ cũ hoặc đối soát; không thu lại.':'Giỏ hoặc tiền cọc đã đổi. Khôi phục giỏ cũ hoặc đối soát QR trước; không tạo khoản thu thứ hai.';
-    else if(state==='blocked')status.textContent='QR đã được dùng hoặc cần đối soát. Không yêu cầu khách chuyển lại.';
-    else if(request&&state==='paid')status.textContent='SePay đã xác nhận tiền cọc.';
-    else if(request&&state==='unknown')status.textContent='Không kiểm tra được trạng thái QR. Không yêu cầu khách chuyển thêm; kiểm tra lại khi có kết nối.';
-    else if(request&&(state==='expired'||Date.parse(request.expiresAt)<=Date.now()))status.textContent='QR hết hạn. Kiểm tra trạng thái và tài khoản nhận trước khi dùng lại mã; không yêu cầu khách trả lần nữa nếu đã chuyển.';
-    else if(request&&state==='waiting')status.textContent='Chờ chuyển khoản tiền cọc '+money(request.amount)+'.';
-    else if(request||attempt)status.textContent='Chưa xác minh được trạng thái QR. Kiểm tra lại; không yêu cầu khách chuyển thêm.';
-    else status.textContent=method.value==='transfer'?'Nhập tiền cọc, rồi tạo QR và chờ SePay xác nhận. Nếu khách đã chuyển, kiểm tra khoản thu SePay trước khi tiếp tục.':'Chọn mức cọc hoặc nhập tiền, rồi xác nhận khi đã nhận tiền mặt.';
+    if(externalSelected())status.textContent='Đã chọn giao dịch SePay. Không cần QR.';
+    else if(creating)status.textContent='Đang tạo / kiểm tra QR…';
+    else if(lastError&&!request)status.textContent=lastError+(attempt?' Bấm lại nút trên để kiểm tra, không bắt khách chuyển thêm.':'');
+    else if(request&&!matches())status.textContent=request.paid?'QR cũ đã nhận tiền cho giỏ trước. Khôi phục giỏ cũ, không thu lại.':'Giỏ hoặc tiền cọc đã đổi so với QR. Tạo lại QR cho giỏ mới.';
+    else if(state==='blocked')status.textContent='QR này đã được dùng. Không bắt khách chuyển lại; báo quản lý kiểm tra.';
+    else if(request&&state==='paid')status.textContent='✓ SePay đã xác nhận nhận đủ tiền cọc. Bấm Kiểm tra lại để ra đơn.';
+    else if(request&&state==='unknown')status.textContent='Mất kết nối, chưa kiểm tra được QR. Không bắt khách chuyển thêm.';
+    else if(request&&(state==='expired'||Date.parse(request.expiresAt)<=Date.now()))status.textContent='QR đã hết hạn, chưa thấy tiền về. Khách đã chuyển rồi? Bấm "Chọn khoản thu SePay".';
+    else if(request&&state==='waiting')status.textContent='Đang chờ khách chuyển '+money(request.amount)+'. Tiền về sẽ tự xác nhận.';
+    else if(request||attempt)status.textContent='Chưa rõ trạng thái QR. Bấm lại nút trên để kiểm tra.';
+    else status.textContent=method.value==='transfer'?'Bấm nút trên để khách quét QR. Khách đã chuyển rồi? Bấm "Chọn khoản thu SePay".':'Chọn mức cọc hoặc nhập tiền.';
   }
   async function poll(){
     if(disposed||!input.isConnected||request?.paid){clearInterval(timer);timer=null;return;}
@@ -123,5 +123,7 @@ export function depositQrControls({el,button,modal,api,money,input,method,confir
     polling=true;try{await check(request);}finally{polling=false;}
   }
   box.append(presets,create,status);refresh();
-  return {box,refresh,snapshot:()=>request||attempt?{...request,creationAttempt:attempt}:null,requestId:()=>sameOwner()&&matches()&&state==='paid'&&request.paid?request.id:undefined,dispose:()=>{disposed=true;clearInterval(timer);}};
+  return {box,refresh,snapshot:()=>request||attempt?{...request,creationAttempt:attempt}:null,requestId:()=>sameOwner()&&matches()&&state==='paid'&&request.paid?request.id:undefined,
+    /** QR còn hạn đang chờ tiền, hoặc đã nhận tiền: không chọn giao dịch SePay khác (tránh thu hai lần). */
+    busy:()=>!!request&&(request.paid||state==='paid'||state==='blocked'||(state!=='expired'&&Date.parse(request.expiresAt)>Date.now())),dispose:()=>{disposed=true;clearInterval(timer);}};
 }
