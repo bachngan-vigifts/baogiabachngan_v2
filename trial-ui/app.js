@@ -5242,7 +5242,7 @@ async function openPacking(id, previewDelivery = false) {
     return;
   }
   const mine = openPacking.run = Symbol();
-  let d; try { d = await api('/packing/' + encodeURIComponent(id), 'GET', undefined, {fresh:previewDelivery}); } catch (e) { if (openPacking.run === mine) body.innerHTML = `<p class="error card">${esc(e.message)}</p>`; return; }
+  let d; try { d = await api('/packing/' + encodeURIComponent(id), 'GET', undefined, {fresh:true}); } catch (e) { if (openPacking.run === mine) body.innerHTML = `<p class="error card">${esc(e.message)}</p>`; return; }
   if (session.aborted || openPacking.run !== mine) return;
   const k = d.slip, o = d.order, needsWarehouse = d.requiresWarehouseIssue ?? (k.source === 'warehouse' || d.lines.some(l => String(l.sku || '').trim())); slipPhotos.length = 0;
   $('#packing-title').textContent = k.slipNo; $('#breadcrumb').textContent = k.slipNo; document.title = k.slipNo + ' · Bách Ngân';
@@ -5273,7 +5273,7 @@ async function openPacking(id, previewDelivery = false) {
       <p class="muted small">Chụp 1–3 ảnh (ảnh tự nén nhỏ để không đầy bộ nhớ).</p>
       <label class="btn secondary big-btn pick-photo">📷 Chụp / chọn ảnh<input type="file" id="slip-photo-input" accept="image/*" capture="environment" multiple hidden></label>
       <div class="pack-photos" id="slip-photo-preview"></div>
-      ${needsWarehouse ? '<h2 class="card-title"><span class="step-no">3</span> Chọn kho xuất hàng</h2><p class="muted small">Hàng từ NCC, đại lý hoặc điều chuyển phải nhập đủ vào kho xuất trước khi giao.</p><label class="sr-only" for="slip-confirm-wh">Xuất từ kho</label><select id="slip-confirm-wh" class="big-select" required><option value="">— Chọn kho xuất —</option></select>' : ''}
+      ${needsWarehouse ? '<h2 class="card-title"><span class="step-no">3</span> Chọn kho xuất hàng</h2><p class="muted small" id="slip-wh-hint">Hàng từ NCC, đại lý hoặc điều chuyển phải nhập đủ vào kho xuất trước khi giao.</p><label class="sr-only" for="slip-confirm-wh">Xuất từ kho</label><select id="slip-confirm-wh" class="big-select" required><option value="">— Chọn kho xuất —</option></select>' : ''}
       <label>Ghi chú (tuỳ chọn)<input id="slip-confirm-note" maxlength="1000" placeholder="Ví dụ: 3 thùng, đã dán tem"></label>
       <h2 class="card-title"><span class="step-no">${needsWarehouse ? 4 : 3}</span> Bấm khi đã đóng xong</h2>
       <p class="muted small" id="slip-confirm-hint"></p>
@@ -5284,7 +5284,17 @@ async function openPacking(id, previewDelivery = false) {
   drawSlipGate();
   // Mọi nguồn hàng vật lý đều chọn kho thực xuất; nguồn NCC/đại lý không thay phiếu nhập/xuất.
   const whSel = document.getElementById('slip-confirm-wh');
-  if (whSel) stockWarehouses().then(list => {
+  if (whSel && 'fixedIssueWarehouse' in d) {
+    const warehouse = d.fixedIssueWarehouse;
+    whSel.disabled = true;
+    const label = o.contractNo ? 'HĐKT' : 'đơn hàng';
+    whSel.replaceChildren(new Option(warehouse ? warehouse.name : 'Kho xuất không khả dụng', warehouse?.id || ''));
+    document.getElementById('slip-wh-hint').textContent = warehouse
+      ? 'Xuất theo kho đã chọn trên ' + label + '. Hàng phải nhập đủ vào kho này trước khi giao.'
+      : 'Kho trên ' + label + ' đã ngừng hoạt động hoặc bạn không có quyền xem. Vui lòng liên hệ quản lý.';
+    drawSlipGate();
+  } else if (whSel) api('/stock-warehouses', 'GET', undefined, {fresh:true}).then(({warehouses:list}) => {
+    if (session.aborted || !whSel.isConnected) return;
     let last = ''; try { last = localStorage.getItem('bn-pack-wh') || ''; } catch { /* bỏ qua */ }
     for (const w of list) { const o = document.createElement('option'); o.value = w.id; o.textContent = w.name; whSel.append(o); }
     if (list.length === 1) whSel.value = list[0].id; else if (list.some(w => w.id === last)) whSel.value = last;
@@ -5300,9 +5310,6 @@ document.addEventListener('click',async e=>{
   }
   if(e.target.closest?.('[data-packed-history]')&&packingView?.canAdjustQuantities)showAudit({api,toast,entityType:'packing_slips',entityId:packingView.slip.id,title:'Lịch sử '+packingView.slip.slipNo});
 });
-let stockWarehouseList = null;
-/** Kho thật đang dùng (GET /stock-warehouses) – dùng chung cho chọn kho xuất / kho nhận. */
-function stockWarehouses() { return stockWarehouseList ||= api('/stock-warehouses').then(r => r.warehouses).catch(e => { stockWarehouseList = null; throw e; }); }
 function drawSlipPhotos() {
   const box = document.getElementById('slip-photo-preview'); if (!box) return;
   box.innerHTML = slipPhotos.map((u, i) => `<span class="pack-photo"><img src="${esc(u)}" alt="Ảnh ${i + 1}"><button type="button" class="icon-btn danger" data-photo-del="${i}" aria-label="Bỏ ảnh ${i + 1}">×</button></span>`).join('');
@@ -5316,7 +5323,7 @@ function drawSlipGate() {
   const whSel = document.getElementById('slip-confirm-wh'), left = slipPickTotal - slipPicks.size;
   const prog = document.getElementById('pick-progress');
   if (prog) { prog.textContent = left ? `Đã lấy ${slipPicks.size}/${slipPickTotal} món – còn ${left} món chưa tick.` : `✔ Đã lấy đủ ${slipPickTotal}/${slipPickTotal} món.`; prog.classList.toggle('done', !left); }
-  const missing = [left ? `tick đủ ${left} món còn lại` : '', slipPhotos.length ? '' : 'chụp ít nhất 1 ảnh', whSel && !whSel.value ? 'chọn kho xuất' : ''].filter(Boolean);
+  const missing = [left ? `tick đủ ${left} món còn lại` : '', slipPhotos.length ? '' : 'chụp ít nhất 1 ảnh', whSel && !whSel.value ? (whSel.disabled ? 'kiểm tra kho xuất với quản lý' : 'chọn kho xuất') : ''].filter(Boolean);
   btn.disabled = missing.length > 0;
   document.getElementById('slip-confirm-hint').textContent = missing.length ? 'Cần ' + missing.join(', ') + '.' : 'Sẵn sàng – bấm nút dưới để báo đã đóng xong.';
 }
@@ -5350,8 +5357,8 @@ document.addEventListener('click', async e => {
   const id = location.hash.slice(10); e.target.disabled = true;
   const whSel = document.getElementById('slip-confirm-wh');
   if (whSel && !whSel.value) { toast('Chọn kho xuất hàng.', 'err'); whSel.focus(); e.target.disabled = false; return; }
-  if (whSel) try { localStorage.setItem('bn-pack-wh', whSel.value); } catch { /* bỏ qua */ }
-  const send = overrideHolds => api(`/packing/${encodeURIComponent(id)}/confirm`, 'POST', { photos: slipPhotos, note: document.getElementById('slip-confirm-note').value, ...(whSel ? { warehouseId: whSel.value } : {}), ...(overrideHolds ? { overrideHolds } : {}) });
+  if (whSel && !whSel.disabled) try { localStorage.setItem('bn-pack-wh', whSel.value); } catch { /* bỏ qua */ }
+  const send = overrideHolds => api(`/packing/${encodeURIComponent(id)}/confirm`, 'POST', { photos: slipPhotos, note: document.getElementById('slip-confirm-note').value, ...(whSel ? { warehouseId: whSel.value, expectedWarehouseId: packingView.fixedIssueWarehouse?.id ?? null } : {}), ...(overrideHolds ? { overrideHolds } : {}) });
   try {
     // Hàng đang giữ cho đơn khác: Manager xuất vượt phải ghi lý do (máy chủ ghi nhật ký); người khác chỉ thấy lỗi.
     try { await send(); } catch (ex) {

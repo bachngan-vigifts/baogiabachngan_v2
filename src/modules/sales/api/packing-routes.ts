@@ -18,6 +18,7 @@ import { AppError } from '../../../core/errors.ts';
 import { foldSql, matchAllWords, rankFirst, searchRank } from '../../../core/text/fold.ts';
 import type { SessionState, StaffEnv } from '../../staff/api/auth-routes.ts';
 import { employees, positionPermissions } from '../../staff/schema.ts';
+import { hiddenWarehouseIds } from '../../inventory/api/warehouse-access.ts';
 import { products, warehouses } from '../../catalog/schema.ts';
 import { stockMoves, stockBalances } from '../../inventory/schema.ts';
 import { postMoves, lockLedger, assertWarehousesOpened, saleMovesPosted } from '../../inventory/api/ledger.ts';
@@ -294,6 +295,13 @@ export function registerPackingRoutes(router: Router<StaffEnv>, options: {
     const [cust] = order.customerId ? await c.env.db.select({ code: customers.customerCode }).from(customers).where(eq(customers.id, order.customerId)).limit(1) : [];
     const name = (id: string | null) => (id ? people.find(p => p.id === id)?.name ?? '' : '');
     const manage = await canManageOrder(c, order.id);
+    // HĐKT dùng kho bán của đơn liên kết, đúng như ràng buộc ở /confirm.
+    const requiresWarehouseIssue = slip.source === 'warehouse' || lines.some(l => l.sku.trim());
+    const fixedId = requiresWarehouseIssue && canConfirm(m, slip.status) && order.channel === 'crm' ? order.warehouseId : null;
+    const [issueWarehouse] = fixedId && !(await hiddenStockWarehouses(c.env.db, m)).has(fixedId)
+      ? await c.env.db.select({ id: warehouses.id, name: warehouses.name }).from(warehouses)
+        .where(and(eq(warehouses.id, fixedId), eq(warehouses.kind, 'stock'), eq(warehouses.active, true))).limit(1)
+      : [];
     return json({
       slip: { ...slip, sourceLabel: PACKING_SOURCE_LABEL[slip.source], createdByName: name(slip.createdBy), sentByName: name(slip.sentBy), packedByName: name(slip.packedBy) },
       lines: lines.map(l => ({ ...l, suggestion: packingSuggestion(l.qty, l.unit, { perCarton: l.perCarton, cartonWeight: l.cartonWeight }).text })), photos,
@@ -302,7 +310,8 @@ export function registerPackingRoutes(router: Router<StaffEnv>, options: {
         ...(manage && order.sapoOrderId ? {sapoOrderUrl: (c.env.sapoAdminBase || DEFAULT_SAPO_BASE).replace(/\/+$/, '') + '/orders/' + encodeURIComponent(order.sapoOrderId)} : {}),
         contractNo: contracts[0]?.contractNo ?? '', legalEntity: contracts[0]?.legalEntity ?? null, quoteType: order.quoteType, customerName: order.customerName, contact: order.contact, phone: order.phone, receiverName: order.receiverName, receiverPhone: order.receiverPhone, email: order.email, address: order.address,
         taxCode: order.taxCode, customerCode: cust?.code ?? '', note: order.note, expectedDeliveryDate: order.expectedDeliveryDate },
-      requiresWarehouseIssue: slip.source==='warehouse'||lines.some(l=>l.sku.trim()),
+      requiresWarehouseIssue,
+      ...(fixedId ? { fixedIssueWarehouse: issueWarehouse ?? null } : {}),
       canAdjustQuantities: m.role==='manager'&&slip.status==='packed'&&order.channel==='crm'&&!['draft','cancelled'].includes(order.status),
       canOpenOrder: manage, canSend: manage && slip.status === 'draft', canCancel: manage && (slip.status === 'draft' || slip.status === 'sent'), canConfirm: canConfirm(m, slip.status),
     });
@@ -402,10 +411,21 @@ export function registerPackingRoutes(router: Router<StaffEnv>, options: {
       }
       const [fresh] = await tx.select({status:salesOrders.status,warehouseId:salesOrders.warehouseId}).from(salesOrders).where(eq(salesOrders.id,order.id)).for('update');
       if (!fresh || ['draft','cancelled'].includes(fresh.status) || fresh.warehouseId !== order.warehouseId) throw new AppError(409,'Đơn hàng vừa thay đổi. Mở lại phiếu trước khi xác nhận.');
+      if (order.channel === 'crm' && body.expectedWarehouseId !== undefined && body.expectedWarehouseId !== fresh.warehouseId) {
+        throw new AppError(409, 'Kho bán vừa thay đổi. Mở lại phiếu trước khi xác nhận.');
+      }
       const soldAtApproval = order.channel === 'crm' && await saleMovesPosted(tx,order.id);
       const beforeLegacy=soldAtApproval?(await crmStockFulfilment(tx,[order.id])).get(order.id):undefined;
       await assertPosFlowFulfillable(tx,order.id);
-      if (stockWarehouseId) { await lockLedger(tx); await assertWarehousesOpened(tx, [stockWarehouseId]); }
+      if (stockWarehouseId) {
+        await lockLedger(tx);
+        const [active] = await tx.select({ id: warehouses.id }).from(warehouses)
+          .where(and(eq(warehouses.id, stockWarehouseId), eq(warehouses.kind, 'stock'), eq(warehouses.active, true))).for('share');
+        if (!active || (await hiddenWarehouseIds(tx, m)).has(stockWarehouseId)) {
+          throw new AppError(403, 'Kho xuất không khả dụng. Kiểm tra lại quyền và trạng thái kho.');
+        }
+        await assertWarehousesOpened(tx, [stockWarehouseId]);
+      }
       const done = await tx.update(packingSlips).set({ status: 'packed', packedAt: now, packedBy: m.id, packedNote: text(body.note, 1000), stockWarehouseId, updatedAt: now, revision: sql`${packingSlips.revision} + 1` })
         .where(and(eq(packingSlips.id, slip.id), eq(packingSlips.status, 'sent'))).returning({ id: packingSlips.id });
       if (!done.length) throw new AppError(409, 'Phiếu vừa được người khác xác nhận.');
