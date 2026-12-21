@@ -409,9 +409,10 @@ class ApiError extends Error { constructor(message, status, code) { super(messag
 function api(path, method = 'GET', body, { fresh = false } = {}) {
   // Trang đã mở gần đây: hiện ngay bản đệm, tải bản mới ở nền, khác thì vẽ lại (page-cache.js).
   if (isCacheable(path, method)) {
+    const access = state.packingSession?.signal;
     const session = token, hit = !fresh && pageCache.get(path, session);
     if (hit) { if (!hit.recent) revalidate(path, session, location.hash); return Promise.resolve(hit.data); }
-    return withBusy(method, apiRequest(path, method, body), path).then(data => { if (session === token) pageCache.set(path, session, data); return data; });
+    return withBusy(method, apiRequest(path, method, body), path).then(data => { if (session === token && !access?.aborted) pageCache.set(path, session, data); return data; });
   }
   const request = withBusy(method, apiRequest(path, method, body), path);
   // Mọi lệnh ghi (kể cả lỗi – có thể máy chủ đã lưu) làm bản đệm cũ đi: lần mở sau lấy dữ liệu mới.
@@ -420,13 +421,14 @@ function api(path, method = 'GET', body, { fresh = false } = {}) {
 }
 /** Tải bản mới của trang đang hiện từ bản đệm; khác bản đệm và vẫn đang ở trang đó thì làm mới trang. */
 function revalidate(path, session, hash) {
+  const access = state.packingSession?.signal;
   apiRequest(path).then(data => {
-    if (session !== token) return;
+    if (session !== token || access?.aborted) return;
     if (pageCache.set(path, session, data) && location.hash === hash) dataRefresh.changed();
   }).catch(e => {
     // Mất quyền / bản ghi đã xoá: bỏ bản đệm và vẽ lại trang (trang tự báo lỗi hoặc chuyển đi) thay vì giữ dữ liệu cũ.
     // Phiên hết hạn (401): bỏ bản đệm; màn hình đăng nhập đã được apiRequest mở.
-    if (session === token && [401, 403, 404, 410].includes(e?.status)) { pageCache.drop(path); if (e.status !== 401 && location.hash === hash) dataRefresh.changed(); }
+    if (!access?.aborted && session === token && [401, 403, 404, 410].includes(e?.status)) { pageCache.drop(path); if (e.status !== 401 && location.hash === hash) dataRefresh.changed(); }
     /* mạng lỗi / 5xx: giữ bản đang hiện, lần sau thử lại */
   });
 }
@@ -597,8 +599,16 @@ async function enter() {
   try { await sessionResume.resume({useCache:false}); }
   finally { loginToHome = false; }
 }
+// /me exposes positionName as position. POS also scopes store access by this name.
+function workspaceAccess(user) {
+  const perms = Array.isArray(user?.perms) ? [...new Set(user.perms)].sort() : null;
+  return JSON.stringify([user?.id,user?.role,user?.positionId,user?.position,perms,user?.approver,user?.dataScope,user?.departmentId]);
+}
 function applyWorkspaceUser(user) {
-  if (state.user?.id !== user.id) state.packingSession?.abort();
+  if (state.user && workspaceAccess(state.user) !== workspaceAccess(user)) {
+    state.packingSession?.abort();
+    clearPageCache();
+  }
   if (user.role === 'supplier' || user.positionId === 'supplier') {
     location.replace('supplier.html');
     return;
@@ -642,10 +652,9 @@ function openWorkspace(user) {
   // xem đã có mốc qua observe(); nhịp /pulse báo có thay đổi thì tick() so sánh đúng các đường dẫn đó và tải lại trang.
 }
 function refreshWorkspaceUser(user) {
-  const access=u=>JSON.stringify([u?.id,u?.role,u?.positionId,u?.perms,u?.approver,u?.dataScope,u?.departmentId]);
-  const previous=access(state.user);
+  const previous=workspaceAccess(state.user);
   if(!applyWorkspaceUser(user))return;
-  if(previous!==access(user)){homeNotifications?.clear();notifier?.reset();notifier?.start();route();loadAll();}
+  if(previous!==workspaceAccess(user)){homeNotifications?.clear();notifier?.reset();notifier?.start();route();loadAll();}
 }
 
 // ---------------------------------------------------------------- tài khoản
@@ -4978,9 +4987,11 @@ function syncOrderPackingButton(data) {
   button.title = full ? 'Mọi sản phẩm đã có đủ phiếu đóng gói. Huỷ phiếu cũ nếu cần lập lại.' : 'Lên lịch giao và lập phiếu trong một lần lưu; đơn một nguồn gửi kho ngay.';
 }
 async function loadOrderPacking(orderId) {
+  const access = state.packingSession?.signal;
+  if (!access || access.aborted) return;
   const box = $('#order-packing'); box.innerHTML = '';
   let d; try { d = await api(`/orders/${encodeURIComponent(orderId)}/packing`); } catch { return; }
-  if (sales.order?.id !== orderId) return;
+  if (access.aborted || sales.order?.id !== orderId) return;
   packing.lines = d.lines; packing.orderId = orderId;
   if(sales.detail?.order?.id===orderId){sales.detail.packingMeta=d;renderProgress(sales.detail);}
   syncOrderPackingButton(d);
@@ -5166,6 +5177,10 @@ $('#packing-body').addEventListener('submit', e => {
 const slipPhotos = [];
 let packingView = null; // phiếu đang mở ở #/packing/<id> (cho nút in)
 function clearPackingSession() {
+  orderLoadRun++;
+  sales.order = sales.detail = null;
+  Object.assign(packing, {lines:[],orderId:'',hasSchedule:false});
+  $('#order-packing').replaceChildren();
   packingView = null;
   slipPhotos.length = 0;
   openPacking.run = null;

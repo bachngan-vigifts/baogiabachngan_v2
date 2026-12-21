@@ -199,4 +199,89 @@ try{
    console.log('PASS',scenario);
    await context.close();
  }
+ const warehouse=(await f.call('/me',f.kho)).data.user;
+ const staff={...user,role:'employee',positionId:'counter',position:'CHT Lock',dataScope:'department',departmentId:'store-a'};
+ const cases=[
+   ['scan',user,{...warehouse,id:user.id}],
+   ['pendingScan',staff,{...staff,perms:staff.perms.filter(k=>k!=='page.packing')}],
+   ['preview',staff,{...staff,position:'CHT Minh Long'}],
+   ['pendingPrint',user,{...warehouse,id:user.id}],
+   ['pendingConfig',staff,{...staff,dataScope:'own'}],
+   ['preview',staff,{...staff,departmentId:'store-b'}],
+   ['samePrint',staff,{...staff,perms:[...staff.perms].reverse()}],
+   ['sameScan',staff,{...staff,perms:[...staff.perms].reverse()}],
+ ];
+ for(const [mode,before,after] of cases){
+   const context=await browser.newContext({viewport:{width:390,height:900}});
+   const page=await context.newPage(),errors=[];
+   page.on('pageerror',e=>errors.push(e.message));
+   page.setDefaultTimeout(15000);
+   const verification=Promise.withResolvers(), config=Promise.withResolvers();
+   const same=mode.startsWith('same'), scan=mode.toLowerCase().includes('scan');
+   let verified=false;
+   await context.route('**/*',async r=>{
+     const url=r.request().url();
+     if(!url.startsWith(origin+'/'))return r.abort();
+     if(url.endsWith('/me')){
+       await verification.promise;
+       verified=true;
+       return r.fulfill({json:{user:{...after,name:'Verified'}}});
+     }
+     if(verified&&!same&&url.endsWith('/packing/adjust-slip'))return r.fulfill({status:403,json:{error:'Không còn quyền'}});
+     if(mode==='pendingConfig'&&url.endsWith('/packing-qr-config')){
+       await config.promise;
+       return r.fulfill({json:{sapoBase:defaultBase}});
+     }
+     return r.continue();
+   });
+   await page.addInitScript(({token,before,mode})=>{
+     localStorage.setItem('bn-v2-session',token);
+     localStorage.setItem('bn-v2-session-profile',JSON.stringify({session:token,user:before}));
+     window.prints=0;window.print=()=>window.prints++;
+     window.BarcodeDetector=class {detect(){return []}};
+     navigator.mediaDevices.getUserMedia=async()=>{
+       const el=document.createElement('canvas');
+       const stream=window.stream=el.captureStream(5);
+       el.getContext('2d').fillRect(0,0,100,100);
+       if(mode==='pendingScan')await new Promise(resolve=>window.releaseStream=resolve);
+       return stream;
+     };
+   },{token:f.mgr.split('=')[1],before,mode});
+   await page.goto(origin+(scan?'/#/home':'/#/packing/adjust-slip'));
+   const requested=page.waitForRequest('**/packing-qr-config');
+   await page.locator(scan?'[data-home-scan]':'[data-slip-print="packing"]:visible').first().click();
+   await requested;
+   if(scan)await page.waitForFunction(()=>window.stream?.active);
+   else if(mode!=='pendingConfig'){
+     await page.locator('.order-print-dialog[open]').waitFor();
+     if(mode==='pendingPrint'){
+       await page.evaluate(()=>{HTMLImageElement.prototype.decode=()=>new Promise(resolve=>window.releaseDecode=resolve)});
+       await page.locator('.order-print-dialog [data-print]').click();
+       await page.waitForFunction(()=>!!window.releaseDecode && !!document.querySelector('#print-sheet .packing-code'));
+     }
+   }
+   verification.resolve();
+   await page.waitForFunction(()=>document.querySelector('#user-name').textContent==='Verified');
+   if(mode==='pendingConfig'){
+     const response=page.waitForResponse('**/packing-qr-config');
+     config.resolve();await response;
+   }
+   await page.evaluate(async()=>{
+     window.releaseStream?.();window.releaseDecode?.();
+     await new Promise(resolve=>requestAnimationFrame(()=>requestAnimationFrame(resolve)));
+   });
+   if(same && !scan){
+     await page.locator('.order-print-dialog [data-print]').click();
+     await page.waitForFunction(()=>window.prints===1);
+   }
+   assert.deepEqual(await page.evaluate(()=>[
+     !!document.querySelector('dialog[open] video,.order-print-dialog[open]'),
+     !!window.stream?.active,window.prints,
+     !!document.querySelector('#print-sheet .packing-code'),
+     !!sessionStorage.getItem('bn-pc:/packing/adjust-slip')
+   ]),[same,same&&scan,same&&!scan?1:0,same&&!scan,same&&!scan],mode);
+   assert.deepEqual(errors,[]);
+   console.log('PASS access',mode,after.position,after.dataScope,after.departmentId);
+   await context.close();
+ }
 }finally{await browser.close();server.close();await f.client.close();}
