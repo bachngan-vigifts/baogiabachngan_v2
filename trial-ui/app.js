@@ -5298,7 +5298,7 @@ async function openPacking(id, previewDelivery = false) {
       <p class="muted small" id="slip-confirm-hint"></p>
       <button class="btn primary big-btn" id="slip-confirm" disabled>✅ ${needsWarehouse ? 'Đã xuất kho' : 'Đã đóng xong'}</button></div>` : ''}`;
   if (d.canConfirm) slipDraft = {
-    view: d, session, target, run: mine, input: $('#slip-photo-input'),
+    view: d, session, target, run: mine, input: body.querySelector('#slip-photo-input'),
     photos: [], pending: null, error: false, saving: false,
   };
   drawSlipGate();
