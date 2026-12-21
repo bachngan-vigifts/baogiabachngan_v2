@@ -5,6 +5,7 @@ import assert from 'node:assert/strict';
 import { eq } from 'drizzle-orm';
 import { setup } from '../helpers/pos-fixture.ts';
 import { sepayTransactions } from '../../src/modules/integrations/schema.ts';
+import { posPaymentRequests } from '../../src/modules/sales/pos-schema.ts';
 import { salesOrders, customerPayments, deliveries } from '../../src/modules/sales/schema.ts';
 import { sepayReconciliationStates } from '../../src/modules/sales/sepay-allocation-schema.ts';
 
@@ -174,4 +175,19 @@ test('Bán thường links only the selected advance to a partial or full counte
   assert.equal(event!.paymentId,payments[0]!.id);assert.equal(event!.orderId,sale.data.id);
   assert.deepEqual((await f.call(path,f.mgr)).data.candidates,[]);
  }
+});
+
+test('COD: QR cọc đã hết hạn chưa nhận tiền vẫn chọn được giao dịch SePay khách chuyển không theo QR; QR còn hạn thì chặn', async () => {
+  const f=await setup(), shift=await f.open(), amount=60000, id=crypto.randomUUID(), at=new Date(Date.now()-5000).toISOString();
+  await f.db.insert(sepayTransactions).values({id,providerId:id,transferType:'in',amount,accountNumber:'123456',transactionAt:at,content:'Khach chuyen coc',payload:JSON.stringify({transactionDate:at,gateway:'VCB',accountNumber:'123456'}),receivedAt:at,status:'unmatched'});
+  const cart=f.cart(shift.id,{fulfillmentMode:'cod',method:'transfer',depositAmount:amount,delivery:{deliveryMethod:'anh_chinh',address:'Địa chỉ thử'}});
+  const qr=await f.call('/pos/qr',f.emp,'POST',cart);assert.equal(qr.status,200,JSON.stringify(qr.data));
+  const selection={id,reason:'Khách tự chuyển không quét QR',confirmed:true};
+  assert.equal((await f.call('/pos/checkout',f.mgr,'POST',{...cart,sepayDeposit:selection})).status,409,'QR còn hạn: chặn');
+  await f.db.update(posPaymentRequests).set({expiresAt:'2020-01-01T00:00:00.000Z'}).where(eq(posPaymentRequests.id,qr.data.id));
+  const sale=await f.call('/pos/checkout',f.mgr,'POST',{...cart,key:crypto.randomUUID(),sepayDeposit:selection});
+  assert.equal(sale.status,201,JSON.stringify(sale.data));
+  const [tx]=await f.db.select().from(sepayTransactions).where(eq(sepayTransactions.id,id));
+  assert.deepEqual([tx!.status,tx!.orderId],['matched',sale.data.id]);
+  assert.equal((await f.db.select().from(customerPayments)).length,1);
 });
