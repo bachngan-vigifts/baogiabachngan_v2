@@ -104,7 +104,7 @@ import { hydrateSnapshot, matchRanges, searchProducts as searchCatalog } from '.
 import { defaultPaymentTerms, withPaymentNotes } from './quote-payment.js';
 import { setupNotifications } from './notify.js';
 import { setupDataRefresh } from './auto-refresh.js';
-import { printSheet } from './print-page.js';
+import { printSheet, resetPrintSheet } from './print-page.js';
 import { createPager } from './pager.js';
 import { showAudit } from './audit-ui.js';
 import { watchCsp } from './csp-report.js';
@@ -409,9 +409,10 @@ class ApiError extends Error { constructor(message, status, code) { super(messag
 function api(path, method = 'GET', body, { fresh = false } = {}) {
   // Trang đã mở gần đây: hiện ngay bản đệm, tải bản mới ở nền, khác thì vẽ lại (page-cache.js).
   if (isCacheable(path, method)) {
+    const access = state.packingSession?.signal;
     const session = token, hit = !fresh && pageCache.get(path, session);
     if (hit) { if (!hit.recent) revalidate(path, session, location.hash); return Promise.resolve(hit.data); }
-    return withBusy(method, apiRequest(path, method, body), path).then(data => { if (session === token) pageCache.set(path, session, data); return data; });
+    return withBusy(method, apiRequest(path, method, body), path).then(data => { if (session === token && !access?.aborted) pageCache.set(path, session, data); return data; });
   }
   const request = withBusy(method, apiRequest(path, method, body), path);
   // Mọi lệnh ghi (kể cả lỗi – có thể máy chủ đã lưu) làm bản đệm cũ đi: lần mở sau lấy dữ liệu mới.
@@ -420,13 +421,14 @@ function api(path, method = 'GET', body, { fresh = false } = {}) {
 }
 /** Tải bản mới của trang đang hiện từ bản đệm; khác bản đệm và vẫn đang ở trang đó thì làm mới trang. */
 function revalidate(path, session, hash) {
+  const access = state.packingSession?.signal;
   apiRequest(path).then(data => {
-    if (session !== token) return;
+    if (session !== token || access?.aborted) return;
     if (pageCache.set(path, session, data) && location.hash === hash) dataRefresh.changed();
   }).catch(e => {
     // Mất quyền / bản ghi đã xoá: bỏ bản đệm và vẽ lại trang (trang tự báo lỗi hoặc chuyển đi) thay vì giữ dữ liệu cũ.
     // Phiên hết hạn (401): bỏ bản đệm; màn hình đăng nhập đã được apiRequest mở.
-    if (session === token && [401, 403, 404, 410].includes(e?.status)) { pageCache.drop(path); if (e.status !== 401 && location.hash === hash) dataRefresh.changed(); }
+    if (!access?.aborted && session === token && [401, 403, 404, 410].includes(e?.status)) { pageCache.drop(path); if (e.status !== 401 && location.hash === hash) dataRefresh.changed(); }
     /* mạng lỗi / 5xx: giữ bản đang hiện, lần sau thử lại */
   });
 }
@@ -550,6 +552,7 @@ function showAuth(message = '', { keepToken = false } = {}) {
   if(typeof khoHomeUi!=='undefined')khoHomeUi?.close();
   if(typeof warehouseAssignmentUi!=='undefined')warehouseAssignmentUi?.close();
   stocktakeUi?.close();
+  state.packingSession?.abort();
   state.user = null; dataRefresh?.stop(); if (!keepToken) saveToken('');
   homeUi?.reset(); homeReminderUi?.reset(); homeNotifications?.clear(); notifier?.reset(); tasksUi?.resetQuick();
   $('#workspace').hidden = true; $('#auth').hidden = false; $('#chat-launcher').hidden = true; $('#reminder-launcher').hidden = true; approvalUi?.stop(); if (typeof storeUi !== 'undefined') storeUi?.stop(); if (chatUi) chatUi.hide(); if (typeof pulse !== 'undefined') pulse.stop(); if (typeof qrPhoneUi !== 'undefined') qrPhoneUi?.stop();
@@ -596,12 +599,25 @@ async function enter() {
   try { await sessionResume.resume({useCache:false}); }
   finally { loginToHome = false; }
 }
+// /me exposes positionName as position. POS also scopes store access by this name.
+function workspaceAccess(user) {
+  const perms = Array.isArray(user?.perms) ? [...new Set(user.perms)].sort() : null;
+  return JSON.stringify([user?.id,user?.role,user?.positionId,user?.position,perms,user?.approver,user?.dataScope,user?.departmentId]);
+}
 function applyWorkspaceUser(user) {
+  if (state.user && workspaceAccess(state.user) !== workspaceAccess(user)) {
+    state.packingSession?.abort();
+    clearPageCache();
+  }
   if (user.role === 'supplier' || user.positionId === 'supplier') {
     location.replace('supplier.html');
     return;
   }
   if (user.role === 'customer' || user.positionId === 'customer') { location.replace('customer.html'); return; } // tài khoản khách: chỉ trang khách hàng
+  if (!state.packingSession || state.packingSession.signal.aborted) {
+    state.packingSession = new AbortController();
+    state.packingSession.signal.addEventListener('abort', clearPackingSession, {once:true});
+  }
   state.user = user;
   $('#workspace').dataset.homeHref = homeHash();
   $('#auth').hidden = true; $('#workspace').hidden = false; $('#reminder-launcher').hidden = false;
@@ -636,10 +652,9 @@ function openWorkspace(user) {
   // xem đã có mốc qua observe(); nhịp /pulse báo có thay đổi thì tick() so sánh đúng các đường dẫn đó và tải lại trang.
 }
 function refreshWorkspaceUser(user) {
-  const access=u=>JSON.stringify([u?.role,u?.positionId,u?.perms,u?.approver,u?.dataScope,u?.departmentId]);
-  const previous=access(state.user);
+  const previous=workspaceAccess(state.user);
   if(!applyWorkspaceUser(user))return;
-  if(previous!==access(user)){homeNotifications?.clear();notifier?.reset();notifier?.start();route();loadAll();}
+  if(previous!==workspaceAccess(user)){homeNotifications?.clear();notifier?.reset();notifier?.start();route();loadAll();}
 }
 
 // ---------------------------------------------------------------- tài khoản
@@ -659,6 +674,7 @@ $('#logout').addEventListener('click', async () => {
   if (editor.dirty && !await confirmBox('Báo giá đang sửa chưa được lưu. Vẫn đăng xuất?', { ok: 'Đăng xuất' })) return;
   if (session !== token || user !== state.user) return;
   editor.dirty = false;
+  state.packingSession?.abort();
   quoteDeviceDraft.logout();
   try { await api('/logout', 'POST', {}); } catch (e) { if (e.code === 'STALE_SESSION') return; /* vẫn thoát phiên hiện tại khi mất mạng */ }
   // /logout có thể đã xoá token của chính phiên này; không xoá phiên mới đăng nhập.
@@ -1118,13 +1134,15 @@ function route() {
   if (view === 'kho') khoHome().load(); else khoHomeUi?.hide();
   if (view === 'stock-lookup') stockLookup().load(new URLSearchParams(query).get('q')||'');
   if (view === 'care') careView().load(id ? decodeURIComponent(id) : '');
-  if (view === 'order') openOrder(id);
+  // Consume QR intent only on navigation, never on background data refresh.
+  const slipMatch = /^deliverySlip=([a-zA-Z0-9_-]+)$/.exec(query);
+  if (view === 'order') openOrder(id, null, slipMatch?.[1]);
   if (view === 'customers') customerScreen(query);
   else centerUi?.invalidate();
   if (view === 'customer') customerDetail().open(decodeURIComponent(id));
   if (view === 'member') memberDetail().open(decodeURIComponent(id), new URLSearchParams(query).get('month') || '', new URLSearchParams(query).get('tab') || '');
   if (view === 'payroll') payrollBoard().open(new URLSearchParams(query).get('month') || '');
-  if (view === 'packing') openPacking(id ? decodeURIComponent(id) : '');
+  if (view === 'packing') openPacking(id ? decodeURIComponent(id) : '', slipMatch?.[1] === '1');
   hideProductSuggest();
 }
 const go = hash => { if (location.hash === hash) route(); else location.hash = hash; };
@@ -4652,7 +4670,7 @@ function appendCancelRequest(targetType,targetId,status,isCurrent,reload){
     strip.append(g.panel);strip.hidden=false;
   }).catch(()=>{});
 }
-async function openOrder(id, confirmed = null) {
+async function openOrder(id, confirmed = null, previewTrip = '') {
   id=decodeURIComponent(id);
   const run = ++orderLoadRun, session = token, route = location.hash;
   const onContracts = location.hash.startsWith('#/contracts/');
@@ -4664,7 +4682,7 @@ async function openOrder(id, confirmed = null) {
   webDocumentMode($('#view-order'),$('#web-order-content'),false);
   $('#order-title').textContent = onContracts ? 'Đang tải HĐKT…' : 'Đang tải đơn…';
   let d;
-  try { d = confirmed || await api('/orders/' + encodeURIComponent(id)); } catch (e) { if(run!==orderLoadRun||session!==token||route!==location.hash)return;toast(e.message, 'err'); if (e.status !== 401) go(onContracts ? '#/contracts' : '#/orders'); return; }
+  try { d = confirmed || await api('/orders/' + encodeURIComponent(id), 'GET', undefined, {fresh:!!previewTrip}); } catch (e) { if(run!==orderLoadRun||session!==token||route!==location.hash)return;toast(e.message, 'err'); if (e.status !== 401) go(onContracts ? '#/contracts' : '#/orders'); return; }
   if(run !== orderLoadRun || session !== token || route !== location.hash)return;
   if(d.document){
     sales.order=d.document;sales.detail=d;
@@ -4832,6 +4850,9 @@ async function openOrder(id, confirmed = null) {
     for (const delivery of d.deliveries.filter(x => x.status === 'delivered' && x.codAmount > d.payments.filter(p => !p.voidedAt && p.deliveryId === x.id).reduce((n, p) => n + p.amount, 0)))
       $('#order-payments').append(posCodReceipt({ api, delivery, onSaved: () => openOrder(o.id) }));
   }
+  if (previewTrip) printDeliveryForOrder(id, previewTrip, d).catch(e => {
+    if(run===orderLoadRun && session===token) toast(e.message,'err');
+  });
   const scheduleParams = new URLSearchParams(route.split('?')[1]||''), scheduleLine = scheduleParams.get('scheduleLine');
   if(scheduleLine){
     scheduleParams.delete('scheduleLine');const rest=scheduleParams.toString(),clean=location.hash.split('?')[0]+(rest?'?'+rest:'');
@@ -4971,9 +4992,11 @@ function syncOrderPackingButton(data) {
   button.title = full ? 'Mọi sản phẩm đã có đủ phiếu đóng gói. Huỷ phiếu cũ nếu cần lập lại.' : 'Lên lịch giao và lập phiếu trong một lần lưu; đơn một nguồn gửi kho ngay.';
 }
 async function loadOrderPacking(orderId) {
+  const access = state.packingSession?.signal;
+  if (!access || access.aborted) return;
   const box = $('#order-packing'); box.innerHTML = '';
   let d; try { d = await api(`/orders/${encodeURIComponent(orderId)}/packing`); } catch { return; }
-  if (sales.order?.id !== orderId) return;
+  if (access.aborted || sales.order?.id !== orderId) return;
   packing.lines = d.lines; packing.orderId = orderId;
   if(sales.detail?.order?.id===orderId){sales.detail.packingMeta=d;renderProgress(sales.detail);}
   syncOrderPackingButton(d);
@@ -5158,7 +5181,27 @@ $('#packing-body').addEventListener('submit', e => {
 /** Trang phiếu đóng gói (#/packing/<id>): kho xem hàng cần đóng, quy cách gợi ý, cân nặng; xác nhận kèm 1–3 ảnh. Không id: danh sách phiếu chờ đóng. */
 const slipPhotos = [];
 let packingView = null; // phiếu đang mở ở #/packing/<id> (cho nút in)
-async function openPacking(id) {
+function clearPackingSession() {
+  orderLoadRun++;
+  sales.order = sales.detail = null;
+  Object.assign(packing, {lines:[],orderId:'',hasSchedule:false});
+  $('#order-packing').replaceChildren();
+  packingView = null;
+  slipPhotos.length = 0;
+  openPacking.run = null;
+  for (const id of ['packing-title','packing-status','packing-actions','packing-body']) $('#'+id).replaceChildren();
+  $('#packing-back').removeAttribute('href');
+  resetPrintSheet();
+  $('#print-sheet').replaceChildren();
+  if (location.hash.startsWith('#/packing')) {
+    $('#breadcrumb').textContent = '';
+    document.title = 'Bách Ngân';
+  }
+}
+async function openPacking(id, previewDelivery = false) {
+  const target = location.hash;
+  const session = state.packingSession?.signal;
+  if (!session || session.aborted) return;
   const body = $('#packing-body'); body.innerHTML = '<p class="muted card">Đang tải…</p>'; $('#packing-actions').innerHTML = ''; $('#packing-status').innerHTML = '';
   $('#view-packing .editor-head').hidden = !id;
   if (!id) {
@@ -5198,8 +5241,9 @@ async function openPacking(id) {
     } catch (e) { if (openPacking.run === mine) body.innerHTML = top + `<p class="error transfer-filter-note">${esc(e.message)}</p></section>`; }
     return;
   }
-  openPacking.run = null;
-  let d; try { d = await api('/packing/' + encodeURIComponent(id)); } catch (e) { body.innerHTML = `<p class="error card">${esc(e.message)}</p>`; return; }
+  const mine = openPacking.run = Symbol();
+  let d; try { d = await api('/packing/' + encodeURIComponent(id), 'GET', undefined, {fresh:previewDelivery}); } catch (e) { if (openPacking.run === mine) body.innerHTML = `<p class="error card">${esc(e.message)}</p>`; return; }
+  if (session.aborted || openPacking.run !== mine) return;
   const k = d.slip, o = d.order, needsWarehouse = d.requiresWarehouseIssue ?? (k.source === 'warehouse' || d.lines.some(l => String(l.sku || '').trim())); slipPhotos.length = 0;
   $('#packing-title').textContent = k.slipNo; $('#breadcrumb').textContent = k.slipNo; document.title = k.slipNo + ' · Bách Ngân';
   $('#packing-status').innerHTML = pill(PACK_STATUS, k.status);
@@ -5246,6 +5290,9 @@ async function openPacking(id) {
     if (list.length === 1) whSel.value = list[0].id; else if (list.some(w => w.id === last)) whSel.value = last;
     drawSlipGate();
   }).catch(() => {});
+  if (previewDelivery && target === location.hash) printFromSlip('delivery').catch(e => {
+    if (!session.aborted) toast(e.message,'err');
+  });
 }
 document.addEventListener('click',async e=>{
   if(e.target.closest?.('[data-packed-adjust]')&&packingView?.canAdjustQuantities){
@@ -5416,7 +5463,20 @@ function openOrderPrint(detail = sales.detail) {
  * Xem trước PHIẾU ĐÓNG GÓI / PHIẾU GIAO HÀNG (cùng kiểu mẫu đơn đặt hàng), sửa trực tiếp trên phiếu rồi in / lưu PDF.
  * `choices` = [{ value, label }] (chọn phiếu / chuyến giao), `build(value)` → dữ liệu bản in.
  */
-function openSlipPrint({ kind, choices, initial, build }) {
+async function openSlipPrint({ kind, choices, initial, build, verifyTrip }) {
+  const session = state.packingSession?.signal, startHash = location.hash;
+  if (!session || session.aborted) return;
+  let makeQr;
+  if (kind === 'packing' || kind === 'delivery') {
+    const qr = await import('./packing-qr.js');
+    if (session.aborted) return;
+    makeQr = await qr.packingCodes(api);
+    if (session.aborted || location.hash !== startHash) return;
+  }
+  if (verifyTrip) {
+    await verifyTrip(initial);
+    if (session.aborted || location.hash !== startHash) return;
+  }
   const k = SLIP_KINDS[kind], dlg = document.createElement('dialog'); dlg.className = 'modal xwide order-print-dialog';
   dlg.innerHTML = `<div class="modal-head"><div><span class="eyebrow">${kind === 'packing' ? 'Phiếu đóng gói' : kind === 'transfer' ? 'Phiếu điều chuyển kho' : 'Phiếu giao hàng'}</span><h2>In ${k.title.toLowerCase()}</h2></div><button type="button" class="icon-btn" data-x aria-label="Đóng">×</button></div>
     <div class="modal-body"><div class="row-gap print-tools">${choices.length > 1 ? `<label class="inline">${kind === 'packing' ? 'Phiếu' : 'Chuyến giao'} <select data-choice>${choices.map(c => `<option value="${esc(c.value)}"${c.value === initial ? ' selected' : ''}>${esc(c.label)}</option>`).join('')}</select></label>` : ''}
@@ -5431,66 +5491,195 @@ function openSlipPrint({ kind, choices, initial, build }) {
   const paper = () => sheet.classList.toggle('landscape', orient.value === 'landscape');
   orient.addEventListener('change', () => { paper(); try { localStorage.setItem('slipOrient', orient.value); } catch { /* bỏ qua */ } });
   paper();
-  const render = v => { p = build(v); sheet.innerHTML = slipSheetHtml(p, { edit: true }); };
+  const render = v => { p = build(v); if (makeQr) p.codes = makeQr(p); sheet.innerHTML = slipSheetHtml(p, { edit: true }); };
+  const choice = dlg.querySelector('[data-choice]'), printButton = dlg.querySelector('[data-print]');
+  if (verifyTrip) printButton.dataset.noBusy = '1';
+  let revision = 0;
+  const block = message => {
+    if (verifyTrip) $('#print-sheet .delivery-slip')?.remove();
+    p = null;
+    sheet.textContent = message;
+    printButton.disabled = true;
+  };
   render(initial ?? choices[0]?.value ?? '');
-  dlg.querySelector('[data-choice]')?.addEventListener('change', e => render(e.target.value));
-  const close = () => { dlg.close(); dlg.remove(); };
+  choice?.addEventListener('change', async () => {
+    const v = choice.value, run = ++revision;
+    try {
+      if (verifyTrip) {
+        block('Đang kiểm tra chuyến giao…');
+        await verifyTrip(v);
+      }
+      if (run !== revision || session.aborted || !dlg.open) return;
+      render(v);
+      printButton.disabled = false;
+    } catch (err) {
+      if (run === revision && !session.aborted && dlg.open) block(err.message);
+    }
+  });
+  const close = () => { dlg.close(); dlg.replaceChildren(); dlg.remove(); };
+  session.addEventListener('abort', close, {once:true});
+  dlg.addEventListener('close', () => session.removeEventListener('abort', close), {once:true});
   dlg.querySelectorAll('[data-x]').forEach(b => b.addEventListener('click', close)); dlg.addEventListener('close', () => dlg.remove());
-  dlg.querySelector('[data-print]').addEventListener('click', async e => {
-    const button = e.currentTarget; button.disabled = true;
+  printButton.addEventListener('click', async () => {
+    if (!p || printButton.disabled) return;
+    const run = revision;
+    printButton.disabled = true;
+    if (choice) choice.disabled = true;
+    const output = $('#print-sheet');
+    // Keep unverified delivery QR images out of the browser's printable DOM.
+    const stage = verifyTrip ? document.createElement('div') : output;
+    const current = () => !session.aborted && dlg.open && run === revision;
     try {
       readEdits(sheet, p);
-      $('#print-sheet').innerHTML = slipSheetHtml(p);
+      if (verifyTrip) output.replaceChildren();
+      stage.innerHTML = slipSheetHtml(p);
       // The print sheet is a fresh DOM tree: wait for the original banner to decode before opening print.
-      await $('#print-sheet .slip-letterhead').decode().catch(() => { throw new Error('Không tải được ảnh tiêu đề. Anh thử in lại.'); });
+      await stage.querySelector('.slip-letterhead').decode().catch(() => { throw new Error('Không tải được ảnh tiêu đề. Anh thử in lại.'); });
+      if (!current()) return;
+      await Promise.all([...stage.querySelectorAll('.packing-code img')].map(img => img.decode()));
+      if (!current()) return;
+      // Recheck after decoding, immediately before handing the sheet to the browser.
+      if (verifyTrip) {
+        try { await verifyTrip(p.deliveryId || ''); }
+        catch (err) {
+          if (current()) block(err.message);
+          throw err;
+        }
+        if (!current()) return;
+      }
+      if (verifyTrip) {
+        if (p.deliveryId) stage.firstElementChild.dataset.tripId = p.deliveryId;
+        if (p.slipId) stage.firstElementChild.dataset.sourceSlipId = p.slipId;
+        output.replaceChildren(...stage.childNodes);
+      }
       // Phiếu: lề trên 2 cm, trái phải 0,8 cm; khổ A4 dọc / ngang theo lựa chọn.
       printSheet({ page: { size: orient.value === 'landscape' ? 'A4 landscape' : 'A4 portrait', margin: '20mm 8mm 10mm 8mm' }, cls: 'slip-' + orient.value,
         title: `${k.file}-${p.docNo}`.replace(/[^\w.-]+/g, '-') });
-    } catch (ex) { toast(ex.message, 'err'); }
-    finally { button.disabled = false; }
+    } catch (ex) { if (!session.aborted && dlg.open) toast(ex.message, 'err'); }
+    finally {
+      if (choice) choice.disabled = false;
+      printButton.disabled = !p;
+    }
   });
   dlg.showModal();
 }
 const sellerName = d => sellerOf(d).short;
 /** Phiếu đóng gói của đơn (nhân viên phụ trách / Manager): chọn 1 phiếu đã lập, hoặc cả đơn khi chưa chia phiếu. */
 async function printPackingForOrder(orderId) {
+  const session = state.packingSession?.signal;
+  if (!session || session.aborted) return;
   const [d, pk] = await Promise.all([api('/orders/' + encodeURIComponent(orderId)), api(`/orders/${encodeURIComponent(orderId)}/packing`)]);
+  if (session.aborted) return;
   if (!pk.scheduled) throw new Error(NO_SCHEDULE);
   const live = pk.slips.filter(x => x.status !== 'cancelled').sort((a, b) => a.slipNo.localeCompare(b.slipNo));
   const choices = [...live.map(x => ({ value: x.id, label: `${x.slipNo} · ${x.sourceLabel}${x.sourceNote ? ': ' + x.sourceNote : ''} · ${PACK_STATUS[x.status]?.[0] || x.status}` })), { value: '', label: (d.contract ? 'Cả HĐKT' : 'Cả đơn') + ' (tất cả dòng hàng)' }];
-  openSlipPrint({ kind: 'packing', choices, initial: live[0]?.id || '', build: v => {
+  return openSlipPrint({ kind: 'packing', choices, initial: live[0]?.id || '', build: v => {
     const slip = live.find(x => x.id === v);
     return packingPrintData({ seller: sellerName(d), order: d.order, contract: d.contract, slip, lines: slip ? slip.lines : pk.lines }, state.user?.name || '');
   } });
 }
 /** Phiếu giao hàng của đơn: chọn chuyến giao đã lên lịch, hoặc toàn bộ hàng còn lại. */
-async function printDeliveryForOrder(orderId, deliveryId = '') {
-  const d = await api('/orders/' + encodeURIComponent(orderId)), byId = new Map(d.lines.map(l => [l.id, l]));
-  // Không âm thầm mở chuyến khác nếu dòng lịch vừa bấm không còn tồn tại.
-  if (deliveryId && !(d.deliveries || []).some(x => x.id === deliveryId)) throw new Error('Không tìm thấy chuyến giao này. Hãy tải lại lịch giao hàng.');
+async function printDeliveryForOrder(orderId, deliveryId = '', detail = null) {
+  const session = state.packingSession?.signal, startHash = globalThis.location?.hash;
+  const load = () => api('/orders/' + encodeURIComponent(orderId), 'GET', undefined, { fresh: true });
+  const requireTrip = (data, id) => {
+    const trip = data.deliveries?.find(x => x.id === id);
+    if (!trip) throw new Error('Không tìm thấy chuyến giao này. Hãy tải lại lịch giao hàng.');
+    if (trip.status === 'cancelled') {
+      const previous = globalThis.document?.querySelector('#print-sheet .delivery-slip');
+      if (previous?.dataset.tripId === id) previous.remove();
+      throw new Error('Chuyến giao ' + trip.deliveryNo + ' đã hủy. Không thể mở hoặc in phiếu giao hàng.');
+    }
+    return trip;
+  };
+  const activeTrips = data => {
+    if (!data.deliveries?.length) throw new Error(NO_SCHEDULE);
+    const active = data.deliveries.filter(x => x.status !== 'cancelled');
+    if (!active.length) throw new Error('Tất cả chuyến giao đã hủy. Không thể in phiếu giao hàng.');
+    return active;
+  };
+  const d = detail || await load();
+  if (session?.aborted || startHash !== globalThis.location?.hash) return;
+  if (deliveryId) requireTrip(d, deliveryId);
+  const trips = activeTrips(d);
+  // Freeze the order response before catalog image enrichment and editable preview.
+  const original = JSON.parse(JSON.stringify({order:d.order, contract:d.contract, lines:d.lines, deliveries:d.deliveries}));
   await deliveryProductImages(d.lines);
-  const trips = (d.deliveries || []).filter(x => x.status !== 'cancelled' || x.id === deliveryId);
-  if (!trips.length) throw new Error(NO_SCHEDULE);
+  if (session?.aborted || startHash !== globalThis.location?.hash) return;
   const choices = [...trips.map(x => ({ value: x.id, label: `${x.deliveryNo} · ${fmtDate(x.plannedDate)}${x.timeSlot ? ' ' + x.timeSlot : ''} · ${DELIVERY_STATUS[x.status]?.[0] || x.status}` })), { value: '', label: 'Toàn bộ hàng chưa giao (gộp các chuyến)' }];
   const next = trips.find(x => x.status !== 'delivered');
-  openSlipPrint({ kind: 'delivery', choices, initial: deliveryId || next?.id || (trips.length ? trips.at(-1).id : ''), build: v => {
-    const trip = trips.find(x => x.id === v);
-    if(v&&!trip)throw new Error('Không tìm thấy chuyến giao đã chọn. Tải lại lịch giao hàng.');
-    const left = d.lines.map(l => ({ ...l, ordered: l.qty, qty: Math.max(0, Math.round((l.qty - (l.deliveredQty || 0)) * 1000) / 1000) })).filter(l => l.qty > 0);
-    const lines = trip ? trip.lines.map(x => { const l = byId.get(x.orderLineId);if(!l||!Number.isFinite(x.qty)||x.qty<=0||x.qty>l.qty)throw new Error('Số lượng chuyến giao không khớp đơn. Kiểm tra lịch trước khi in.');return { ...l, ordered: l.qty, qty: x.qty }; }) : left;
-    return deliveryPrintData({ seller: sellerName(d), order: d.order, contract: d.contract, delivery: trip, lines }, state.user?.name || '');
-  } });
+  const model = (data, id) => {
+    const trip = id ? requireTrip(data, id) : null;
+    const byId = new Map(data.lines.map(l => [l.id, l]));
+    const lines = trip ? trip.lines.map(x => {
+      const l = byId.get(x.orderLineId);
+      if (!l || !Number.isFinite(x.qty) || x.qty <= 0 || x.qty > l.qty) throw new Error('Số lượng chuyến giao không khớp đơn. Kiểm tra lịch trước khi in.');
+      return { ...l, ordered:l.qty, qty:x.qty };
+    }) : data.lines.map(l => ({ ...l, ordered:l.qty, qty:Math.max(0, Math.round((l.qty - (l.deliveredQty || 0)) * 1000) / 1000) })).filter(l => l.qty > 0);
+    return deliveryPrintData({ seller:sellerName(data), order:data.order, contract:data.contract, delivery:trip, lines }, state.user?.name || '');
+  };
+  // Compare server-derived fields, never the user's edited sheet. A combined
+  // sheet also depends on which trips remain, even if outstanding qty is unchanged.
+  const snapshot = (data, id) => {
+    const scope = id ? [requireTrip(data, id)] : activeTrips(data);
+    const schedule = scope.map(t => [t.id, t.plannedDate, t.timeSlot, t.carrier, t.carrierPhone,
+      t.lines.map(l => [l.orderLineId, l.qty])]).sort(([a],[b]) => a.localeCompare(b));
+    return JSON.stringify([schedule, model(data, id)]);
+  };
+  const verifyTrip = async id => {
+    let latest;
+    try { latest = await load(); }
+    catch { throw new Error('Không kiểm tra được dữ liệu giao hàng. Hãy mở lại bản xem trước để kiểm tra và in.'); }
+    if (snapshot(latest, id) !== snapshot(original, id)) {
+      throw new Error('Dữ liệu giao hàng đã thay đổi. Hãy mở lại bản xem trước để kiểm tra và in.');
+    }
+  };
+  return openSlipPrint({ kind:'delivery', choices, verifyTrip, initial:deliveryId || next?.id || trips.at(-1).id, build:id => model(d,id) });
 }
 /** Trang phiếu đóng gói (nhóm Kho không xem được đơn): in phiếu đóng gói / phiếu giao hàng từ chính phiếu. */
 async function printFromSlip(kind) {
-  const d = packingView; if (!d) return;
-  if (kind === 'delivery') await deliveryProductImages(d.lines);
-  const seller = (SELLERS[d.order.legalEntity] || (d.order.quoteType === 'VIGIFTS' ? SELLERS.VG : SELLERS.BN)).short, me = state.user?.name || '';
-  openSlipPrint({ kind, choices: [], initial: '', build: () => kind === 'packing'
-    ? packingPrintData({ seller, order: d.order, slip: d.slip, lines: d.lines }, me)
-    : deliveryPrintData({ seller, order: d.order, delivery: { deliveryNo: d.slip.slipNo, address: d.slip.shipAddress || d.order.address,
-        receiverName: d.slip.shipTo === 'workshop' ? d.slip.shipName : orderRecipient(d.order).receiverName, receiverPhone: d.slip.shipPhone, carrier: d.slip.carrierName, carrierPhone: d.slip.carrierPhone },
-        lines: d.lines.map(l => ({ ...l, ordered: '' })) }, me) });
+  const session = state.packingSession?.signal;
+  const hash = location.hash;
+  const d = packingView; if (!d || !session || session.aborted) return;
+  const seller = order => (SELLERS[order.legalEntity] || (order.quoteType === 'VIGIFTS' ? SELLERS.VG : SELLERS.BN)).short;
+  const me = state.user?.name || '';
+  if (kind === 'packing') return openSlipPrint({ kind, choices: [], initial: '',
+    build: () => packingPrintData({ seller:seller(d.order), order:d.order, slip:d.slip, lines:d.lines }, me) });
+
+  const id = d.slip.id;
+  const model = ({ order, slip, lines }) => deliveryPrintData({
+    seller: seller(order), order,
+    delivery: { packingSlipId: slip.id, deliveryNo: slip.slipNo, address: slip.shipAddress || order.address,
+      receiverName: slip.shipTo === 'workshop' ? slip.shipName : orderRecipient(order).receiverName,
+      receiverPhone: slip.shipPhone, carrier: slip.carrierName, carrierPhone: slip.carrierPhone },
+    lines: lines.map(l => ({ ...l, ordered: '' }))
+  }, me);
+  // Only compare source fields and the printed model. Photos and catalog
+  // thumbnails loaded separately are not part of the saved delivery data.
+  const snapshot = data => {
+    const { slip, order, lines } = data;
+    if (slip.status === 'cancelled') throw new Error('Phiếu đóng gói ' + d.slip.slipNo + ' đã hủy. Không thể mở hoặc in phiếu giao hàng.');
+    if (slip.id !== id || slip.orderId !== order.id || !['draft','sent','packed'].includes(slip.status)) {
+      throw new Error('Không xác minh được phiếu đóng gói nguồn. Hãy mở lại phiếu.');
+    }
+    return JSON.stringify([slip.id, slip.orderId, slip.status, slip.revision, slip.updatedAt, slip.shipTo,
+      lines.map(l => [l.id, l.orderLineId]), model(data)]);
+  };
+  const previous = $('#print-sheet .delivery-slip');
+  if (previous?.dataset.sourceSlipId === id) previous.remove();
+  const baseline = snapshot(d);
+  const preview = { ...d, lines:d.lines.map(l => ({ ...l })) };
+  await deliveryProductImages(preview.lines);
+  if (session.aborted || hash !== location.hash || d !== packingView) return;
+  const verifySource = async () => {
+    let latest;
+    try { latest = await api('/packing/' + encodeURIComponent(id), 'GET', undefined, { fresh:true }); }
+    catch { throw new Error('Không kiểm tra được phiếu đóng gói nguồn. Hãy mở lại phiếu để kiểm tra và in.'); }
+    if (snapshot(latest) !== baseline) {
+      throw new Error('Phiếu đóng gói ' + d.slip.slipNo + ' đã thay đổi. Hãy mở lại phiếu để kiểm tra trước khi in.');
+    }
+  };
+  return openSlipPrint({ kind, choices: [], initial: '', verifyTrip:verifySource, build: () => model(preview) });
 }
 async function deliveryProductImages(lines) {
   const images = new Map((state.products || []).map(p => [p.sku,p.imageUrl]));
@@ -6157,7 +6346,7 @@ function homeActions(){return [
   ...(can('page.customers')?[{key:'new-customer',label:'Thêm khách hàng',icon:'customers',run:()=>openCustomer()}]:[]),
   ...(can('page.care')?[{key:'new-care',label:'Ghi nhận chăm sóc',icon:'customers',run:()=>careView().openForm({},()=>homeUi?.refresh())}]:[]),
 ];}
-function homeView() { if(homeUi)return Promise.resolve(homeUi);return homeLoading ||= import('./home.js').then(({initHome}) => homeUi = initHome({root:$('#view-home'),api,user:()=>state.user,canApprove,go,
+function homeView() { if(homeUi)return Promise.resolve(homeUi);return homeLoading ||= import('./home.js').then(({initHome}) => homeUi = initHome({root:$('#view-home'),api,packingSignal:()=>state.packingSession?.signal,user:()=>state.user,canApprove,go,
   entries:homeNavigation,actions:homeActions,approvalFeed:sharedApprovalFeed(),notifications:()=>homeNotifications.read('/notifications'),navigationRoot:document.querySelector('.side-nav'),
   noticeHref:n=>{try{const url=new URL(n.url,location.origin);return url.origin===location.origin&&/^#\/[\w-]+/.test(url.hash)&&linkAllowed(url.hash)?url.hash:'';}catch{return'';}},
   markRead:id=>{const who=state.user?.id;return homeNotifications.read('/notifications/read','POST',{ids:[id]}).then(()=>{if(who===state.user?.id)notifier.markRead(id);});},

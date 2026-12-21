@@ -35,7 +35,7 @@ globalThis.document?.addEventListener?.('visibilitychange', () => { if (globalTh
  *   cả phiên quét chỉ xin quyền camera một lần.
  * `keepWarmMs`: giữ luồng sau khi dừng để lần mở kế tiếp không phải xin quyền lại.
  */
-export async function startBarcodeCamera(video, onCode, { mediaDevices = navigator.mediaDevices, Detector = globalThis.BarcodeDetector, reader = loadReader, signal, continuous = false, pauseMs = 1200, keepWarmMs = 0, now = () => Date.now() } = {}) {
+export async function startBarcodeCamera(video, onCode, { mediaDevices = navigator.mediaDevices, Detector = globalThis.BarcodeDetector, reader = loadReader, signal, continuous = false, qrOnly = false, pauseMs = 1200, keepWarmMs = 0, now = () => Date.now() } = {}) {
   if (!mediaDevices?.getUserMedia) throw Error('Trình duyệt chưa hỗ trợ camera. Dùng Safari/Chrome mới hoặc máy quét cầm tay.');
   if (globalThis.isSecureContext === false) throw Error('Camera cần truy cập CRM qua HTTPS.');
   video.autoplay = true; video.playsInline = true; video.muted = true;
@@ -52,7 +52,7 @@ export async function startBarcodeCamera(video, onCode, { mediaDevices = navigat
   let detector;
   if (Detector) {
     try {
-      const desired = ['ean_13', 'ean_8', 'upc_a', 'upc_e', 'code_128', 'code_39', 'itf', 'qr_code'];
+      const desired = qrOnly ? ['qr_code'] : ['ean_13', 'ean_8', 'upc_a', 'upc_e', 'code_128', 'code_39', 'itf', 'qr_code'];
       const supported = Detector.getSupportedFormats ? await Detector.getSupportedFormats() : desired;
       const formats = desired.filter(f => supported.includes(f));
       if (formats.length) detector = new Detector({ formats });
@@ -75,7 +75,8 @@ export async function startBarcodeCamera(video, onCode, { mediaDevices = navigat
       if (stopped) return { stop };
       // ZXing tự tắt luồng khi dừng: đưa cho nó bản sao (không cần xin quyền) để luồng gốc còn dùng lại được khi để ấm.
       feed = keepWarmMs > 0 && typeof stream.clone === 'function' ? stream.clone() : stream;
-      controls = await new lib.BrowserMultiFormatReader().decodeFromStream(feed, video, result => { if (result) found(result.getText()); });
+      const Reader = qrOnly ? lib.BrowserQRCodeReader : lib.BrowserMultiFormatReader;
+      controls = await new Reader().decodeFromStream(feed, video, result => { if (result) found(result.getText()); });
       if (stopped) controls.stop();
     }
     return { stop };
