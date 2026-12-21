@@ -389,7 +389,15 @@ export function registerPackingRoutes(router: Router<StaffEnv>, options: {
     if (photos.length < PHOTO_MIN || photos.length > PHOTO_MAX) throw new AppError(400, `Chụp ${PHOTO_MIN}–${PHOTO_MAX} ảnh hàng đã đóng trước khi xác nhận.`);
     for (const p of photos) if (typeof p !== 'string' || p.length > PHOTO_MAX_CHARS || !PHOTO_RE.test(p)) throw new AppError(400, 'Ảnh không hợp lệ hoặc quá lớn. Chụp lại rồi thử lại.');
     // NCC/đại lý/điều chuyển chỉ là nguồn bổ sung: mọi hàng có SKU phải thực nhập rồi xuất từ kho thật.
-    const slipLines=await c.env.db.select({sku:packingSlipLines.sku,qty:packingSlipLines.qty}).from(packingSlipLines).where(eq(packingSlipLines.slipId,slip.id));
+    const slipLines=await c.env.db.select({id:packingSlipLines.id,sku:packingSlipLines.sku,qty:packingSlipLines.qty}).from(packingSlipLines).where(eq(packingSlipLines.slipId,slip.id));
+    // Client cũ chưa gửi số đếm. Khi có, đối chiếu toàn bộ theo ID dòng trước khi xuất kho.
+    if (body.pickedCounts !== undefined) {
+      const counts = body.pickedCounts as Record<string, unknown>;
+      if (!counts || typeof counts !== 'object' || Array.isArray(counts) || !slipLines.length ||
+          Object.keys(counts).length !== slipLines.length || slipLines.some(line => counts[line.id] !== line.qty)) {
+        throw new AppError(409, 'SL thực lấy không khớp phiếu đóng gói. Mở lại phiếu và kiểm đếm từng dòng.');
+      }
+    }
     let stockWarehouseId: string | null = null;
     if (slip.source === 'warehouse'||slipLines.some(l=>l.sku.trim())) {
       const [w] = typeof body.warehouseId === 'string' ? await c.env.db.select({ id: warehouses.id }).from(warehouses).where(and(eq(warehouses.id, body.warehouseId), eq(warehouses.kind, 'stock'), eq(warehouses.active, true))).limit(1) : [];
