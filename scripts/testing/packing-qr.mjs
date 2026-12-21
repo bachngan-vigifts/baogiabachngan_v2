@@ -48,6 +48,7 @@ try{
   const sapo=prefix+'123456789';
   const {salesOrders,deliveries,deliveryLines,packingSlips,packingSlipLines}=await import('../../src/modules/sales/schema.ts');
   const {eq}=await import('drizzle-orm');
+  const status = value => f.db.update(deliveries).set({status:value}).where(eq(deliveries.id,'trip-two'));
   if(!seeded){
     seeded=true;
     const at=new Date().toISOString();
@@ -104,6 +105,7 @@ try{
     })));
     for(const id of ['trip','trip-two']){
       await dlg.locator('[data-choice]').selectOption(id);
+      await imgs.first().waitFor();
       assert.deepEqual(await readCodes(),[origin+'/#/orders/adjust-order?deliverySlip='+id,sapo]);
     }
     tripImage=await imgs.first().getAttribute('src');
@@ -127,6 +129,7 @@ try{
     const scans=[
       [sources[0],codes[0]],
       [tripImage,origin+'/#/orders/adjust-order?deliverySlip=trip-two','GH-2'],
+      [tripImage,origin+'/#/orders/adjust-order?deliverySlip=trip-two','cancelled'],
       [warehouseImage,origin+'/#/packing/adjust-slip?deliverySlip=1','DG-ADJUST'],
       [sources[1],sapo]
     ];
@@ -144,10 +147,15 @@ try{
           return stream;
         };
       },image);
+      if(number==='cancelled')await status('cancelled');
       const reached=url===sapo?page.waitForRequest(url):page.waitForURL(url);
       await page.locator('[data-home-scan]').click();
       await reached;
-      if(number){
+      if(number==='cancelled'){
+        await page.locator('.toast.err').filter({hasText:'GH-2 đã hủy'}).waitFor();
+        assert.equal(await dlg.count(),0);
+        await status('planned');
+      } else if(number){
         await dlg.waitFor();
         assert.equal(await dlg.locator('.ddh-info b').first().innerText(),number);
         if(number==='GH-2')assert.equal(await dlg.locator('tbody tr').first().locator('td').nth(6).innerText(),'7');
@@ -156,6 +164,63 @@ try{
       } else if(url!==sapo)await page.locator('[data-slip-print="packing"]').first().waitFor();
     }
   }
+  // Real delivery route, stale manual selection, then cancel while decoding the print banner.
+  const url=origin+'/#/orders/adjust-order?deliverySlip=';
+  await page.goto(origin+'/');
+  await status('cancelled');
+  await page.goto(url+'trip-two');
+  await page.locator('.toast.err').filter({hasText:'GH-2 đã hủy'}).first().waitFor();
+  assert.equal(await dlg.count(),0);
+  await status('in_transit');
+  await page.goto(url+'trip');
+  const choice=dlg.locator('[data-choice]'),print=dlg.locator('[data-print]');
+  await choice.waitFor();
+  await status('cancelled');
+  await choice.selectOption('trip-two');
+  const blocked=async()=>{
+    await dlg.locator('[data-sheet]').filter({hasText:'GH-2 đã hủy'}).waitFor();
+    assert.equal(await choice.inputValue(),'trip-two');
+    assert.equal(await imgs.count(),0);
+    assert.equal(await print.isDisabled(),true);
+    assert.equal(await page.locator('#print-sheet .packing-code img').count(),0);
+  };
+  await blocked();
+  for(const value of ['in_transit','delivered']){
+    await status(value);
+    await choice.selectOption('trip');
+    await imgs.first().waitFor();
+    await choice.selectOption('trip-two');
+    await imgs.first().waitFor();
+    assert.equal(await dlg.locator('.ddh-info b').first().innerText(),'GH-2');
+    await page.evaluate(()=>window.printed=-1);
+    await print.click();
+    await page.waitForFunction(()=>window.printed>0);
+  }
+  // A previously printed delivery must not remain printable after cancellation.
+  await status('cancelled');
+  await choice.selectOption('trip-two');
+  await blocked();
+  await status('in_transit');
+  await choice.selectOption('trip-two');
+  await imgs.first().waitFor();
+  await page.evaluate(()=>{
+    window.printed=-1;
+    const proto=HTMLImageElement.prototype,decode=proto.decode;
+    proto.decode=async function(){
+      await decode.call(this);
+      if(this.classList.contains('slip-letterhead')){
+        proto.decode=decode;
+        await new Promise(resolve=>window.resumeBanner=resolve);
+      }
+    };
+  });
+  await print.click();
+  await page.waitForFunction(()=>!!window.resumeBanner);
+  await status('cancelled');
+  await page.evaluate(()=>window.resumeBanner());
+  await blocked();
+  assert.equal(await page.evaluate(()=>window.printed),-1);
+  await status('planned');
   assert.deepEqual(errors,[]);console.log('PASS',width,codes);await context.close();
  }
  const user=(await f.call('/me',f.mgr)).data.user;

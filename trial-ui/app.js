@@ -5463,7 +5463,7 @@ function openOrderPrint(detail = sales.detail) {
  * Xem trước PHIẾU ĐÓNG GÓI / PHIẾU GIAO HÀNG (cùng kiểu mẫu đơn đặt hàng), sửa trực tiếp trên phiếu rồi in / lưu PDF.
  * `choices` = [{ value, label }] (chọn phiếu / chuyến giao), `build(value)` → dữ liệu bản in.
  */
-async function openSlipPrint({ kind, choices, initial, build }) {
+async function openSlipPrint({ kind, choices, initial, build, verifyTrip }) {
   const session = state.packingSession?.signal, startHash = location.hash;
   if (!session || session.aborted) return;
   let makeQr;
@@ -5471,6 +5471,10 @@ async function openSlipPrint({ kind, choices, initial, build }) {
     const qr = await import('./packing-qr.js');
     if (session.aborted) return;
     makeQr = await qr.packingCodes(api);
+    if (session.aborted || location.hash !== startHash) return;
+  }
+  if (verifyTrip && initial) {
+    await verifyTrip(initial);
     if (session.aborted || location.hash !== startHash) return;
   }
   const k = SLIP_KINDS[kind], dlg = document.createElement('dialog'); dlg.className = 'modal xwide order-print-dialog';
@@ -5488,27 +5492,73 @@ async function openSlipPrint({ kind, choices, initial, build }) {
   orient.addEventListener('change', () => { paper(); try { localStorage.setItem('slipOrient', orient.value); } catch { /* bỏ qua */ } });
   paper();
   const render = v => { p = build(v); if (makeQr) p.codes = makeQr(p); sheet.innerHTML = slipSheetHtml(p, { edit: true }); };
+  const choice = dlg.querySelector('[data-choice]'), printButton = dlg.querySelector('[data-print]');
+  if (verifyTrip) printButton.dataset.noBusy = '1';
+  let revision = 0;
+  const block = message => {
+    if (verifyTrip) $('#print-sheet .delivery-slip')?.remove();
+    p = null;
+    sheet.textContent = message;
+    printButton.disabled = true;
+  };
   render(initial ?? choices[0]?.value ?? '');
-  dlg.querySelector('[data-choice]')?.addEventListener('change', e => render(e.target.value));
+  choice?.addEventListener('change', async () => {
+    const v = choice.value, run = ++revision;
+    try {
+      if (verifyTrip && v) {
+        block('Đang kiểm tra chuyến giao…');
+        await verifyTrip(v);
+      }
+      if (run !== revision || session.aborted || !dlg.open) return;
+      render(v);
+      printButton.disabled = false;
+    } catch (err) {
+      if (run === revision && !session.aborted && dlg.open) block(err.message);
+    }
+  });
   const close = () => { dlg.close(); dlg.replaceChildren(); dlg.remove(); };
   session.addEventListener('abort', close, {once:true});
   dlg.addEventListener('close', () => session.removeEventListener('abort', close), {once:true});
   dlg.querySelectorAll('[data-x]').forEach(b => b.addEventListener('click', close)); dlg.addEventListener('close', () => dlg.remove());
-  dlg.querySelector('[data-print]').addEventListener('click', async e => {
-    const button = e.currentTarget; button.disabled = true;
+  printButton.addEventListener('click', async () => {
+    if (!p || printButton.disabled) return;
+    const run = revision;
+    printButton.disabled = true;
+    if (choice) choice.disabled = true;
+    const output = $('#print-sheet');
+    // Keep unverified delivery QR images out of the browser's printable DOM.
+    const stage = verifyTrip ? document.createElement('div') : output;
+    const current = () => !session.aborted && dlg.open && run === revision;
     try {
       readEdits(sheet, p);
-      $('#print-sheet').innerHTML = slipSheetHtml(p);
+      if (verifyTrip) output.replaceChildren();
+      stage.innerHTML = slipSheetHtml(p);
       // The print sheet is a fresh DOM tree: wait for the original banner to decode before opening print.
-      await $('#print-sheet .slip-letterhead').decode().catch(() => { throw new Error('Không tải được ảnh tiêu đề. Anh thử in lại.'); });
-      if (session.aborted || !dlg.open) return;
-      await Promise.all([...$('#print-sheet').querySelectorAll('.packing-code img')].map(img => img.decode()));
-      if (session.aborted || !dlg.open) return;
+      await stage.querySelector('.slip-letterhead').decode().catch(() => { throw new Error('Không tải được ảnh tiêu đề. Anh thử in lại.'); });
+      if (!current()) return;
+      await Promise.all([...stage.querySelectorAll('.packing-code img')].map(img => img.decode()));
+      if (!current()) return;
+      // Recheck after decoding, immediately before handing the sheet to the browser.
+      if (verifyTrip && p.deliveryId) {
+        try { await verifyTrip(p.deliveryId); }
+        catch (err) {
+          if (current()) block(err.message);
+          throw err;
+        }
+        if (!current()) return;
+      }
+      if (verifyTrip) {
+        if (p.deliveryId) stage.firstElementChild.dataset.tripId = p.deliveryId;
+        output.replaceChildren(...stage.childNodes);
+      }
       // Phiếu: lề trên 2 cm, trái phải 0,8 cm; khổ A4 dọc / ngang theo lựa chọn.
       printSheet({ page: { size: orient.value === 'landscape' ? 'A4 landscape' : 'A4 portrait', margin: '20mm 8mm 10mm 8mm' }, cls: 'slip-' + orient.value,
         title: `${k.file}-${p.docNo}`.replace(/[^\w.-]+/g, '-') });
     } catch (ex) { if (!session.aborted && dlg.open) toast(ex.message, 'err'); }
-    finally { button.disabled = false; }
+    finally {
+      if (choice) choice.disabled = false;
+      printButton.disabled = !p;
+    }
   });
   dlg.showModal();
 }
@@ -5530,19 +5580,29 @@ async function printPackingForOrder(orderId) {
 /** Phiếu giao hàng của đơn: chọn chuyến giao đã lên lịch, hoặc toàn bộ hàng còn lại. */
 async function printDeliveryForOrder(orderId, deliveryId = '', detail = null) {
   const session = state.packingSession?.signal, startHash = globalThis.location?.hash;
-  const d = detail || await api('/orders/' + encodeURIComponent(orderId)), byId = new Map(d.lines.map(l => [l.id, l]));
+  const load = () => api('/orders/' + encodeURIComponent(orderId), 'GET', undefined, { fresh: true });
+  const requireTrip = (data, id) => {
+    const trip = data.deliveries?.find(x => x.id === id);
+    if (!trip) throw new Error('Không tìm thấy chuyến giao này. Hãy tải lại lịch giao hàng.');
+    if (trip.status === 'cancelled') {
+      const previous = globalThis.document?.querySelector('#print-sheet .delivery-slip');
+      if (previous?.dataset.tripId === id) previous.remove();
+      throw new Error('Chuyến giao ' + trip.deliveryNo + ' đã hủy. Không thể mở hoặc in phiếu giao hàng.');
+    }
+    return trip;
+  };
+  const verifyTrip = async id => requireTrip(await load(), id);
+  const d = detail || await load(), byId = new Map(d.lines.map(l => [l.id, l]));
   if (session?.aborted || startHash !== globalThis.location?.hash) return;
-  // Không âm thầm mở chuyến khác nếu dòng lịch vừa bấm không còn tồn tại.
-  if (deliveryId && !(d.deliveries || []).some(x => x.id === deliveryId)) throw new Error('Không tìm thấy chuyến giao này. Hãy tải lại lịch giao hàng.');
+  if (deliveryId) requireTrip(d, deliveryId);
   await deliveryProductImages(d.lines);
   if (session?.aborted || startHash !== globalThis.location?.hash) return;
-  const trips = (d.deliveries || []).filter(x => x.status !== 'cancelled' || x.id === deliveryId);
+  const trips = (d.deliveries || []).filter(x => x.status !== 'cancelled');
   if (!trips.length) throw new Error(NO_SCHEDULE);
   const choices = [...trips.map(x => ({ value: x.id, label: `${x.deliveryNo} · ${fmtDate(x.plannedDate)}${x.timeSlot ? ' ' + x.timeSlot : ''} · ${DELIVERY_STATUS[x.status]?.[0] || x.status}` })), { value: '', label: 'Toàn bộ hàng chưa giao (gộp các chuyến)' }];
   const next = trips.find(x => x.status !== 'delivered');
-  return openSlipPrint({ kind: 'delivery', choices, initial: deliveryId || next?.id || (trips.length ? trips.at(-1).id : ''), build: v => {
-    const trip = trips.find(x => x.id === v);
-    if(v&&!trip)throw new Error('Không tìm thấy chuyến giao đã chọn. Tải lại lịch giao hàng.');
+  return openSlipPrint({ kind: 'delivery', choices, verifyTrip, initial: deliveryId || next?.id || (trips.length ? trips.at(-1).id : ''), build: v => {
+    const trip = v ? requireTrip(d, v) : null;
     const left = d.lines.map(l => ({ ...l, ordered: l.qty, qty: Math.max(0, Math.round((l.qty - (l.deliveredQty || 0)) * 1000) / 1000) })).filter(l => l.qty > 0);
     const lines = trip ? trip.lines.map(x => { const l = byId.get(x.orderLineId);if(!l||!Number.isFinite(x.qty)||x.qty<=0||x.qty>l.qty)throw new Error('Số lượng chuyến giao không khớp đơn. Kiểm tra lịch trước khi in.');return { ...l, ordered: l.qty, qty: x.qty }; }) : left;
     return deliveryPrintData({ seller: sellerName(d), order: d.order, contract: d.contract, delivery: trip, lines }, state.user?.name || '');

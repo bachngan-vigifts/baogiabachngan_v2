@@ -25,10 +25,12 @@ test('lịch mở đúng chuyến đã chọn và số lượng chuyến, không
   assert.equal(sheet.delivery.deliveryNo, 'GH-2'); assert.equal(sheet.lines[0].qty, 2);
   assert.equal(sheet.lines[0].ordered, 10);
 });
-test('xem lịch sử chuyến huỷ vẫn đúng phiếu; in từ đơn giữ mặc định chuyến chưa giao', async () => {
-  const f = fixture(); await f.print('order', 'cancelled');
-  assert.equal(f.opened().initial, 'cancelled'); assert.equal(f.opened().build('cancelled').delivery.deliveryNo, 'GH-3');
+test('chặn chuyến hủy, không đổi sang chuyến khác; in từ đơn giữ mặc định chuyến chưa giao', async () => {
+  const f = fixture(); await assert.rejects(f.print('order', 'cancelled'), /GH-3 đã hủy/);
+  assert.equal(f.opened(), undefined);
   await f.print('order'); assert.equal(f.opened().initial, 'next');
+  assert.throws(() => f.opened().build('cancelled'), /GH-3 đã hủy/);
+  await assert.rejects(f.opened().verifyTrip('cancelled'), /GH-3 đã hủy/);
   assert.equal(f.opened().choices.some((x: any) => x.value === 'cancelled'), false);
 });
 test('chuyến không còn tồn tại báo lỗi, không mở phiếu khác', async () => {
