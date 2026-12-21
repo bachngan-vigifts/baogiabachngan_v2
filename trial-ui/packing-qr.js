@@ -1,27 +1,39 @@
 import {loadBarcodeLibrary, startBarcodeCamera} from './barcode-camera.js';
 import {qrImage} from './qr-image.js';
 
-const sapoOrder = /^https:\/\/bachngankiengiang\.mysapogo\.com\/admin\/orders\/[0-9]+$/;
+// Never derive a trusted store from a scanned code or an order field.
+async function orderPrefix(api) {
+  try {
+    const {sapoBase} = await api('/packing-qr-config');
+    if (/^https:\/\/[a-z0-9.-]+\/admin$/i.test(sapoBase)) return sapoBase + '/orders/';
+  } catch { /* CRM-only QR remains available when configuration cannot be read. */ }
+  return null;
+}
+
+function sapoOrder(text, prefix) {
+  return !!prefix && typeof text === 'string' && text.startsWith(prefix) && /^[0-9]+$/.test(text.slice(prefix.length));
+}
 const packingPath = /^#\/packing\/[a-zA-Z0-9_-]+$/;
-export function scanTarget(text, origin = location.origin) {
-  if (sapoOrder.test(text)) return text;
+export function scanTarget(text, origin = location.origin, prefix = null) {
+  if (sapoOrder(text, prefix)) return text;
   const hash = text.slice(origin.length + 1);
   return text.startsWith(origin + '/') && packingPath.test(hash) ? hash : null;
 }
 
-export async function packingCodes() {
-  const {BrowserQRCodeSvgWriter} = await loadBarcodeLibrary();
+export async function packingCodes(api) {
+  const [{BrowserQRCodeSvgWriter}, prefix] = await Promise.all([loadBarcodeLibrary(), orderPrefix(api)]);
   const writer = new BrowserQRCodeSvgWriter();
   return ({slipId, sapoUrl}) => {
     const hash = '#/packing/' + slipId;
     return {
       crm: slipId && packingPath.test(hash) ? qrImage(writer, location.origin + '/' + hash) : '',
-      sapo: sapoOrder.test(sapoUrl) ? qrImage(writer, sapoUrl) : ''
+      unavailable: !prefix || (!!sapoUrl && !sapoOrder(sapoUrl, prefix)),
+      sapo: sapoOrder(sapoUrl, prefix) ? qrImage(writer, sapoUrl) : ''
     };
   };
 }
 
-export function scanPackingCode() {
+export async function scanPackingCode(api) {
   const dlg = document.createElement('dialog');
   dlg.className = 'modal';
   dlg.innerHTML = `<div class="modal-head"><h2>Quét nhanh QR</h2><button class="icon-btn" aria-label="Đóng">×</button></div>
@@ -39,9 +51,12 @@ export function scanPackingCode() {
   document.body.append(dlg);
   dlg.showModal();
   const status = dlg.querySelector('p');
+  const prefix = await orderPrefix(api);
+  if (signal.aborted) return;
+  if (!prefix) status.textContent = 'Chưa xác minh được cửa hàng Sapo. Chỉ quét được phiếu ĐG của CRM.';
   startBarcodeCamera(dlg.querySelector('video'), text => {
     if (signal.aborted) return;
-    const target = scanTarget(text);
+    const target = scanTarget(text, location.origin, prefix);
     if (!target) {
       status.textContent = 'Mã không thuộc phiếu ĐG hoặc đơn Sapo của cửa hàng. Hãy quét mã khác.';
       return;

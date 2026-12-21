@@ -5417,7 +5417,7 @@ function openOrderPrint(detail = sales.detail) {
  * `choices` = [{ value, label }] (chọn phiếu / chuyến giao), `build(value)` → dữ liệu bản in.
  */
 async function openSlipPrint({ kind, choices, initial, build }) {
-  const makeQr = kind === 'packing' ? await (await import('./packing-qr.js')).packingCodes() : null;
+  const makeQr = kind === 'packing' ? await (await import('./packing-qr.js')).packingCodes(api) : null;
   const k = SLIP_KINDS[kind], dlg = document.createElement('dialog'); dlg.className = 'modal xwide order-print-dialog';
   dlg.innerHTML = `<div class="modal-head"><div><span class="eyebrow">${kind === 'packing' ? 'Phiếu đóng gói' : kind === 'transfer' ? 'Phiếu điều chuyển kho' : 'Phiếu giao hàng'}</span><h2>In ${k.title.toLowerCase()}</h2></div><button type="button" class="icon-btn" data-x aria-label="Đóng">×</button></div>
     <div class="modal-body"><div class="row-gap print-tools">${choices.length > 1 ? `<label class="inline">${kind === 'packing' ? 'Phiếu' : 'Chuyến giao'} <select data-choice>${choices.map(c => `<option value="${esc(c.value)}"${c.value === initial ? ' selected' : ''}>${esc(c.label)}</option>`).join('')}</select></label>` : ''}

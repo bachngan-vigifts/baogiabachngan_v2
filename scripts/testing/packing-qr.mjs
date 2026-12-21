@@ -24,20 +24,38 @@ const server=createServer(async(req,res)=>{try{
 }catch{res.writeHead(404).end('Fixture resource unavailable');}}).listen(0,'127.0.0.1');await new Promise(r=>server.once('listening',r));
 const origin='http://127.0.0.1:'+server.address().port,browser=await chromium.launch({executablePath:'/usr/bin/chromium',args:['--no-sandbox']});
 try{
- for(const width of [1440,390]){
+ const defaultBase='https://bachngankiengiang.mysapogo.com/admin';
+ const alternate='https://fixture-store.mysapogo.com/admin';
+ assert.equal((await f.call('/packing-qr-config','')).status,401);
+ f.env.sapoAdminBase='https://user:secret@invalid.example/admin';
+ assert.equal((await f.call('/packing-qr-config',f.mgr)).data.sapoBase,null);
+ let seeded=false;
+ for(const base of [undefined, alternate+'/'])for(const width of [1440,390]){
+  f.env.sapoAdminBase=base;
+  const expected=base?alternate:defaultBase;
+  const prefix=expected+'/orders/';
+  assert.deepEqual((await f.call('/packing-qr-config',f.kho)).data,{sapoBase:expected});
+  assert.equal(scanTarget((base?defaultBase:alternate)+'/orders/123',crm,prefix),null);
+  assert.equal(scanTarget(prefix+'123',crm,null),null);
+  for(const tail of ['123?next=x','123#x','123/../2','abc','123/',''])assert.equal(scanTarget(prefix+tail,crm,prefix),null);
   const cookie=f.mgr;
   const user=(await f.call('/me',cookie)).data.user,token=cookie.split('=')[1],context=await browser.newContext({viewport:{width,height:1000},locale:'vi-VN',timezoneId:'Asia/Ho_Chi_Minh'});
   await context.route('**/*',r=>r.request().url().startsWith(origin+'/')?r.continue():r.abort());await context.addInitScript(({user,token})=>{for(const storage of [localStorage,sessionStorage])for(const key of Object.keys(storage))if(key.startsWith('bn-pc:'))storage.removeItem(key);localStorage.setItem('bn-v2-session',token);localStorage.setItem('bn-v2-session-profile',JSON.stringify({session:token,user}));},{user,token});
+  // Install before the app wraps print() to release its busy indicator.
+  await context.addInitScript(()=>{window.print=()=>{window.printed=document.querySelectorAll('#print-sheet .packing-code img').length}});
   const page=await context.newPage(),errors=[];page.on('pageerror',e=>errors.push(e.message));
   page.setDefaultTimeout(10000);
-  const sapo='https://bachngankiengiang.mysapogo.com/admin/orders/123456789';
+  const sapo=prefix+'123456789';
   const {salesOrders,deliveries,packingSlips,packingSlipLines}=await import('../../src/modules/sales/schema.ts');
   const {eq}=await import('drizzle-orm');
-  if(width===1440){
+  if(!seeded){
+    seeded=true;
     const at=new Date().toISOString();
     await f.db.insert(packingSlips).values({id:'second-slip',slipNo:'DG-SECOND',orderId:'adjust-order',status:'sent',createdBy:'emp',createdAt:at,updatedAt:at});
     await f.db.insert(packingSlipLines).values({id:'second-line',slipId:'second-slip',orderLineId:'adjust-line',sku:'PACK-ADJUST',name:'Hàng mẫu',unit:'Bộ',qty:10});
     await f.db.insert(deliveries).values({id:'trip',orderId:'adjust-order',deliveryNo:'GH-test',plannedDate:'2030-01-02',createdBy:'emp',createdAt:at,updatedAt:at});
+  }
+  if(width===1440){
     await f.db.update(salesOrders).set({sapoOrderId:'123456789'}).where(eq(salesOrders.id,'adjust-order'));
     assert.equal((await f.call('/packing/adjust-slip',f.kho)).data.order.sapoOrderUrl,undefined);
   }
@@ -61,9 +79,17 @@ try{
     assert.equal(await imgs.count(),1);
     await dlg.locator('[data-choice]').selectOption('adjust-slip');
     assert.equal(await imgs.count(),2);
-    await page.evaluate(()=>{window.print=()=>{window.printed=document.querySelectorAll('#print-sheet .packing-code img').length}});
-    await dlg.locator('[data-print]').click();
-    await page.waitForFunction(()=>window.printed===2);
+    for(const orientation of ['portrait','landscape']){
+      await dlg.locator('[data-orient]').selectOption(orientation);
+      await page.evaluate(()=>window.printed=0);
+      await dlg.locator('[data-print]').click();
+      await page.waitForFunction(()=>window.printed===2);
+      const pdf=await page.pdf({preferCSSPageSize:true,printBackground:true});
+      const box=pdf.toString('latin1').match(/\/MediaBox\s*\[0 0 ([\d.]+) ([\d.]+)/);
+      assert.ok(box);
+      const [w,h]=box.slice(1).map(Number);
+      assert.ok(Math.abs(w-(orientation==='portrait'?595:842))<2 && Math.abs(h-(orientation==='portrait'?842:595))<2);
+    }
   } else {
     const sources=await imgs.evaluateAll(nodes=>nodes.map(i=>i.src));
     await dlg.locator('[data-x]').first().click();

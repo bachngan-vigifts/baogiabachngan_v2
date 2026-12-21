@@ -159,11 +159,11 @@ export function slipSheetHtml(p, { edit = false } = {}) {
   const first = p.cols.findIndex(c => c.sum);
   return `<div class="ddh slip${p.kind === 'delivery' ? ' delivery-slip' : ''}">
     ${letterheadImg(p.brand)}
-    <div class="ddh-top${p.codes ? ' packing-heading' : ''}">
-      ${p.codes ? codeBlock(p.codes.crm, 'Phiếu ĐG · CRM', 'Chưa chọn phiếu') : ''}
+    ${p.codes ? `<div class="ddh-top packing-heading">
+      ${codeBlock(p.codes.crm, 'Phiếu ĐG · CRM', 'Chưa chọn phiếu')}
       <h1>${kind.title}</h1>
-      ${p.codes ? codeBlock(p.codes.sapo, 'Đơn Sapo', 'Chưa có liên kết Sapo') : ''}
-    </div>
+      ${codeBlock(p.codes.sapo, 'Đơn Sapo', p.codes.unavailable ? 'Chưa xác minh được liên kết Sapo' : 'Chưa có liên kết Sapo')}
+    </div>` : `<div class="ddh-top"><h1>${kind.title}</h1></div>`}
     <div class="ddh-info">${p.info.map(([label, v], i) => `<div><span>${esc(label)}</span><b${ce(`info.${i}.1`)}>${esc(v)}</b></div>`).join('')}</div>
     <table class="ddh-table">${p.kind === 'delivery' ? '<colgroup>' + [5, 12, 8, 24, 9, 12, 12, 18].map(w => `<col style="width:${w}%">`).join('') + '</colgroup>' : ''}<thead><tr><th>STT</th>${p.cols.map(c => `<th>${esc(c.h)}</th>`).join('')}</tr></thead><tbody>
       ${p.lines.map((l, i) => `<tr><td class="c">${i + 1}</td>${p.cols.map(c => c.image

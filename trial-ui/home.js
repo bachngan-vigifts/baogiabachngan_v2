@@ -103,7 +103,7 @@ export function initHome({root,api,user,canApprove,go,entries=()=>[],actions=()=
   function hide(){stockValueUi?.close();stockValueUi=null;active=false;sequence++;taskSequence++;clearTimeout(midnight);cancelAnimationFrame(navFrame);observer?.disconnect();}
   function reset(){hide();snapshot=approvals=notes=null;owner='';root.replaceChildren();root.dataset.ready='false';}
   root.addEventListener('click',e=>{
-    if(active && e.target.closest('[data-home-scan]')) return scanPackingCode();
+    if(active && e.target.closest('[data-home-scan]')) return scanPackingCode(api);
     const b=e.target.closest('[data-home-action],[data-home-tab],[data-home-stat],[data-home-refresh],[data-home-retry],[data-home-bell],[data-home-notice]');if(!b||!active)return;
     if(b.dataset.homeAction){const a=actions().find(a=>a.key===b.dataset.homeAction);a?.run();}
     else if(b.hasAttribute('data-home-tab')||b.hasAttribute('data-home-stat')){const next=b.dataset.homeTab||b.dataset.homeStat;if(next==='approvals'&&!canApprove())return;filter=next;drawTasks();if(next==='approvals')loadApprovals();else loadTasks();}

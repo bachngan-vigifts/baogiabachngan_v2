@@ -145,6 +145,12 @@ export const NO_SCHEDULE = 'Lên lịch giao trước rồi mới yêu cầu đ�
 export function registerPackingRoutes(router: Router<StaffEnv>, options: {
   supplierChoices: (db: StaffEnv['db']) => Promise<{ id: string; name: string }[]>;
 }) {
+  // Only the configured store base is public to signed-in staff. No order identifiers.
+  router.get('/packing-qr-config', c => {
+    const base = (c.env.sapoAdminBase || DEFAULT_SAPO_BASE).replace(/\/+$/, '');
+    return json({ sapoBase: /^https:\/\/[a-z0-9.-]+\/admin$/i.test(base) ? base : null });
+  }, 'self');
+
   /** Danh sách nhà xe (chọn nhanh khi lập phiếu giao). */
   router.get('/shipping-carriers', async c => json({ carriers: await c.env.db.select({ name: shippingCarriers.name, phone: shippingCarriers.phone }).from(shippingCarriers).orderBy(asc(shippingCarriers.name)) }), 'business');
 
