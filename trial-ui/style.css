@@ -1734,11 +1734,11 @@ tr.care-overdue td:first-child { box-shadow: inset 3px 0 0 var(--red); }
 .step-no { display: inline-grid; place-items: center; width: 28px; height: 28px; border-radius: 50%; background: var(--red); color: #fff; font-size: var(--text-small); margin-right: 8px; vertical-align: middle; }
 .pack-steps .card-title { margin-top: 14px; } .pack-steps .card-title:first-child { margin-top: 0; }
 .pack-steps #slip-confirm { width: 100%; }
-.pick-col { width: 46px; text-align: center; }
-.pick-tick { width: 26px !important; height: 26px; cursor: pointer; }
-.pick-row { cursor: pointer; }
-.pick-row.picked, .pick-row.picked td { background: var(--green-50); }
-.pick-row.picked td:nth-child(2) { text-decoration: line-through; text-decoration-color: var(--muted); }
+.pick-row.picked td { background: var(--green-50); }
+.pick-actual input.pick-count { width: 104px; min-height: 44px; font-size: 16px; text-align: right; }
+.pick-actual label span { display: none; }
+.pick-actual small { color: var(--red); }
+.picked .pick-actual small { color: var(--green); }
 .pick-qty { font-size: var(--text-body); }
 .pick-progress { margin: 10px 0 0; font-weight: 700; color: var(--amber); }
 .pick-progress.done { color: var(--green); }
@@ -1789,9 +1789,8 @@ tr.care-overdue td:first-child { box-shadow: inset 3px 0 0 var(--red); }
   .kho-card .kho-count { grid-column: 3; grid-row: 1 / span 2; font-size: var(--text-heading); }
   .kho-card small { grid-column: 2; }
   .recv-row { grid-template-columns: 1fr 1fr; } .recv-full { grid-column: 1 / -1; }
-  .pick-table tr { padding-left: 52px; min-height: 52px; }
-  .pick-table td.pick-col { position: absolute; left: 10px; top: 12px; flex-basis: auto; width: auto; }
-  .pick-table td.pick-col + td { flex-basis: 100%; }
+  .pick-table tr.pick-row td:first-child { flex-basis: 100%; }
+  .pick-table td.pick-actual label span { display: block; font-size: var(--text-small); }
 }
 @media (max-width: 900px) {
   /* Thanh dưới của kho: Trang chủ · Đóng gói · Nhận hàng · Giao hàng · Tra tồn */

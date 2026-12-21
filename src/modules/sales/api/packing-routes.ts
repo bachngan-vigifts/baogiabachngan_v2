@@ -390,7 +390,16 @@ export function registerPackingRoutes(router: Router<StaffEnv>, options: {
     if (photos.length < PHOTO_MIN || photos.length > PHOTO_MAX) throw new AppError(400, `Chụp ${PHOTO_MIN}–${PHOTO_MAX} ảnh hàng đã đóng trước khi xác nhận.`);
     for (const p of photos) if (typeof p !== 'string' || p.length > PHOTO_MAX_CHARS || !PHOTO_RE.test(p)) throw new AppError(400, 'Ảnh không hợp lệ hoặc quá lớn. Chụp lại rồi thử lại.');
     // NCC/đại lý/điều chuyển chỉ là nguồn bổ sung: mọi hàng có SKU phải thực nhập rồi xuất từ kho thật.
-    const slipLines=await c.env.db.select({sku:packingSlipLines.sku,qty:packingSlipLines.qty}).from(packingSlipLines).where(eq(packingSlipLines.slipId,slip.id));
+    const columns = { id: packingSlipLines.id, orderLineId: packingSlipLines.orderLineId, sku: packingSlipLines.sku, qty: packingSlipLines.qty };
+    const slipLines=await c.env.db.select(columns).from(packingSlipLines).where(eq(packingSlipLines.slipId,slip.id));
+    // Client cũ chưa gửi số đếm. Khi có, đối chiếu toàn bộ theo ID dòng trước khi xuất kho.
+    if (body.pickedCounts !== undefined || body.expectedRevision !== undefined) {
+      const counts = body.pickedCounts as Record<string, unknown>;
+      if (!counts || typeof counts !== 'object' || Array.isArray(counts) || !slipLines.length ||
+          Object.keys(counts).length !== slipLines.length || slipLines.some(line => counts[line.id] !== line.qty)) {
+        throw new AppError(409, 'SL thực lấy không khớp phiếu đóng gói. Mở lại phiếu và kiểm đếm từng dòng.');
+      }
+    }
     let stockWarehouseId: string | null = null;
     if (slip.source === 'warehouse'||slipLines.some(l=>l.sku.trim())) {
       const [w] = typeof body.warehouseId === 'string' ? await c.env.db.select({ id: warehouses.id }).from(warehouses).where(and(eq(warehouses.id, body.warehouseId), eq(warehouses.kind, 'stock'), eq(warehouses.active, true))).limit(1) : [];
@@ -427,11 +436,19 @@ export function registerPackingRoutes(router: Router<StaffEnv>, options: {
         await assertWarehousesOpened(tx, [stockWarehouseId]);
       }
       const done = await tx.update(packingSlips).set({ status: 'packed', packedAt: now, packedBy: m.id, packedNote: text(body.note, 1000), stockWarehouseId, updatedAt: now, revision: sql`${packingSlips.revision} + 1` })
-        .where(and(eq(packingSlips.id, slip.id), eq(packingSlips.status, 'sent'))).returning({ id: packingSlips.id });
-      if (!done.length) throw new AppError(409, 'Phiếu vừa được người khác xác nhận.');
+        .where(and(eq(packingSlips.id, slip.id), eq(packingSlips.status, 'sent'), eq(packingSlips.revision, slip.revision))).returning({ id: packingSlips.id });
+      if (!done.length || (body.expectedRevision !== undefined && body.expectedRevision !== slip.revision)) {
+        throw new AppError(409, 'Phiếu đã thay đổi hoặc đã được xác nhận. Vui lòng mở lại phiếu.');
+      }
+      // Khoá và dùng cùng tập dòng cho cả kiểm đếm, xuất kho và giải phóng giữ hàng.
+      const lines = await tx.select(columns).from(packingSlipLines).where(eq(packingSlipLines.slipId, slip.id)).for('update');
+      const initial = new Map(slipLines.map(line => [line.id, line]));
+      if (lines.length !== initial.size || lines.some(line => {
+        const old = initial.get(line.id);
+        return !old || old.qty !== line.qty || old.sku !== line.sku || old.orderLineId !== line.orderLineId;
+      })) throw new AppError(409, 'Hàng trên phiếu vừa thay đổi. Mở lại phiếu và kiểm đếm từng dòng.');
       await tx.insert(packingSlipPhotos).values((photos as string[]).map(dataUrl => ({ id: crypto.randomUUID(), slipId: slip.id, dataUrl, bytes: Math.floor(dataUrl.length * 3 / 4), createdBy: m.id, createdAt: now })));
       if (stockWarehouseId) {
-        const lines = await tx.select({ sku: packingSlipLines.sku, qty: packingSlipLines.qty }).from(packingSlipLines).where(eq(packingSlipLines.slipId, slip.id));
         // A legacy approval may have issued only part of the order. Consume exactly its
         // newly covered quantities; an arbitrary old sales_order move cannot exempt this whole slip.
         const afterLegacy=soldAtApproval?(await crmStockFulfilment(tx,[order.id])).get(order.id):undefined;
@@ -444,7 +461,7 @@ export function registerPackingRoutes(router: Router<StaffEnv>, options: {
           context: { module: 'sales', entityType: 'packing_slips', entityId: slip.id, refNo: slip.slipNo } });
         await postMoves(tx, m.id, moves, now);
         // Hàng đã ra khỏi kho: phần giữ của chính đơn chấm dứt đúng lượng đã xuất.
-        await consumeOrderHolds(tx, order.id, await tx.select({ orderLineId: packingSlipLines.orderLineId, qty: packingSlipLines.qty }).from(packingSlipLines).where(eq(packingSlipLines.slipId, slip.id)), now);
+        await consumeOrderHolds(tx, order.id, lines, now);
       }
     });
     const to = slip.sentBy ?? slip.createdBy;
