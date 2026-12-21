@@ -3,7 +3,7 @@ import {hasDetailedSepay} from './sepay-allocation-store.ts';
 import {posRegisters,webStoreOrders} from '../pos-schema.ts';
 import {notifySepayBankMovements} from './sepay-bank-notifications.ts';
 import { and, eq, gte, inArray, isNull, sql } from 'drizzle-orm';
-import { confirmPulledQrCredit, holdConflictingDestination } from './pos-qr-credit.ts';
+import { confirmPulledQrCredit, compareQrEvidence } from './pos-qr-credit.ts';
 import { AppError } from '../../../core/errors.ts';
 import { json, readJson, type Router } from '../../../core/http/router.ts';
 import type { StaffEnv, SessionState } from '../../staff/api/auth-routes.ts';
@@ -45,8 +45,8 @@ export async function pullSepayToday(env: StaffEnv, actorId: string) {
     for (const p of result.payments) {
       const old = known.get(p.providerId);
       if (old) {
-        if(old.transferType==='in' && old.content===p.content && sepayPosIntent(p.content) &&
-           !webQrReferences(p.content).length && await holdConflictingDestination(tx,old,p.payload,'pull')){
+        if(old.transferType==='in' && sepayPosIntent(old.content) && !webQrReferences(old.content).length &&
+           await compareQrEvidence(tx,old,p,'pull')){
           duplicate++;
           continue;
         }

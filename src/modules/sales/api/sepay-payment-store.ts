@@ -1,5 +1,5 @@
 import {proofInstant,requireCreditTime} from './pos-credit-time.ts';
-import {checkPriorDeposit, confirmPulledQrCredit, destinationReview, holdConflictingDestination} from './pos-qr-credit.ts';
+import {checkPriorDeposit, confirmPulledQrCredit, destinationReview, compareQrEvidence} from './pos-qr-credit.ts';
 import {creditUnclaimed,assertUnclaimed,sharedSource,priorReceipt} from './sepay-credit-guard.ts';
 import {assertSepayReconcileTarget,type SepayReconcileMember} from './sepay-reconcile-access.ts';
 import {orderScopeFor} from './routes.ts';
@@ -93,10 +93,10 @@ export async function ingestPayment(
       // A non-POS receipt keeps the SePay parser's historical ICT convention.
       // Check QR evidence under the provider lock, independent of the requested target.
       if(manual && sepayPosIntent(old.content))requireCreditTime(old);
-      if(mode==='webhook' && old.transferType==='in' && old.content===payment.content &&
-         sepayPosIntent(old.content) && !webQrReferences(old.content).length &&
-         await holdConflictingDestination(tx,old,payment.payload,'webhook')) {
-        return {duplicate:true,status:'review' as const,reason:destinationReview,orderId:null,paymentId:null};
+      if(mode==='webhook' && old.transferType==='in' && sepayPosIntent(old.content) && !webQrReferences(old.content).length){
+        const result=await compareQrEvidence(tx,old,payment,'webhook');
+        if(result==='conflict')return {duplicate:true,status:'review' as const,reason:destinationReview,orderId:null,paymentId:null};
+        if(result==='waiting')return {duplicate:true,status:old.status,reason:old.reason,orderId:null,paymentId:null};
       }
       if (
         old.transferType !== payment.transferType ||

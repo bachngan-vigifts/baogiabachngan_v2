@@ -10,7 +10,7 @@ const aliases = new Map([
   ['MBBANK','MB'], ['MB','MB'], ['970422','MB'],
   ['TECHCOMBANK','TCB'], ['TCB','TCB'], ['970407','TCB'],
 ]);
-function bankCode(value: unknown) {
+export function bankCode(value: unknown) {
   if (typeof value !== 'string') return;
   return aliases.get(value.trim().toUpperCase());
 }
@@ -82,16 +82,21 @@ export async function depositDestination(db: CashDb, register: typeof posRegiste
   return bankDestination(db, register);
 }
 
-// Compare both raw sources before a duplicate can be reused. The register
-// and the issued QR are still checked separately under the cash lock.
-export function sameQrDestination(saved:string, incoming:string, accountNumber:string, channel:'webhook'|'pull') {
+// A missing primary bank label may be completed later. An unknown label,
+// contradictory alias or malformed account is never treated as missing.
+export function qrBankEvidence(payload:string, accountNumber:string) {
   try {
-    const body=JSON.parse(incoming);
-    if(channel==='webhook' && (body.source || body.sepayApi))return false;
-    const code=bankCode(channel==='pull' ? body.sepayApi?.bank_brand_name : body.gateway);
+    const body=JSON.parse(payload), pull=body.source==='sepay_api';
+    const row=pull?body.sepayApi:body;
     const account=posAccount(accountNumber);
-    if(!code || !account)return false;
-    const accepts=acceptsDestination(code,account);
-    return accepts(saved) && accepts(incoming);
-  } catch { return false; }
+    if(!row || !account || (!pull && (body.source || body.sepayApi)) ||
+       posAccount(pull?row.account_number:body.accountNumber)!==account ||
+       [body.accountNumber,body.account_number,row.account_number,row.accountNumber]
+         .some(v=>v!==undefined && posAccount(v)!==account))return null;
+    const label=pull?row.bank_brand_name:body.gateway;
+    const labels=[row.bank_code,row.bank_brand_name,row.bankCode,row.gateway,body.gateway,body.bankCode,body.bank_code,body.bank_brand_name]
+      .filter(v=>v!=null && v!=='').map(bankCode);
+    if(labels.includes(undefined) || new Set(labels).size>1)return null;
+    return {code:labels[0],complete:!!bankCode(label)};
+  } catch {return null;}
 }

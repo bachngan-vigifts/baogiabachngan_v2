@@ -1303,6 +1303,7 @@ export function initPos({ api, root, toast, user, confirmBox, go, onCloseShift, 
   function updateQrPanel(){
     if(!nodes.pcQr)return;nodes.pcQr.replaceChildren();const d=st.qr;
     if(!d){nodes.pcQr.append(el('p','pos-note','Tạo QR để giữ số đơn trước khi chuyển khoản.'));return;}
+    if(d.review){nodes.pcQr.append(el('p','pos-warning',d.review));return;}
     if(/^https:\/\/img\.vietqr\.io\//.test(d.url||'')){const im=el('img','pos-pc-qr-image');im.src=d.url;im.alt='VietQR thanh toán';nodes.pcQr.append(im);}
     if(!d.paid && Date.parse(d.expiresAt)>Date.now())watchQr(d,user().id);
     if(!workspace.qrTimer)workspace.qrTimer=setInterval(()=>{if(root.hidden||!st.qr){clearInterval(workspace.qrTimer);workspace.qrTimer=null;return;}updateQrPanel();},1000);
@@ -2507,6 +2508,7 @@ export function initPos({ api, root, toast, user, confirmBox, go, onCloseShift, 
     if(nodes.counterEditor?.locked()||(desktopPos()&&workspace.mode==='grid'&&nodes.counterEditor?.hasDeposit()))return toast('Dùng nút tạo mã trong khối tiền cọc để thu đúng khoản cọc.','err');
     if (st.sepayPick?.qrOrderNo) return toast('Đã chọn tiền về từ QR cũ. Không tạo thêm mã.', 'err');
     if (!requireCustomer() || qrBusy || st.busy) return;
+    if(st.qr?.review)return toast(st.qr.review,'err');
     qrBusy = true;
     const reuse=!!st.qr&&(st.qr.paid||Date.parse(st.qr.expiresAt)>Date.now());
     const qrButton = nodes.qr, qrLabel = qrButton?.textContent;
@@ -2547,7 +2549,7 @@ export function initPos({ api, root, toast, user, confirmBox, go, onCloseShift, 
       if (printQr.disabled) return;
       m.lock(true, printQr, 'Đang chuẩn bị in…');
       try {
-        await printPaymentQr({ ...d, register: st.register }, () => st.qr === d && user().id === ownerId && Date.now() < Date.parse(d.expiresAt));
+        await printPaymentQr({ ...d, register: st.register }, () => st.qr === d && !d.review && user().id === ownerId && Date.now() < Date.parse(d.expiresAt));
       } finally { m.lock(false, printQr); }
     }));
     const footer = el('div', 'pos-step-footer pos-qr-footer');
@@ -2602,12 +2604,21 @@ export function initPos({ api, root, toast, user, confirmBox, go, onCloseShift, 
       polling=true;
       try {
         const state = await api('/pos/qr/' + encodeURIComponent(d.id) + '/status');
-        if (workspace.watching!==watch || st.qr !== d || user()?.id !== ownerId || !state.paid) return;
+        if (workspace.watching!==watch || st.qr !== d || user()?.id !== ownerId) return;
         const {status,modal:m}=watch;
-        clearInterval(timer);
-        workspace.watching=null;
-        if(state.requiresReconciliation){st.qr=null;nodes.confirm.checked=false;workspace.recoveryError='Chuyển khoản đến sau khi hết giữ tiền đổi hàng. Cần Manager tra soát trước khi bán.';refreshPay();toast(workspace.recoveryError,'err');return;}
+        if(state.requiresReconciliation){
+          clearInterval(timer);workspace.watching=null;
+          d.paid=false;nodes.confirm.checked=false;
+          d.review=state.paid?'Chuyển khoản đến sau khi hết giữ tiền đổi hàng. Cần Manager tra soát trước khi bán.':'Cần đối soát giao dịch QR với quản lý. Không yêu cầu khách chuyển lại.';
+          workspace.recoveryError=d.review;
+          if(status){status.textContent=d.review;status.className='pos-qr-status pos-warning';}
+          for(const item of m?.dlg.querySelectorAll('.pos-qr,.pos-qr-print,.pos-qr-send,.pos-qr-share')||[])item.hidden=true;
+          nodes.transferLabel.textContent=d.review;
+          refreshPay();updateQrPanel();toast(d.review,'err');return;
+        }
+        if(!state.paid || (d.paid && (!state.consumed || st.pending || st.busy)))return;
         if (state.consumed) {
+          clearInterval(timer);workspace.watching=null;
           st.qr = null;workspace.recoveryError='QR đã được ghi nhận ở đơn '+state.order.orderNo+'. Kiểm tra đơn trước khi bán tiếp.';
           nodes.confirm.checked = false;
           refreshPay();
