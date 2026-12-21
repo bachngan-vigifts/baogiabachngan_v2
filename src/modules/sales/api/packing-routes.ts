@@ -294,6 +294,13 @@ export function registerPackingRoutes(router: Router<StaffEnv>, options: {
     const [cust] = order.customerId ? await c.env.db.select({ code: customers.customerCode }).from(customers).where(eq(customers.id, order.customerId)).limit(1) : [];
     const name = (id: string | null) => (id ? people.find(p => p.id === id)?.name ?? '' : '');
     const manage = await canManageOrder(c, order.id);
+    // HĐKT dùng kho bán của đơn liên kết, đúng như ràng buộc ở /confirm.
+    const requiresWarehouseIssue = slip.source === 'warehouse' || lines.some(l => l.sku.trim());
+    const fixedId = requiresWarehouseIssue && canConfirm(m, slip.status) && order.channel === 'crm' ? order.warehouseId : null;
+    const [issueWarehouse] = fixedId && !(await hiddenStockWarehouses(c.env.db, m)).has(fixedId)
+      ? await c.env.db.select({ id: warehouses.id, name: warehouses.name }).from(warehouses)
+        .where(and(eq(warehouses.id, fixedId), eq(warehouses.kind, 'stock'), eq(warehouses.active, true))).limit(1)
+      : [];
     return json({
       slip: { ...slip, sourceLabel: PACKING_SOURCE_LABEL[slip.source], createdByName: name(slip.createdBy), sentByName: name(slip.sentBy), packedByName: name(slip.packedBy) },
       lines: lines.map(l => ({ ...l, suggestion: packingSuggestion(l.qty, l.unit, { perCarton: l.perCarton, cartonWeight: l.cartonWeight }).text })), photos,
@@ -302,7 +309,8 @@ export function registerPackingRoutes(router: Router<StaffEnv>, options: {
         ...(manage && order.sapoOrderId ? {sapoOrderUrl: (c.env.sapoAdminBase || DEFAULT_SAPO_BASE).replace(/\/+$/, '') + '/orders/' + encodeURIComponent(order.sapoOrderId)} : {}),
         contractNo: contracts[0]?.contractNo ?? '', legalEntity: contracts[0]?.legalEntity ?? null, quoteType: order.quoteType, customerName: order.customerName, contact: order.contact, phone: order.phone, receiverName: order.receiverName, receiverPhone: order.receiverPhone, email: order.email, address: order.address,
         taxCode: order.taxCode, customerCode: cust?.code ?? '', note: order.note, expectedDeliveryDate: order.expectedDeliveryDate },
-      requiresWarehouseIssue: slip.source==='warehouse'||lines.some(l=>l.sku.trim()),
+      requiresWarehouseIssue,
+      ...(fixedId ? { fixedIssueWarehouse: issueWarehouse ?? null } : {}),
       canAdjustQuantities: m.role==='manager'&&slip.status==='packed'&&order.channel==='crm'&&!['draft','cancelled'].includes(order.status),
       canOpenOrder: manage, canSend: manage && slip.status === 'draft', canCancel: manage && (slip.status === 'draft' || slip.status === 'sent'), canConfirm: canConfirm(m, slip.status),
     });
