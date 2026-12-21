@@ -5473,7 +5473,7 @@ async function openSlipPrint({ kind, choices, initial, build, verifyTrip }) {
     makeQr = await qr.packingCodes(api);
     if (session.aborted || location.hash !== startHash) return;
   }
-  if (verifyTrip && initial) {
+  if (verifyTrip) {
     await verifyTrip(initial);
     if (session.aborted || location.hash !== startHash) return;
   }
@@ -5549,6 +5549,7 @@ async function openSlipPrint({ kind, choices, initial, build, verifyTrip }) {
       }
       if (verifyTrip) {
         if (p.deliveryId) stage.firstElementChild.dataset.tripId = p.deliveryId;
+        if (p.slipId) stage.firstElementChild.dataset.sourceSlipId = p.slipId;
         output.replaceChildren(...stage.childNodes);
       }
       // Phiếu: lề trên 2 cm, trái phải 0,8 cm; khổ A4 dọc / ngang theo lựa chọn.
@@ -5640,14 +5641,45 @@ async function printFromSlip(kind) {
   const session = state.packingSession?.signal;
   const hash = location.hash;
   const d = packingView; if (!d || !session || session.aborted) return;
-  if (kind === 'delivery') await deliveryProductImages(d.lines);
+  const seller = order => (SELLERS[order.legalEntity] || (order.quoteType === 'VIGIFTS' ? SELLERS.VG : SELLERS.BN)).short;
+  const me = state.user?.name || '';
+  if (kind === 'packing') return openSlipPrint({ kind, choices: [], initial: '',
+    build: () => packingPrintData({ seller:seller(d.order), order:d.order, slip:d.slip, lines:d.lines }, me) });
+
+  const id = d.slip.id;
+  const model = ({ order, slip, lines }) => deliveryPrintData({
+    seller: seller(order), order,
+    delivery: { packingSlipId: slip.id, deliveryNo: slip.slipNo, address: slip.shipAddress || order.address,
+      receiverName: slip.shipTo === 'workshop' ? slip.shipName : orderRecipient(order).receiverName,
+      receiverPhone: slip.shipPhone, carrier: slip.carrierName, carrierPhone: slip.carrierPhone },
+    lines: lines.map(l => ({ ...l, ordered: '' }))
+  }, me);
+  // Only compare source fields and the printed model. Photos and catalog
+  // thumbnails loaded separately are not part of the saved delivery data.
+  const snapshot = data => {
+    const { slip, order, lines } = data;
+    if (slip.status === 'cancelled') throw new Error('Phiếu đóng gói ' + d.slip.slipNo + ' đã hủy. Không thể mở hoặc in phiếu giao hàng.');
+    if (slip.id !== id || slip.orderId !== order.id || !['draft','sent','packed'].includes(slip.status)) {
+      throw new Error('Không xác minh được phiếu đóng gói nguồn. Hãy mở lại phiếu.');
+    }
+    return JSON.stringify([slip.id, slip.orderId, slip.status, slip.revision, slip.updatedAt, slip.shipTo,
+      lines.map(l => [l.id, l.orderLineId]), model(data)]);
+  };
+  const previous = $('#print-sheet .delivery-slip');
+  if (previous?.dataset.sourceSlipId === id) previous.remove();
+  const baseline = snapshot(d);
+  const preview = { ...d, lines:d.lines.map(l => ({ ...l })) };
+  await deliveryProductImages(preview.lines);
   if (session.aborted || hash !== location.hash || d !== packingView) return;
-  const seller = (SELLERS[d.order.legalEntity] || (d.order.quoteType === 'VIGIFTS' ? SELLERS.VG : SELLERS.BN)).short, me = state.user?.name || '';
-  return openSlipPrint({ kind, choices: [], initial: '', build: () => kind === 'packing'
-    ? packingPrintData({ seller, order: d.order, slip: d.slip, lines: d.lines }, me)
-    : deliveryPrintData({ seller, order: d.order, delivery: { packingSlipId: d.slip.id, deliveryNo: d.slip.slipNo, address: d.slip.shipAddress || d.order.address,
-        receiverName: d.slip.shipTo === 'workshop' ? d.slip.shipName : orderRecipient(d.order).receiverName, receiverPhone: d.slip.shipPhone, carrier: d.slip.carrierName, carrierPhone: d.slip.carrierPhone },
-        lines: d.lines.map(l => ({ ...l, ordered: '' })) }, me) });
+  const verifySource = async () => {
+    let latest;
+    try { latest = await api('/packing/' + encodeURIComponent(id), 'GET', undefined, { fresh:true }); }
+    catch { throw new Error('Không kiểm tra được phiếu đóng gói nguồn. Hãy mở lại phiếu để kiểm tra và in.'); }
+    if (snapshot(latest) !== baseline) {
+      throw new Error('Phiếu đóng gói ' + d.slip.slipNo + ' đã thay đổi. Hãy mở lại phiếu để kiểm tra trước khi in.');
+    }
+  };
+  return openSlipPrint({ kind, choices: [], initial: '', verifyTrip:verifySource, build: () => model(preview) });
 }
 async function deliveryProductImages(lines) {
   const images = new Map((state.products || []).map(p => [p.sku,p.imageUrl]));

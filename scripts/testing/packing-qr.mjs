@@ -10,6 +10,8 @@ const crm='https://crm.minhlongonline.com';
 for(const url of [crm+'/#/orders/abc?deliverySlip=trip&redirect=evil',crm+'.fake.test/#/orders/abc?deliverySlip=trip',crm+'/#/orders/abc',crm+'.fake.test/#/packing/id',crm+'/#/packing/../config','javascript:alert(1)','https://bachngankiengiang.mysapogo.com/admin/orders/123?redirect=out'])assert.equal(scanTarget(url,crm),null);
 const f=await adjustmentFixture();
 const root=fileURLToPath(new URL('../../trial-ui/',import.meta.url));
+// Use a repeatable QR payload for ZXing. Override the port for parallel labs.
+const port=Number(process.env.PACKING_QR_TEST_PORT||45723);
 const server=createServer(async(req,res)=>{try{
  const u=new URL(req.url,'http://localhost');
  if(u.pathname.startsWith('/api/staff/')){
@@ -21,7 +23,7 @@ const server=createServer(async(req,res)=>{try{
  const path=u.pathname==='/'?'/index.html':u.pathname;let bytes=await readFile(root+path);
  if(path.endsWith('.html'))bytes=Buffer.from(bytes.toString().replace('<head>','<head><meta name="bn-api" content="/api/staff">'));
  const type=path.endsWith('.js')?'text/javascript':path.endsWith('.css')?'text/css':path.endsWith('.png')?'image/png':'text/html';res.writeHead(200,{'content-type':type}).end(bytes);
-}catch{res.writeHead(404).end('Fixture resource unavailable');}}).listen(0,'127.0.0.1');await new Promise(r=>server.once('listening',r));
+}catch{res.writeHead(404).end('Fixture resource unavailable');}}).listen(port,'127.0.0.1');await new Promise(r=>server.once('listening',r));
 const origin='http://127.0.0.1:'+server.address().port,browser=await chromium.launch({executablePath:'/usr/bin/chromium',args:['--no-sandbox']});
 try{
  const defaultBase='https://bachngankiengiang.mysapogo.com/admin';
@@ -48,6 +50,7 @@ try{
   const sapo=prefix+'123456789';
   const {salesOrders,deliveries,deliveryLines,packingSlips,packingSlipLines}=await import('../../src/modules/sales/schema.ts');
   const {eq}=await import('drizzle-orm');
+  const source = fields => f.db.update(packingSlips).set(fields).where(eq(packingSlips.id,'adjust-slip'));
   const status = value => f.db.update(deliveries).set({status:value}).where(eq(deliveries.id,'trip-two'));
   if(!seeded){
     seeded=true;
@@ -132,6 +135,7 @@ try{
       [tripImage,origin+'/#/orders/adjust-order?deliverySlip=trip-two','GH-2'],
       [tripImage,origin+'/#/orders/adjust-order?deliverySlip=trip-two','cancelled'],
       [warehouseImage,origin+'/#/packing/adjust-slip?deliverySlip=1','DG-ADJUST'],
+      [warehouseImage,origin+'/#/packing/adjust-slip?deliverySlip=1','source-cancelled'],
       [sources[1],sapo]
     ];
     for(const [image,url,number] of scans){
@@ -148,11 +152,16 @@ try{
           return stream;
         };
       },image);
+      if(number==='source-cancelled')await source({status:'cancelled'});
       if(number==='cancelled')await status('cancelled');
       const reached=url===sapo?page.waitForRequest(url):page.waitForURL(url);
       await page.locator('[data-home-scan]').click();
       await reached;
-      if(number==='cancelled'){
+      if(number==='source-cancelled'){
+        await page.locator('.toast.err').filter({hasText:'DG-ADJUST đã hủy'}).waitFor();
+        assert.equal(await dlg.count(),0);
+        await source({status:'packed'});
+      } else if(number==='cancelled'){
         await page.locator('.toast.err').filter({hasText:'GH-2 đã hủy'}).waitFor();
         assert.equal(await dlg.count(),0);
         await status('planned');
@@ -293,6 +302,82 @@ try{
     }
     await updateTrip('trip-two',{carrier:''});
   }
+  await dlg.locator('[data-x]').first().click();
+  const packingUrl=origin+'/#/packing/adjust-slip',deliveryUrl=packingUrl+'?deliverySlip=1';
+  const sourceButton=page.locator('[data-slip-print="delivery"]:visible').first();
+  const openSource=async()=>{
+    await page.goto(packingUrl);
+    await sourceButton.waitFor();
+    await sourceButton.click();
+    await dlg.waitFor();
+    assert.equal(await dlg.locator('.ddh-info b').first().innerText(),'DG-ADJUST');
+    await page.evaluate(()=>window.printed=-1);
+  };
+  const sourceBlocked=async message=>{
+    await dlg.locator('[data-sheet]').filter({hasText:message}).waitFor();
+    assert.equal(await imgs.count(),0);
+    assert.equal(await print.isDisabled(),true);
+    assert.equal(await page.locator('#print-sheet .delivery-slip').count(),0);
+    assert.equal(await page.evaluate(()=>window.printed),-1);
+    await dlg.locator('[data-x]').first().click();
+  };
+  await openSource();
+  await dlg.locator('[data-f="note"]').fill('Giao từ kho');
+  await print.click();
+  await page.waitForFunction(()=>window.printed>0);
+  assert.match(await page.locator('#print-sheet .ddh-note').textContent(),/Giao từ kho/);
+  await page.evaluate(()=>window.printed=-1);
+  await source({carrierName:'Nhà xe khác'});
+  await print.click();
+  await sourceBlocked('DG-ADJUST đã thay đổi');
+  await source({carrierName:''});
+  await openSource();
+  await f.db.update(packingSlipLines).set({qty:8}).where(eq(packingSlipLines.id,'adjust-slip-line'));
+  await print.click();
+  await sourceBlocked('DG-ADJUST đã thay đổi');
+  await f.db.update(packingSlipLines).set({qty:10}).where(eq(packingSlipLines.id,'adjust-slip-line'));
+  await openSource();
+  await page.route('**/api/staff/packing/adjust-slip',r=>r.fulfill({status:503,json:{error:'unavailable'}}));
+  await print.click();
+  await sourceBlocked('Không kiểm tra được phiếu đóng gói nguồn');
+  await page.unroute('**/api/staff/packing/adjust-slip');
+  await openSource();
+  await page.evaluate(()=>{
+    const proto=HTMLImageElement.prototype,decode=proto.decode;
+    proto.decode=async function(){
+      await decode.call(this);
+      if(this.classList.contains('slip-letterhead')){
+        proto.decode=decode;
+        await new Promise(resolve=>window.resumeSource=resolve);
+      }
+    };
+  });
+  await print.click();
+  await page.waitForFunction(()=>!!window.resumeSource);
+  await source({status:'cancelled'});
+  await page.evaluate(()=>window.resumeSource());
+  await sourceBlocked('DG-ADJUST đã hủy');
+  // Reopen the exact old link in a fresh document, without a stale toast.
+  await page.goto(origin+'/');
+  await page.goto(deliveryUrl);
+  const cancelled=page.locator('.toast.err').filter({hasText:'DG-ADJUST đã hủy'});
+  await cancelled.first().waitFor();
+  assert.equal(await dlg.count(),0);
+  await source({status:'packed'});
+  await page.goto(origin+'/');
+  await page.goto(packingUrl);
+  await sourceButton.waitFor();
+  // Cancel between reading the source and rendering the QR preview.
+  await page.route('**/api/staff/packing-qr-config',async r=>{
+    await source({status:'cancelled'});
+    await r.continue();
+  });
+  await sourceButton.click();
+  await cancelled.first().waitFor();
+  assert.equal(await dlg.count(),0);
+  await page.unroute('**/api/staff/packing-qr-config');
+  await source({status:'packed'});
+  console.log('PASS source guard',width,expected);
   assert.deepEqual(errors,[]);console.log('PASS',width,codes);await context.close();
  }
  const user=(await f.call('/me',f.mgr)).data.user;

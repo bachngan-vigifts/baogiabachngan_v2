@@ -85,3 +85,40 @@ test('kiểm lại riêng từng chuyến và hàng còn lại theo dữ liệu 
   await assert.rejects(verify(''), /Tất cả chuyến giao đã hủy/);
   await assert.rejects(verify('done'), /GH-2 đã hủy/);
 });
+
+test('phiếu giao từ kho xác minh đúng nguồn bằng quyền phiếu, độc lập bộ giải mã QR', async () => {
+  const ui = source.slice(source.indexOf('async function printFromSlip('), source.indexOf('async function deliveryProductImages('));
+  const print = await import(new URL('../../trial-ui/order-print.js', import.meta.url).href);
+  const packingView = {
+    slip:{id:'s1', orderId:'o', slipNo:'DG-1', status:'sent', revision:1},
+    order:{id:'o', orderNo:'DH-1'}, lines:[{id:'l1', orderLineId:'l', qty:3, name:'Ly'}],
+  };
+  const saved = structuredClone(packingView);
+  const show = runInNewContext(ui+';printFromSlip', {
+    packingView, state:{packingSession:new AbortController()}, location:{hash:'#/packing/s1'},
+    SELLERS:{BN:{short:'BN'}}, $:()=>null, orderRecipient:()=>({}),
+    deliveryPrintData:print.deliveryPrintData, packingPrintData:()=> 'packing',
+    deliveryProductImages: async (lines:any[]) => { lines[0].imageUrl = 'https://example.test/ly.png'; },
+    api:async (path:string, method:string, _:unknown, options:any) => {
+      assert.equal(path,'/packing/s1'); assert.equal(method,'GET'); assert.equal(options.fresh,true);
+      return saved;
+    },
+    openSlipPrint: async (config:any) => { await config.verifyTrip?.(); return config; },
+  });
+  const dialog = await show('delivery');
+  assert.equal(dialog.build().slipId,'s1');
+  assert.equal(dialog.build().lines[0].imageUrl,'https://example.test/ly.png');
+  await dialog.verifyTrip();
+  saved.slip.revision++;
+  await assert.rejects(dialog.verifyTrip(), /đã thay đổi/);
+  saved.slip.revision--;
+  saved.slip.id='s2';
+  await assert.rejects(dialog.verifyTrip(), /Không xác minh/);
+  saved.slip.id='s1';
+  saved.slip.status='cancelled';
+  await assert.rejects(dialog.verifyTrip(), /DG-1 đã hủy/);
+  await assert.rejects(show('delivery'), /DG-1 đã hủy/);
+  packingView.slip.status='cancelled';
+  await assert.rejects(show('delivery'), /DG-1 đã hủy/);
+  assert.equal((await show('packing')).build(),'packing');
+});
