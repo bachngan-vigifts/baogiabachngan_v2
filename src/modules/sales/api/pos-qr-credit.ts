@@ -1,21 +1,65 @@
-import {requireCreditTime,proofInstant} from './pos-credit-time.ts';
+import {bankTimeValid,requireCreditTime,proofInstant} from './pos-credit-time.ts';
 import {AppError} from '../../../core/errors.ts';
 import {posOrderPrefixFor} from './pos-number.ts';
 import {customerPayments,salesOrders} from '../schema.ts';
 import {sepayPaymentAllocations} from '../sepay-allocation-schema.ts';
 import {and,eq,sql} from 'drizzle-orm';
 import {sepayTransactions as bank} from '../../integrations/schema.ts';
-import {parseSepayBankTransaction} from '../../integrations/domain/sepay-payment.ts';
+import {parseSepayBankTransaction,type SepayPayment} from '../../integrations/domain/sepay-payment.ts';
 import {posPaymentRequests,posRegisters,posShifts} from '../pos-schema.ts';
 import {normalizePosReference,reservedPosOrderNo,posQrOrderNumbers,matchesPosQrReference} from '../domain/pos-qr-reference.ts';
 import {sepayReconciliationStates as states} from '../sepay-allocation-schema.ts';
-import {assertUnclaimed,conflict,matchesStore,qrBinding,sameBinding,pendingQr} from './sepay-credit-guard.ts';
+import {providerMatches,assertUnclaimed,conflict,matchesStore,qrBinding,sameBinding,pendingQr} from './sepay-credit-guard.ts';
 import {onlyIssuedReference} from './pos-qr-recovery.ts';
 import {cashLock,type CashDb} from './cash-store.ts';
-import {bankDestination,depositDestination,posAccount} from './pos-bank-destination.ts';
+import {bankCode,bankDestination,depositDestination,posAccount,qrBankEvidence} from './pos-bank-destination.ts';
 
 type RequestRow=typeof posPaymentRequests.$inferSelect;
 type Credit=typeof bank.$inferSelect;
+
+export const destinationReview = 'Thông tin QR POS mâu thuẫn. Cần đối soát trước khi chốt đơn.';
+
+async function hold(db:CashDb,event:Credit){
+  await db.update(bank).set({status:'review',reason:destinationReview}).where(eq(bank.id,event.id));
+}
+
+// Called under the provider and inbox locks, before the duplicate shortcut.
+// Never change a booked receipt or an event already in manual reconciliation.
+export async function compareQrEvidence(db:CashDb,event:Credit,incoming:SepayPayment,channel:'webhook'|'pull'){
+  if(event.orderId || event.paymentId || event.webOrderId || !pendingQr(event))return;
+  const [state]=await db.select({id:states.transactionId}).from(states).where(eq(states.transactionId,event.id));
+  if(state)return;
+  const saved=qrBankEvidence(event.payload,event.accountNumber);
+  const next=qrBankEvidence(incoming.payload,incoming.accountNumber);
+  const raw=JSON.parse(incoming.payload);
+  if(event.amount!==incoming.amount || event.content!==incoming.content ||
+     event.accountNumber!==incoming.accountNumber || proofInstant(event.transactionAt)!==proofInstant(incoming.transactionAt) ||
+     !saved || !next || (saved.code && next.code && saved.code!==next.code) ||
+     (channel==='webhook' && (raw.source || raw.sepayApi)) ||
+     !providerMatches(event) || !providerMatches(incoming) || !bankTimeValid(event) || !bankTimeValid(incoming)){
+    await hold(db,event);
+    return 'conflict';
+  }
+  if(!next.complete)return 'waiting';
+  if(!saved.complete){
+    // Preserve the original evidence. Use the complete authenticated statement
+    // as one unit, without inventing a gateway from the register or the transfer description.
+    const payload=JSON.stringify({...raw,previousQrEvidence:JSON.parse(event.payload)});
+    await db.update(bank).set({payload,status:'unmatched',reason:'Chờ đối chiếu QR POS và phiếu thu gốc.'})
+      .where(eq(bank.id,event.id));
+  }
+  return 'ready';
+}
+
+export async function qrDestinationHeld(db:CashDb,q:RequestRow){
+  const {sepayCredit}=JSON.parse(q.cart);
+  const no=reservedPosOrderNo(q.cart);
+  if(!sepayCredit?.id && !no)return false;
+  const rows=await db.select({content:bank.content}).from(bank).where(and(eq(bank.status,'review'),
+    eq(bank.reason,destinationReview), sepayCredit?.id ? eq(bank.id,sepayCredit.id) :
+      sql`position(${normalizePosReference(no!)} in regexp_replace(upper(${bank.content}),'[^A-Z0-9]','','g'))>0`));
+  return rows.some(row=>sepayCredit?.id || matchesPosQrReference(q,normalizePosReference(row.content)));
+}
 
 // Resolve the store from the authenticated register and its warehouse. Never
 // reserve a generic number that the bank callback cannot safely attribute.
@@ -134,7 +178,7 @@ export async function checkPriorDeposit(db:CashDb,e:Credit,orderId:string,paymen
  * Không ghi phiếu thu: thanh toán tại quầy mới lập đơn và gắn giao dịch.
  * Trả về id QR đã xác nhận, hoặc null khi không đủ điều kiện (để quản lý đối soát tay).
  */
-export async function confirmPulledQrCredit(db:CashDb,eventId:string):Promise<string|null>{
+export async function confirmPulledQrCredit(db:CashDb,eventId:string,callback?:SepayPayment):Promise<string|null>{
   const [hint]=await db.select().from(bank).where(eq(bank.id,eventId)).limit(1);
   if(!hint || hint.transferType!=='in' || hint.orderId || hint.paymentId || hint.webOrderId || !pendingQr(hint))return null;
   const normalized=normalizePosReference(hint.content);
@@ -157,7 +201,23 @@ export async function confirmPulledQrCredit(db:CashDb,eventId:string):Promise<st
       // Chỉ tự xác nhận khi ca tạo QR còn mở; QR của ca đã kết để quản lý phục hồi theo mã gốc.
       const [shift]=await tx.select({closedAt:posShifts.closedAt}).from(posShifts).where(eq(posShifts.id,q.shiftId));
       if(!shift || shift.closedAt)return null;
+      if(event.orderId || event.webOrderId || event.paymentId || !pendingQr(event))return null;
+      const evidence=qrBankEvidence(event.payload,event.accountNumber);
+      const issued=JSON.parse(q.cart).qrBank;
+      if(!issued)return null;
+      if(event.amount!==q.amount || !evidence || posAccount(issued.bankAccount)!==posAccount(event.accountNumber) ||
+         (evidence.code && bankCode(issued.bankCode)!==evidence.code)){
+        await hold(tx,event);
+        return null;
+      }
+      if(!evidence.complete)return null;
       const reg=await validate(tx,q,event);
+      if(callback){
+        requireCreditTime(callback,q);
+        if(callback.providerId!==event.providerId || callback.content!==event.content ||
+           callback.amount!==event.amount || proofInstant(callback.transactionAt)!==proofInstant(event.transactionAt) ||
+           !await matchesStore(tx,reg,callback))return null;
+      }
       const cart=JSON.parse(q.cart);
       // Đổi hàng có tín dụng giữ chỗ: tiền đến muộn cần quản lý đối soát, không tự xác nhận.
       if(cart.exchangeAllocationId)return null;

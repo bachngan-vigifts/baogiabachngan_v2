@@ -3,17 +3,17 @@ import {hasDetailedSepay} from './sepay-allocation-store.ts';
 import {posRegisters,webStoreOrders} from '../pos-schema.ts';
 import {notifySepayBankMovements} from './sepay-bank-notifications.ts';
 import { and, eq, gte, inArray, isNull, sql } from 'drizzle-orm';
-import { confirmPulledQrCredit } from './pos-qr-credit.ts';
+import { confirmPulledQrCredit, compareQrEvidence } from './pos-qr-credit.ts';
 import { AppError } from '../../../core/errors.ts';
 import { json, readJson, type Router } from '../../../core/http/router.ts';
 import type { StaffEnv, SessionState } from '../../staff/api/auth-routes.ts';
 import { sepayTransactions as bank } from '../../integrations/schema.ts';
 import { readSepayDay } from '../../integrations/api/sepay-read.ts';
-import { canViewSepay,canViewSepayDebits } from '../domain/sepay-page.ts';
+import { sepayPosIntent,canViewSepay,canViewSepayDebits } from '../domain/sepay-page.ts';
 import { vietnamDate } from '../domain/sales.ts';
 import { cashAudit } from './cash-store.ts';
 
-import {decideWebSepay,saveWebSepay} from './sepay-web-store.ts';
+import {webQrReferences,decideWebSepay,saveWebSepay} from './sepay-web-store.ts';
 import {retryNearbySepay} from './sepay-nearby-retry.ts';
 
 /**
@@ -45,6 +45,11 @@ export async function pullSepayToday(env: StaffEnv, actorId: string) {
     for (const p of result.payments) {
       const old = known.get(p.providerId);
       if (old) {
+        if(old.transferType==='in' && sepayPosIntent(old.content) && !webQrReferences(old.content).length &&
+           await compareQrEvidence(tx,old,p,'pull')){
+          duplicate++;
+          continue;
+        }
         if (old.transferType !== p.transferType || old.amount !== p.amount || old.accountNumber !== p.accountNumber || old.content !== p.content || old.transactionAt !== p.transactionAt)
           throw new AppError(409, 'ID SePay đã có nhưng số tiền, tài khoản, nội dung hoặc thời điểm khác. Chưa nhập đợt này; cần đối soát.');
         duplicate++;

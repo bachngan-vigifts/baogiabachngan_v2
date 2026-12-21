@@ -20,12 +20,13 @@ export function depositQrControls({el,button,modal,api,money,input,method,confir
       if(disposed||request!==d||!sameOwner())return 'unknown';
       if(typeof result.paid!=='boolean'||typeof result.consumed!=='boolean')throw Error('Trạng thái chưa rõ');
       if(typeof result.expiresAt==='string')d.expiresAt=result.expiresAt;
-      if(result.consumed||result.requiresReconciliation){state='blocked';confirmed.checked=false;}
+      if(d.paid && result.paid && !result.consumed && !result.requiresReconciliation)return 'paid';
+      if(result.consumed||result.requiresReconciliation){state='blocked';d.paid=false;d.review=!!result.requiresReconciliation;confirmed.checked=false;}
       else if(result.paid){d.paid=true;state='paid';if(matches()){method.value='transfer';confirmed.checked=true;}}
-      else state=Date.parse(d.expiresAt)<=Date.now()?'expired':'waiting';
+      else {d.paid=false;confirmed.checked=false;state=Date.parse(d.expiresAt)<=Date.now()?'expired':'waiting';}
       if(state!=='waiting'&&qrModal?.dlg.open)qrModal.close();
       changed();refresh();return state;
-    }catch{if(request===d){state='unknown';if(qrModal?.dlg.open)qrModal.close();refresh();}return 'unknown';}
+    }catch{if(request===d&&!d.paid){state='unknown';if(qrModal?.dlg.open)qrModal.close();refresh();}return 'unknown';}
   }
   async function showQr(d){
     if(method.value!=='transfer'||!matches()||state!=='waiting'||Date.parse(d.expiresAt)<=Date.now())return;
@@ -96,7 +97,7 @@ export function depositQrControls({el,button,modal,api,money,input,method,confir
   // Restart polling on remount or QR creation without keeping abandoned editors alive.
   let timer=null;
   function refresh(){
-    if(!disposed && request && !request.paid && timer===null)timer=setInterval(poll,2000);
+    if(!disposed && request && state!=='blocked' && timer===null)timer=setInterval(poll,2000);
     for(const choice of choices)choice.disabled=!(total()>0);
     status.className='pos-note'+(lastError&&!request?' pos-deposit-error':'');
     create.hidden=method.value!=='transfer'||externalSelected();
@@ -109,7 +110,7 @@ export function depositQrControls({el,button,modal,api,money,input,method,confir
     else if(creating)status.textContent='Đang tạo / kiểm tra QR…';
     else if(lastError&&!request)status.textContent=lastError+(attempt?' Bấm lại nút trên để kiểm tra, không bắt khách chuyển thêm.':'');
     else if(request&&!matches())status.textContent=request.paid?'QR cũ đã nhận tiền cho giỏ trước. Khôi phục giỏ cũ, không thu lại.':'Giỏ hoặc tiền cọc đã đổi so với QR. Tạo lại QR cho giỏ mới.';
-    else if(state==='blocked')status.textContent='QR này đã được dùng. Không bắt khách chuyển lại; báo quản lý kiểm tra.';
+    else if(state==='blocked')status.textContent=request?.review?'Cần đối soát tiền cọc với quản lý. Không yêu cầu khách chuyển lại.':'QR này đã được dùng. Không bắt khách chuyển lại; báo quản lý kiểm tra.';
     else if(request&&state==='paid')status.textContent='✓ SePay đã xác nhận nhận đủ tiền cọc. Bấm Kiểm tra lại để ra đơn.';
     else if(request&&state==='unknown')status.textContent='Mất kết nối, chưa kiểm tra được QR. Không bắt khách chuyển thêm.';
     else if(request&&(state==='expired'||Date.parse(request.expiresAt)<=Date.now()))status.textContent='QR đã hết hạn, chưa thấy tiền về. Khách đã chuyển rồi? Bấm "Chọn khoản thu SePay".';
@@ -118,8 +119,8 @@ export function depositQrControls({el,button,modal,api,money,input,method,confir
     else status.textContent=method.value==='transfer'?'Bấm nút trên để khách quét QR. Khách đã chuyển rồi? Bấm "Chọn khoản thu SePay".':'Chọn mức cọc hoặc nhập tiền.';
   }
   async function poll(){
-    if(disposed||!input.isConnected||request?.paid){clearInterval(timer);timer=null;return;}
-    if(polling||creating||!request||request.paid||!sameOwner())return;
+    if(disposed||!input.isConnected||state==='blocked'||(request?.paid&&Date.parse(request.expiresAt)<=Date.now())){clearInterval(timer);timer=null;return;}
+    if(polling||creating||!request||!sameOwner())return;
     polling=true;try{await check(request);}finally{polling=false;}
   }
   box.append(presets,create,status);refresh();

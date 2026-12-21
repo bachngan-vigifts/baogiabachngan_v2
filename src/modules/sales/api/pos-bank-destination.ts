@@ -10,7 +10,7 @@ const aliases = new Map([
   ['MBBANK','MB'], ['MB','MB'], ['970422','MB'],
   ['TECHCOMBANK','TCB'], ['TCB','TCB'], ['970407','TCB'],
 ]);
-function bankCode(value: unknown) {
+export function bankCode(value: unknown) {
   if (typeof value !== 'string') return;
   return aliases.get(value.trim().toUpperCase());
 }
@@ -50,6 +50,10 @@ export async function bankDestination(db: CashDb, register: Destination) {
     scoped.push({...r,accountNumber:account});
   }
   if (!scoped.length || sepayEntityMap(scoped).get(account) !== entity) return;
+  return acceptsDestination(code, account);
+}
+
+function acceptsDestination(code:string, account:string) {
   return (payload:string) => {
     try {
       const body = JSON.parse(payload);
@@ -76,4 +80,23 @@ export async function depositDestination(db: CashDb, register: typeof posRegiste
       typeof issued.bankAccountName !== 'string' ||
       sepayHolderEntity(issued.bankAccountName) !== sepayHolderEntity(register.bankAccountName)) return;
   return bankDestination(db, register);
+}
+
+// A missing primary bank label may be completed later. An unknown label,
+// contradictory alias or malformed account is never treated as missing.
+export function qrBankEvidence(payload:string, accountNumber:string) {
+  try {
+    const body=JSON.parse(payload), pull=body.source==='sepay_api';
+    const row=pull?body.sepayApi:body;
+    const account=posAccount(accountNumber);
+    if(!row || !account || (!pull && (body.source || body.sepayApi)) ||
+       posAccount(pull?row.account_number:body.accountNumber)!==account ||
+       [body.accountNumber,body.account_number,row.account_number,row.accountNumber]
+         .some(v=>v!==undefined && posAccount(v)!==account))return null;
+    const label=pull?row.bank_brand_name:body.gateway;
+    const labels=[row.bank_code,row.bank_brand_name,row.bankCode,row.gateway,body.gateway,body.bankCode,body.bank_code,body.bank_brand_name]
+      .filter(v=>v!=null && v!=='').map(bankCode);
+    if(labels.includes(undefined) || new Set(labels).size>1)return null;
+    return {code:labels[0],complete:!!bankCode(label)};
+  } catch {return null;}
 }

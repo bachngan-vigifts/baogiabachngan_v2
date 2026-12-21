@@ -1,4 +1,4 @@
-import {receiveQrCredit,qrDestination} from './pos-qr-credit.ts';
+import {receiveQrCredit,qrDestination,qrDestinationHeld} from './pos-qr-credit.ts';
 import {selectedQrEvidence} from './pos-store.ts';
 import { bankDestination, depositDestination } from './pos-bank-destination.ts';
 import { qrEvidence, type Recovery } from './pos-qr-recovery.ts';
@@ -819,7 +819,9 @@ export function registerPosRoutes(router: Router<StaffEnv>) {
       if (!r) throw new AppError(404, 'Không tìm thấy yêu cầu QR.');
       await saleShiftOf(c.env.db, m, r.shiftId);
       const [order] = await c.env.db.select({ id: salesOrders.id, orderNo: salesOrders.orderNo }).from(salesOrders).where(eq(salesOrders.posPaymentRequestId, r.id));
-      const allocationId=JSON.parse(r.cart).exchangeAllocationId;
+      const {exchangeAllocationId:allocationId}=JSON.parse(r.cart);
+      if(!order && await qrDestinationHeld(c.env.db,r))
+        return json({paid:false,confirmedAt:null,expiresAt:r.expiresAt,consumed:false,order:null,requiresReconciliation:true});
       const [allocation]=allocationId?await c.env.db.select().from(posExchangeAllocations).where(eq(posExchangeAllocations.id,allocationId)):[];
       return json({ paid: !!r.confirmedAt, confirmedAt: r.confirmedAt, expiresAt:r.expiresAt, consumed: !!order, order: order ?? null, ...(r.confirmedAt && allocationId && (!allocation||allocation.status==='cancelled')?{requiresReconciliation:true}:{} ) });
     },
@@ -1409,7 +1411,7 @@ export function registerPosRoutes(router: Router<StaffEnv>) {
       await qrDestination(tx,calc.register,request);
       if(!cart.codDepositAmount||cart.codDepositAmount!==posMoney(b.depositAmount,'Tiền cọc')||request.amount!==cart.codDepositAmount||request.fingerprint!==calc.fingerprint||cart.qrDisplayRevokedAt)throw new AppError(409,'Giỏ hoặc QR đã đổi; cần kiểm tra khoản cũ.');
       const [used]=await tx.select({id:salesOrders.id}).from(salesOrders).where(eq(salesOrders.posPaymentRequestId,request.id)).limit(1);
-      if(request.confirmedAt||used)throw new AppError(409,'QR đã nhận tiền hoặc đã dùng; không yêu cầu khách trả lại.');
+      if(request.confirmedAt||used||await qrDestinationHeld(tx,request))throw new AppError(409,'QR đã nhận tiền hoặc đã dùng; không yêu cầu khách trả lại.');
       if(request.expiresAt>posNow())return request;
       const now=posNow();
       const [renewed]=await tx.update(posPaymentRequests).set({expiresAt:new Date(Date.now()+15*60000).toISOString()}).where(eq(posPaymentRequests.id,request.id)).returning();
