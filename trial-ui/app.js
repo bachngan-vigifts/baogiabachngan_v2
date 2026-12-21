@@ -5552,7 +5552,12 @@ document.addEventListener('click', async e => {
     try { await api(`/orders/${encodeURIComponent(sales.order.id)}`, 'DELETE'); toast('Đã xoá ' + w + '.'); go(k ? '#/contracts' : '#/orders'); } catch (ex) { toast(ex.message, 'err'); }
   }
   const sign = e.target.closest('[data-contract-sign]');
-  if (sign) { const id=sales.order.id,session=token,route=location.hash;try { const result=await api('/contracts/' + encodeURIComponent(sign.dataset.contractSign), 'PUT', { status: 'signed', signedDate: todayIso(), returnDetail:true }); if(session===token&&route===location.hash)openOrder(id,result.detail); } catch (ex) { if(session===token&&route===location.hash)toast(ex.message, 'err'); } }
+  if (sign && sales.detail?.contract?.id===sign.dataset.contractSign && isManager()) {
+    const id=sales.order.id,session=token,route=location.hash;
+    openContractDocs({detail:sales.detail,api,toast,signing:true,onSaved:detail=>{
+      if(session===token&&route===location.hash)openOrder(id,detail);
+    }});
+  }
 });
 /**
  * Lập HĐKT THẲNG TỪ BÁO GIÁ (luồng độc lập với Đơn hàng – không sinh đơn hàng trước): điền pháp nhân, cọc, hạn thanh toán…
