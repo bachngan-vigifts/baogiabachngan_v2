@@ -1,3 +1,4 @@
+import { DEFAULT_SAPO_BASE } from '../../integrations/api/sapo-client.ts';
 import {adjustPackedQuantities} from './packing-adjustment.ts';
 import {redeliveryByLine} from './crm-redelivery.ts';
 import { assertNoPendingGhnEdit } from '../domain/pos-ghn-edit.ts';
@@ -291,7 +292,9 @@ export function registerPackingRoutes(router: Router<StaffEnv>, options: {
       slip: { ...slip, sourceLabel: PACKING_SOURCE_LABEL[slip.source], createdByName: name(slip.createdBy), sentByName: name(slip.sentBy), packedByName: name(slip.packedBy) },
       lines: lines.map(l => ({ ...l, suggestion: packingSuggestion(l.qty, l.unit, { perCarton: l.perCarton, cartonWeight: l.cartonWeight }).text })), photos,
       // Kho không xem được đơn: chỉ đưa thông tin cần để đóng & giao.
-      order: { id: order.id, orderNo: order.orderNo, contractNo: contracts[0]?.contractNo ?? '', legalEntity: contracts[0]?.legalEntity ?? null, quoteType: order.quoteType, customerName: order.customerName, contact: order.contact, phone: order.phone, receiverName: order.receiverName, receiverPhone: order.receiverPhone, email: order.email, address: order.address,
+      order: { id: order.id, orderNo: order.orderNo,
+        ...(manage && order.sapoOrderId ? {sapoOrderUrl: (c.env.sapoAdminBase || DEFAULT_SAPO_BASE).replace(/\/+$/, '') + '/orders/' + encodeURIComponent(order.sapoOrderId)} : {}),
+        contractNo: contracts[0]?.contractNo ?? '', legalEntity: contracts[0]?.legalEntity ?? null, quoteType: order.quoteType, customerName: order.customerName, contact: order.contact, phone: order.phone, receiverName: order.receiverName, receiverPhone: order.receiverPhone, email: order.email, address: order.address,
         taxCode: order.taxCode, customerCode: cust?.code ?? '', note: order.note, expectedDeliveryDate: order.expectedDeliveryDate },
       requiresWarehouseIssue: slip.source==='warehouse'||lines.some(l=>l.sku.trim()),
       canAdjustQuantities: m.role==='manager'&&slip.status==='packed'&&order.channel==='crm'&&!['draft','cancelled'].includes(order.status),

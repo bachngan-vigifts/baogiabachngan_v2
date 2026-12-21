@@ -1,0 +1,56 @@
+import {loadBarcodeLibrary, startBarcodeCamera} from './barcode-camera.js';
+import {qrImage} from './qr-image.js';
+
+const sapoOrder = /^https:\/\/bachngankiengiang\.mysapogo\.com\/admin\/orders\/[0-9]+$/;
+const packingPath = /^#\/packing\/[a-zA-Z0-9_-]+$/;
+export function scanTarget(text, origin = location.origin) {
+  if (sapoOrder.test(text)) return text;
+  const hash = text.slice(origin.length + 1);
+  return text.startsWith(origin + '/') && packingPath.test(hash) ? hash : null;
+}
+
+export async function packingCodes() {
+  const {BrowserQRCodeSvgWriter} = await loadBarcodeLibrary();
+  const writer = new BrowserQRCodeSvgWriter();
+  return ({slipId, sapoUrl}) => {
+    const hash = '#/packing/' + slipId;
+    return {
+      crm: slipId && packingPath.test(hash) ? qrImage(writer, location.origin + '/' + hash) : '',
+      sapo: sapoOrder.test(sapoUrl) ? qrImage(writer, sapoUrl) : ''
+    };
+  };
+}
+
+export function scanPackingCode() {
+  const dlg = document.createElement('dialog');
+  dlg.className = 'modal';
+  dlg.innerHTML = `<div class="modal-head"><h2>Quét nhanh QR</h2><button class="icon-btn" aria-label="Đóng">×</button></div>
+    <div class="modal-body"><video muted playsinline style="width:100%;max-height:55vh;background:#122032;border-radius:10px"></video>
+    <p role="status">Đưa một mã phiếu ĐG hoặc đơn Sapo vào giữa khung hình.</p></div>`;
+  const controller = new AbortController();
+  const {signal} = controller;
+  const close = () => { controller.abort(); dlg.close(); dlg.remove(); };
+  dlg.querySelector('button').onclick = close;
+  dlg.oncancel = close;
+  dlg.onclose = () => { controller.abort(); dlg.remove(); };
+  window.addEventListener('hashchange', close, {signal});
+  window.addEventListener('pagehide', close, {signal});
+  document.addEventListener('visibilitychange', () => { if (document.hidden) close(); }, {signal});
+  document.body.append(dlg);
+  dlg.showModal();
+  const status = dlg.querySelector('p');
+  startBarcodeCamera(dlg.querySelector('video'), text => {
+    if (signal.aborted) return;
+    const target = scanTarget(text);
+    if (!target) {
+      status.textContent = 'Mã không thuộc phiếu ĐG hoặc đơn Sapo của cửa hàng. Hãy quét mã khác.';
+      return;
+    }
+    close();
+    location.assign(target);
+  }, {signal, continuous:true, qrOnly:true}).catch(error => {
+    if (!signal.aborted) status.textContent = error.name === 'NotAllowedError'
+      ? 'Hãy cho phép CRM dùng camera trong cài đặt trình duyệt rồi mở lại máy quét.'
+      : 'Không mở được camera. ' + error.message;
+  });
+}

@@ -96,7 +96,7 @@ const contactOf = o => [o.contact, o.phone].filter(Boolean).join(' · ');
  */
 export function packingPrintData({ seller, order, contract = null, slip = null, lines }, me = '') {
   return {
-    kind: 'packing', seller, brand: brandOf(seller), department: 'Kho', docNo: slip?.slipNo || orderReference(order, contract).number,
+    kind: 'packing', slipId: slip?.id, sapoUrl: order.sapoOrderUrl, seller, brand: brandOf(seller), department: 'Kho', docNo: slip?.slipNo || orderReference(order, contract).number,
     info: [['Số phiếu', slip?.slipNo || ''], [orderReference(order, contract).label, orderReference(order, contract).number], ['Tên khách hàng', order.customerName], ['Ngày lập', dmy(slip?.createdAt || new Date().toISOString())],
       ['Nguồn hàng', slip ? [slip.sourceLabel, slip.sourceNote].filter(Boolean).join(': ') : ''], ['Ngày giao', dmy(order.expectedDeliveryDate)],
       ['Giao tới', slip?.shipTo === 'workshop' ? `Xưởng in ${slip.shipName}` : 'Khách hàng'], ['Liên hệ', slip?.shipTo === 'workshop' ? slip.shipPhone || '' : contactOf(order)],
@@ -151,12 +151,19 @@ export function transferPrintData(t, me = '') {
 }
 
 /** HTML phiếu đóng gói / giao hàng (cùng kiểu mẫu đơn đặt hàng). */
+function codeBlock(src,label,missing) {
+  return src ? `<div class="packing-code"><img src="${esc(src)}" alt="${label}"><strong>${label}</strong></div>` : `<small class="packing-code">${missing}</small>`;
+}
 export function slipSheetHtml(p, { edit = false } = {}) {
   const ce = f => edit ? ` contenteditable="true" data-f="${f}"` : '', kind = SLIP_KINDS[p.kind];
   const first = p.cols.findIndex(c => c.sum);
   return `<div class="ddh slip${p.kind === 'delivery' ? ' delivery-slip' : ''}">
     ${letterheadImg(p.brand)}
-    <div class="ddh-top"><h1>${kind.title}</h1></div>
+    <div class="ddh-top${p.codes ? ' packing-heading' : ''}">
+      ${p.codes ? codeBlock(p.codes.crm, 'Phiếu ĐG · CRM', 'Chưa chọn phiếu') : ''}
+      <h1>${kind.title}</h1>
+      ${p.codes ? codeBlock(p.codes.sapo, 'Đơn Sapo', 'Chưa có liên kết Sapo') : ''}
+    </div>
     <div class="ddh-info">${p.info.map(([label, v], i) => `<div><span>${esc(label)}</span><b${ce(`info.${i}.1`)}>${esc(v)}</b></div>`).join('')}</div>
     <table class="ddh-table">${p.kind === 'delivery' ? '<colgroup>' + [5, 12, 8, 24, 9, 12, 12, 18].map(w => `<col style="width:${w}%">`).join('') + '</colgroup>' : ''}<thead><tr><th>STT</th>${p.cols.map(c => `<th>${esc(c.h)}</th>`).join('')}</tr></thead><tbody>
       ${p.lines.map((l, i) => `<tr><td class="c">${i + 1}</td>${p.cols.map(c => c.image

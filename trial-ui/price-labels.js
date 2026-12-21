@@ -1,3 +1,4 @@
+import {qrImage} from './qr-image.js';
 import {loadBarcodeLibrary} from './barcode-camera.js';
 import {printSheet,resetPrintSheet} from './print-page.js';
 const templates={lock:{name:'LocknLock',width:70,height:35},minhlong:{name:'Minh Long',width:70,height:35}};
@@ -41,12 +42,6 @@ export async function loadLabelProducts(api,skus,{allowMissing=false}={}){
  }
  const missing=skus.filter(sku=>!found.has(sku));if(missing.length&&!allowMissing)throw Error(missing[0]+': không tìm thấy sản phẩm để in.');
  return {products:skus.filter(sku=>found.has(sku)).map(sku=>found.get(sku)),policies,missing};
-}
-function qrImage(writer,value){
- // ZXing EncodeHintType: ERROR_CORRECTION=0, CHARACTER_SET=1, MARGIN=5.
- const svg=writer.write(value,240,240,new Map([[0,'M'],[1,'UTF-8'],[5,4]]));svg.setAttribute('xmlns','http://www.w3.org/2000/svg');
- const bg=document.createElementNS('http://www.w3.org/2000/svg','rect');bg.setAttribute('width','100%');bg.setAttribute('height','100%');bg.setAttribute('fill','#fff');svg.prepend(bg);
- return 'data:image/svg+xml;charset=utf-8,'+encodeURIComponent(svg.outerHTML);
 }
 function label(row,template,qr){
  const item=el('article','price-tag price-tag-'+template);item.dataset.sku=row.sku;

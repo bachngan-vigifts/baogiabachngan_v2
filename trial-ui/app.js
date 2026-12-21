@@ -5416,7 +5416,8 @@ function openOrderPrint(detail = sales.detail) {
  * Xem trước PHIẾU ĐÓNG GÓI / PHIẾU GIAO HÀNG (cùng kiểu mẫu đơn đặt hàng), sửa trực tiếp trên phiếu rồi in / lưu PDF.
  * `choices` = [{ value, label }] (chọn phiếu / chuyến giao), `build(value)` → dữ liệu bản in.
  */
-function openSlipPrint({ kind, choices, initial, build }) {
+async function openSlipPrint({ kind, choices, initial, build }) {
+  const makeQr = kind === 'packing' ? await (await import('./packing-qr.js')).packingCodes() : null;
   const k = SLIP_KINDS[kind], dlg = document.createElement('dialog'); dlg.className = 'modal xwide order-print-dialog';
   dlg.innerHTML = `<div class="modal-head"><div><span class="eyebrow">${kind === 'packing' ? 'Phiếu đóng gói' : kind === 'transfer' ? 'Phiếu điều chuyển kho' : 'Phiếu giao hàng'}</span><h2>In ${k.title.toLowerCase()}</h2></div><button type="button" class="icon-btn" data-x aria-label="Đóng">×</button></div>
     <div class="modal-body"><div class="row-gap print-tools">${choices.length > 1 ? `<label class="inline">${kind === 'packing' ? 'Phiếu' : 'Chuyến giao'} <select data-choice>${choices.map(c => `<option value="${esc(c.value)}"${c.value === initial ? ' selected' : ''}>${esc(c.label)}</option>`).join('')}</select></label>` : ''}
@@ -5431,7 +5432,7 @@ function openSlipPrint({ kind, choices, initial, build }) {
   const paper = () => sheet.classList.toggle('landscape', orient.value === 'landscape');
   orient.addEventListener('change', () => { paper(); try { localStorage.setItem('slipOrient', orient.value); } catch { /* bỏ qua */ } });
   paper();
-  const render = v => { p = build(v); sheet.innerHTML = slipSheetHtml(p, { edit: true }); };
+  const render = v => { p = build(v); if (makeQr) p.codes = makeQr(p); sheet.innerHTML = slipSheetHtml(p, { edit: true }); };
   render(initial ?? choices[0]?.value ?? '');
   dlg.querySelector('[data-choice]')?.addEventListener('change', e => render(e.target.value));
   const close = () => { dlg.close(); dlg.remove(); };
@@ -5443,6 +5444,7 @@ function openSlipPrint({ kind, choices, initial, build }) {
       $('#print-sheet').innerHTML = slipSheetHtml(p);
       // The print sheet is a fresh DOM tree: wait for the original banner to decode before opening print.
       await $('#print-sheet .slip-letterhead').decode().catch(() => { throw new Error('Không tải được ảnh tiêu đề. Anh thử in lại.'); });
+      await Promise.all([...$('#print-sheet').querySelectorAll('.packing-code img')].map(img => img.decode()));
       // Phiếu: lề trên 2 cm, trái phải 0,8 cm; khổ A4 dọc / ngang theo lựa chọn.
       printSheet({ page: { size: orient.value === 'landscape' ? 'A4 landscape' : 'A4 portrait', margin: '20mm 8mm 10mm 8mm' }, cls: 'slip-' + orient.value,
         title: `${k.file}-${p.docNo}`.replace(/[^\w.-]+/g, '-') });
@@ -5458,7 +5460,7 @@ async function printPackingForOrder(orderId) {
   if (!pk.scheduled) throw new Error(NO_SCHEDULE);
   const live = pk.slips.filter(x => x.status !== 'cancelled').sort((a, b) => a.slipNo.localeCompare(b.slipNo));
   const choices = [...live.map(x => ({ value: x.id, label: `${x.slipNo} · ${x.sourceLabel}${x.sourceNote ? ': ' + x.sourceNote : ''} · ${PACK_STATUS[x.status]?.[0] || x.status}` })), { value: '', label: (d.contract ? 'Cả HĐKT' : 'Cả đơn') + ' (tất cả dòng hàng)' }];
-  openSlipPrint({ kind: 'packing', choices, initial: live[0]?.id || '', build: v => {
+  return openSlipPrint({ kind: 'packing', choices, initial: live[0]?.id || '', build: v => {
     const slip = live.find(x => x.id === v);
     return packingPrintData({ seller: sellerName(d), order: d.order, contract: d.contract, slip, lines: slip ? slip.lines : pk.lines }, state.user?.name || '');
   } });
@@ -5486,7 +5488,7 @@ async function printFromSlip(kind) {
   const d = packingView; if (!d) return;
   if (kind === 'delivery') await deliveryProductImages(d.lines);
   const seller = (SELLERS[d.order.legalEntity] || (d.order.quoteType === 'VIGIFTS' ? SELLERS.VG : SELLERS.BN)).short, me = state.user?.name || '';
-  openSlipPrint({ kind, choices: [], initial: '', build: () => kind === 'packing'
+  return openSlipPrint({ kind, choices: [], initial: '', build: () => kind === 'packing'
     ? packingPrintData({ seller, order: d.order, slip: d.slip, lines: d.lines }, me)
     : deliveryPrintData({ seller, order: d.order, delivery: { deliveryNo: d.slip.slipNo, address: d.slip.shipAddress || d.order.address,
         receiverName: d.slip.shipTo === 'workshop' ? d.slip.shipName : orderRecipient(d.order).receiverName, receiverPhone: d.slip.shipPhone, carrier: d.slip.carrierName, carrierPhone: d.slip.carrierPhone },

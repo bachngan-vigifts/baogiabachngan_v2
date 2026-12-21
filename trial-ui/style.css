@@ -3417,3 +3417,6 @@ body.chat-fab-tucked .reminder-launcher { transform:translateY(calc(100% + 120px
 @media(max-width:900px) {
   .contract-docs .cd-body:has([data-notes] select) { grid-auto-rows:max-content;grid-template-columns:minmax(0,1fr); }
 }
+.ddh .packing-heading {display:grid;grid-template-columns:30mm 1fr 30mm;align-items:center;break-inside:avoid}
+.ddh .packing-code {display:grid;justify-items:center;font-size:9pt;line-height:1.2}
+.ddh .packing-code img {width:26mm;height:26mm;display:block}
