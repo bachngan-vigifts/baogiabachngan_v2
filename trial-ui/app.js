@@ -211,14 +211,16 @@ function compressImage(file, steps = [[800, .8], [640, .72], [480, .65], [360, .
       const img = new Image();
       img.onerror = () => reject(new Error('File không phải ảnh hợp lệ.'));
       img.onload = () => {
-        for (const [max, q] of steps) {
-          const scale = Math.min(1, max / Math.max(img.width, img.height)), c = document.createElement('canvas');
-          c.width = Math.round(img.width * scale); c.height = Math.round(img.height * scale);
-          c.getContext('2d').drawImage(img, 0, 0, c.width, c.height);
-          const url = c.toDataURL('image/jpeg', q);
-          if (url.length <= limit) return resolve(url);
-        }
-        reject(new Error(tooBig));
+        try {
+          for (const [max, q] of steps) {
+            const scale = Math.min(1, max / Math.max(img.width, img.height)), c = document.createElement('canvas');
+            c.width = Math.round(img.width * scale); c.height = Math.round(img.height * scale);
+            c.getContext('2d').drawImage(img, 0, 0, c.width, c.height);
+            const url = c.toDataURL('image/jpeg', q);
+            if (url.startsWith('data:image/jpeg;base64,') && url.length <= limit) return resolve(url);
+          }
+          reject(new Error(tooBig));
+        } catch { reject(new Error('Không nén được ảnh. Vui lòng chọn lại.')); }
       };
       img.src = reader.result;
     };
@@ -1047,6 +1049,7 @@ function route() {
   const chatMatch = /^#\/chat(?:\/([\w-]+))?/.exec(location.hash);
   if (chatMatch) { chatView().show(chatMatch[1]); history.replaceState(null, '', lastRoutedHash || homeHash()); if (lastRoutedHash) return; }
   document.querySelectorAll('dialog.product-card').forEach(dlg => { dlg.close(); dlg.remove(); });
+  if (lastRoutedHash.startsWith('#/packing/') && location.hash !== lastRoutedHash) discardSlipDraft();
   lastRoutedHash = location.hash;
   const [path, query = ''] = location.hash.replace(/^#\/?/, '').split('?');
   const [page = 'quotes', id] = path.split('/');
@@ -5179,16 +5182,30 @@ $('#packing-body').addEventListener('submit', e => {
   Object.assign(packingQuery, { q: String(v.q || '').trim(), source: v.source || '', from: v.from || '', to: v.to || '' }); openPacking(null);
 });
 /** Trang phiếu đóng gói (#/packing/<id>): kho xem hàng cần đóng, quy cách gợi ý, cân nặng; xác nhận kèm 1–3 ảnh. Không id: danh sách phiếu chờ đóng. */
-const slipPhotos = [];
+let slipDraft = null;
+function discardSlipDraft() {
+  openPacking.run = null;
+  packingView = null;
+  if (!slipDraft) return;
+  slipDraft.photos.length = 0;
+  slipDraft = null;
+  $('#packing-body').replaceChildren();
+}
+function activeSlip(draft) {
+  return draft && draft === slipDraft && draft.view === packingView && draft.run === openPacking.run
+    && !draft.session.aborted && draft.target === location.hash && draft.input.isConnected;
+}
+window.addEventListener('pagehide', discardSlipDraft);
+window.addEventListener('pageshow', e => {
+  if (e.persisted && state.user && location.hash.startsWith('#/packing/')) route();
+});
 let packingView = null; // phiếu đang mở ở #/packing/<id> (cho nút in)
 function clearPackingSession() {
   orderLoadRun++;
   sales.order = sales.detail = null;
   Object.assign(packing, {lines:[],orderId:'',hasSchedule:false});
   $('#order-packing').replaceChildren();
-  packingView = null;
-  slipPhotos.length = 0;
-  openPacking.run = null;
+  discardSlipDraft();
   for (const id of ['packing-title','packing-status','packing-actions','packing-body']) $('#'+id).replaceChildren();
   $('#packing-back').removeAttribute('href');
   resetPrintSheet();
@@ -5199,6 +5216,7 @@ function clearPackingSession() {
   }
 }
 async function openPacking(id, previewDelivery = false) {
+  discardSlipDraft();
   const target = location.hash;
   const session = state.packingSession?.signal;
   if (!session || session.aborted) return;
@@ -5243,8 +5261,8 @@ async function openPacking(id, previewDelivery = false) {
   }
   const mine = openPacking.run = Symbol();
   let d; try { d = await api('/packing/' + encodeURIComponent(id), 'GET', undefined, {fresh:true}); } catch (e) { if (openPacking.run === mine) body.innerHTML = `<p class="error card">${esc(e.message)}</p>`; return; }
-  if (session.aborted || openPacking.run !== mine) return;
-  const k = d.slip, o = d.order, needsWarehouse = d.requiresWarehouseIssue ?? (k.source === 'warehouse' || d.lines.some(l => String(l.sku || '').trim())); slipPhotos.length = 0;
+  if (session.aborted || openPacking.run !== mine || target !== location.hash) return;
+  const k = d.slip, o = d.order, needsWarehouse = d.requiresWarehouseIssue ?? (k.source === 'warehouse' || d.lines.some(l => String(l.sku || '').trim()));
   $('#packing-title').textContent = k.slipNo; $('#breadcrumb').textContent = k.slipNo; document.title = k.slipNo + ' · Bách Ngân';
   $('#packing-status').innerHTML = pill(PACK_STATUS, k.status);
   $('#packing-back').href = d.canOpenOrder ? docHref(o.id, o.contractNo) : isWarehouse() ? '#/packing' : '#/tasks'; $('#packing-back').textContent = d.canOpenOrder ? (o.contractNo ? '‹ HĐKT' : '‹ Đơn hàng') : isWarehouse() ? '‹ Phiếu đóng gói' : '‹ Công việc';
@@ -5279,6 +5297,10 @@ async function openPacking(id, previewDelivery = false) {
       <h2 class="card-title"><span class="step-no">${needsWarehouse ? 4 : 3}</span> Bấm khi đã đóng xong</h2>
       <p class="muted small" id="slip-confirm-hint"></p>
       <button class="btn primary big-btn" id="slip-confirm" disabled>✅ ${needsWarehouse ? 'Đã xuất kho' : 'Đã đóng xong'}</button></div>` : ''}`;
+  if (d.canConfirm) slipDraft = {
+    view: d, session, target, run: mine, input: $('#slip-photo-input'),
+    photos: [], pending: null, error: false, saving: false,
+  };
   drawSlipGate();
   // Mọi nguồn hàng vật lý đều chọn kho thực xuất; nguồn NCC/đại lý không thay phiếu nhập/xuất.
   const whSel = document.getElementById('slip-confirm-wh');
@@ -5308,13 +5330,16 @@ document.addEventListener('click',async e=>{
   }
   if(e.target.closest?.('[data-packed-history]')&&packingView?.canAdjustQuantities)showAudit({api,toast,entityType:'packing_slips',entityId:packingView.slip.id,title:'Lịch sử '+packingView.slip.slipNo});
 });
-function drawSlipPhotos() {
+function drawSlipPhotos(draft) {
+  if (!activeSlip(draft)) return;
   const box = document.getElementById('slip-photo-preview'); if (!box) return;
-  box.innerHTML = slipPhotos.map((u, i) => `<span class="pack-photo"><img src="${esc(u)}" alt="Ảnh ${i + 1}"><button type="button" class="icon-btn danger" data-photo-del="${i}" aria-label="Bỏ ảnh ${i + 1}">×</button></span>`).join('');
+  box.innerHTML = draft.photos.map((u, i) => `<span class="pack-photo"><img src="${esc(u)}" alt="Ảnh ${i + 1}"><button type="button" class="icon-btn danger" data-photo-del="${i}" aria-label="Bỏ ảnh ${i + 1}">×</button></span>`).join('');
   drawSlipGate();
 }
 // Đếm lại khi mở phiếu. Không dùng dấu tick đã lưu theo vị trí dòng.
 function drawSlipGate() {
+  const draft = slipDraft;
+  if (!activeSlip(draft)) return;
   const btn = document.getElementById('slip-confirm'); if (!btn) return;
   const whSel = document.getElementById('slip-confirm-wh');
   const fields = $$('.pick-count', btn.closest('section'));
@@ -5336,8 +5361,8 @@ function drawSlipGate() {
   const prog = document.getElementById('pick-progress');
   prog.textContent = 'Đã lấy đủ ' + matched + '/' + fields.length + ' dòng.';
   prog.classList.toggle('done', !left);
-  const missing = [!fields.length ? 'kiểm tra lại phiếu' : left ? 'nhập đúng SL thực lấy cho ' + left + ' dòng' : '', slipPhotos.length ? '' : 'chụp ít nhất 1 ảnh', whSel && !whSel.value ? (whSel.disabled ? 'kiểm tra kho xuất với quản lý' : 'chọn kho xuất') : ''].filter(Boolean);
-  btn.disabled = missing.length > 0 || !!btn.dataset.saving;
+  const missing = [!fields.length ? 'kiểm tra lại phiếu' : left ? 'nhập đúng SL thực lấy cho ' + left + ' dòng' : '', draft.pending ? 'chờ xử lý ảnh' : draft.error ? 'chọn lại ảnh bị lỗi' : draft.photos.length ? '' : 'chụp ít nhất 1 ảnh', whSel && !whSel.value ? (whSel.disabled ? 'kiểm tra kho xuất với quản lý' : 'chọn kho xuất') : ''].filter(Boolean);
+  btn.disabled = missing.length > 0 || draft.saving;
   document.getElementById('slip-confirm-hint').textContent = missing.length ? 'Cần ' + missing.join(', ') + '.' : 'Sẵn sàng – bấm nút dưới để báo đã đóng xong.';
   if (!btn.disabled) return counts;
 }
@@ -5349,49 +5374,86 @@ document.addEventListener('input', e => {
 });
 document.addEventListener('change', async e => {
   if (e.target.id !== 'slip-photo-input') return;
-  const files = [...e.target.files]; e.target.value = '';
-  for (const f of files) {
-    if (slipPhotos.length >= 3) { toast('Tối đa 3 ảnh.', 'err'); break; }
-    try { slipPhotos.push(await compressImage(f, [[1280, .72], [1024, .68], [800, .62], [640, .6]], 450000, 'Ảnh quá lớn, chụp lại giúp.')); } catch (ex) { toast(ex.message, 'err'); }
+  const draft = slipDraft;
+  if (!activeSlip(draft) || draft.saving || e.target !== draft.input) return;
+  const files = [...draft.input.files];
+  draft.input.value = '';
+  if (!files.length) return;
+  if (draft.photos.length >= 3) { toast('Tối đa 3 ảnh.', 'err'); return; }
+  // Lần chọn mới thay thế nhóm đang nén. Chỉ thêm nhóm khi mọi ảnh đều thành công.
+  const batch = draft.pending = Symbol();
+  const current = () => activeSlip(draft) && draft.pending === batch;
+  draft.error = false;
+  drawSlipGate();
+  try {
+    const photos = [];
+    if (files.length + draft.photos.length > 3) throw new Error('Tối đa 3 ảnh. Vui lòng chọn lại.');
+    for (const f of files) {
+      photos.push(await compressImage(f, [[1280, .72], [1024, .68], [800, .62], [640, .6]], 450000, 'Ảnh quá lớn, chụp lại giúp.'));
+      if (!current()) return;
+    }
+    draft.photos.push(...photos);
+  } catch (ex) {
+    if (!current()) return;
+    draft.error = true;
+    toast(ex.message, 'err');
+  } finally {
+    if (current()) {
+      draft.pending = null;
+      drawSlipPhotos(draft);
+    }
   }
-  drawSlipPhotos();
 });
 document.addEventListener('click', async e => {
   const del = e.target.closest('[data-photo-del]');
-  if (del) { slipPhotos.splice(Number(del.dataset.photoDel), 1); drawSlipPhotos(); return; }
-  if (e.target.id !== 'slip-confirm') return;
+  if (!del && e.target.id !== 'slip-confirm') return;
+  const draft = slipDraft;
+  if (!activeSlip(draft) || draft.saving || !$('#packing-body').contains(e.target)) return;
+  if (del) {
+    draft.pending = null;
+    draft.error = false;
+    draft.photos.splice(Number(del.dataset.photoDel), 1);
+    drawSlipPhotos(draft);
+    return;
+  }
   const pickedCounts = drawSlipGate();
   if (!pickedCounts) return;
   const id = packingView.slip.id;
   const whSel = document.getElementById('slip-confirm-wh');
   const fields = $$('.pick-count', e.target.closest('section'));
-  e.target.dataset.saving = '1';
+  draft.saving = true;
+  draft.input.disabled = true;
+  $$('#slip-photo-preview button').forEach(button => button.disabled = true);
   e.target.disabled = true;
   fields.forEach(field => field.readOnly = true);
   if (whSel && !whSel.disabled) try { localStorage.setItem('bn-pack-wh', whSel.value); } catch { /* bỏ qua */ }
   let confirmed = false;
   const payload = {
     pickedCounts, expectedRevision: packingView.slip.revision,
-    photos: [...slipPhotos], note: document.getElementById('slip-confirm-note').value,
+    photos: [...draft.photos], note: document.getElementById('slip-confirm-note').value,
     ...(whSel ? { warehouseId: whSel.value, expectedWarehouseId: packingView.fixedIssueWarehouse?.id ?? null } : {}),
   };
   const send = overrideHolds => api(`/packing/${encodeURIComponent(id)}/confirm`, 'POST', { ...payload, ...(overrideHolds ? { overrideHolds } : {}) });
   try {
     // Hàng đang giữ cho đơn khác: Manager xuất vượt phải ghi lý do (máy chủ ghi nhật ký); người khác chỉ thấy lỗi.
     try { await send(); } catch (ex) {
+      if (!activeSlip(draft)) return;
       if (ex.code !== 'HELD_FOR_OTHER_ORDER' || !isManager()) throw ex;
       const reason = prompt(ex.message + '\n\nVẫn xuất? Nhập lý do lấy hàng đang giữ cho đơn khác (ít nhất 5 ký tự):', '');
-      if (!reason) return;
+      if (!reason || !activeSlip(draft)) return;
       await send({ reason });
     }
+    if (!activeSlip(draft)) return;
     confirmed = true;
     toast('Đã xác nhận đóng hàng.'); tasksView().badge();
     if (e.target.isConnected) openPacking(id);
     return;
-  } catch (ex) { toast(ex.message, 'err'); }
+  } catch (ex) { if (activeSlip(draft)) toast(ex.message, 'err'); }
   finally {
-    if (!confirmed) {
-      delete e.target.dataset.saving;
+    if (!confirmed && activeSlip(draft)) {
+      draft.saving = false;
+      draft.input.disabled = false;
+      $$('#slip-photo-preview button').forEach(button => button.disabled = false);
       fields.forEach(field => field.readOnly = false);
       if (e.target.isConnected) drawSlipGate();
     }
