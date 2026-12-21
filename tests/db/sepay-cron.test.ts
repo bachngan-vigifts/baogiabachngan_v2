@@ -27,7 +27,7 @@ test('SePay operational installer is repeatable, keeps token in Vault and refuse
    insert into customer_payments values('existing',123);`);
   await db.exec(install);await db.exec(install);await db.exec(check);
   const jobs=await db.query<{jobname:string;schedule:string;command:string;active:boolean}>('select * from cron.job');
-  assert.equal(jobs.rows.length,1);assert.equal(jobs.rows[0]!.schedule,'*/5 * * * *');
+  assert.equal(jobs.rows.length,1);assert.equal(jobs.rows[0]!.schedule,'20 seconds');
   assert.ok(!jobs.rows[0]!.command.includes('TEST_VAULT'));
   assert.ok(jobs.rows[0]!.command.includes('/integrations/sepay/pull'));
   assert.deepEqual((await db.query('select * from customer_payments')).rows,[{id:'existing',amount:123}]);

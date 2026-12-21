@@ -1,4 +1,6 @@
 -- Operational schedule only. Deploy /integrations/sepay/pull before installing.
+-- Every 20 seconds (pg_cron >= 1.5): SePay does not call the POS webhook, so this pull is how
+-- QR payments reach the counter. Concurrent runs are safe (provider-ID locks in the pull).
 -- Reuses pg_cron/pg_net and the existing server token in Vault; no schema/business-data changes.
 begin;
 do $check$
@@ -13,7 +15,7 @@ begin
   end if;
 end
 $check$;
-select cron.schedule('sepay-pull-today','*/5 * * * *',$job$
+select cron.schedule('sepay-pull-today','20 seconds',$job$
   select net.http_post(
     url := 'https://taceqfnsorewelsbdckg.supabase.co/functions/v1/baogia-v2-api/api/staff/integrations/sepay/pull',
     headers := jsonb_build_object('content-type','application/json','authorization','Bearer ' || (select decrypted_secret from vault.decrypted_secrets where name='sapo_sync_token')),
