@@ -53,3 +53,32 @@ test('không tự xác nhận khi ca tạo QR đã kết hoặc tiền chuyển 
   const [q] = await f2.db.select().from(posPaymentRequests).where(eq(posPaymentRequests.id, q2.data.id));
   assert.equal(q!.confirmedAt, null);
 });
+
+test('khoản khách chuyển theo QR cũ chưa thành đơn: hiện trong Chọn khoản thu SePay và lập đơn mới gắn đúng giao dịch; đã lập lại đơn cùng khách thì không hiện', async () => {
+  const f = await setup(), shift = await f.open(), body = f.cart(shift.id, { method: 'transfer' });
+  const qr = await f.call('/pos/qr', f.emp, 'POST', body); assert.equal(qr.status, 200);
+  await f.db.update(posPaymentRequests).set({ createdAt: new Date(Date.now() - 3600_000).toISOString(), expiresAt: new Date(Date.now() - 3000_000).toISOString() }).where(eq(posPaymentRequests.id, qr.data.id));
+  const credit = await pulled(f, qr.data.amount, 'Thanh toan don ' + qr.data.content.replace(/_/g, ''), Date.now() - 3500_000);
+  const path = '/pos/sepay-deposit-candidates?' + new URLSearchParams({ shiftId: shift.id, registerId: f.registerId, amount: String(qr.data.amount), qrReview: '1' });
+  const list = await f.call(path, f.mgr); assert.equal(list.status, 200, JSON.stringify(list.data));
+  const entry = list.data.candidates.find((c: any) => c.id === credit);
+  assert.ok(entry, JSON.stringify(list.data)); assert.equal(entry.qrOrderNo, qr.data.orderNo);
+  assert.ok(!(list.data.qrHints || []).some((h: any) => h.orderNo === qr.data.orderNo), 'không hiện trùng ở mục cần đối chiếu');
+  const sale = await f.call('/pos/checkout', f.mgr, 'POST', { ...body, key: crypto.randomUUID(), confirmed: true, sepayDeposit: { id: credit, reason: 'Khách chuyển theo QR cũ bị kẹt', confirmed: true } });
+  assert.equal(sale.status, 201, JSON.stringify(sale.data));
+  const [tx] = await f.db.select().from(sepayTransactions).where(eq(sepayTransactions.id, credit));
+  assert.equal(tx!.orderId, sale.data.id);
+  assert.equal((await f.call(path, f.mgr)).data.candidates.length, 0, 'đã dùng thì không hiện lại');
+});
+
+test('khoản QR cũ mà nhân viên đã lập lại đơn cùng khách, cùng tổng tiền: không cho lập thêm đơn', async () => {
+  const f = await setup(), shift = await f.open(), body = f.cart(shift.id, { method: 'transfer' });
+  const qr = await f.call('/pos/qr', f.emp, 'POST', body); assert.equal(qr.status, 200);
+  await f.db.update(posPaymentRequests).set({ createdAt: new Date(Date.now() - 3600_000).toISOString(), expiresAt: new Date(Date.now() - 3000_000).toISOString() }).where(eq(posPaymentRequests.id, qr.data.id));
+  const credit = await pulled(f, qr.data.amount, 'Thanh toan don ' + qr.data.content, Date.now() - 3500_000);
+  const again = await f.call('/pos/checkout', f.emp, 'POST', f.cart(shift.id)); assert.equal(again.status, 201, JSON.stringify(again.data));
+  const path = '/pos/sepay-deposit-candidates?' + new URLSearchParams({ shiftId: shift.id, registerId: f.registerId, amount: String(qr.data.amount) });
+  assert.ok(!(await f.call(path, f.mgr)).data.candidates.some((c: any) => c.id === credit));
+  const sale = await f.call('/pos/checkout', f.mgr, 'POST', { ...body, key: crypto.randomUUID(), confirmed: true, sepayDeposit: { id: credit, reason: 'Thử lập thêm đơn trùng', confirmed: true } });
+  assert.equal(sale.status, 409);
+});
