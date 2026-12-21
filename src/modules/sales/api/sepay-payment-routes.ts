@@ -15,7 +15,7 @@ export function registerSepayPaymentRoutes(router: Router<StaffEnv>): void {
     "/integrations/sepay/payment",
     async (c) => {
       const payment = parseSepayPayment(await readJson(c.req, 32_000));
-      return json({ success: true, ...(await ingestPayment(c.env, payment)) });
+      return json({ success: true, ...(await ingestPayment(c.env, payment, undefined, undefined, "webhook")) });
     },
     "sepay-sync",
   );
