@@ -2,7 +2,8 @@ import {creditUnclaimed,priorReceipt,matchesStore} from './sepay-credit-guard.ts
 import {hasDetailedSepay} from './sepay-allocation-store.ts';
 import {posRegisters,webStoreOrders} from '../pos-schema.ts';
 import {notifySepayBankMovements} from './sepay-bank-notifications.ts';
-import { and, eq, inArray, sql } from 'drizzle-orm';
+import { and, eq, gte, inArray, isNull, sql } from 'drizzle-orm';
+import { confirmPulledQrCredit } from './pos-qr-credit.ts';
 import { AppError } from '../../../core/errors.ts';
 import { json, readJson, type Router } from '../../../core/http/router.ts';
 import type { StaffEnv, SessionState } from '../../staff/api/auth-routes.ts';
@@ -14,6 +15,20 @@ import { cashAudit } from './cash-store.ts';
 
 import {decideWebSepay,saveWebSepay} from './sepay-web-store.ts';
 import {retryNearbySepay} from './sepay-nearby-retry.ts';
+
+/**
+ * SePay không gọi webhook QR POS: giao dịch tải về (2 ngày gần nhất) có mã QR POS được xác nhận như webhook,
+ * để quầy tự mở thanh toán trong vòng một chu kỳ tải. Khoản không đủ điều kiện để quản lý đối soát.
+ */
+async function confirmPulledPosQrs(env: StaffEnv) {
+  const since = new Date(Date.now() - 2 * 86_400_000).toISOString();
+  const rows = await env.db.select({ id: bank.id }).from(bank).where(and(eq(bank.transferType, 'in'),
+    inArray(bank.status, ['unmatched', 'review']), isNull(bank.orderId), isNull(bank.paymentId), isNull(bank.webOrderId),
+    gte(bank.receivedAt, since), sql`regexp_replace(upper(${bank.content}),'[^A-Z0-9]','','g') like '%POS%'`)).limit(50);
+  let confirmed = 0;
+  for (const r of rows) if (await confirmPulledQrCredit(env.db, r.id)) confirmed++;
+  return confirmed;
+}
 
 export async function pullSepayToday(env: StaffEnv, actorId: string) {
   const day = vietnamDate(new Date((env.nowSec?.() ?? Date.now()/1000)*1000)).iso;
@@ -73,7 +88,8 @@ export async function pullSepayToday(env: StaffEnv, actorId: string) {
   });
   await notifySepayBankMovements(env,notificationProviders);
   const nearby=await retryNearbySepay(env);
-  return { day, read: result.read, outgoing: result.outgoing, ...totals, receiptsCreated: 0, ...(nearby.matched?{nearbyMatched:nearby.matched}:{}) };
+  const qrConfirmed=await confirmPulledPosQrs(env);
+  return { day, read: result.read, outgoing: result.outgoing, ...totals, receiptsCreated: 0, ...(nearby.matched?{nearbyMatched:nearby.matched}:{}), ...(qrConfirmed?{qrConfirmed}:{}) };
 }
 
 export function registerSepayReadRoutes(router: Router<StaffEnv>) {
