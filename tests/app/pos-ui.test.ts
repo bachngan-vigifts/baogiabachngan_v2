@@ -605,7 +605,7 @@ test('POS: bảng đơn nằm cuối, thêm/xoá nhiều dòng phí và phí shi
     amount!.value = '10800'; await amount!.fire('input');
     assert.equal(feeTotal!.value, '21.600 đ');
     const shipping = root.querySelectorAll('label').find(e => e.textContent === 'Phí ship')!.querySelectorAll('input')[0]!;
-    shipping.value = '20000'; await shipping.fire('input');
+    shipping.value = '20000'; await shipping.fire('input'); await shipping.fire('blur');
     await new Promise(r => setTimeout(r, 230));
     const request = calls.filter(c => c.path === '/pos/preview').at(-1)!;
     assert.deepEqual(request.body.serviceFees, [{ name: 'Phí in', quantity: '2', unitPrice: '10800' }]); assert.equal(request.body.shippingFee, '20000');

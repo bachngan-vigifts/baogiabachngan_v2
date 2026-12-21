@@ -325,7 +325,7 @@ export function initPos({ api, root, toast, user, confirmBox, go, onCloseShift, 
     }
   }
   function priceLabel() { return previewError ? 'Chưa tính được' : 'Đang tính…'; }
-  function invalidate() {
+  function invalidate(delay = 180) {
     resetPrice();
     if(nodes.checkoutError)nodes.checkoutError.textContent='';
     nodes.counterEditor?.refresh();
@@ -339,7 +339,7 @@ export function initPos({ api, root, toast, user, confirmBox, go, onCloseShift, 
     if (nodes.transferLabel) nodes.transferLabel.textContent = TRANSFER_WAIT;
     refreshPay();
     clearTimeout(previewTimer);
-    previewTimer = setTimeout(preview, 180);
+    previewTimer = setTimeout(preview, delay);
   }
   function modal(title) {
     const dlg = el('dialog', 'pos-modal'),
@@ -1500,7 +1500,26 @@ export function initPos({ api, root, toast, user, confirmBox, go, onCloseShift, 
     const box = el('section', 'pos-extra-fees'), list = el('div', 'pos-service-fees');
     const shipping = field('Phí ship', 'number', st.shippingFee);
     shipping.input.min = '0'; shipping.input.step = '1'; shipping.input.inputMode = 'numeric'; shipping.input.placeholder = '0 đ';
-    shipping.input.addEventListener('input', () => { st.shippingFee = shipping.input.value; invalidate(); });
+    // Invalidate payment immediately, then coalesce keystrokes within this edit.
+    // A different cart edit or an in-flight preview advances previewSeq.
+    const shippingDelay = 550;
+    let shippingSeq = -1;
+    shipping.input.addEventListener('input', () => {
+      st.shippingFee = shipping.input.value;
+      if (shippingSeq !== previewSeq) {
+        invalidate(shippingDelay);
+        shippingSeq = previewSeq;
+      } else {
+        clearTimeout(previewTimer);
+        saveDraft();
+        previewTimer = setTimeout(preview, shippingDelay);
+      }
+    });
+    const finishShipping = () => {
+      if (shippingSeq === previewSeq && nodes.shippingField === shipping.box) run(preview);
+    };
+    shipping.input.addEventListener('blur', finishShipping);
+    shipping.input.addEventListener('keydown', e => { if (e.key === 'Enter') finishShipping(); });
     const add = button('+ Thêm khoản phí', 'btn secondary small', () => {
       if (st.serviceFees.length >= 50) return;
       st.serviceFees.push({ name: '', quantity: '1', unitPrice: '' }); renderServices()?.focus(); invalidate();
@@ -1560,7 +1579,10 @@ export function initPos({ api, root, toast, user, confirmBox, go, onCloseShift, 
     return box;
   }
   function updateTotals() {
-    nodes.totals.replaceChildren();
+    // Keep the focused input (and its formatted money proxy) attached throughout
+    // pending and completed previews, including when the server replies mid-edit.
+    const beforeShipping = [], afterShipping = [];
+    let rows = beforeShipping;
     const d = st.preview;
     nodes.previewNotice?.remove();
     if (!d) for (const line of lineTotals.values()) {
@@ -1584,10 +1606,18 @@ export function initPos({ api, root, toast, user, confirmBox, go, onCloseShift, 
       ['Cần thu', d ? money(d.payable ?? d.total) : st.cart.length ? priceLabel() : '0 đ'],
       ...(d?.exchange?.amount ? [['Tiền đổi hàng áp dụng', '−'+money(d.exchange.amount)],['Khách cần trả thêm',money(d.payable)]]:[]),
     ]) {
-      if (label === 'Cần thu') nodes.totals.append(nodes.shippingField);
+      if (label === 'Cần thu') rows = afterShipping;
       const row = el('div', 'pos-total-row' + (label === 'Cần thu' ? ' pos-total' : ''));
       row.append(el('span', '', label), el('strong', '', value));
-      nodes.totals.append(row);
+      rows.push(row);
+    }
+    const shipping = nodes.shippingField;
+    if (shipping.parentNode === nodes.totals) {
+      for (const child of [...nodes.totals.children]) if (child !== shipping) child.remove();
+      shipping.before(...beforeShipping);
+      shipping.after(...afterShipping);
+    } else {
+      nodes.totals.replaceChildren(...beforeShipping, shipping, ...afterShipping);
     }
     for(const old of nodes.lines?.querySelectorAll?.('.pos-gift-line')||[])old.remove();
     if(desktopPos())for(const gift of (d?.lines||[]).filter(x=>x.isPromotionGift)){const row=el('article','pos-line pos-gift-line'),name=el('b','pos-line-name',gift.name);name.append(el('small','pos-row-promotion','Quà khuyến mãi · 0 đ · có trừ tồn'));row.append(el('span','pos-line-index',st.cart.length+1),el('span','pos-line-code',gift.sku),name,el('span','pos-qty',gift.qty),el('span','pos-line-price','0 đ'),el('strong','pos-gift-total','0 đ'));nodes.lines.append(row);}
@@ -2811,6 +2841,12 @@ export function initPos({ api, root, toast, user, confirmBox, go, onCloseShift, 
     sepayStatus.id=m.form.id+'-sepay-status';
     chooseSepay.setAttribute('aria-describedby',sepayStatus.id);
     sepayBox.append(chooseSepay,clearSepay,sepayStatus);
+    const pendingDeliveryTotals = () => {
+      totalAmount.textContent = remaining.textContent = paidBefore.textContent = '—';
+      summary.setAttribute('aria-label', 'Chưa có tổng tiền mới');
+      embedded?.onDeposit?.({paid:'—',remaining:'—'});
+      save.disabled = chooseSepay.disabled = true;
+    };
     const updateDeposit = () => {
       const selectionChanged=sepayDeposit&&!chosenSepay();
       if(selectionChanged){
@@ -2818,6 +2854,7 @@ export function initPos({ api, root, toast, user, confirmBox, go, onCloseShift, 
       }
       const linked=chosenSepay();
       depositQr?.refresh();
+      if (embedded && !st.preview) return pendingDeliveryTotals();
       const n = Number(deposit.input.value), valid = deposit.input.value !== '' && Number.isSafeInteger(n) && n >= 0 && n <= total;
       remaining.textContent = money(valid ? total - n : total);
       paidBefore.textContent = money(valid ? n : 0);
@@ -2943,7 +2980,11 @@ export function initPos({ api, root, toast, user, confirmBox, go, onCloseShift, 
       busy:()=>!!m.dlg.dataset.busy,
       submit(){if(!save.disabled)m.form.requestSubmit(save);},
       draft:()=>({depositQr:depositQr.snapshot(),deliveryMethod:deliveryMethod.value,carrierName:carrierName.input.value,carrierPhone:carrierPhone.input.value,trackingCode:trackingCode.input.value,address:address.input.value,phone:phone.input.value,receiver:receiver.input.value,date:date.input.value,ghnOrderCode:ghnOrderCode.input.value,weight:weight.input.value,shipNote:shipNote.input.value,deposit:deposit.input.value,method:method.value,requiredNote:requiredNote.value,provinceId:restoringDelivery?recovered?.provinceId:province.select.value,districtId:restoringDelivery?recovered?.districtId:district.select.value,wardCode:restoringDelivery?recovered?.wardCode:ward.select.value}),
-      invalidate(){depositQr.refresh();embedded.onDeposit?.({paid:'—',remaining:'—'});if(!m.dlg.dataset.busy){save.disabled=true;if(reviewing)edit();save.disabled=true;}},
+      invalidate(){
+        depositQr.refresh();
+        if(!m.dlg.dataset.busy && reviewing) edit();
+        pendingDeliveryTotals();
+      },
       refresh(){
         if(m.dlg.dataset.busy)return;
         total=st.preview.total;totalAmount.textContent=money(total);
