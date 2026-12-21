@@ -50,6 +50,10 @@ export async function bankDestination(db: CashDb, register: Destination) {
     scoped.push({...r,accountNumber:account});
   }
   if (!scoped.length || sepayEntityMap(scoped).get(account) !== entity) return;
+  return acceptsDestination(code, account);
+}
+
+function acceptsDestination(code:string, account:string) {
   return (payload:string) => {
     try {
       const body = JSON.parse(payload);
@@ -76,4 +80,18 @@ export async function depositDestination(db: CashDb, register: typeof posRegiste
       typeof issued.bankAccountName !== 'string' ||
       sepayHolderEntity(issued.bankAccountName) !== sepayHolderEntity(register.bankAccountName)) return;
   return bankDestination(db, register);
+}
+
+// Compare both raw sources before a duplicate can be reused. The register
+// and the issued QR are still checked separately under the cash lock.
+export function sameQrDestination(saved:string, incoming:string, accountNumber:string, channel:'webhook'|'pull') {
+  try {
+    const body=JSON.parse(incoming);
+    if(channel==='webhook' && (body.source || body.sepayApi))return false;
+    const code=bankCode(channel==='pull' ? body.sepayApi?.bank_brand_name : body.gateway);
+    const account=posAccount(accountNumber);
+    if(!code || !account)return false;
+    const accepts=acceptsDestination(code,account);
+    return accepts(saved) && accepts(incoming);
+  } catch { return false; }
 }

@@ -5,17 +5,35 @@ import {customerPayments,salesOrders} from '../schema.ts';
 import {sepayPaymentAllocations} from '../sepay-allocation-schema.ts';
 import {and,eq,sql} from 'drizzle-orm';
 import {sepayTransactions as bank} from '../../integrations/schema.ts';
-import {parseSepayBankTransaction} from '../../integrations/domain/sepay-payment.ts';
+import {parseSepayBankTransaction,type SepayPayment} from '../../integrations/domain/sepay-payment.ts';
 import {posPaymentRequests,posRegisters,posShifts} from '../pos-schema.ts';
 import {normalizePosReference,reservedPosOrderNo,posQrOrderNumbers,matchesPosQrReference} from '../domain/pos-qr-reference.ts';
 import {sepayReconciliationStates as states} from '../sepay-allocation-schema.ts';
 import {assertUnclaimed,conflict,matchesStore,qrBinding,sameBinding,pendingQr} from './sepay-credit-guard.ts';
 import {onlyIssuedReference} from './pos-qr-recovery.ts';
 import {cashLock,type CashDb} from './cash-store.ts';
-import {bankDestination,depositDestination,posAccount} from './pos-bank-destination.ts';
+import {bankDestination,depositDestination,posAccount,sameQrDestination} from './pos-bank-destination.ts';
 
 type RequestRow=typeof posPaymentRequests.$inferSelect;
 type Credit=typeof bank.$inferSelect;
+
+export const destinationReview = 'Thông tin ngân hàng hoặc tài khoản nhận QR POS chưa khớp. Cần đối soát.';
+
+// Caller holds the provider lock and the inbox row lock. Persist the hold
+// before releasing either, so a racing pull cannot use just the first payload.
+export async function holdConflictingDestination(db:CashDb, event:Credit, payload:string, channel:'webhook'|'pull') {
+  if(event.orderId || event.paymentId || event.webOrderId || !pendingQr(event) ||
+     sameQrDestination(event.payload,payload,event.accountNumber,channel))return false;
+  const [state]=await db.select({id:states.transactionId}).from(states).where(eq(states.transactionId,event.id));
+  if(state)return false;
+  await db.update(bank).set({status:'review',reason:destinationReview}).where(eq(bank.id,event.id));
+  return true;
+}
+
+export async function qrDestinationHeld(db:CashDb,id:string) {
+  const [row]=await db.select({reason:bank.reason}).from(bank).where(eq(bank.id,id));
+  return row?.reason===destinationReview;
+}
 
 // Resolve the store from the authenticated register and its warehouse. Never
 // reserve a generic number that the bank callback cannot safely attribute.
@@ -134,7 +152,7 @@ export async function checkPriorDeposit(db:CashDb,e:Credit,orderId:string,paymen
  * Không ghi phiếu thu: thanh toán tại quầy mới lập đơn và gắn giao dịch.
  * Trả về id QR đã xác nhận, hoặc null khi không đủ điều kiện (để quản lý đối soát tay).
  */
-export async function confirmPulledQrCredit(db:CashDb,eventId:string):Promise<string|null>{
+export async function confirmPulledQrCredit(db:CashDb,eventId:string,callback?:SepayPayment):Promise<string|null>{
   const [hint]=await db.select().from(bank).where(eq(bank.id,eventId)).limit(1);
   if(!hint || hint.transferType!=='in' || hint.orderId || hint.paymentId || hint.webOrderId || !pendingQr(hint))return null;
   const normalized=normalizePosReference(hint.content);
@@ -158,6 +176,12 @@ export async function confirmPulledQrCredit(db:CashDb,eventId:string):Promise<st
       const [shift]=await tx.select({closedAt:posShifts.closedAt}).from(posShifts).where(eq(posShifts.id,q.shiftId));
       if(!shift || shift.closedAt)return null;
       const reg=await validate(tx,q,event);
+      if(callback){
+        requireCreditTime(callback,q);
+        if(callback.providerId!==event.providerId || callback.content!==event.content ||
+           callback.amount!==event.amount || proofInstant(callback.transactionAt)!==proofInstant(event.transactionAt) ||
+           !await matchesStore(tx,reg,callback))return null;
+      }
       const cart=JSON.parse(q.cart);
       // Đổi hàng có tín dụng giữ chỗ: tiền đến muộn cần quản lý đối soát, không tự xác nhận.
       if(cart.exchangeAllocationId)return null;

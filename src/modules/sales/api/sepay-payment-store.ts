@@ -1,5 +1,5 @@
 import {proofInstant,requireCreditTime} from './pos-credit-time.ts';
-import {checkPriorDeposit, confirmPulledQrCredit} from './pos-qr-credit.ts';
+import {checkPriorDeposit, confirmPulledQrCredit, destinationReview, holdConflictingDestination} from './pos-qr-credit.ts';
 import {creditUnclaimed,assertUnclaimed,sharedSource,priorReceipt} from './sepay-credit-guard.ts';
 import {assertSepayReconcileTarget,type SepayReconcileMember} from './sepay-reconcile-access.ts';
 import {orderScopeFor} from './routes.ts';
@@ -93,6 +93,11 @@ export async function ingestPayment(
       // A non-POS receipt keeps the SePay parser's historical ICT convention.
       // Check QR evidence under the provider lock, independent of the requested target.
       if(manual && sepayPosIntent(old.content))requireCreditTime(old);
+      if(mode==='webhook' && old.transferType==='in' && old.content===payment.content &&
+         sepayPosIntent(old.content) && !webQrReferences(old.content).length &&
+         await holdConflictingDestination(tx,old,payment.payload,'webhook')) {
+        return {duplicate:true,status:'review' as const,reason:destinationReview,orderId:null,paymentId:null};
+      }
       if (
         old.transferType !== payment.transferType ||
         old.amount !== payment.amount ||
@@ -160,6 +165,10 @@ export async function ingestPayment(
       const pending={status:mixed?'review' as const:'unmatched' as const,orderId:null,paymentId:null,webOrderId:null,reason:mixed?'Có cả mã POS và Web. Cần kiểm tra chứng từ.':'Chờ đối chiếu QR POS và phiếu thu gốc.'};
       const id = old?.id ?? crypto.randomUUID();
       if(!old)await tx.insert(sepayTransactions).values({...payment,...pending,id,receivedAt:now});
+      if(mode==='webhook' && !mixed && !old) {
+        const raw=JSON.parse(payment.payload);
+        if(raw.source || raw.sepayApi)throw new AppError(400,'Sai nguồn thông báo QR POS.');
+      }
       if(mode==='webhook' && !mixed) webhookEventId = id;
       return {duplicate:!!old,...pending,...(old?{orderId:old.orderId,webOrderId:old.webOrderId,status:old.status,reason:old.reason}:{})};
     }
@@ -473,7 +482,7 @@ export async function ingestPayment(
   // Re-read committed evidence under the same locks as the scheduled fallback.
   // Retries can resume after a crash between ingestion and QR confirmation.
   try {
-    if (webhookEventId) await confirmPulledQrCredit(env.db, webhookEventId);
+    if (webhookEventId) await confirmPulledQrCredit(env.db, webhookEventId, payment);
   } finally {
     if(firstSeen)await notifySepayBankMovements(env,[payment.providerId]);
   }
