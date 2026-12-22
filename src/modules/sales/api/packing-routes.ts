@@ -296,7 +296,7 @@ export function registerPackingRoutes(router: Router<StaffEnv>, options: {
     const name = (id: string | null) => (id ? people.find(p => p.id === id)?.name ?? '' : '');
     const manage = await canManageOrder(c, order.id);
     // HĐKT dùng kho bán của đơn liên kết, đúng như ràng buộc ở /confirm.
-    const requiresWarehouseIssue = slip.source === 'warehouse' || lines.some(l => l.sku.trim());
+    const requiresWarehouseIssue = order.stockMode !== 'untracked' && (slip.source === 'warehouse' || lines.some(l => l.sku.trim()));
     const fixedId = requiresWarehouseIssue && canConfirm(m, slip.status) && order.channel === 'crm' ? order.warehouseId : null;
     const [issueWarehouse] = fixedId && !(await hiddenStockWarehouses(c.env.db, m)).has(fixedId)
       ? await c.env.db.select({ id: warehouses.id, name: warehouses.name }).from(warehouses)
@@ -309,7 +309,7 @@ export function registerPackingRoutes(router: Router<StaffEnv>, options: {
       order: { id: order.id, orderNo: order.orderNo,
         ...(manage && order.sapoOrderId ? {sapoOrderUrl: (c.env.sapoAdminBase || DEFAULT_SAPO_BASE).replace(/\/+$/, '') + '/orders/' + encodeURIComponent(order.sapoOrderId)} : {}),
         contractNo: contracts[0]?.contractNo ?? '', legalEntity: contracts[0]?.legalEntity ?? null, quoteType: order.quoteType, customerName: order.customerName, contact: order.contact, phone: order.phone, receiverName: order.receiverName, receiverPhone: order.receiverPhone, email: order.email, address: order.address,
-        taxCode: order.taxCode, customerCode: cust?.code ?? '', note: order.note, expectedDeliveryDate: order.expectedDeliveryDate },
+        taxCode: order.taxCode, customerCode: cust?.code ?? '', note: order.note, expectedDeliveryDate: order.expectedDeliveryDate, stockMode: order.stockMode },
       requiresWarehouseIssue,
       ...(fixedId ? { fixedIssueWarehouse: issueWarehouse ?? null } : {}),
       canAdjustQuantities: m.role==='manager'&&slip.status==='packed'&&order.channel==='crm'&&!['draft','cancelled'].includes(order.status),
@@ -401,7 +401,8 @@ export function registerPackingRoutes(router: Router<StaffEnv>, options: {
       }
     }
     let stockWarehouseId: string | null = null;
-    if (slip.source === 'warehouse'||slipLines.some(l=>l.sku.trim())) {
+    // Đơn Sale không quản lý tồn: phiếu chỉ là bằng chứng đóng/giao, không chọn kho, không ghi sổ kho (docs/SALE-KHONG-QUAN-LY-TON.md).
+    if (order.stockMode !== 'untracked' && (slip.source === 'warehouse'||slipLines.some(l=>l.sku.trim()))) {
       const [w] = typeof body.warehouseId === 'string' ? await c.env.db.select({ id: warehouses.id }).from(warehouses).where(and(eq(warehouses.id, body.warehouseId), eq(warehouses.kind, 'stock'), eq(warehouses.active, true))).limit(1) : [];
       if (!w) throw new AppError(400, 'Chọn kho xuất hàng.');
       if (order.channel === 'pos' && order.shiftId) { const [r] = await c.env.db.select({warehouseId:posRegisters.warehouseId}).from(posShifts).innerJoin(posRegisters,eq(posRegisters.id,posShifts.registerId)).where(eq(posShifts.id,order.shiftId));if(r && r.warehouseId !== w.id) throw new AppError(400,'Đơn POS cần xuất đúng kho của quầy.'); }
@@ -418,8 +419,8 @@ export function registerPackingRoutes(router: Router<StaffEnv>, options: {
         const [issued] = await tx.select({id:stockMoves.id}).from(stockMoves).innerJoin(deliveries,eq(deliveries.id,stockMoves.refId)).where(and(eq(stockMoves.refType,'pos_delivery'),eq(deliveries.orderId,order.id))).limit(1);
         if (issued) throw new AppError(409,'Đơn POS đã xuất kho khi giao hàng; không xác nhận thêm phiếu đóng gói.');
       }
-      const [fresh] = await tx.select({status:salesOrders.status,warehouseId:salesOrders.warehouseId}).from(salesOrders).where(eq(salesOrders.id,order.id)).for('update');
-      if (!fresh || ['draft','cancelled'].includes(fresh.status) || fresh.warehouseId !== order.warehouseId) throw new AppError(409,'Đơn hàng vừa thay đổi. Mở lại phiếu trước khi xác nhận.');
+      const [fresh] = await tx.select({status:salesOrders.status,warehouseId:salesOrders.warehouseId,stockMode:salesOrders.stockMode}).from(salesOrders).where(eq(salesOrders.id,order.id)).for('update');
+      if (!fresh || ['draft','cancelled'].includes(fresh.status) || fresh.warehouseId !== order.warehouseId || fresh.stockMode !== order.stockMode) throw new AppError(409,'Đơn hàng vừa thay đổi. Mở lại phiếu trước khi xác nhận.');
       if (order.channel === 'crm' && body.expectedWarehouseId !== undefined && body.expectedWarehouseId !== fresh.warehouseId) {
         throw new AppError(409, 'Kho bán vừa thay đổi. Mở lại phiếu trước khi xác nhận.');
       }

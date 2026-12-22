@@ -53,6 +53,7 @@ export async function orderHoldLines(db: PosDb, order: Pick<Order, 'id'>, now = 
  */
 export async function holdOrderStock(db: PosDb, order: Order, actorId: string, opts: { source: 'auto' | 'manual' | 'conversion'; expiresAt: string; clientKey?: string; now?: string; limit?: Map<string, number> }) {
   const now = opts.now ?? new Date().toISOString();
+  if (order.stockMode === 'untracked') throw new AppError(409, 'Đơn Sale không quản lý tồn, không giữ hàng.', 'HOLD_UNTRACKED_ORDER');
   if (order.channel !== 'crm' || order.holdMode !== 'capped') throw new AppError(409, 'Đơn này giữ hàng theo cách cũ – chờ Manager áp dụng kế hoạch chuyển đổi.', 'HOLD_LEGACY_ORDER');
   if (!['confirmed', 'delivering'].includes(order.status)) throw new AppError(409, 'Chỉ giữ hàng cho đơn đã duyệt, chưa giao xong.', 'HOLD_ORDER_STATUS');
   if (!order.warehouseId) throw new AppError(409, 'Chọn kho bán cho đơn trước khi giữ hàng.', 'HOLD_NO_WAREHOUSE');

@@ -3,8 +3,9 @@ import {posCodSettlements} from './pos-cod-settlements.ts';
 import { contractBuyer } from '../domain/contract-buyer.ts';
 import {orderPaymentQr} from '../domain/order-payment-qr.ts';
 import {registerOrderLiquidationRoutes,assertNoOrderLiquidationHistory} from './order-liquidation.ts';
-import {assertSalePurchasing,missingSalePurchasing} from '../../quotes/domain/sale-template.ts';
+import {assertSalePurchasing,isSaleTemplate,missingSalePurchasing} from '../../quotes/domain/sale-template.ts';
 import {registerContractSourceRoutes} from './contract-template-sources.ts';
+import {registerStockModeRoutes} from './stock-mode-routes.ts';
 import {returnBalance} from '../domain/pos-return-money.ts';
 import {redeliveryByLine} from './crm-redelivery.ts';
 import {assignedNext,validSchedule,verifiedDelivery} from '../domain/assigned-next.ts';
@@ -228,7 +229,7 @@ export async function setExpectedDeliveryDate(c: Ctx, order: typeof salesOrders.
   await c.env.db.transaction(async tx => {
     await lockHolds(tx);
     await tx.update(salesOrders).set({ expectedDeliveryDate: date, updatedAt: nowIso(), revision: sql`${salesOrders.revision} + 1` }).where(eq(salesOrders.id, order.id));
-    if (order.channel !== 'crm' || order.holdMode !== 'capped' || !['confirmed', 'delivering'].includes(order.status)) return;
+    if (order.channel !== 'crm' || order.holdMode !== 'capped' || order.stockMode === 'untracked' || !['confirmed', 'delivering'].includes(order.status)) return;
     // Phần giữ tự động theo hạn mới; đơn duyệt khi chưa có ngày giao (chưa giữ) thì giữ tự động từ lúc có ngày giao.
     await retimeAutoHolds(tx, order.id, date);
     if (order.warehouseId && !(await tx.select({ id: orderStockHolds.id }).from(orderStockHolds).where(eq(orderStockHolds.orderId, order.id)).limit(1)).length)
@@ -365,6 +366,7 @@ export async function createOrderFromQuote(db: StaffEnv['db'], quote: QuoteRow, 
       receiverName: o.receiverName ?? '', receiverPhone: o.receiverPhone ?? '',
       customerName: text(data.customer) || quote.customer, contact: text(data.contact), phone: text(data.phone, 100), email: text(data.email, 254),
       taxCode: text(data.customerTaxCode, 100), address: o.deliveryAddress === undefined ? text(orderDeliveryAddress(data), 2000) : text(o.deliveryAddress, 2000),
+      ...(isSaleTemplate(data) ? { stockMode: 'untracked' as const, holdsStock: false } : {}),
       ownerId: quote.assigneeId ?? quote.creatorId, createdBy: o.createdBy, warehouseId: o.warehouseId ?? null, orderDate,
       expectedDeliveryDate: o.deliveryDate === null ? null : isDate(o.deliveryDate) ? o.deliveryDate : isDate(data.deliveryDate) ? data.deliveryDate : null, status: o.status, approvedAt: o.status === 'confirmed' ? nowIso() : null, submittedAt: o.submitted === false ? null : now, ...t, note: text(o.note ?? orderNotesFromQuote(data), 20000), createdAt: now, updatedAt: now,
     });
@@ -536,6 +538,7 @@ export function registerSalesRoutes(router: Router<StaffEnv>, options: { purchas
   registerSaleAdminHandoff(router,orderScopeFor);
   registerProductionFiles(router,loadOrder,assertCanEditOrder);
   registerCrmReturnRoutes(router, loadOrder);
+  registerStockModeRoutes(router, loadOrder);
   registerCashCollectionRoutes(router,loadOrder,async(db,id)=>(await receivableOf(db,[id])).get(id)?.balance||0);
   registerContractLiquidationRoutes(router,loadOrder);
   registerOrderLiquidationRoutes(router,loadOrder);
@@ -996,7 +999,8 @@ export function registerSalesRoutes(router: Router<StaffEnv>, options: { purchas
     let ghnDeliveryIds: string[] = [];
     let approvalDateChanged = false;
     const held: { lines?: Awaited<ReturnType<typeof holdOrderStock>>['lines'] } = {};
-    if (status === 'confirmed' && order.channel === 'crm') {
+    // Đơn Sale không quản lý tồn: không bắt chọn kho, không giữ hàng (docs/SALE-KHONG-QUAN-LY-TON.md).
+    if (status === 'confirmed' && order.channel === 'crm' && order.stockMode !== 'untracked') {
       if (body.warehouseId !== undefined && body.warehouseId !== order.warehouseId) warehouseId = await pickSaleWarehouse(c.env.db, order.ownerId, viewer(c), body.warehouseId);
       if (!warehouseId) warehouseId = await pickSaleWarehouse(c.env.db, order.ownerId, viewer(c), undefined);
       if (!warehouseId && await sellersConfigured(c.env.db)) throw new AppError(409, 'Chọn kho dự kiến xuất hàng trước khi duyệt.', 'WAREHOUSE_REQUIRED');
@@ -1032,7 +1036,7 @@ export function registerSalesRoutes(router: Router<StaffEnv>, options: { purchas
       // Explicit approval date is the overall promise; source trip dates and their stock-hold timing remain unchanged.
       if(status==='confirmed'&&typeof body.deliveryDate==='string')await tx.update(salesOrders).set({expectedDeliveryDate:body.deliveryDate}).where(eq(salesOrders.id,order.id));
       // Giữ hàng tự động lúc duyệt: chỉ khi có ngày giao dự kiến, tối đa có thể bán, hạn ngày giao + 3 ngày (order-hold-store.ts).
-      if (status === 'confirmed' && order.channel === 'crm' && order.holdMode === 'capped') {
+      if (status === 'confirmed' && order.channel === 'crm' && order.holdMode === 'capped' && order.stockMode !== 'untracked') {
         // Phần giữ của báo giá gốc chuyển sang đơn: đóng trước rồi mới tính có thể bán (không đếm hai lần).
         const quoteHolds = order.quoteId && warehouseId ? await tx.update(stockHolds).set({ status: 'converted', closedAt: nowIso(), closedBy: viewer(c).id })
           .where(and(eq(stockHolds.quoteId, order.quoteId), eq(stockHolds.status, 'active'), sql`${stockHolds.expiresAt} > ${nowIso()}`)).returning({ expiresAt: stockHolds.expiresAt, sku: stockHolds.sku, qty: stockHolds.qty }) : [];
