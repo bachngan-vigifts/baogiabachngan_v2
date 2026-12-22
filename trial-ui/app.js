@@ -408,13 +408,13 @@ const pageCache = createPageCache({ storage: { local: () => localStorage, sessio
 const customerSearch = createCustomerSearch({ api });
 class ApiError extends Error { constructor(message, status, code) { super(message); this.status = status; this.code = code; } }
 /** Gọi API; lời gọi ghi khoá nút vừa bấm tới khi xong (busy-buttons.js – chống bấm trùng, có vòng xoay đang xử lý). */
-function api(path, method = 'GET', body, { fresh = false } = {}) {
+function api(path, method = 'GET', body, { fresh = false, isCurrent } = {}) {
   // Trang đã mở gần đây: hiện ngay bản đệm, tải bản mới ở nền, khác thì vẽ lại (page-cache.js).
   if (isCacheable(path, method)) {
     const access = state.packingSession?.signal;
     const session = token, hit = !fresh && pageCache.get(path, session);
     if (hit) { if (!hit.recent) revalidate(path, session, location.hash); return Promise.resolve(hit.data); }
-    return withBusy(method, apiRequest(path, method, body), path).then(data => { if (session === token && !access?.aborted) pageCache.set(path, session, data); return data; });
+    return withBusy(method, apiRequest(path, method, body, isCurrent), path).then(data => { if (session === token && !access?.aborted && (!isCurrent || isCurrent())) pageCache.set(path, session, data); return data; });
   }
   const request = withBusy(method, apiRequest(path, method, body), path);
   // Mọi lệnh ghi (kể cả lỗi – có thể máy chủ đã lưu) làm bản đệm cũ đi: lần mở sau lấy dữ liệu mới.
@@ -434,7 +434,7 @@ function revalidate(path, session, hash) {
     /* mạng lỗi / 5xx: giữ bản đang hiện, lần sau thử lại */
   });
 }
-async function apiRequest(path, method = 'GET', body) {
+async function apiRequest(path, method = 'GET', body, isCurrent) {
   const headers = { 'content-type': 'application/json' };
   const requestRoute = location.hash;
   const requestToken = token;
@@ -469,7 +469,7 @@ async function apiRequest(path, method = 'GET', body) {
     if (res.status === 401 && requestToken && sameSession && !['/login', '/activate', '/password', '/logout'].includes(path)) { showAuth('Phiên đăng nhập đã hết hạn. Vui lòng đăng nhập lại.'); }
     throw new ApiError(data.error || 'Không thực hiện được thao tác.', res.status, data.code);
   }
-  if (state.user && sameSession) {
+  if (state.user && sameSession && (!isCurrent || isCurrent())) {
     if (method !== 'GET' && /^\/(quotes|orders|contracts|purchase-orders|stock-transfers|customers|products|cash|pos)(\/|\?|$)/.test(path)) approvalUi?.scheduleRefresh();
     if(method!=='GET'&&state.user?.role==='manager'&&/^\/(packing|stock-transfers|purchase-orders|purchase-early-requests)(\/|$)/.test(path))globalThis.dispatchEvent?.(new CustomEvent('crm:warehouse-source-written',{detail:{path,method,data,body}}));
     if (method === 'GET') dataRefresh.observe(path, data, requestRoute);
@@ -3984,6 +3984,20 @@ function adminLabel(name) {
 let assignedPager, assignedReq = 0;
 const assignedForm = $('#assigned-filters');
 function clearAssigned() {
+  // Invalidate in-flight lists before changing account or permissions.
+  ++ordersReq;
+  ++contractsReq;
+  for (const key of ['orders', 'contracts']) {
+    $(`#${key}-list`).replaceChildren();
+    delete $(`#view-${key}`).dataset.resultCount;
+    salesListSummary(key, null);
+    invoiceCount(key, 0);
+  }
+  ordersPager?.reset();
+  contractsPager?.reset();
+  fillOrderFilter('#orders-owner', 'Tất cả nhân viên', []);
+  fillOrderFilter('#contracts-owner', 'Tất cả nhân viên', []);
+  fillOrderFilter('#orders-branch', 'Tất cả chi nhánh', []);
   ++assignedReq;
   assignedForm.elements.q.value = '';
   assignedForm.elements.kind.value = '';
@@ -4009,7 +4023,7 @@ async function loadAssigned(reset = false) {
   p.set('limit', assignedPager.limit);
   p.set('offset', assignedPager.offset);
   try {
-    const d = await api('/orders/assigned-to-me?' + p, 'GET', undefined, {fresh:true});
+    const d = await api('/orders/assigned-to-me?' + p, 'GET', undefined, {fresh:true, isCurrent:() => req === assignedReq});
     if (req !== assignedReq) return;
     if (!d.rows.length && assignedPager.offset) return loadAssigned(true);
     if (manager) {
@@ -4039,7 +4053,7 @@ assignedForm.addEventListener('change', e => { if(e.target.tagName==='SELECT') l
 assignedForm.addEventListener('reset', () => setTimeout(() => loadAssigned(true), 0));
 $('#assigned-refresh').onclick = () => loadAssigned(true);
 
-let ordersPager, ordersReq = 0, ordersData = null;
+let ordersPager, ordersReq = 0;
 const ORDER_SOURCE = { crm: 'CRM', pos: 'POS tại quầy', ghn: 'COD / GHN',web:'Đơn website' };
 function ordersQuery(exportMode = false) {
   const status = $('#orders-status-tabs .chip.active')?.dataset.status || '', inv = $('#orders-filters .chip.active')?.dataset.invoice || '';
@@ -4060,14 +4074,12 @@ async function loadOrders() {
   $('#orders-list').innerHTML = skeleton(7);
   try {
     // Đơn hàng và HĐKT là 2 luồng song song: trang này chỉ hiện đơn không có HĐKT.
-    const d = await api('/orders?' + ordersQuery());
+    const d = await api('/orders?' + ordersQuery(), 'GET', undefined, {fresh:true, isCurrent:() => req === ordersReq});
     if (req !== ordersReq) return;
-    ordersData = d;
     $('#view-orders').dataset.resultCount=String(d.total??d.orders.length);
     fillOrderFilter('#orders-owner', 'Tất cả nhân viên', d.filterOptions?.owners);
     fillOrderFilter('#orders-branch', 'Tất cả chi nhánh', d.filterOptions?.branches);
     invoiceCount('orders', d.invoicePending);
-    if (req !== ordersReq) return;
     salesListSummary('orders', d.summary);
     ordersPager.render(d.total ?? d.orders.length);
     fillList('orders', d.orders.map(o => `<tr class="clickable" data-href="${esc(orderOpenHref(o,can('pos.sell')))}">
@@ -4092,9 +4104,9 @@ async function loadContracts() {
   $('#contracts-list').innerHTML = skeleton(9);
   try {
     const p = contractsQuery(document,{limit:contractsPager.limit,offset:contractsPager.offset});
-    const d = await api('/contracts?' + p);
-    invoiceCount('contracts', d.invoicePending);
+    const d = await api('/contracts?' + p, 'GET', undefined, {fresh:true, isCurrent:() => req === contractsReq});
     if (req !== contractsReq) return;
+    invoiceCount('contracts', d.invoicePending);
     $('#view-contracts').dataset.resultCount=String(d.total??d.contracts.length);
     fillOrderFilter('#contracts-owner', 'Tất cả nhân viên', d.filterOptions?.owners);
     salesListSummary('contracts', d.summary);
