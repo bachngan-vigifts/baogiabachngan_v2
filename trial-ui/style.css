@@ -3420,3 +3420,26 @@ body.chat-fab-tucked .reminder-launcher { transform:translateY(calc(100% + 120px
 .ddh .packing-heading {display:grid;grid-template-columns:30mm 1fr 30mm;align-items:center;break-inside:avoid}
 .ddh .packing-code {display:grid;justify-items:center;font-size:9pt;line-height:1.2}
 .ddh .packing-code img {width:26mm;height:26mm;display:block}
+
+/* Popup Yêu cầu đóng gói gọn (bản mẫu Popup.dc.html): Hàng cần đóng → Giao tới → Lịch giao. */
+@media screen {
+  #pack-dialog .pack-intro { margin: 0 0 12px; }
+  #pack-dialog .pack-sec-title, #pack-dialog .pack-ship > legend { font-size: 15px; font-weight: 400; color: var(--muted); margin: 0 0 8px; padding: 0 4px; }
+  #pack-dialog .pack-line.is-ok { padding: 10px 12px; gap: 4px; }
+  #pack-dialog .pack-ok { display: flex; align-items: center; justify-content: space-between; gap: 10px; margin: 0; color: var(--green); font-size: 14px; }
+  #pack-dialog .pack-ok .btn { flex: none; }
+  #pack-dialog .pack-edit { display: grid; gap: 8px; }
+  #pack-dialog .pack-edit[hidden] { display: none; }
+  #pack-dialog .ship-to { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 8px; }
+  #pack-dialog .pack-to-opt { display: flex; align-items: center; gap: 10px; min-height: 44px; padding: 0 12px; border: 1px solid var(--line-strong); border-radius: var(--radius-sm, 6px); background: var(--surface); cursor: pointer; }
+  #pack-dialog .pack-to-opt:has(input:checked) { border-color: var(--blue); background: var(--blue-50); color: var(--brand-navy-700); }
+  #pack-dialog .pack-to-opt:has(input:focus-visible) { outline: 2px solid var(--blue); outline-offset: 2px; }
+  #pack-dialog :is(.pack-to-opt, .pack-check) input { width: 20px; height: 20px; min-height: 0; margin: 0; flex: none; accent-color: var(--blue); }
+  #pack-dialog .pack-check { display: flex; align-items: center; gap: 10px; min-height: 44px; }
+  #pack-dialog .pack-ship { margin: 0; align-content: start; }
+  #pack-dialog .pack-cols { display: grid; gap: 12px; margin-top: 12px; }
+  @media (min-width: 900px) {
+    #pack-dialog .pack-cols { grid-template-columns: repeat(2, minmax(0, 1fr)); align-items: start; }
+    #pack-dialog .pack-line.is-ok:has(.pack-edit[hidden]) { grid-template-columns: minmax(0, 1fr) minmax(220px, auto); align-items: center; column-gap: 16px; }
+  }
+}
