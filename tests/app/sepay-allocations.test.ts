@@ -103,8 +103,9 @@ test('partial allocation locks legacy matching; new keys with stale revision and
 
 test('GHN allocation filter finds shipped orders across channels without duplicating split deliveries',async()=>{
  const f=await setupSepay(),event=await f.incoming('GHN_FILTER');
- const crm=await f.order('CRM_GHN'),pos=await f.order('POS_GHN',{channel:'pos'}),other=await f.order('OTHER');
- for(const [i,order] of [crm,crm,pos,other].entries()){
+ const crm=await f.order('CRM_GHN'),pos=await f.order('POS_GHN',{channel:'pos',shiftId:(await f.open()).id}),
+  unknown=await f.order('POS_NO_SHIFT',{channel:'pos'}),other=await f.order('OTHER');
+ for(const [i,order] of [crm,crm,pos,unknown,other].entries()){
   await f.db.insert(deliveries).values({id:'ship'+i,deliveryNo:'ship'+i,orderId:order.id,plannedDate:'2026-11-08',carrier:order===other?'Khác':'GHN',createdBy:'emp',createdAt:f.stamp,updatedAt:f.stamp});
  }
  for(const id of ['with-code','without-code']){

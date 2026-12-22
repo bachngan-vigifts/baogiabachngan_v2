@@ -1,3 +1,4 @@
+import {voidedSepayLink} from './sepay-unlink.ts';
 import {requireCreditTime} from './pos-credit-time.ts';
 import {checkPriorDeposit} from './pos-qr-credit.ts';
 import { registerSepayWebRefunds, webRefundSchemaReady } from './sepay-web-refunds.ts';
@@ -5,7 +6,7 @@ import {sepayPosReceiptSources} from '../domain/sepay-pos-receipt.ts';
 import {sepayReferenceCandidates,sepayInvoiceCandidates} from '../../integrations/domain/sepay-payment.ts';
 import {assertSepayReconcileAccess,assertSepayReconcileTarget,sepayWebOrderScope,sepayWebOrderScopeInfo} from './sepay-reconcile-access.ts';
 import {posStoreScopeFor} from './pos-access.ts';
-import {orderScopeFor} from './routes.ts';
+import {canVoidPayment,orderScopeFor} from './routes.ts';
 import {detailedSepay,allocationAmount,hasDetailedSepay,allocationNeedsReview} from './sepay-allocation-store.ts';
 import {sepayPaymentAllocations as allocationLines,sepayAllocationBatches as allocationBatches} from '../sepay-allocation-schema.ts';
 import {sepayEntityMap} from '../domain/sepay-entities.ts';
@@ -290,6 +291,9 @@ export function registerSepayPageRoutes(router: Router<StaffEnv>): void {
           };
         }),
         capabilities: {
+          canUnlinkVoided: row.status==='receipt_issue' && !!row.paymentVoidedAt && !webPayment &&
+            !sepayPosIntent(row.content) && member(c).role==='manager' && canVoidPayment(member(c)) &&
+            canReconcileSepay(member(c)) && !!await voidedSepayLink(c.env.db,c.env,row.id),
           webRefundSchemaReady: !!row.webOrderId && canViewSepayDebits(member(c)) && canReconcileSepay(member(c)) && await webRefundSchemaReady(c.env.db),
           canConfirm:
             canReconcileSepay(member(c)) &&row.transferType==='in'&&!row.detailed&&

@@ -1,6 +1,8 @@
+import {allocationSource,crmCandidateScope,matchesCrmTarget} from './sepay-allocation-source.ts';
+import {voidedSepayLink} from './sepay-unlink.ts';
 import {requireCreditTime} from './pos-credit-time.ts';
 import {checkPriorDeposit} from './pos-qr-credit.ts';
-import {assertUnclaimed,matchesStore,sharedSource} from './sepay-credit-guard.ts';
+import {assertUnclaimed} from './sepay-credit-guard.ts';
 import {sepayPosIntent} from '../domain/sepay-page.ts';
 import {sepayPosReceiptSources} from '../domain/sepay-pos-receipt.ts';
 import {and,asc,desc,eq,ilike,inArray,isNull,isNotNull,or,sql} from 'drizzle-orm';
@@ -10,7 +12,7 @@ import type {StaffEnv,SessionState} from '../../staff/api/auth-routes.ts';
 import {sha256Hex} from '../../staff/domain/session.ts';
 import {sepayTransactions as bank} from '../../integrations/schema.ts';
 import {salesOrders as orders,salesContracts as contracts,customerPayments as payments,deliveries} from '../schema.ts';
-import {webStoreOrders as web,posRegisters as registers,posShifts} from '../pos-schema.ts';
+import {webStoreOrders as web,posShifts} from '../pos-schema.ts';
 import {assertSepayCrmSource} from './sepay-payment-store.ts';
 import {sepayPaidDate} from '../../integrations/domain/sepay-payment.ts';
 import {webOrderPaymentBlocked} from '../domain/web-order-outcome.ts';
@@ -68,6 +70,34 @@ async function summary(c:Ctx,db:CashDb){
  return {transactionId:event.id,bankDate:sepayPaidDate(event.transactionAt),amount:event.amount,revision:s?.revision??0,detailed:!!s,needsReview:!!review?.needed,canVoid:canVoidPayment(who(c)),canReplaceReceipt:canReplaceSepayReceipt(who(c)),allocated,remaining:event.amount-allocated,canLookupGhn:who(c).role==='manager',allocations:rows.map(a=>({...a,...receiptDates.get(a.id),settlementKind:carrierComparisons.has(a.id)?'ghn_cod':null,ghnCode:carrierComparisons.get(a.id)||null,expectedAmount:comparisons.get(a.id)??a.amount+a.ghnFee,difference:a.amount+a.ghnFee-(comparisons.get(a.id)??a.amount+a.ghnFee),targetNo:labels.get(a.webOrderId?'web:'+a.webOrderId:a.orderId!)||a.targetKey}))};
 }
 export function registerSepayAllocationRoutes(router:Router<StaffEnv>){
+ router.post('/sepay/transactions/:id/unlink-voided',async c=>{
+  const actor=who(c);
+  assertSepayReconcileAccess(actor);
+  if(actor.role!=='manager'||!canVoidPayment(actor))fail('Chỉ Manager có quyền hủy phiếu thu được gỡ đối soát.',403);
+  const body=await readJson(c.req,4000);
+  const reason=typeof body.reason==='string'?body.reason.trim():'';
+  if(reason.length<3||reason.length>500||body.confirmed!==true)fail('Nhập lý do và xác nhận gỡ đối soát.',400);
+  return json(await c.env.db.transaction(async tx=>{
+   const e=await readEvent(c,tx,true);
+   await cashLock(tx);
+   if(!e.orderId||!e.paymentId||e.orderId!==body.orderId||e.paymentId!==body.paymentId||
+      e.amount!==body.amount||e.providerId!==body.providerId)fail('Liên kết đã thay đổi. Hãy tải lại giao dịch.');
+   const link=await voidedSepayLink(tx,c.env,e.id,true);
+   if(!link)fail('Không xác minh được phiếu thu đã hủy hoặc khoản tiền đã được sử dụng.');
+   await assertSepayCrmSource(tx,e);
+   await assertNoReturnActivity(tx,e.orderId);
+   // A detailed marker keeps webhook replay and quick matching from restoring the old order.
+   await tx.insert(states).values({transactionId:e.id,revision:1});
+   await tx.update(bank).set({status:'review',orderId:null,paymentId:null,matchedOrderAt:null,
+     reason:'Đã gỡ liên kết phiếu thu đã hủy. Chọn đơn đúng trong Đối soát chi tiết.'}).where(eq(bank.id,e.id));
+   await cashAudit(tx,actor.id,'sepay.unlink-voided','sepay_transaction',e.id,{
+     orderId:e.orderId,orderNo:link.orderNo,paymentId:e.paymentId,providerId:e.providerId,amount:e.amount,
+     entity:link.source.entity,bankCode:link.source.bankCode,account:link.source.account,
+     matchMethod:e.matchMethod,matchedOrderAt:e.matchedOrderAt,previousReason:e.reason,reason,
+   });
+   return {transactionId:e.id};
+  }));
+ },'business');
  const path='/sepay/transactions/:id/allocations';
  router.get(path,async c=>json(await summary(c,c.env.db)),'business');
  router.get('/sepay/transactions/:id/ghn-waybill',async c=>{
@@ -81,8 +111,12 @@ export function registerSepayAllocationRoutes(router:Router<StaffEnv>){
   const source=c.url.searchParams.get('source')||'all',from=c.url.searchParams.get('from')||'',to=c.url.searchParams.get('to')||'';
   if(!['all','crm','pos','web','contract','ghn'].includes(source)||[from,to].some(d=>d&&!/^\d{4}-\d{2}-\d{2}$/.test(d))||from&&to&&from>to)fail('Bộ lọc không hợp lệ.',400);
   if(q.length>120||!/^\d{1,6}$/.test(raw))fail('Bộ lọc không hợp lệ.',400);const offset=Number(raw),pattern='%'+q.replace(/[\\%_]/g,'\\$&')+'%';
-  const crm=await c.env.db.select({o:orders,contractNo:contracts.contractNo,ghnCode:ghnCodeOf(orders.id),ghnFeeHint:ghnFeeHintOf(orders.id)}).from(orders).leftJoin(contracts,eq(contracts.orderId,orders.id)).where(and(orderScopeFor(who(c)),source==='web'?sql`false`:source==='ghn'?sql`(${ghnCodeOf(orders.id)} is not null or exists(select 1 from ${deliveries} d where d.order_id=${orders.id} and upper(trim(d.carrier))='GHN' and d.status<>'cancelled'))`:source==='pos'?eq(orders.channel,'pos'):source==='crm'?eq(orders.channel,'crm'):source==='contract'?isNotNull(contracts.id):undefined,from?sql`${orders.orderDate}>=${from}`:undefined,to?sql`${orders.orderDate}<=${to}`:undefined,sql`${orders.status}<>'cancelled'`,q?or(ilike(orders.orderNo,pattern),ilike(orders.invoiceNo,pattern),ilike(contracts.contractNo,pattern),ilike(orders.customerName,pattern),sql`exists(select 1 from ${deliveries} d where d.order_id=${orders.id} and d.tracking_code ilike ${pattern})`):undefined)).orderBy(desc(orders.createdAt),asc(orders.id)).limit(51).offset(offset);
-  const ws=await c.env.db.select({o:web,evidence:webSepayPaidAt()}).from(web).where(and(sepayWebOrderScope(who(c)),!['all','web','ghn'].includes(source)?sql`false`:source==='ghn'?sql`trim(${web.ghnOrderCode})<>''`:undefined,from?sql`left(${web.orderedAt},10)>=${from}`:undefined,to?sql`left(${web.orderedAt},10)<=${to}`:undefined,inArray(web.source,['lock','minhlong']),q?or(ilike(web.orderNo,pattern),ilike(web.crmOrderNo,pattern),ilike(web.customerName,pattern),ilike(web.ghnOrderCode,pattern)):undefined)).orderBy(desc(web.orderedAt),asc(web.id)).limit(51).offset(offset);
+  const funds=await allocationSource(c.env.db,c.env,event);
+  if(!funds)return json({offset,limit:50,hasMore:false,candidates:[]});
+  const eligiblePos=and(eq(orders.channel,'pos'),inArray(orders.shiftId,
+    c.env.db.select({id:posShifts.id}).from(posShifts).where(inArray(posShifts.registerId,funds.posRegisterIds))));
+  const crm=await c.env.db.select({o:orders,contractNo:contracts.contractNo,ghnCode:ghnCodeOf(orders.id),ghnFeeHint:ghnFeeHintOf(orders.id)}).from(orders).leftJoin(contracts,eq(contracts.orderId,orders.id)).where(and(orderScopeFor(who(c)),or(crmCandidateScope(funds),eligiblePos),source==='web'?sql`false`:source==='ghn'?sql`(${ghnCodeOf(orders.id)} is not null or exists(select 1 from ${deliveries} d where d.order_id=${orders.id} and upper(trim(d.carrier))='GHN' and d.status<>'cancelled'))`:source==='pos'?eq(orders.channel,'pos'):source==='crm'?eq(orders.channel,'crm'):source==='contract'?isNotNull(contracts.id):undefined,from?sql`${orders.orderDate}>=${from}`:undefined,to?sql`${orders.orderDate}<=${to}`:undefined,sql`${orders.status}<>'cancelled'`,q?or(ilike(orders.orderNo,pattern),ilike(orders.invoiceNo,pattern),ilike(contracts.contractNo,pattern),ilike(orders.customerName,pattern),sql`exists(select 1 from ${deliveries} d where d.order_id=${orders.id} and d.tracking_code ilike ${pattern})`):undefined)).orderBy(desc(orders.createdAt),asc(orders.id)).limit(51).offset(offset);
+  const ws=await c.env.db.select({o:web,evidence:webSepayPaidAt()}).from(web).where(and(sepayWebOrderScope(who(c)),inArray(web.registerId,funds.registerIds),!['all','web','ghn'].includes(source)?sql`false`:source==='ghn'?sql`trim(${web.ghnOrderCode})<>''`:undefined,from?sql`left(${web.orderedAt},10)>=${from}`:undefined,to?sql`left(${web.orderedAt},10)<=${to}`:undefined,inArray(web.source,['lock','minhlong']),q?or(ilike(web.orderNo,pattern),ilike(web.crmOrderNo,pattern),ilike(web.customerName,pattern),ilike(web.ghnOrderCode,pattern)):undefined)).orderBy(desc(web.orderedAt),asc(web.id)).limit(51).offset(offset);
   const debts=await netReceivables(c.env.db,crm.map(r=>r.o.id),vietnamDate().iso);
   // POS transfer receipts already reduce debt; keep them selectable for linking without another receipt.
   const receipts=crm.length?await c.env.db.select({id:payments.id,orderId:payments.orderId,amount:payments.amount,paidAt:payments.paidAt,reference:payments.reference,source:payments.paymentSource}).from(payments).where(and(inArray(payments.orderId,crm.map(r=>r.o.id)),isNull(payments.voidedAt),or(and(eq(payments.method,'transfer'),or(and(eq(payments.paidAt,sepayPaidDate(event.transactionAt)),inArray(payments.paymentSource,['manual','sepay_auto','pos_transfer'])),and(inArray(payments.paymentSource,sepayPosReceiptSources),sql`exists(select 1 from ${orders} po where po.id=${payments.orderId} and po.channel='pos')`))),eq(payments.paymentSource,'ghn_cod')),sql`not exists(select 1 from ${bank} where ${bank.paymentId}=${payments.id})`,sql`not exists(select 1 from ${allocations} where ${allocations.paymentId}=${payments.id} and ${allocations.voidedAt} is null)`)):[];
@@ -111,6 +145,8 @@ export function registerSepayAllocationRoutes(router:Router<StaffEnv>){
    const [state]=await tx.select().from(states).where(eq(states.transactionId,e.id));
    if(!state&&(e.status==='matched'||e.paymentId))fail('Giao dịch đã khớp nhanh; không phân bổ lại.');
    if((state?.revision??0)!==b.expectedRevision)fail('Giao dịch vừa thay đổi; tải lại số tiền trước khi phân bổ.');
+   const funds=await allocationSource(tx,c.env,e,true);
+   if(!funds)fail('Chưa xác minh được ngân hàng, tài khoản hoặc pháp nhân nhận tiền.');
    const previous=await allocationRows(tx,e.id),used=previous.filter(a=>!a.voidedAt).reduce((n,a)=>n+a.amount,0),amount=rows.reduce((n,r)=>n+r.amount,0);
    if(amount>e.amount-used)fail('Tổng phân bổ vượt tiền thực nhận còn lại.');
    const id=crypto.randomUUID(),at=new Date().toISOString(),comparisons:{allocationId:string;expectedAmount:number;amount:number;ghnFee:number;replacedPaymentId:string|null;settlementKind?:'ghn_cod';ghnCode?:string;receiptDate?:string;bankDate?:string}[]=[];
@@ -121,14 +157,22 @@ export function registerSepayAllocationRoutes(router:Router<StaffEnv>){
     if(r.targetId.startsWith('web:')){
      webOrderId=r.targetId.slice(4);const [w]=await tx.select().from(web).where(eq(web.id,webOrderId)).for('update');
      if(!w||w.currency!=='VND'||!['lock','minhlong'].includes(w.source)||webOrderPaymentBlocked(w.status,w.ghnStatus))fail('Đơn web không đủ điều kiện nhận tiền.');
-     const [reg]=await tx.select().from(registers).where(eq(registers.id,w!.registerId));if(!reg||!await matchesStore(tx,reg,e))fail('Tài khoản nhận không thuộc cửa hàng.');
+     if(!funds.registerIds.includes(w.registerId))fail('Tài khoản nhận không thuộc cửa hàng.');
      const p=webOrderPayment(w!,await readWebSepayPaidAt(tx,webOrderId));if(p.paymentEvidence==='conflict'||p.paid===null&&!r.paymentReviewed)fail('Cần đối chiếu thanh toán website trước khi phân bổ.');
      if(r.expectedAmount>(p.outstanding??w!.total))fail('Số nhận vượt còn nợ đơn web.');if(r.ghnFee&&!w!.ghnOrderCode)fail('Đơn web chưa có vận đơn GHN; không cấn trừ phí GHN.');if(r.ghnFee>=r.amount+r.ghnFee)fail('Phí GHN phải nhỏ hơn số COD.');total=w!.total;
     }else{
      orderId=r.targetId;const [o]=await tx.select().from(orders).where(eq(orders.id,orderId)).for('update');if(!o||o.status==='cancelled')fail('Đơn không còn hiệu lực.');total=o!.total;
-     if(o.channel==='crm'){await assertSepayCrmSource(tx,e);if(!await sharedSource(tx,e))fail('Chưa xác nhận ngân hàng nhận tiền.');}
-     else{requireCreditTime(e);const [reg]=await tx.select({store:registers}).from(posShifts).innerJoin(registers,eq(registers.id,posShifts.registerId)).where(eq(posShifts.id,o.shiftId||''));if(!reg||!await matchesStore(tx,reg.store,e))fail('Tài khoản nhận không khớp quầy POS.');}
-     const [contract]=await tx.select({no:contracts.contractNo}).from(contracts).where(eq(contracts.orderId,orderId));
+     const [contract]=await tx.select({no:contracts.contractNo,entity:contracts.legalEntity}).from(contracts).where(eq(contracts.orderId,orderId)).for('share');
+     if(o.channel==='crm'){
+      await assertSepayCrmSource(tx,e);
+      if(!matchesCrmTarget(funds,o.quoteType,contract))fail('Pháp nhân nhận tiền không khớp với đơn hoặc HĐKT.');
+     }
+     else{
+      requireCreditTime(e);
+      const [shift]=await tx.select({registerId:posShifts.registerId}).from(posShifts)
+        .where(eq(posShifts.id,o.shiftId||'')).for('share');
+      if(!shift||!funds.posRegisterIds.includes(shift.registerId))fail('Tài khoản nhận không khớp quầy POS.');
+     }
      if(!await sepayManualAccountApproved(tx,c.env,e.accountNumber,contract?.no))fail('Tài khoản ngân hàng chưa được duyệt ghi thu.');
      if(r.ghnFee){const [g]=await tx.select({code:ghnCodeOf(orderId)}).from(orders).where(eq(orders.id,orderId));if(!g?.code)fail('Đơn chưa có vận đơn GHN; không cấn trừ phí GHN.');}
      if(r.existingPaymentId){

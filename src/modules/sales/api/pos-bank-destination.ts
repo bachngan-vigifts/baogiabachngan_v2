@@ -53,7 +53,9 @@ export async function bankDestination(db: CashDb, register: Destination) {
   return acceptsDestination(code, account);
 }
 
-function acceptsDestination(code:string, account:string) {
+// Raw evidence only. Callers must independently verify the configured bank,
+// ownership, and scope of the destination before accepting a payment.
+export function acceptsDestination(code:string, account:string) {
   return (payload:string) => {
     try {
       const body = JSON.parse(payload);
