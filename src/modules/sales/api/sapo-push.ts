@@ -53,6 +53,7 @@ async function ownerOf(db: Db | Tx, memberId: string) {
 async function inputFromOrder(db: Db | Tx, orderId: string) {
   const [o] = await db.select().from(salesOrders).where(eq(salesOrders.id, orderId)).limit(1);
   if (!o) throw new AppError(404, 'Không tìm thấy đơn hàng / HĐKT.');
+  if (o.stockMode === 'untracked') throw new AppError(409, SALE_NO_SAPO, 'SAPO_SALE_UNTRACKED');
   const [lines, [contract], [cust], [warehouse], owner] = await Promise.all([
     db.select().from(salesOrderLines).where(eq(salesOrderLines.orderId, o.id)).orderBy(asc(salesOrderLines.lineNo)),
     db.select({ no: salesContracts.contractNo }).from(salesContracts).where(eq(salesContracts.orderId, o.id)).limit(1),
@@ -73,6 +74,9 @@ async function inputFromOrder(db: Db | Tx, orderId: string) {
 }
 
 /** Giao n8n/Claw tạo đơn Sapo. Chỉ nhận HTTP 2xx là đã xếp hàng; idempotency key chống gửi trùng. */
+/** Đơn / HĐKT Sale không quản lý tồn: không tạo đơn Sapo để Sapo không tự trừ tồn. */
+export const SALE_NO_SAPO = 'Đơn / HĐKT Sale không quản lý tồn, không đẩy sang Sapo (Sapo sẽ tự trừ tồn).';
+
 export async function sendOrderToClaw(c: Ctx, orderId: string, source: 'order' | 'hdkt') {
   const target = clawTarget(c, source);
   if (!target) throw new AppError(503, 'Chưa cấu hình webhook n8n tạo đơn Sapo.', 'SAPO_WEBHOOK_MISSING');

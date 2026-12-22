@@ -95,7 +95,7 @@ import { readCatalogStock } from '../../catalog/api/stock-source.ts';
 import { warehouses } from '../../catalog/schema.ts';
 import { parsePhotos, photoUrls, savePhotos, WH_PHOTO_MAX, WH_PHOTO_MAX_CHARS } from '../../inventory/api/photos.ts';
 import { DEFAULT_SAPO_BASE } from '../../integrations/api/sapo-client.ts';
-import { assertSapoClawReady, sapoPreview, sapoPushRequired, sendOrderToClaw, sendSapoCancellationToClaw, wantsSapoPush, type SapoPushOutcome } from './sapo-push.ts';
+import { assertSapoClawReady, sapoPreview, sapoPushRequired, sendOrderToClaw, sendSapoCancellationToClaw, wantsSapoPush, SALE_NO_SAPO, type SapoPushOutcome } from './sapo-push.ts';
 import { amendmentLines, amendmentSchedules } from '../domain/amendments.ts';
 import { CONTRACT_STATUSES, DELIVERY_STATUSES, LEGAL_ENTITIES, ORDER_STATUSES, PAYMENT_METHODS, TRANSFER_SEPAY_ONLY } from '../domain/statuses.ts';
 import {
@@ -713,7 +713,7 @@ export function registerSalesRoutes(router: Router<StaffEnv>, options: { purchas
     const crmDocuments=rows.map(({ order: r, ownerName, supportName, branchName, deliveryStatus, deliveryCarrier }) => { const contract = contracts.find(x => x.orderId === r.id) ?? null;
       // debtCounts = false (đơn chờ xác nhận chưa ký HĐKT / đã huỷ): chưa phát sinh công nợ.
       const orderSource = r.channel !== 'pos' ? 'crm' : r.fulfillmentMode === 'cod' || /ghn/i.test(deliveryCarrier) ? 'ghn' : 'pos';
-      return { ...r,supportName,sapoOrderUrl:r.sapoOrderId?`${(c.env.sapoAdminBase||DEFAULT_SAPO_BASE).replace(/\/+$/,'')}/orders/${encodeURIComponent(r.sapoOrderId)}`:'',canCreateSapo:!r.sapoOrderId&&r.status!=='cancelled'&&(canSalesCreateSapo(me,r)||canEditOrderFor(me,r)||r.status==='draft'&&(peerOwners.has(r.ownerId)||peerOwners.has(r.createdBy))), ownerName, branchName, deliveryStatus, deliveryCarrier, orderSource, ghnShipments:ghnShipments.filter(s=>s.orderId===r.id), receivable: debts.get(r.id), debtCounts: debtCounts(r.status, contract?.status), contract }; });
+      return { ...r,supportName,sapoOrderUrl:r.sapoOrderId?`${(c.env.sapoAdminBase||DEFAULT_SAPO_BASE).replace(/\/+$/,'')}/orders/${encodeURIComponent(r.sapoOrderId)}`:'',canCreateSapo:!r.sapoOrderId&&r.status!=='cancelled'&&r.stockMode!=='untracked'&&(canSalesCreateSapo(me,r)||canEditOrderFor(me,r)||r.status==='draft'&&(peerOwners.has(r.ownerId)||peerOwners.has(r.createdBy))), ownerName, branchName, deliveryStatus, deliveryCarrier, orderSource, ghnShipments:ghnShipments.filter(s=>s.orderId===r.id), receivable: debts.get(r.id), debtCounts: debtCounts(r.status, contract?.status), contract }; });
     const byId=new Map([...crmDocuments,...webPage.documents].map(o=>[o.id,o]));
     const ordered=webPage.page.map(p=>byId.get(p.kind==='web'?'web:'+p.id:p.id)).filter((o):o is NonNullable<typeof o>=>!!o);
     const exportDetails=exportMode?await orderExportDetails(c.env.db,ordered):undefined;
@@ -817,7 +817,7 @@ export function registerSalesRoutes(router: Router<StaffEnv>, options: { purchas
       order: { ...order, warehouseName: order.warehouseId ? (await db.select({ name: warehouses.name }).from(warehouses).where(eq(warehouses.id, order.warehouseId)).limit(1))[0]?.name ?? '' : '', posFees: order.channel === 'pos' ? snapshotPosFees(JSON.parse(order.posSnapshot || '{}')) : null, customerCode: cust?.code ?? '', customerEmail: cust?.email ?? '', ownerName: person(order.ownerId)?.name ?? '', ownerPhone: person(order.ownerId)?.phone ?? '',
         createdByName: person(order.createdBy)?.name ?? '', createdByCustomer: person(order.createdBy)?.role === 'customer',
         invoiceRequestedByName: order.invoiceRequestedBy ? person(order.invoiceRequestedBy)?.name ?? '' : '', invoiceIssuedByName: order.invoiceIssuedBy ? person(order.invoiceIssuedBy)?.name ?? '' : '',
-        canIssueInvoice: canIssueInvoice(viewer(c)), canCreateSapo: !order.sapoOrderId && (canSalesCreateSapo(viewer(c), order) || editable), canEdit: editable, canCancel:cancellable,
+        canIssueInvoice: canIssueInvoice(viewer(c)), canCreateSapo: !order.sapoOrderId && order.stockMode !== 'untracked' && (canSalesCreateSapo(viewer(c), order) || editable), canEdit: editable, canCancel:cancellable,
         // Đơn Sapo đã đẩy (mã đang giữ chỗ "pending:…" khi đang đẩy thì chưa tính).
         sapoOrderCode: order.sapoOrderId ? order.sapoOrderCode : null,
         sapoOrderUrl: order.sapoOrderId ? `${(c.env.sapoAdminBase || DEFAULT_SAPO_BASE).replace(/\/+$/, '')}/orders/${encodeURIComponent(order.sapoOrderId)}` : '' }, lines:displayedLines, contract: contract[0] ? { ...contract[0], representativeContacts, canManageTemplates: viewer(c).role === 'manager', canChangeDocumentVersion: editable && viewer(c).role==='manager' && contract[0].status==='draft' && !contract[0].signedDate && !JSON.parse(contract[0].data).packageIssue,
@@ -873,7 +873,8 @@ export function registerSalesRoutes(router: Router<StaffEnv>, options: { purchas
     if (customOrderNo && /[\u0000-\u001f<>]/.test(customOrderNo)) throw new AppError(400, 'Số đơn hàng không hợp lệ.');
     // Đơn sinh từ báo giá luôn là NHÁP – kể cả Manager tạo – chờ Manager duyệt.
     // Có tạo đơn Sapo (mặc định): sau khi lưu đơn, giao n8n/OpenClaw tạo đơn Sapo; `pushSapo: false` → chỉ tạo đơn web. HĐKT là luồng riêng: POST /contracts { quoteId }.
-    const viaClaw = wantsSapoPush(c, body);
+    // Đơn / HĐKT Sale không quản lý tồn: không đẩy Sapo (Sapo sẽ tự trừ tồn) – docs/SALE-KHONG-QUAN-LY-TON.md.
+    const viaClaw = wantsSapoPush(c, body) && !isSaleTemplate(JSON.parse(quote.data));
     if (viaClaw) assertSapoClawReady(c);
     let sapo: SapoPushOutcome = null;
     // Nhân viên sinh đơn: NHÁP, chỉ gửi Manager khi bấm "Gửi duyệt" (POST /orders/:id/submit). Manager sinh đơn: coi như đã gửi.
@@ -943,6 +944,7 @@ export function registerSalesRoutes(router: Router<StaffEnv>, options: { purchas
     const order = await loadOrder(c, c.params.id!);
     if (order.sapoOrderId) return json({ sapo: linkedSapo(c, order) });
     // Công tắc tắt đẩy Sapo (SAPO_ORDER_PUSH=off) áp dụng cho cả nút "Tạo đơn Sapo" trên chứng từ có sẵn.
+    if (order.stockMode === 'untracked') throw new AppError(409, SALE_NO_SAPO, 'SAPO_SALE_UNTRACKED');
     if (!sapoPushRequired(c)) throw new AppError(409, 'Đẩy đơn sang Sapo đang tắt trên hệ thống.', 'SAPO_PUSH_DISABLED');
     await assertCanCreateSapo(c, order);
     // Retry the original POS integration: preserve pos:<orderNo>, branch, discounts and fees.
@@ -1351,7 +1353,8 @@ export function registerSalesRoutes(router: Router<StaffEnv>, options: { purchas
     if (customNo && /[\u0000-\u001f<>]/.test(customNo)) throw new AppError(400, 'Số HĐKT không hợp lệ.');
     const now = nowIso(), id = crypto.randomUUID(), { year, month } = vietnamDate();
     const warehouseId = await pickSaleWarehouse(c.env.db, quote.assigneeId ?? quote.creatorId, me, body.warehouseId);
-    const viaClaw = wantsSapoPush(c, body);
+    // Đơn / HĐKT Sale không quản lý tồn: không đẩy Sapo (Sapo sẽ tự trừ tồn) – docs/SALE-KHONG-QUAN-LY-TON.md.
+    const viaClaw = wantsSapoPush(c, body) && !isSaleTemplate(JSON.parse(quote.data));
     if (viaClaw) assertSapoClawReady(c);
     let contractNo = '', sapo: SapoPushOutcome = null;
     let orderId = '';

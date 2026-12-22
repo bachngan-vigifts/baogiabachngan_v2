@@ -13,6 +13,7 @@ Anh Thái chốt ngày 22/12/2026: đơn hàng và HĐKT sinh từ **báo giá m
 | Duyệt | Không bắt chọn kho bán |
 | Xác nhận đóng hàng | Vẫn chụp ảnh / kiểm đếm, **không chọn kho, không ghi sổ kho** |
 | Cổng giao hàng / hoàn thành (STOCK_NOT_PACKED) | Không áp dụng |
+| Đẩy đơn Sapo | Không đẩy (Sapo sẽ tự trừ tồn); form tạo đơn / HĐKT tự chọn "Không" |
 | Trả hàng | Chỉ giảm công nợ / hoàn tiền; **không nhập lại kho**, không cần căn cứ nhập |
 | Báo cáo đối soát kho | Không báo thiếu xuất |
 

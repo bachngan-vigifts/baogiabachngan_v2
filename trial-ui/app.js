@@ -85,7 +85,7 @@ import { downloadExcel } from './sheet-export.js';
 import { orderSapoAction } from './order-sapo.js';
 import { initOrderPrintForm } from './order-print-form.js';
 import { initQuoteSourcing } from './quote-sourcing.js';
-import { initOrderCreate } from './order-create.js';
+import { initOrderCreate, lockSapoForSale } from './order-create.js';
 import { initDashboard } from './dashboard.js';
 import { initProfit } from './profit.js';
 import { initDeliveryTrips } from './delivery-trips.js';
@@ -6006,6 +6006,7 @@ async function openContractForm(t) {
   $('#contract-order-no').textContent = `báo giá ${t.quoteNo}${t.customer ? ' · ' + t.customer : ''}`;
   f.signedDate.value = todayIso(); f.deliveryAddress.value = t.address || ''; f.legalEntity.value = t.quoteType === 'VIGIFTS' ? 'VG' : 'BN';
   f.contractNo.value = ''; f.contractNo.dataset.auto = '';
+  lockSapoForSale(f, /^SALE/i.test(String(t.quoteNo || '')));
   $('#contract-dialog').showModal();
   const submit=f.querySelector('.modal-foot .btn.primary');submit.disabled=true;t.sourcing=null;
   previewContractNo();

@@ -1,5 +1,12 @@
 import { orderNotesFromQuote, orderDeliveryAddress, syncOrderDeliveryNotes, orderRecipient } from './order-notes.js';
 /** Open the business form first. Sapo is contacted only after submitting with its creation option enabled. */
+/** Đơn / HĐKT Sale không quản lý tồn: không đẩy Sapo (máy chủ cũng bỏ qua) – docs/SALE-KHONG-QUAN-LY-TON.md. */
+export function lockSapoForSale(form, sale) {
+  const yes = form.querySelector('input[name="pushSapo"][value="yes"]'), no = form.querySelector('input[name="pushSapo"][value="no"]');
+  if (!yes || !no) return;
+  yes.disabled = sale; yes.closest('label').title = sale ? 'Báo giá Sale không quản lý tồn, không đẩy Sapo.' : '';
+  if (sale) no.checked = true;
+}
 export function initOrderCreate({ api, $, todayIso, chooseSapo, confirmBox, createSourcing, createProductionFiles }) {
   const dialog = $('#order-create-dialog'), form = $('#order-create-form'), submit = $('#order-create-submit');
   const status = $('#order-create-status'), error = $('#order-create-error');
@@ -28,6 +35,7 @@ export function initOrderCreate({ api, $, todayIso, chooseSapo, confirmBox, crea
       form.elements.deliveryAddress.value = orderDeliveryAddress(q.data);
       form.elements.note.value = orderNotesFromQuote(q.data);
       me.source = q.data;
+      lockSapoForSale(form, q.data.template === 'sale');
       // Nguồn hàng và số đơn tải song song (trước đây nối tiếp: thêm một lượt chờ mới bấm được Sinh đơn hàng).
       const [sourcing,production] = await Promise.all([createSourcing ? createSourcing({host:$('#order-create-sourcing'),quoteId:ref.quoteId,isCurrent:()=>current===me}) : null, createProductionFiles?createProductionFiles({host:$('#order-create-production-files'),quoteId:ref.quoteId,isCurrent:()=>current===me}):null, previewOrderNo(me)]);
       if (sourcing) me.sourcing = sourcing; me.production=production;
