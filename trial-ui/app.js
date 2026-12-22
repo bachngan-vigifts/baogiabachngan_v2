@@ -4042,6 +4042,8 @@ async function loadAssigned(reset = false) {
       <span>${esc(r.customerName)}<small>NV bán hàng: ${esc(r.ownerName||'—')}</small>${manager?adminLabel(names.get(r.adminId)):''}</span>
       <span>Ngày giao dự kiến<br><b>${fmtDate(r.expectedDeliveryDate)||'Chưa hẹn'}</b></span>
       <span>${pill(ORDER_STATUS,r.status==='draft'&&!r.submittedAt?'unsubmitted':r.status)}</span>
+      ${r.next?`<span class="assigned-next"><span>Việc tiếp theo · ${esc(r.next.stage)}</span>
+        <strong>${esc(r.next.action)}</strong>${r.next.detail?`<small>${esc(r.next.detail)}</small>`:''}</span>`:''}
     </a>`), 'Không có hồ sơ phù hợp với bộ lọc.');
   } catch (e) {
     if (req === assignedReq) { listError('assigned',e); assignedPager.render(0); }
