@@ -293,7 +293,7 @@ export function registerSepayPageRoutes(router: Router<StaffEnv>): void {
         capabilities: {
           canUnlinkVoided: row.status==='receipt_issue' && !!row.paymentVoidedAt && !webPayment &&
             !sepayPosIntent(row.content) && member(c).role==='manager' && canVoidPayment(member(c)) &&
-            canReconcileSepay(member(c)) && !!await voidedSepayLink(c.env.db,row.id),
+            canReconcileSepay(member(c)) && !!await voidedSepayLink(c.env.db,c.env,row.id),
           webRefundSchemaReady: !!row.webOrderId && canViewSepayDebits(member(c)) && canReconcileSepay(member(c)) && await webRefundSchemaReady(c.env.db),
           canConfirm:
             canReconcileSepay(member(c)) &&row.transferType==='in'&&!row.detailed&&

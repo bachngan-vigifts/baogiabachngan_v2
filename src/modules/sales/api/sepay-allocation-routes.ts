@@ -81,7 +81,7 @@ export function registerSepayAllocationRoutes(router:Router<StaffEnv>){
    await cashLock(tx);
    if(!e.orderId||!e.paymentId||e.orderId!==body.orderId||e.paymentId!==body.paymentId||
       e.amount!==body.amount||e.providerId!==body.providerId)fail('Liên kết đã thay đổi. Hãy tải lại giao dịch.');
-   const link=await voidedSepayLink(tx,e.id,true);
+   const link=await voidedSepayLink(tx,c.env,e.id,true);
    if(!link)fail('Không xác minh được phiếu thu đã hủy hoặc khoản tiền đã được sử dụng.');
    await assertSepayCrmSource(tx,e);
    await assertNoReturnActivity(tx,e.orderId);

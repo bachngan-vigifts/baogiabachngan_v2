@@ -29,13 +29,17 @@ try {
     if(path.includes('allocation-candidates'))return {candidates:[]};
     if(path.endsWith('/allocations'))return {revision:1,amount:row.amount,allocated:0,remaining:row.amount,allocations:[]};
     if(path.includes('transactions?'))return {transactions:[row],pagination:{total:1,offset:0},summary:{},capabilities:{canConfirm:true}};
-    return {transaction:window.calls.length?{...row,status:'review',paymentId:null,orderId:null,detailed:true}:row,capabilities:{canUnlinkVoided:!window.calls.length},history:[]};
+    return {transaction:window.calls.length?{...row,status:'review',paymentId:null,orderId:null,detailed:true}:row,capabilities:{canUnlinkVoided:window.allowed && !window.calls.length},history:[]};
    };
    const ui=initSepay({api,root:document.querySelector('main'),go:hash=>{location.hash=hash;ui.show(hash.split('?')[1]);}});
    await ui.show();
   });
   await page.locator('[data-open]').click();
   const button=page.getByRole('button',{name:'Gỡ đối soát'});
+  await page.locator('[data-detail] .sp-receipt').waitFor();
+  assert.equal(await button.count(),0);
+  await page.evaluate(()=>{window.allowed=true});
+  await page.locator('[data-open]').click();
   await page.locator('[data-unlink] input').fill('Nhầm đơn');
   page.once('dialog',dialog=>dialog.dismiss());
   await button.click();
