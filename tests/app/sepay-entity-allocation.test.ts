@@ -3,6 +3,7 @@ import assert from 'node:assert/strict';
 import {eq} from 'drizzle-orm';
 import {setupSepay} from '../helpers/sepay-fixture.ts';
 import {customerPayments,salesContracts} from '../../src/modules/sales/schema.ts';
+import {sepayTransactions as bank} from '../../src/modules/integrations/schema.ts';
 import {posRegisters,webStoreOrders} from '../../src/modules/sales/pos-schema.ts';
 
 for(const unlink of [false,true]){
@@ -76,3 +77,63 @@ test('VG contract-only approval is evaluated per target before pagination and re
  await f.db.update(salesContracts).set({legalEntity:'VG'}).where(eq(salesContracts.id,'vg-contract'));
  assert.equal((await submit()).status,200);
 });
+
+for(const channel of ['pos','web'] as const){
+ test('Allocation picker and commit agree for '+channel+' with a VCB account also registered at ACB',async()=>{
+  const f=await setupSepay(),shift=await f.open();
+  const [reg]=await f.db.select().from(posRegisters).where(eq(posRegisters.id,f.registerId));
+  const accountNumber='579268';
+  await f.db.update(posRegisters).set({bankAccount:'579 268',bankCode:'970436',bankAccountName:'VIGIFTS'}).where(eq(posRegisters.id,f.registerId));
+  const other={...reg!,id:'other-bank',name:'Other shop',bankCode:'ACB',bankAccount:accountNumber,bankAccountName:'BACH NGAN'};
+  await f.db.insert(posRegisters).values(other);
+  const e=await f.incoming('Bank evidence test',100000,{accountNumber,gateway:'Vietcombank'});
+  const path='/sepay/transactions/'+e.id, targetId=channel==='pos'?'order-test':'web:test';
+  if(channel==='pos'){
+   const o=await f.order('ORDER_TEST',{id:targetId,channel:'pos',shiftId:shift.id});
+   await f.db.insert(customerPayments).values({id:'paid',orderId:o.id,customerId:f.customerId,amount:e.amount,
+    method:'transfer',paymentSource:'pos_transfer',paidAt:'2026-11-08',createdBy:'emp',createdAt:f.stamp});
+  }else{
+   await f.db.insert(webStoreOrders).values({id:'test',source:'lock',externalId:'test',orderNo:'WEB_TEST',
+    registerId:f.registerId,status:'on-hold',currency:'VND',total:e.amount,orderedAt:f.stamp,updatedAt:f.stamp});
+  }
+  const before=await f.db.select().from(customerPayments);
+  const pick=async()=>{
+   const result=await f.call(path+'/allocation-candidates?source='+channel,f.mgr);
+   assert.equal(result.status,200);
+   return result.data.candidates.map((c:any)=>c.targetId);
+  };
+  const body={clientKey:crypto.randomUUID(),expectedRevision:0,lines:[{targetId,amount:e.amount,paymentReviewed:true,
+   ...(channel==='pos'?{existingPaymentId:'paid'}:{})}]};
+  const submit=()=>f.call(path+'/allocations',f.mgr,'POST',body);
+  assert.deepEqual(await pick(),[targetId]);
+  // Simulate a pending record whose original bank evidence is missing or
+  // disagrees with another field. Neither picker nor write can trust it.
+  for(const evidence of [{gateway:''},{gateway:'Unknown'},{bank_code:'ACB'},{bankCode:''},{account_number:'000000'}]){
+   const payload=JSON.stringify({...JSON.parse(e.payload),...evidence});
+   await f.db.update(bank).set({payload}).where(eq(bank.id,e.id));
+   assert.deepEqual(await pick(),[]);
+   assert.equal((await submit()).status,409);
+  }
+  await f.db.update(bank).set({payload:e.payload}).where(eq(bank.id,e.id));
+  for(const patch of [{bankCode:'VCB'},{bankCode:''},{bankCode:'unknown'}]){
+   await f.db.update(posRegisters).set(patch).where(eq(posRegisters.id,other.id));
+   assert.deepEqual(await pick(),[]);
+   assert.equal((await submit()).status,409);
+  }
+  await f.db.update(posRegisters).set({bankCode:'ACB'}).where(eq(posRegisters.id,other.id));
+  for(const patch of [{active:false},{bankCode:'ACB'},{bankAccountName:'Unknown'}]){
+   await f.db.update(posRegisters).set(patch).where(eq(posRegisters.id,f.registerId));
+   assert.deepEqual(await pick(),[]);
+   assert.equal((await submit()).status,409);
+   await f.db.update(posRegisters).set({active:true,bankCode:'VCB',bankAccountName:'VIGIFTS'}).where(eq(posRegisters.id,f.registerId));
+  }
+  assert.deepEqual(await pick(),[targetId]);
+  const ok=await submit();
+  assert.equal(ok.status,200,JSON.stringify(ok.data));
+  assert.equal((await submit()).data.replayed,true);
+  assert.deepEqual(await f.db.select().from(customerPayments),before);
+  const summary=(await f.call(path+'/allocations',f.mgr)).data;
+  assert.equal(summary.remaining,0);
+  assert.equal(summary.allocations.length,1);
+ });
+}

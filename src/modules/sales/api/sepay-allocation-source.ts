@@ -9,7 +9,7 @@ import {posRegisters as registers} from '../pos-schema.ts';
 import {sepayEntityMap,sepayHolderEntity} from '../domain/sepay-entities.ts';
 import {VG_SEPAY_ACCOUNT,defaultSepayCrmAccount} from '../domain/sepay-crm-account.ts';
 import {bankTimeValid} from './pos-credit-time.ts';
-import {bankCode,posAccount,qrBankEvidence} from './pos-bank-destination.ts';
+import {acceptsDestination,bankCode,posAccount,qrBankEvidence} from './pos-bank-destination.ts';
 import {providerMatches} from './sepay-credit-guard.ts';
 import type {CashDb} from './cash-store.ts';
 
@@ -79,7 +79,12 @@ export async function allocationSource(db:CashDb,env:Config,e:Credit,lock=false)
          saved.providerId!==e.providerId || saved.amount!==e.amount)return null;
     }catch{return null;}
   }
-  return {entity,account,bankCode:code,approved,registerIds:active.map(r=>r.id)};
+  // Match the exact raw bank evidence for stores, including every alias.
+  // Do not reclassify these verified registers by account number alone.
+  // On save the selected rows are held FOR SHARE until the batch commits.
+  const registerIds=acceptsDestination(code,account)(e.payload)?active.map(r=>r.id):[];
+  return {entity,account,bankCode:code,approved,registerIds,
+    posRegisterIds:bankTimeValid(e)?registerIds:[]};
 }
 
 type Source=NonNullable<Awaited<ReturnType<typeof allocationSource>>>;
