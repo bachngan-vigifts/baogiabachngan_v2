@@ -6,7 +6,7 @@ import {receivable} from '../../src/modules/sales/domain/sales.ts';
 type Input=Parameters<typeof assignedNext>[0];
 const balance=(paid:number,kind='balance')=>receivable([{amount:100,dueDate:null,kind}],[{amount:paid}],'2026-12-22');
 const next=(changes:Partial<Input>)=>assignedNext({status:'confirmed',submittedAt:null,contractStatus:null,
-  progress:{current:'delivered',done:false,reconciliationRequired:false},debt:balance(0),openReturn:false,invalidInvoice:false,
+  progress:{current:'delivered',done:false,reconciliationRequired:false},debt:balance(0),openReturn:false,invalidDelivery:false,invalidReturn:false,invalidInvoice:false,
   invoiceStatus:'none',liquidation:null,held:false,trips:[],slips:[],...changes});
 const exporting={current:'export',done:false,reconciliationRequired:false} as const;
 const delivered={progress:{current:null,done:true,reconciliationRequired:false},status:'delivered',debt:balance(100)} as const;
@@ -34,6 +34,8 @@ const cases:[Partial<Input>,RegExp][]=[
   [{progress:exporting,slips:[{source:'warehouse',status:'draft',planSource:'incoming'}]},/đang về/],
   [{progress:exporting,slips:[{source:'warehouse',status:'packed',planSource:'stock'}],trips:['planned']},/kiểm tra dữ liệu/],
   [{progress:undefined,trips:['planned']},/kiểm tra dữ liệu/],
+  [{...delivered,invalidDelivery:true,debt:balance(30)},/kiểm tra dữ liệu/],
+  [{...delivered,invalidReturn:true,debt:balance(30)},/kiểm tra dữ liệu/],
   [{...delivered,openReturn:true},/đổi trả/],
   [{...delivered,invalidInvoice:true},/kiểm tra dữ liệu/],
   [{...delivered,liquidation:'approved',debt:balance(10)},/kiểm tra dữ liệu/],

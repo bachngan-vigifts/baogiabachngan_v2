@@ -7,6 +7,7 @@ import {
   posExchangeAllocations,
 } from '../return-schema.ts';
 import { salesOrders, customerPayments, paymentSchedules } from '../schema.ts';
+import { returnPurpose } from '../domain/crm-return-purpose.ts';
 import { receivable } from '../domain/sales.ts';
 import { posPaymentRequests, posShifts } from '../pos-schema.ts';
 import { returnBalance, paymentChannel, refundMethodBalance, type RefundMethod } from '../domain/pos-return-money.ts';
@@ -260,8 +261,13 @@ export async function assertNoReturnActivity(db: CashDb, orderId: string) {
     );
 }
 export async function returnAdjustments(db: CashDb, orderIds: string[]) {
+  return (await returnAdjustmentSummary(db,orderIds)).adjustments;
+}
+export async function returnAdjustmentSummary(db: CashDb, orderIds: string[]) {
   const out = new Map<string, { credit: number; settled: number }>();
-  if (!orderIds.length) return out;
+  const invalidReturns = new Set<string>(), openReturns = new Set<string>();
+  const summary = {adjustments:out,invalidReturns,openReturns};
+  if (!orderIds.length) return summary;
   const rows = await db
     .select()
     .from(posReturns)
@@ -273,7 +279,7 @@ export async function returnAdjustments(db: CashDb, orderIds: string[]) {
       out.set(r.orderId, x);
     }
   const ids = rows.map((r) => r.id);
-  if (!ids.length) return out;
+  if (!ids.length) return summary;
   const [refunds, allocs] = await Promise.all([
     db.select().from(posRefunds).where(and(inArray(posRefunds.returnId, ids), isNull(posRefunds.voidedAt))),
     db
@@ -286,13 +292,28 @@ export async function returnAdjustments(db: CashDb, orderIds: string[]) {
         ),
       ),
   ]);
+  const byReturn = new Map(rows.map(r=>[r.id,r.orderId]));
+  const used = new Map<string,number>();
   for (const item of [...refunds, ...allocs]) {
-    const id = rows.find((r) => r.id === item.returnId)!.orderId;
+    const id = byReturn.get(item.returnId)!;
+    used.set(item.returnId,(used.get(item.returnId)??0)+item.amount);
     const x = out.get(id) || { credit: 0, settled: 0 };
     x.settled += item.amount;
     out.set(id, x);
   }
-  return out;
+  // Same cap as CRM refundCap. The approved total already includes credited fees and tax.
+  // Unused credit on a different return cannot cover a discrepancy on this one.
+  for (const r of rows) {
+    const inactive = r.status==='cancelled' || r.status==='rejected';
+    const logistics = returnPurpose(r.sourceSnapshot)==='redelivery';
+    const credit = !!r.creditEffectiveAt;
+    if ((!inactive && r.status!=='completed') || (logistics && !r.receivedAt && !inactive))
+      openReturns.add(r.orderId);
+    if ((credit && (inactive || logistics)) || (r.status==='completed' && !logistics && !credit)
+        || (used.get(r.id)??0) > (credit ? r.total : 0))
+      invalidReturns.add(r.orderId);
+  }
+  return summary;
 }
 /** Keep original schedules/receipts immutable; project their remaining financial effect for receivables. */
 export function netReturnInputs<

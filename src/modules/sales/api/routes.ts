@@ -55,7 +55,7 @@ import { stockMoves } from '../../inventory/schema.ts';
 import { saleFlowOf, flowHoldUntil } from '../domain/pos-order-flow.ts';
 import { posOrderReservations } from '../pos-order-flow-schema.ts';
 import { assertPosFlowFulfillable, assertNoStockRecovery, flowIssued } from './pos-order-flow-guards.ts';
-import { assertNoReturnActivity, returnAdjustments, netReturnInputs } from './pos-return-credit.ts';
+import { assertNoReturnActivity, returnAdjustments, returnAdjustmentSummary, netReturnInputs } from './pos-return-credit.ts';
 import { posReturns, posRefunds, posExchangeAllocations } from '../return-schema.ts';
 import { snapshotPosFees } from '../domain/pos-fees.ts';
 import { editPosOrder } from './pos-order-edit.ts';
@@ -198,12 +198,12 @@ async function assertCanCreateSapo(c: Ctx, o: typeof salesOrders.$inferSelect) {
   if (!canSalesCreateSapo(viewer(c), o) && !await canEditOrderInDepartment(c, o)) throw new AppError(403, 'Chỉ Manager, nhân viên bán hàng, Sale hoặc Sale Admin được tạo đơn Sapo cho chứng từ đã duyệt.', 'SAPO_PUSH_FORBIDDEN');
 }
 async function paymentInputs(db: StaffEnv['db'] | Tx, orderIds:string[]) {
-  const [sch, pay, adjustments] = await Promise.all([
+  const [sch, pay, summary] = await Promise.all([
     db.select().from(paymentSchedules).where(inArray(paymentSchedules.orderId, orderIds)),
     db.select().from(customerPayments).where(and(inArray(customerPayments.orderId, orderIds), isNull(customerPayments.voidedAt))),
-    returnAdjustments(db,orderIds),
+    returnAdjustmentSummary(db,orderIds),
   ]);
-  return {sch,pay,adjustments};
+  return {sch,pay,...summary};
 }
 async function receivableOf(db: StaffEnv['db'] | Tx, orderIds: string[]) {
   if (!orderIds.length) return new Map<string, ReturnType<typeof receivable>>();
@@ -585,9 +585,6 @@ export function registerSalesRoutes(router: Router<StaffEnv>, options: { purchas
         invoiceStatus:salesOrders.invoiceStatus,
         invalidInvoice:sql<boolean>`${salesOrders.invoiceStatus}='issued' and
           (trim(${salesOrders.invoiceNo})='' or ${salesOrders.invoiceMode}<>'issue')`,
-        openReturn:sql<boolean>`exists(select 1 from ${posReturns} where ${posReturns.orderId}=${salesOrders.id}
-          and (${posReturns.status} not in ('completed','cancelled','rejected')
-            or (${posReturns.status}='completed' and ${posReturns.creditEffectiveAt} is null)))`,
         held:sql<boolean>`exists(select 1 from ${cashCollections} where ${cashCollections.orderId}=${salesOrders.id} and ${cashCollections.status}='held')`,
         liquidation:sql<string|null>`case when ${salesOrders.status}='delivered' then
           case when ${salesContracts.id} is null then
@@ -608,15 +605,19 @@ export function registerSalesRoutes(router: Router<StaffEnv>, options: { purchas
     ]);
     // Only the authorised page. Do not send balances, warehouse or payment records to the list.
     const ids=rows.filter(r=>r.status!=='draft' && r.status!=='cancelled').map(r=>r.id);
-    const [inputs,progress,trips,slips]=await Promise.all([
+    const finished=rows.filter(r=>r.status==='delivered').map(r=>r.id);
+    const [inputs,progress,trips,slips,deliveryCounts]=await Promise.all([
       ids.length ? paymentInputs(db,ids) : null, progressOf(db,ids),
       ids.length ? db.select({orderId:deliveries.orderId,status:deliveries.status}).from(deliveries)
         .where(and(inArray(deliveries.orderId,ids),ne(deliveries.status,'cancelled'))) : [],
       ids.length ? db.select({orderId:packingSlips.orderId,status:packingSlips.status,source:packingSlips.source,planSource:packingSlips.planSource})
         .from(packingSlips).where(and(inArray(packingSlips.orderId,ids),ne(packingSlips.status,'cancelled'))) : [],
+      // The delivery service accumulates deliveredQty per order line across all shipments.
+      finished.length ? db.select({orderId:salesOrderLines.orderId,qty:salesOrderLines.qty,deliveredQty:salesOrderLines.deliveredQty})
+        .from(salesOrderLines).where(inArray(salesOrderLines.orderId,finished)) : [],
     ]);
     const today=vietnamDate().iso;
-    const items=rows.map(({terms,invoiceStatus,invalidInvoice,openReturn,held,liquidation,...r})=>{
+    const items=rows.map(({terms,invoiceStatus,invalidInvoice,held,liquidation,...r})=>{
       const schedules=inputs?.sch.filter(x=>x.orderId===r.id)??[];
       const payments=inputs?.pay.filter(x=>x.orderId===r.id)??[];
       const adjustments=inputs?.adjustments.get(r.id);
@@ -625,7 +626,11 @@ export function registerSalesRoutes(router: Router<StaffEnv>, options: { purchas
       const debt=receivable(net.schedules,net.payments,today);
       // Settlements combine refunds and exchanges. Check the ledger independently of the schedule.
       const ledger=returnBalance(terms.total,gross.paid,adjustments?.credit??0,adjustments?.settled??0,0);
-      return {...r,next:assignedNext({...r,contractStatus:terms.contractStatus,invoiceStatus,invalidInvoice,openReturn,
+      const lines=deliveryCounts.filter(l=>l.orderId===r.id);
+      const invalidDelivery=r.status==='delivered' && (orderStatusFromLines(r.status,lines)!=='delivered'
+        || lines.some(l=>!Number.isFinite(l.deliveredQty) || l.deliveredQty>l.qty+0.0005));
+      return {...r,next:assignedNext({...r,contractStatus:terms.contractStatus,invoiceStatus,invalidInvoice,
+        invalidDelivery,invalidReturn:inputs?.invalidReturns.has(r.id)??false,openReturn:inputs?.openReturns.has(r.id)??false,
         held,liquidation,progress:progress.get(r.id),
         debt:validSchedule(terms,gross,debt,ledger.balance)?debt:undefined,
         trips:trips.filter(t=>t.orderId===r.id).map(t=>t.status),slips:slips.filter(s=>s.orderId===r.id)})};

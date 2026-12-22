@@ -1,6 +1,7 @@
+import {assignedReturns} from '../helpers/assigned-returns.ts';
 import {postMoves} from '../../src/modules/inventory/api/ledger.ts';
 import {markProgress} from '../../src/modules/sales/api/progress.ts';
-import {salesContracts,salesOrders,deliveries,customerPayments,paymentSchedules} from '../../src/modules/sales/schema.ts';
+import {salesContracts,salesOrders,salesOrderLines,deliveryLines,deliveries,customerPayments,paymentSchedules} from '../../src/modules/sales/schema.ts';
 import {test} from 'node:test';
 import {readFileSync} from 'node:fs';
 import {createTestDb} from '../helpers/postgres.ts';
@@ -161,6 +162,12 @@ test('Gợi ý trên hồ sơ được giao theo chuyến và phiếu thu còn h
   await f.db.delete(paymentSchedules).where(eq(paymentSchedules.orderId,orderId));
   await f.db.insert(paymentSchedules).values({id:'balance',orderId,kind:'balance',amount:order!.total,createdAt:now});
   await f.db.insert(customerPayments).values({id:'payment',orderId,amount:1000,createdBy,createdAt:now,paidAt:now,method:'cash'});
+  const [line]=await f.db.update(salesOrderLines).set({deliveredQty:1}).where(eq(salesOrderLines.orderId,orderId)).returning();
+  await f.db.insert(deliveryLines).values({deliveryId:'first',orderLineId:line!.id,qty:1});
+  assert.equal(await read(),'Cần kiểm tra dữ liệu');
+  await f.db.insert(deliveries).values({...trip,id:'third',deliveryNo:'THIRD',status:'delivered'});
+  await f.db.insert(deliveryLines).values({deliveryId:'third',orderLineId:line!.id,qty:1});
+  await f.db.update(salesOrderLines).set({deliveredQty:2}).where(eq(salesOrderLines.id,line!.id));
   assert.match(await read(),/phần còn lại/);
   await f.db.update(customerPayments).set({amount:order!.total}).where(eq(customerPayments.id,'payment'));
   await f.db.update(paymentSchedules).set({amount:order!.total+100}).where(eq(paymentSchedules.orderId,orderId));
@@ -169,6 +176,24 @@ test('Gợi ý trên hồ sơ được giao theo chuyến và phiếu thu còn h
   assert.match(await read(),/thanh lý/);
   await f.db.update(customerPayments).set({voidedAt:now,voidedBy:createdBy,voidReason:'Phiếu thử'}).where(eq(customerPayments.id,'payment'));
   assert.equal(await read(),'Theo dõi thu tiền');
+  await f.db.insert(customerPayments).values({id:'part',orderId,amount:1300,createdBy,createdAt:now,paidAt:now,method:'cash'});
+  const {credit,refund,voidRefund}=await assignedReturns(f.db,orderId,createdBy);
+  await credit('R1',500);
+  await refund('RF1','R1',400);
+  await refund('RF2','R1',200);
+  assert.equal(await read(),'Cần kiểm tra dữ liệu');
+  await credit('R2',600,100);
+  await credit('void',700,0,true);
+  // Total credit now exceeds the refund, but R1 is still oversettled.
+  assert.equal(await read(),'Cần kiểm tra dữ liệu');
+  await voidRefund('RF2');
+  await refund('RF3','R1',100);
+  await refund('RF4','R2',600);
+  assert.match(await read(),/phần còn lại/);
+  await refund('RF5','void',1);
+  assert.equal(await read(),'Cần kiểm tra dữ liệu');
+  await voidRefund('RF5');
+  assert.match(await read(),/phần còn lại/);
 });
 
 test('HĐKT ký cọc 50% thiếu lịch hoặc thiếu dòng cọc phải kiểm tra trước khi xử lý',async()=>{

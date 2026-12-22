@@ -10,6 +10,8 @@ type Context = {
   liquidation: string | null;
   held: boolean;
   openReturn: boolean;
+  invalidDelivery: boolean;
+  invalidReturn: boolean;
   invalidInvoice: boolean;
   progress?: Pick<OrderProgress,'current'|'reconciliationRequired'|'done'>;
   debt?: Receivable;
@@ -37,6 +39,8 @@ export function assignedNext(c: Context) {
   if (c.status==='draft') return c.submittedAt
     ? hint('Phê duyệt','Theo dõi duyệt '+doc,'Kiểm tra yêu cầu bổ sung')
     : hint('Hồ sơ','Kiểm tra và trình duyệt','Rà soát bản in '+doc);
+  if (c.invalidDelivery) return check('Đối chiếu số lượng từng dòng với các đợt giao');
+  if (c.invalidReturn) return check('Đối chiếu tiền hoàn và tiền đổi hàng theo từng phiếu trả');
   if (c.openReturn) return hint('Đổi trả','Đối chiếu hồ sơ đổi trả','Kiểm tra hàng và công nợ sau điều chỉnh');
   if (c.held) return hint('Thanh toán','Đối chiếu tiền đang giữ','Xác nhận với kế toán trước khi thu thêm');
   if (c.contractStatus==='draft') return hint('Hồ sơ','In HĐKT nếu chưa có bản ký','Theo dõi xác nhận ký');

@@ -1,7 +1,8 @@
+import {assignedReturns} from '../../tests/helpers/assigned-returns.ts';
 import {eq} from 'drizzle-orm';
 import {postMoves} from '../../src/modules/inventory/api/ledger.ts';
 import {markProgress} from '../../src/modules/sales/api/progress.ts';
-import {salesContracts,salesOrders,paymentSchedules,customerPayments,deliveries} from '../../src/modules/sales/schema.ts';
+import {salesContracts,salesOrders,salesOrderLines,paymentSchedules,customerPayments,deliveries} from '../../src/modules/sales/schema.ts';
 import {quotations} from '../../src/modules/quotes/schema.ts';
 import assert from 'node:assert/strict';
 import {createServer} from 'node:http';import {readFile} from 'node:fs/promises';
@@ -165,6 +166,7 @@ try {
  await markProgress(f.db,orderId,['production'],'task',createdBy);
  await f.db.update(deliveries).set({status:'delivered'}).where(eq(deliveries.id,'trip'));
  await f.db.update(salesOrders).set({status:'delivered'}).where(eq(salesOrders.id,orderId));
+ await f.db.update(salesOrderLines).set({deliveredQty:2}).where(eq(salesOrderLines.orderId,orderId));
  await f.db.insert(customerPayments).values({id:'paid',amount:order.total,method:'cash',orderId,createdBy,createdAt,paidAt:createdAt});
  await f.db.insert(paymentSchedules).values({id:'extra',kind:'balance',amount:100,orderId,createdAt});
  for (const {page,action,width} of views) {
@@ -172,6 +174,29 @@ try {
    await action('orders').getByText('Cần kiểm tra dữ liệu',{exact:true}).waitFor();
    assert.ok(await page.locator('.assigned-row').evaluate(r=>r.scrollWidth<=r.clientWidth+1));
    console.log('PASS printing, production, missing deposit schedule and paid mismatch',width);
+ }
+ const verify=async expected=>{
+   for(const {page,action} of views){
+     await page.click('#assigned-refresh');
+     await action('orders').getByText(expected,{exact:true}).waitFor();
+   }
+ };
+ await f.db.delete(paymentSchedules).where(eq(paymentSchedules.id,'extra'));
+ await f.db.update(customerPayments).set({amount:1000}).where(eq(customerPayments.id,'paid'));
+ await verify('Theo dõi thu phần còn lại');
+ await f.db.update(salesOrderLines).set({deliveredQty:1}).where(eq(salesOrderLines.orderId,orderId));
+ await verify('Cần kiểm tra dữ liệu');
+ await f.db.update(salesOrderLines).set({deliveredQty:2}).where(eq(salesOrderLines.orderId,orderId));
+ await verify('Theo dõi thu phần còn lại');
+ const {credit,refund,voidRefund}=await assignedReturns(f.db,orderId,createdBy);
+ await credit('R1',500);
+ await refund('RF1','R1',600);
+ await verify('Cần kiểm tra dữ liệu');
+ await voidRefund('RF1');
+ await refund('RF2','R1',500);
+ await verify('Theo dõi thu phần còn lại');
+ for(const {page,width} of views){
+   console.log('PASS incomplete delivery, excess refund and corrected refund',width);
    await page.context().close();
  }
  assert.deepEqual(errors,[]);
