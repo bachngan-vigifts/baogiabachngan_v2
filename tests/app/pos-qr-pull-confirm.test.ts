@@ -62,7 +62,7 @@ test('khoản khách chuyển theo QR cũ chưa thành đơn: hiện trong Chọ
   const path = '/pos/sepay-deposit-candidates?' + new URLSearchParams({ shiftId: shift.id, registerId: f.registerId, amount: String(qr.data.amount), qrReview: '1' });
   const list = await f.call(path, f.mgr); assert.equal(list.status, 200, JSON.stringify(list.data));
   const entry = list.data.candidates.find((c: any) => c.id === credit);
-  assert.ok(entry, JSON.stringify(list.data)); assert.equal(entry.qrOrderNo, qr.data.orderNo);
+  assert.ok(entry, JSON.stringify(list.data)); assert.equal(entry.sourceQrOrderNo, qr.data.orderNo); assert.equal(entry.qrOrderNo, undefined, 'không lẫn với luồng QR cần Manager');
   assert.ok(!(list.data.qrHints || []).some((h: any) => h.orderNo === qr.data.orderNo), 'không hiện trùng ở mục cần đối chiếu');
   const sale = await f.call('/pos/checkout', f.mgr, 'POST', { ...body, key: crypto.randomUUID(), confirmed: true, sepayDeposit: { id: credit, reason: 'Khách chuyển theo QR cũ bị kẹt', confirmed: true } });
   assert.equal(sale.status, 201, JSON.stringify(sale.data));

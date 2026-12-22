@@ -113,7 +113,7 @@ test('QR gốc chưa thành đơn: khoản đã chuyển hiện trong danh sách
  t.mock.timers.enable({apis:['Date'],now:Date.parse('2026-12-18T10:10:00Z')});
  const f=await fixture();
  const url='/pos/sepay-deposit-candidates?'+new URLSearchParams({shiftId:f.shift.id,registerId:f.registerId,amount:String(f.credit.amount)});
- const picked=(d:any)=>d.candidates.map((c:any)=>[c.id,c.qrOrderNo]);
+ const picked=(d:any)=>d.candidates.map((c:any)=>[c.id,c.sourceQrOrderNo]);
  assert.deepEqual(picked((await f.call(url,f.mgr)).data),[[f.credit.id,f.reference]]);
  const read=async()=> (await f.call(url+'&qrReview=1',f.mgr)).data;
  assert.deepEqual(await read(),{candidates:(await read()).candidates});

@@ -79,15 +79,16 @@ export async function posSepayDepositCandidates(db: CashDb, counter: typeof posR
   const rows = await db.select({id:bank.id, amount:bank.amount, transactionAt:bank.transactionAt, content:bank.content, providerId:bank.providerId,accountNumber:bank.accountNumber,payload:bank.payload})
     .from(bank).where(eligible(account,amount,now)).orderBy(desc(bank.transactionAt),desc(bank.id)).limit(100);
   const destination=await bankDestination(db,counter);
-  const candidates:{id:string;amount:number;transactionAt:string;content:string;accountLast4:string;qrOrderNo?:string}[]=[];
+  // sourceQrOrderNo chỉ để hiển thị mã QR gốc; không dùng tên qrOrderNo (luồng QR cần Manager xác minh).
+  const candidates:{id:string;amount:number;transactionAt:string;content:string;accountLast4:string;sourceQrOrderNo?:string}[]=[];
   for(const r of rows){
     if(candidates.length>=20)break;
     if(!(providerMatches(r) && destination?.(r.payload)) || !bankTimeValid(r))continue;
     const qrOrderNo=posDepositMemoAllowed(r.content)?undefined:await orphanQrCredit(db,counter.id,r.content,r.amount);
     if(!posDepositMemoAllowed(r.content) && !qrOrderNo)continue;
-    candidates.push({id:r.id,amount:r.amount,transactionAt:r.transactionAt, content:r.content.slice(0,240), accountLast4:account.slice(-4),...(qrOrderNo?{qrOrderNo}:{})});
+    candidates.push({id:r.id,amount:r.amount,transactionAt:r.transactionAt, content:r.content.slice(0,240), accountLast4:account.slice(-4),...(qrOrderNo?{sourceQrOrderNo:qrOrderNo}:{})});
   }
-  const orphaned=new Set(candidates.map(c=>c.qrOrderNo).filter(Boolean));
+  const orphaned=new Set(candidates.map(c=>c.sourceQrOrderNo).filter(Boolean));
   const qrHints=reviewShift ? (await qrReviewHints(db,counter,reviewShift,rows.filter(r=>Number.isFinite(proofInstant(r.transactionAt))))).filter(h=>!orphaned.has(h.orderNo)) : [];
   return qrHints.length ? {candidates,qrHints} : {candidates};
 }
