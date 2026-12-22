@@ -12,4 +12,5 @@ language sql security definer set search_path = '' as $fn$
 $fn$;
 revoke all on function public.ghn_pos_lock_sync_call(int) from public, anon, authenticated;
 
-select cron.schedule('ghn-pos-lock-pull', '*/5 * * * *', $job$ select public.ghn_pos_lock_sync_call(); $job$);
+-- Mỗi 10 phút (trước 5 phút): một lượt GHN mất ~6–7 phút nên lịch 5 phút chồng lượt, giữ hàng đợi bận liên tục.
+select cron.schedule('ghn-pos-lock-pull', '*/10 * * * *', $job$ select public.ghn_pos_lock_sync_call(); $job$);
