@@ -6,7 +6,8 @@ import {registerOrderLiquidationRoutes,assertNoOrderLiquidationHistory} from './
 import {assertSalePurchasing,missingSalePurchasing} from '../../quotes/domain/sale-template.ts';
 import {registerContractSourceRoutes} from './contract-template-sources.ts';
 import {returnBalance} from '../domain/pos-return-money.ts';
-import {assignedNext,validSchedule} from '../domain/assigned-next.ts';
+import {redeliveryByLine} from './crm-redelivery.ts';
+import {assignedNext,validSchedule,verifiedDelivery} from '../domain/assigned-next.ts';
 import {contractLiquidations, orderLiquidations} from '../liquidation-schema.ts';
 import {registerSaleAdminHandoff,supportOrderScope,handlesQuote} from './sale-admin-handoff.ts';
 import {registerSubmissionReview,submissionQuoteFingerprint,submissionDeliveryFingerprint} from './submission-review.ts';
@@ -606,15 +607,20 @@ export function registerSalesRoutes(router: Router<StaffEnv>, options: { purchas
     // Only the authorised page. Do not send balances, warehouse or payment records to the list.
     const ids=rows.filter(r=>r.status!=='draft' && r.status!=='cancelled').map(r=>r.id);
     const finished=rows.filter(r=>r.status==='delivered').map(r=>r.id);
-    const [inputs,progress,trips,slips,deliveryCounts]=await Promise.all([
+    const [inputs,progress,trips,slips,deliveryCounts,proof,redeliveries]=await Promise.all([
       ids.length ? paymentInputs(db,ids) : null, progressOf(db,ids),
       ids.length ? db.select({orderId:deliveries.orderId,status:deliveries.status}).from(deliveries)
         .where(and(inArray(deliveries.orderId,ids),ne(deliveries.status,'cancelled'))) : [],
       ids.length ? db.select({orderId:packingSlips.orderId,status:packingSlips.status,source:packingSlips.source,planSource:packingSlips.planSource})
         .from(packingSlips).where(and(inArray(packingSlips.orderId,ids),ne(packingSlips.status,'cancelled'))) : [],
-      // The delivery service accumulates deliveredQty per order line across all shipments.
-      finished.length ? db.select({orderId:salesOrderLines.orderId,qty:salesOrderLines.qty,deliveredQty:salesOrderLines.deliveredQty})
+      // Keep the cumulative order lines independent from the documents used to verify them.
+      finished.length ? db.select({id:salesOrderLines.id,orderId:salesOrderLines.orderId,qty:salesOrderLines.qty,deliveredQty:salesOrderLines.deliveredQty})
         .from(salesOrderLines).where(inArray(salesOrderLines.orderId,finished)) : [],
+      // One row per (delivery, order line). Retain empty delivered documents for review.
+      finished.length ? db.select({orderId:deliveries.orderId,lineId:deliveryLines.orderLineId,qty:deliveryLines.qty})
+        .from(deliveries).leftJoin(deliveryLines,eq(deliveryLines.deliveryId,deliveries.id))
+        .where(and(inArray(deliveries.orderId,finished),eq(deliveries.status,'delivered'))) : [],
+      redeliveryByLine(db,finished),
     ]);
     const today=vietnamDate().iso;
     const items=rows.map(({terms,invoiceStatus,invalidInvoice,held,liquidation,...r})=>{
@@ -628,7 +634,7 @@ export function registerSalesRoutes(router: Router<StaffEnv>, options: { purchas
       const ledger=returnBalance(terms.total,gross.paid,adjustments?.credit??0,adjustments?.settled??0,0);
       const lines=deliveryCounts.filter(l=>l.orderId===r.id);
       const invalidDelivery=r.status==='delivered' && (orderStatusFromLines(r.status,lines)!=='delivered'
-        || lines.some(l=>!Number.isFinite(l.deliveredQty) || l.deliveredQty>l.qty+0.0005));
+        || !verifiedDelivery(lines,proof.filter(p=>p.orderId===r.id),redeliveries));
       return {...r,next:assignedNext({...r,contractStatus:terms.contractStatus,invoiceStatus,invalidInvoice,
         invalidDelivery,invalidReturn:inputs?.invalidReturns.has(r.id)??false,openReturn:inputs?.openReturns.has(r.id)??false,
         held,liquidation,progress:progress.get(r.id),

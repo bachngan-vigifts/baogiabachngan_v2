@@ -30,6 +30,26 @@ export function validSchedule(o:Terms, gross:Receivable, net:Receivable, balance
     o.amount===Math.round(o.value*o.rate/100) && Math.abs(o.amount-gross.deposit)<0.5;
 }
 
+// Delivery lines are unique by (deliveryId, orderLineId). Do not group by SKU or
+// distinct quantity: two equal shipments can both be valid. Credit-only returns
+// leave delivery history intact, while acknowledged redeliveries reset deliveredQty.
+export function verifiedDelivery(
+  lines: readonly {id:string;qty:number;deliveredQty:number}[],
+  proof: readonly {lineId:string|null;qty:number|null}[],
+  redeliveries: ReadonlyMap<string,{qty:number}>,
+) {
+  if (!lines.length || !proof.length) return false;
+  const totals=new Map(lines.map(l=>[l.id,0]));
+  for (const p of proof) {
+    if (!p.lineId || !totals.has(p.lineId) || p.qty===null || !Number.isFinite(p.qty) || p.qty<=0) return false;
+    totals.set(p.lineId,totals.get(p.lineId)!+p.qty);
+  }
+  return lines.every(l=>{
+    const net=totals.get(l.id)!-(redeliveries.get(l.id)?.qty??0);
+    return net>0 && l.qty>0 && Math.abs(l.qty-l.deliveredQty)<=0.0005 && Math.abs(net-l.deliveredQty)<=0.0005;
+  });
+}
+
 // Guidance only. Approval, stock, collection and liquidation checks stay in the detail screens.
 export function assignedNext(c: Context) {
   const hint = (stage:string, action:string, detail:string) => ({stage,action,detail});
@@ -39,7 +59,7 @@ export function assignedNext(c: Context) {
   if (c.status==='draft') return c.submittedAt
     ? hint('Phê duyệt','Theo dõi duyệt '+doc,'Kiểm tra yêu cầu bổ sung')
     : hint('Hồ sơ','Kiểm tra và trình duyệt','Rà soát bản in '+doc);
-  if (c.invalidDelivery) return check('Đối chiếu số lượng từng dòng với các đợt giao');
+  if (c.invalidDelivery) return check('Đối chiếu từng dòng với chứng từ giao thành công');
   if (c.invalidReturn) return check('Đối chiếu tiền hoàn và tiền đổi hàng theo từng phiếu trả');
   if (c.openReturn) return hint('Đổi trả','Đối chiếu hồ sơ đổi trả','Kiểm tra hàng và công nợ sau điều chỉnh');
   if (c.held) return hint('Thanh toán','Đối chiếu tiền đang giữ','Xác nhận với kế toán trước khi thu thêm');

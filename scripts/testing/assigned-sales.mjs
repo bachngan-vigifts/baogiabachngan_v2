@@ -2,7 +2,7 @@ import {assignedReturns} from '../../tests/helpers/assigned-returns.ts';
 import {eq} from 'drizzle-orm';
 import {postMoves} from '../../src/modules/inventory/api/ledger.ts';
 import {markProgress} from '../../src/modules/sales/api/progress.ts';
-import {salesContracts,salesOrders,salesOrderLines,paymentSchedules,customerPayments,deliveries} from '../../src/modules/sales/schema.ts';
+import {salesContracts,salesOrders,salesOrderLines,deliveryLines,paymentSchedules,customerPayments,deliveries} from '../../src/modules/sales/schema.ts';
 import {quotations} from '../../src/modules/quotes/schema.ts';
 import assert from 'node:assert/strict';
 import {createServer} from 'node:http';import {readFile} from 'node:fs/promises';
@@ -16,7 +16,7 @@ await f.db.insert(employees).values({id:'admin-b',name:'Admin B',email:'admin-b@
 await f.db.insert(credentials).values({memberId:'admin-b',passwordHash:await hashPassword(PASSWORD,1000),version:0});
 const second=(await f.call('/login','','POST',{email:'admin-b@x.vn',password:PASSWORD})).cookie;
 for(const contract of [false,true]){
-const q=await f.call('/quotes',f.emp,'POST',{type:'HRC',quoteNo:contract?'UI_HANDOFF_CONTRACT':'UI_HANDOFF_ORDER',date:'2026-11-21',customer:'Khách thử UI',customerTaxCode:'1800000001',vat:8,rows:[{sku:'00123',name:'Ly',unit:'Cái',qty:2,price:1000}]});assert.equal(q.status,201);assert.equal((await f.call('/quotes/'+q.data.id+'/approve',f.mgr,'POST',{revision:1})).status,200);
+const q=await f.call('/quotes',f.emp,'POST',{type:'HRC',quoteNo:contract?'UI_HANDOFF_CONTRACT':'UI_HANDOFF_ORDER',date:'2026-11-21',customer:'Khách thử UI',customerTaxCode:'1800000001',vat:8,rows:[{sku:'00123',name:'Ly',unit:'Cái',qty:contract?2:100,price:1000}]});assert.equal(q.status,201);assert.equal((await f.call('/quotes/'+q.data.id+'/approve',f.mgr,'POST',{revision:1})).status,200);
 const doc=await f.call(contract?'/contracts':'/orders',f.emp,'POST',{quoteId:q.data.id,warehouseId:'pos-wh',pushSapo:false,...(contract?{legalEntity:'BN'}:{})});
 assert.equal(doc.status,201);
 docs.set(contract?'contracts':'orders',doc.data.orderId||doc.data.id);
@@ -147,7 +147,7 @@ try {
  data.rows[0].printDescription='In logo thử';
  await f.db.update(quotations).set({data:JSON.stringify(data)}).where(eq(quotations.id,order.quoteId));
  const createdBy=order.ownerId;
- await postMoves(f.db,createdBy,[{warehouseId:'pos-wh',sku:'00123',kind:'sale',qty:-2,refType:'sales_order',refId:orderId}]);
+ await postMoves(f.db,createdBy,[{warehouseId:'pos-wh',sku:'00123',kind:'opening',qty:100,refType:'opening',refId:'assigned-ui'},{warehouseId:'pos-wh',sku:'00123',kind:'sale',qty:-100,refType:'sales_order',refId:orderId}]);
  await f.db.insert(deliveries).values({id:'trip',deliveryNo:'TEST',orderId,createdBy,createdAt,updatedAt:createdAt,plannedDate:'2026-12-22',status:'planned'});
  const views=[];
  for (const width of [1280,390]) {
@@ -166,7 +166,12 @@ try {
  await markProgress(f.db,orderId,['production'],'task',createdBy);
  await f.db.update(deliveries).set({status:'delivered'}).where(eq(deliveries.id,'trip'));
  await f.db.update(salesOrders).set({status:'delivered'}).where(eq(salesOrders.id,orderId));
- await f.db.update(salesOrderLines).set({deliveredQty:2}).where(eq(salesOrderLines.orderId,orderId));
+ await f.db.update(salesOrderLines).set({deliveredQty:100}).where(eq(salesOrderLines.orderId,orderId));
+ const [line]=await f.db.select().from(salesOrderLines).where(eq(salesOrderLines.orderId,orderId));
+ await f.db.insert(deliveryLines).values({deliveryId:'trip',orderLineId:line.id,qty:60});
+ await f.db.insert(deliveries).values({id:'part2',deliveryNo:'PART2',orderId,createdBy,createdAt,updatedAt:createdAt,
+   plannedDate:'2026-12-23',status:'delivered',carrier:'Nhà máy giao trực tiếp'});
+ await f.db.insert(deliveryLines).values({deliveryId:'part2',orderLineId:line.id,qty:40});
  await f.db.insert(customerPayments).values({id:'paid',amount:order.total,method:'cash',orderId,createdBy,createdAt,paidAt:createdAt});
  await f.db.insert(paymentSchedules).values({id:'extra',kind:'balance',amount:100,orderId,createdAt});
  for (const {page,action,width} of views) {
@@ -184,10 +189,19 @@ try {
  await f.db.delete(paymentSchedules).where(eq(paymentSchedules.id,'extra'));
  await f.db.update(customerPayments).set({amount:1000}).where(eq(customerPayments.id,'paid'));
  await verify('Theo dõi thu phần còn lại');
- await f.db.update(salesOrderLines).set({deliveredQty:1}).where(eq(salesOrderLines.orderId,orderId));
+ await f.db.update(salesOrderLines).set({deliveredQty:60}).where(eq(salesOrderLines.orderId,orderId));
  await verify('Cần kiểm tra dữ liệu');
- await f.db.update(salesOrderLines).set({deliveredQty:2}).where(eq(salesOrderLines.orderId,orderId));
+ await f.db.update(salesOrderLines).set({deliveredQty:100}).where(eq(salesOrderLines.orderId,orderId));
  await verify('Theo dõi thu phần còn lại');
+ await f.db.update(deliveries).set({status:'cancelled'}).where(eq(deliveries.id,'part2'));
+ await verify('Cần kiểm tra dữ liệu');
+ await f.db.update(deliveries).set({status:'delivered'}).where(eq(deliveries.id,'part2'));
+ await verify('Theo dõi thu phần còn lại');
+ await f.db.delete(deliveryLines).where(eq(deliveryLines.orderLineId,line.id));
+ await verify('Cần kiểm tra dữ liệu');
+ await f.db.insert(deliveryLines).values([{deliveryId:'trip',orderLineId:line.id,qty:60},{deliveryId:'part2',orderLineId:line.id,qty:40}]);
+ await verify('Theo dõi thu phần còn lại');
+ for (const {width} of views) console.log('PASS 60/40, cancelled trip, missing legacy documents',width);
  const {credit,refund,voidRefund}=await assignedReturns(f.db,orderId,createdBy);
  await credit('R1',500);
  await refund('RF1','R1',600);

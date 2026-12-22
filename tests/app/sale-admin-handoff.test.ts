@@ -165,9 +165,13 @@ test('Gợi ý trên hồ sơ được giao theo chuyến và phiếu thu còn h
   const [line]=await f.db.update(salesOrderLines).set({deliveredQty:1}).where(eq(salesOrderLines.orderId,orderId)).returning();
   await f.db.insert(deliveryLines).values({deliveryId:'first',orderLineId:line!.id,qty:1});
   assert.equal(await read(),'Cần kiểm tra dữ liệu');
-  await f.db.insert(deliveries).values({...trip,id:'third',deliveryNo:'THIRD',status:'delivered'});
-  await f.db.insert(deliveryLines).values({deliveryId:'third',orderLineId:line!.id,qty:1});
   await f.db.update(salesOrderLines).set({deliveredQty:2}).where(eq(salesOrderLines.id,line!.id));
+  await f.db.insert(deliveryLines).values({deliveryId:'second',orderLineId:line!.id,qty:1});
+  // A cancelled second trip cannot substantiate the 2/2 on the order.
+  assert.equal(await read(),'Cần kiểm tra dữ liệu');
+  await f.db.insert(deliveries).values({...trip,id:'third',deliveryNo:'THIRD',carrier:'Khách tự lấy tại kho',status:'delivered'});
+  assert.equal(await read(),'Cần kiểm tra dữ liệu');
+  await f.db.insert(deliveryLines).values({deliveryId:'third',orderLineId:line!.id,qty:1});
   assert.match(await read(),/phần còn lại/);
   await f.db.update(customerPayments).set({amount:order!.total}).where(eq(customerPayments.id,'payment'));
   await f.db.update(paymentSchedules).set({amount:order!.total+100}).where(eq(paymentSchedules.orderId,orderId));

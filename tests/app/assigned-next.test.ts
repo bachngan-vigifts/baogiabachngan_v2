@@ -1,6 +1,6 @@
 import {test} from 'node:test';
 import assert from 'node:assert/strict';
-import {assignedNext,validSchedule} from '../../src/modules/sales/domain/assigned-next.ts';
+import {assignedNext,validSchedule,verifiedDelivery} from '../../src/modules/sales/domain/assigned-next.ts';
 import {receivable} from '../../src/modules/sales/domain/sales.ts';
 
 type Input=Parameters<typeof assignedNext>[0];
@@ -52,4 +52,17 @@ test('Đổi trả đã tất toán phải khớp công nợ sau điều chỉnh
   const net=receivable([{amount:80,dueDate:null}],[{amount:80}],'2026-12-22');
   assert.equal(validSchedule(terms,balance(100),net,0),true);
   assert.equal(validSchedule(terms,balance(100),net,-20),false);
+});
+
+test('Đối chiếu từng dòng dù cùng SKU, không dùng tổng của dòng khác',()=>{
+  const lines=['a','b'].map(id=>({id,qty:100,deliveredQty:100}));
+  const proof=[{lineId:'a',qty:60},{lineId:'a',qty:40},{lineId:'b',qty:100}];
+  assert.ok(verifiedDelivery(lines,proof,new Map()));
+  assert.equal(verifiedDelivery(lines,[],new Map()),false);
+  assert.equal(verifiedDelivery(lines,[...proof,{lineId:null,qty:null}],new Map()),false);
+  assert.equal(verifiedDelivery(lines,[{lineId:'a',qty:99},{lineId:'b',qty:101}],new Map()),false);
+  assert.equal(verifiedDelivery(lines,[...proof,{lineId:'other',qty:1}],new Map()),false);
+  const repeat=[...proof,{lineId:'a',qty:40}];
+  assert.equal(verifiedDelivery(lines,repeat,new Map()),false);
+  assert.ok(verifiedDelivery(lines,repeat,new Map([['a',{qty:40}]])));
 });
