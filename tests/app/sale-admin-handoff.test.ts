@@ -96,3 +96,28 @@ test('tìm và phân trang ứng viên vượt 200, giới hạn trang và giữ
  assert.equal((await f.call(f.path+'?candidateOffset=200','')).status,401);
  assert.equal((await f.call(f.path,f.emp,'POST',{assigneeId:'ops-admin',revision:0})).status,200);
 });
+
+for (const contract of [false,true]) test('Phân công theo báo giá, độc lập người bán · '+(contract?'HĐKT':'Đơn hàng'), async()=>{
+ const f=await fixture(contract), path='/orders/assigned-to-me', kind=contract?'contract':'order';
+ const list=async()=>{const r=await f.call(contract?'/contracts':'/orders?flow=order',f.mgr);
+   return (r.data.contracts||r.data.orders).find((x:any)=>(x.orderId||x.id)===f.oid);};
+ assert.equal((await f.call(path,f.emp)).status,403);
+ assert.equal((await f.call(path+'?admin=unassigned',f.sa)).data.total,0);
+ assert.equal((await list()).supportName,null);
+ assert.equal((await f.call(f.path,f.emp,'POST',{assigneeId:'ops-admin',revision:0})).status,200);
+ assert.equal((await list()).supportName,'Sale Admin kiểm thử');
+ const r=await f.call(path+'?q=HANDOFF&kind='+kind,f.sa);
+ assert.equal(r.status,200,JSON.stringify(r.data));
+ assert.deepEqual(r.data.rows.map((x:any)=>x.id),[f.oid]);
+ assert.equal(r.data.total,1);assert.deepEqual(r.data.admins,[]);
+ assert.equal((await f.call(path+'?status=draft',f.sa)).data.total,0);
+ assert.equal((await f.call(path+'?kind='+(contract?'order':'contract'),f.sa)).data.total,0);
+ assert.equal((await f.call(path+'?admin=ops-admin',f.mgr)).data.total,1);
+ await f.db.insert(employees).values({id:'other-admin',name:'Admin khác',email:'other-admin@x.vn',role:'employee',positionId:'sale-admin',createdAt:new Date().toISOString()});
+ assert.equal((await f.call(f.path,f.emp,'POST',{assigneeId:'other-admin',revision:1})).status,200);
+ assert.equal((await f.call(path+'?admin=other-admin&status=all',f.sa)).data.total,0);
+ assert.equal((await list()).supportName,'Admin khác');
+ assert.equal((await f.call(f.path,f.emp,'POST',{assigneeId:null,revision:2})).status,200);
+ assert.equal((await f.call(path+'?status=all',f.sa)).data.total,0);
+ assert.equal((await f.call(path+'?admin=unassigned&q=HANDOFF',f.mgr)).data.total,1);
+});
