@@ -1,4 +1,5 @@
 import type { Receivable } from './sales.ts';
+import type { OrderProgress } from './progress.ts';
 import type { salesOrders, salesContracts, deliveries, packingSlips } from '../schema.ts';
 
 type Context = {
@@ -8,42 +9,73 @@ type Context = {
   invoiceStatus: typeof salesOrders.$inferSelect.invoiceStatus;
   liquidation: string | null;
   held: boolean;
+  openReturn: boolean;
+  invalidInvoice: boolean;
+  progress?: Pick<OrderProgress,'current'|'reconciliationRequired'|'done'>;
   debt?: Receivable;
   trips: (typeof deliveries.$inferSelect.status)[];
   slips: Pick<typeof packingSlips.$inferSelect,'status'|'source'|'planSource'>[];
 };
 
+type Terms = {total:number; contractStatus:Context['contractStatus']; value:number|null;
+  rate:number|null; amount:number|null; signedDate:string|null};
+export function validSchedule(o:Terms, gross:Receivable, net:Receivable, balance:number) {
+  if (!(o.total>0 && Math.abs(gross.due-o.total)<0.5 && Math.abs(net.balance-balance)<0.5
+      && net.due>0 && net.balance>=0 && net.paid>=0)) return false;
+  if (!o.contractStatus || o.contractStatus==='draft') return true;
+  return !!o.signedDate?.trim() && o.value!==null && Math.abs(o.value-o.total)<0.5 &&
+    o.rate!==null && o.rate>=0 && o.rate<=100 && o.amount!==null &&
+    o.amount===Math.round(o.value*o.rate/100) && Math.abs(o.amount-gross.deposit)<0.5;
+}
+
 // Guidance only. Approval, stock, collection and liquidation checks stay in the detail screens.
 export function assignedNext(c: Context) {
   const hint = (stage:string, action:string, detail:string) => ({stage,action,detail});
+  const check = (detail:string) => hint('Đối chiếu','Cần kiểm tra dữ liệu',detail);
   const doc = c.contractStatus ? 'HĐKT' : 'đơn hàng';
   if (c.status==='cancelled' || c.contractStatus==='cancelled') return hint('Đã huỷ','Không cần xử lý','');
   if (c.status==='draft') return c.submittedAt
     ? hint('Phê duyệt','Theo dõi duyệt '+doc,'Kiểm tra yêu cầu bổ sung')
     : hint('Hồ sơ','Kiểm tra và trình duyệt','Rà soát bản in '+doc);
-  if (c.trips.includes('failed')) return hint('Giao hàng','Xử lý chuyến giao thất bại','Kiểm tra lý do trước khi hẹn lại');
-  if (c.trips.includes('in_transit')) return hint('Giao hàng','Theo dõi chuyến đang giao','Xác nhận khi khách nhận hàng');
-  if (c.contractStatus==='draft') return hint('Hồ sơ','In HĐKT nếu chưa có bản ký','Theo dõi xác nhận ký');
-  const debt = c.debt;
+  if (c.openReturn) return hint('Đổi trả','Đối chiếu hồ sơ đổi trả','Kiểm tra hàng và công nợ sau điều chỉnh');
   if (c.held) return hint('Thanh toán','Đối chiếu tiền đang giữ','Xác nhận với kế toán trước khi thu thêm');
-  if (c.status!=='delivered' && debt && debt.deposit>debt.depositPaid && debt.balance>0)
+  if (c.contractStatus==='draft') return hint('Hồ sơ','In HĐKT nếu chưa có bản ký','Theo dõi xác nhận ký');
+  const {debt,progress}=c;
+  if (!debt || debt.due<=0 || debt.balance<0) return check('Đối chiếu tổng đơn, điều khoản cọc và công nợ');
+  if (!progress || progress.reconciliationRequired || progress.current==='approve' ||
+      progress.done!==(c.status==='delivered')) return check('Đối chiếu xuất kho và tiến độ giao hàng');
+  if (c.status==='delivered' && c.trips.some(t=>t!=='delivered' && t!=='cancelled'))
+    return check('Đơn đã giao xong nhưng còn chuyến chưa hoàn tất');
+  if (c.trips.includes('failed')) return hint('Giao hàng','Kiểm tra chuyến giao thất bại','Đối chiếu kết quả các đợt giao');
+  if (c.trips.includes('in_transit')) return hint('Giao hàng','Theo dõi chuyến đang giao','Đối chiếu kết quả từng chuyến');
+  if (c.status!=='delivered' && debt.deposit>debt.depositPaid && debt.balance>0)
     return hint('Đặt cọc','Kiểm tra khoản cọc','Đối chiếu phần còn thiếu với kế toán');
+  if (progress.current==='sample') return hint('In mẫu','Theo dõi in mẫu','Kiểm tra kết quả duyệt mẫu');
+  if (progress.current==='production') return hint('Sản xuất','Theo dõi sản xuất','Kiểm tra thời điểm hoàn thành');
   const slips = c.slips.filter(s=>s.status!=='cancelled');
-  if (c.status!=='delivered' || c.trips.includes('planned')) {
-    if (c.status==='delivered') return hint('Giao hàng','Đối chiếu lịch giao còn mở','Đơn đã báo giao xong');
+  if (progress.current==='export') {
     if (slips.some(s=>s.status==='draft' && (s.planSource==='purchase'||s.source==='supplier')))
-      return hint('Nguồn hàng','Kiểm tra đơn mua NCC','Đặt hàng nếu chưa có đơn mua');
+      return hint('Nguồn hàng','Kiểm tra đơn mua NCC','Đối chiếu lượng đã đặt và đã nhận trước khi đặt thêm');
+    if (slips.some(s=>s.status==='draft' && s.planSource==='incoming'))
+      return hint('Nguồn hàng','Theo dõi hàng đang về','Đối chiếu số lượng còn thiếu');
     if (slips.some(s=>s.status==='sent')) return hint('Đóng gói','Theo dõi kho soạn hàng','Kiểm tra số lượng thực lấy');
-    if (slips.some(s=>s.status==='draft')) return hint('Đóng gói','Kiểm tra phiếu và gửi kho','Đối chiếu nguồn hàng');
-    if (c.trips.includes('planned')) return hint('Giao hàng','Chuẩn bị giao theo lịch','Kiểm tra hàng và điểm giao');
-    if (c.trips.includes('delivered')) return hint('Giao hàng','Đối chiếu số lượng đã giao','Lên lịch đợt tiếp nếu còn hàng');
-    if (c.status==='delivering') return hint('Giao hàng','Kiểm tra tiến độ giao','Đối chiếu các chuyến của đơn');
-    if (slips.length) return hint('Lịch giao','Lên lịch giao hàng','Xác nhận ngày và điểm giao');
-    return hint('Nguồn hàng',c.contractStatus?'Kiểm tra nguồn hàng':'In đơn hàng nếu cần','Kiểm tồn và đặt hàng NCC nếu thiếu');
+    if (slips.some(s=>s.status==='draft')) return hint('Đóng gói','Kiểm tra phiếu soạn hàng','Đối chiếu nguồn hàng trước khi gửi kho');
+    if (slips.length || c.trips.includes('delivered')) return check('Chưa xác minh xuất đủ hàng cho các đợt giao');
+    return hint('Nguồn hàng','Kiểm tra tồn và đơn mua NCC',c.contractStatus?'Đối chiếu lượng cần mua với hàng đang về':'Kiểm tra bản in đơn hàng và lượng còn thiếu');
   }
-  if (!debt || debt.due<=0 || debt.balance<0) return hint('Thanh toán','Đối chiếu công nợ','Kiểm tra lịch thu và các phiếu đã ghi');
+  if (slips.some(s=>s.status!=='packed')) return check('Đối chiếu phiếu đóng gói chưa hoàn tất');
+  if (c.status!=='delivered') {
+    if (progress.current!=='delivered') return check('Đối chiếu tiến trình sản phẩm');
+    if (c.trips.includes('planned')) return hint('Giao hàng','Chuẩn bị giao theo lịch','Kiểm tra hàng và điểm giao của từng chuyến');
+    if (c.trips.includes('delivered')) return hint('Giao hàng','Đối chiếu số lượng đã giao','Lên lịch đợt tiếp nếu còn hàng');
+    if (c.status==='delivering') return check('Đối chiếu các chuyến của đơn đang giao');
+    return hint('Lịch giao','Lên lịch giao hàng','Xác nhận ngày và điểm giao');
+  }
+  if (c.liquidation && (debt.balance>0 || c.invalidInvoice || c.invoiceStatus==='requested'))
+    return check('Đối chiếu hồ sơ thanh lý với công nợ và hoá đơn');
   if (debt.balance>0) return hint('Thanh toán',debt.paid>0?'Theo dõi thu phần còn lại':'Theo dõi thu tiền',
     debt.overdue>0?'Có khoản quá hạn':'Đối chiếu theo lịch thanh toán');
+  if (c.invalidInvoice) return check('Xác minh số và trạng thái hoá đơn chính thức');
   if (c.invoiceStatus==='requested') return hint('Hoá đơn','Theo dõi xuất hoá đơn','Kiểm tra với kế toán');
   if (c.liquidation==='approved') return hint('Thanh lý','Đã duyệt thanh lý','');
   if (c.liquidation==='pending') return hint('Thanh lý','Theo dõi duyệt thanh lý','');

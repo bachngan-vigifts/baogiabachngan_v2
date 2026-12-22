@@ -1,4 +1,6 @@
-import {salesOrders,deliveries,customerPayments,paymentSchedules} from '../../src/modules/sales/schema.ts';
+import {postMoves} from '../../src/modules/inventory/api/ledger.ts';
+import {markProgress} from '../../src/modules/sales/api/progress.ts';
+import {salesContracts,salesOrders,deliveries,customerPayments,paymentSchedules} from '../../src/modules/sales/schema.ts';
 import {test} from 'node:test';
 import {readFileSync} from 'node:fs';
 import {createTestDb} from '../helpers/postgres.ts';
@@ -135,19 +137,52 @@ test('Gợi ý trên hồ sơ được giao theo chuyến và phiếu thu còn h
     assert.equal('debt' in row || 'held' in row || 'slips' in row,false);
     return row.next.action;
   };
+  await postMoves(f.db,createdBy,[
+    {warehouseId:'pos-wh',sku:'00123',kind:'opening',qty:2,refType:'opening',refId:'assigned-test'},
+    {warehouseId:'pos-wh',sku:'00123',kind:'sale',qty:-2,refType:'sales_order',refId:orderId},
+  ]);
   const trip={orderId,createdBy,createdAt:now,updatedAt:now,plannedDate:'2026-12-22'};
   await f.db.insert(deliveries).values([
     {...trip,id:'first',deliveryNo:'FIRST',status:'delivered'},
     {...trip,id:'second',deliveryNo:'SECOND',status:'planned'},
   ]);
+  const [quote]=await f.db.select().from(quotations).where(eq(quotations.id,f.qid));
+  const data=JSON.parse(quote!.data);
+  data.rows[0].printDescription='In logo thử';
+  await f.db.update(quotations).set({data:JSON.stringify(data)}).where(eq(quotations.id,f.qid));
+  assert.match(await read(),/in mẫu/);
+  await markProgress(f.db,orderId,['sample'],'task',createdBy);
+  assert.match(await read(),/sản xuất/);
+  await markProgress(f.db,orderId,['production'],'task',createdBy);
   assert.match(await read(),/theo lịch/);
   await f.db.update(deliveries).set({status:'cancelled'}).where(eq(deliveries.id,'second'));
   assert.match(await read(),/số lượng/);
   await f.db.update(salesOrders).set({status:'delivered'}).where(eq(salesOrders.id,orderId));
   await f.db.delete(paymentSchedules).where(eq(paymentSchedules.orderId,orderId));
-  await f.db.insert(paymentSchedules).values({id:'balance',orderId,kind:'balance',amount:2000,createdAt:now});
+  await f.db.insert(paymentSchedules).values({id:'balance',orderId,kind:'balance',amount:order!.total,createdAt:now});
   await f.db.insert(customerPayments).values({id:'payment',orderId,amount:1000,createdBy,createdAt:now,paidAt:now,method:'cash'});
   assert.match(await read(),/phần còn lại/);
+  await f.db.update(customerPayments).set({amount:order!.total}).where(eq(customerPayments.id,'payment'));
+  await f.db.update(paymentSchedules).set({amount:order!.total+100}).where(eq(paymentSchedules.orderId,orderId));
+  assert.equal(await read(),'Cần kiểm tra dữ liệu');
+  await f.db.update(paymentSchedules).set({amount:order!.total}).where(eq(paymentSchedules.orderId,orderId));
+  assert.match(await read(),/thanh lý/);
   await f.db.update(customerPayments).set({voidedAt:now,voidedBy:createdBy,voidReason:'Phiếu thử'}).where(eq(customerPayments.id,'payment'));
   assert.equal(await read(),'Theo dõi thu tiền');
+});
+
+test('HĐKT ký cọc 50% thiếu lịch hoặc thiếu dòng cọc phải kiểm tra trước khi xử lý',async()=>{
+  const f=await fixture(true),orderId=f.oid,createdAt=new Date().toISOString();
+  await f.call(f.path,f.emp,'POST',{assigneeId:'ops-admin',revision:0});
+  const [o]=await f.db.update(salesOrders).set({status:'confirmed'}).where(eq(salesOrders.id,orderId)).returning();
+  const amount=Math.round(o!.total/2);
+  await f.db.update(salesContracts).set({status:'signed',signedDate:'2026-12-22',depositRate:50,depositAmount:amount}).where(eq(salesContracts.orderId,orderId));
+  const action=async()=> (await f.call('/orders/assigned-to-me',f.sa)).data.rows[0].next.action;
+  await f.db.delete(paymentSchedules).where(eq(paymentSchedules.orderId,orderId));
+  assert.equal(await action(),'Cần kiểm tra dữ liệu');
+  await f.db.insert(paymentSchedules).values({id:'rest',kind:'balance',orderId,createdAt,amount:o!.total});
+  assert.equal(await action(),'Cần kiểm tra dữ liệu');
+  await f.db.update(paymentSchedules).set({amount:o!.total-amount}).where(eq(paymentSchedules.id,'rest'));
+  await f.db.insert(paymentSchedules).values({id:'dep',kind:'deposit',orderId,createdAt,amount});
+  assert.equal(await action(),'Kiểm tra khoản cọc');
 });

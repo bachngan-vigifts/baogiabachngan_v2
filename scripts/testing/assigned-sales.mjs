@@ -1,3 +1,8 @@
+import {eq} from 'drizzle-orm';
+import {postMoves} from '../../src/modules/inventory/api/ledger.ts';
+import {markProgress} from '../../src/modules/sales/api/progress.ts';
+import {salesContracts,salesOrders,paymentSchedules,customerPayments,deliveries} from '../../src/modules/sales/schema.ts';
+import {quotations} from '../../src/modules/quotes/schema.ts';
 import assert from 'node:assert/strict';
 import {createServer} from 'node:http';import {readFile} from 'node:fs/promises';
 import {setupWarehouseOps} from '../../tests/helpers/warehouse-approval-fixture.ts';
@@ -128,6 +133,46 @@ try {
     console.log('PASS reassignment, stale response, removal',key,width);
   }
   await Promise.all([a,b,manager].map(page=>page.context().close()));
+ }
+ // Same rows and live app routes, with only the local fixture advanced between refreshes.
+ const orderId=docs.get('orders'), contractId=docs.get('contracts'), createdAt=new Date().toISOString();
+ const [order]=await f.db.update(salesOrders).set({status:'confirmed'}).where(eq(salesOrders.id,orderId)).returning();
+ const [contractOrder]=await f.db.update(salesOrders).set({status:'confirmed'}).where(eq(salesOrders.id,contractId)).returning();
+ await f.db.update(salesContracts).set({status:'signed',signedDate:'2026-12-22',depositRate:50,depositAmount:Math.round(contractOrder.total/2)})
+   .where(eq(salesContracts.orderId,contractId));
+ await f.db.delete(paymentSchedules).where(eq(paymentSchedules.orderId,contractId));
+ const [quote]=await f.db.select().from(quotations).where(eq(quotations.id,order.quoteId));
+ const data=JSON.parse(quote.data);
+ data.rows[0].printDescription='In logo thử';
+ await f.db.update(quotations).set({data:JSON.stringify(data)}).where(eq(quotations.id,order.quoteId));
+ const createdBy=order.ownerId;
+ await postMoves(f.db,createdBy,[{warehouseId:'pos-wh',sku:'00123',kind:'sale',qty:-2,refType:'sales_order',refId:orderId}]);
+ await f.db.insert(deliveries).values({id:'trip',deliveryNo:'TEST',orderId,createdBy,createdAt,updatedAt:createdAt,plannedDate:'2026-12-22',status:'planned'});
+ const views=[];
+ for (const width of [1280,390]) {
+   const page=await openSession(f.sa,width);
+   await page.goto(origin+'/#/assigned');
+   const action=key=>page.locator('.assigned-row[href$="'+docs.get(key)+'"] .assigned-next strong');
+   await action('contracts').getByText('Cần kiểm tra dữ liệu',{exact:true}).waitFor();
+   await action('orders').getByText('Theo dõi in mẫu',{exact:true}).waitFor();
+   views.push({page,action,width});
+ }
+ await markProgress(f.db,orderId,['sample'],'task',createdBy);
+ for(const {page,action} of views) {
+   await page.click('#assigned-refresh');
+   await action('orders').getByText('Theo dõi sản xuất',{exact:true}).waitFor();
+ }
+ await markProgress(f.db,orderId,['production'],'task',createdBy);
+ await f.db.update(deliveries).set({status:'delivered'}).where(eq(deliveries.id,'trip'));
+ await f.db.update(salesOrders).set({status:'delivered'}).where(eq(salesOrders.id,orderId));
+ await f.db.insert(customerPayments).values({id:'paid',amount:order.total,method:'cash',orderId,createdBy,createdAt,paidAt:createdAt});
+ await f.db.insert(paymentSchedules).values({id:'extra',kind:'balance',amount:100,orderId,createdAt});
+ for (const {page,action,width} of views) {
+   await page.selectOption('#assigned-filters [name=status]','delivered');
+   await action('orders').getByText('Cần kiểm tra dữ liệu',{exact:true}).waitFor();
+   assert.ok(await page.locator('.assigned-row').evaluate(r=>r.scrollWidth<=r.clientWidth+1));
+   console.log('PASS printing, production, missing deposit schedule and paid mismatch',width);
+   await page.context().close();
  }
  assert.deepEqual(errors,[]);
 } finally { await browser.close();server.close();await f.client.close(); }

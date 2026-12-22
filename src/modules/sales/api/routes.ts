@@ -5,7 +5,8 @@ import {orderPaymentQr} from '../domain/order-payment-qr.ts';
 import {registerOrderLiquidationRoutes,assertNoOrderLiquidationHistory} from './order-liquidation.ts';
 import {assertSalePurchasing,missingSalePurchasing} from '../../quotes/domain/sale-template.ts';
 import {registerContractSourceRoutes} from './contract-template-sources.ts';
-import {assignedNext} from '../domain/assigned-next.ts';
+import {returnBalance} from '../domain/pos-return-money.ts';
+import {assignedNext,validSchedule} from '../domain/assigned-next.ts';
 import {contractLiquidations, orderLiquidations} from '../liquidation-schema.ts';
 import {registerSaleAdminHandoff,supportOrderScope,handlesQuote} from './sale-admin-handoff.ts';
 import {registerSubmissionReview,submissionQuoteFingerprint,submissionDeliveryFingerprint} from './submission-review.ts';
@@ -196,13 +197,17 @@ async function assertCanCreateSapo(c: Ctx, o: typeof salesOrders.$inferSelect) {
   if (o.status === 'cancelled') throw new AppError(409, 'Đơn hàng / HĐKT đã huỷ, không tạo đơn Sapo.', 'ORDER_CANCELLED');
   if (!canSalesCreateSapo(viewer(c), o) && !await canEditOrderInDepartment(c, o)) throw new AppError(403, 'Chỉ Manager, nhân viên bán hàng, Sale hoặc Sale Admin được tạo đơn Sapo cho chứng từ đã duyệt.', 'SAPO_PUSH_FORBIDDEN');
 }
-async function receivableOf(db: StaffEnv['db'] | Tx, orderIds: string[]) {
-  if (!orderIds.length) return new Map<string, ReturnType<typeof receivable>>();
+async function paymentInputs(db: StaffEnv['db'] | Tx, orderIds:string[]) {
   const [sch, pay, adjustments] = await Promise.all([
     db.select().from(paymentSchedules).where(inArray(paymentSchedules.orderId, orderIds)),
     db.select().from(customerPayments).where(and(inArray(customerPayments.orderId, orderIds), isNull(customerPayments.voidedAt))),
     returnAdjustments(db,orderIds),
   ]);
+  return {sch,pay,adjustments};
+}
+async function receivableOf(db: StaffEnv['db'] | Tx, orderIds: string[]) {
+  if (!orderIds.length) return new Map<string, ReturnType<typeof receivable>>();
+  const {sch,pay,adjustments}=await paymentInputs(db,orderIds);
   const today = vietnamDate().iso;
   return new Map(orderIds.map(id => {const net=netReturnInputs(sch.filter(s => s.orderId === id),pay.filter(p => p.orderId === id),adjustments.get(id));return [id,receivable(net.schedules,net.payments,today)];}));
 }
@@ -575,7 +580,14 @@ export function registerSalesRoutes(router: Router<StaffEnv>, options: { purchas
         quoteNo:salesOrders.quoteNo, customerName:salesOrders.customerName, status:salesOrders.status,
         submittedAt:salesOrders.submittedAt, expectedDeliveryDate:salesOrders.expectedDeliveryDate,
         ownerName:employees.name, adminId:quotations.supportAssigneeId,
-        contractStatus:salesContracts.status, invoiceStatus:salesOrders.invoiceStatus,
+        terms:{total:salesOrders.total,contractStatus:salesContracts.status,value:salesContracts.value,
+          rate:salesContracts.depositRate,amount:salesContracts.depositAmount,signedDate:salesContracts.signedDate},
+        invoiceStatus:salesOrders.invoiceStatus,
+        invalidInvoice:sql<boolean>`${salesOrders.invoiceStatus}='issued' and
+          (trim(${salesOrders.invoiceNo})='' or ${salesOrders.invoiceMode}<>'issue')`,
+        openReturn:sql<boolean>`exists(select 1 from ${posReturns} where ${posReturns.orderId}=${salesOrders.id}
+          and (${posReturns.status} not in ('completed','cancelled','rejected')
+            or (${posReturns.status}='completed' and ${posReturns.creditEffectiveAt} is null)))`,
         held:sql<boolean>`exists(select 1 from ${cashCollections} where ${cashCollections.orderId}=${salesOrders.id} and ${cashCollections.status}='held')`,
         liquidation:sql<string|null>`case when ${salesOrders.status}='delivered' then
           case when ${salesContracts.id} is null then
@@ -596,17 +608,28 @@ export function registerSalesRoutes(router: Router<StaffEnv>, options: { purchas
     ]);
     // Only the authorised page. Do not send balances, warehouse or payment records to the list.
     const ids=rows.filter(r=>r.status!=='draft' && r.status!=='cancelled').map(r=>r.id);
-    const [debts,trips,slips]=await Promise.all([
-      receivableOf(db,ids),
+    const [inputs,progress,trips,slips]=await Promise.all([
+      ids.length ? paymentInputs(db,ids) : null, progressOf(db,ids),
       ids.length ? db.select({orderId:deliveries.orderId,status:deliveries.status}).from(deliveries)
         .where(and(inArray(deliveries.orderId,ids),ne(deliveries.status,'cancelled'))) : [],
       ids.length ? db.select({orderId:packingSlips.orderId,status:packingSlips.status,source:packingSlips.source,planSource:packingSlips.planSource})
         .from(packingSlips).where(and(inArray(packingSlips.orderId,ids),ne(packingSlips.status,'cancelled'))) : [],
     ]);
-    const items=rows.map(({contractStatus,invoiceStatus,held,liquidation,...r})=>({
-      ...r, next:assignedNext({...r,contractStatus,invoiceStatus,held,liquidation,debt:debts.get(r.id),
-        trips:trips.filter(t=>t.orderId===r.id).map(t=>t.status),slips:slips.filter(s=>s.orderId===r.id)}),
-    }));
+    const today=vietnamDate().iso;
+    const items=rows.map(({terms,invoiceStatus,invalidInvoice,openReturn,held,liquidation,...r})=>{
+      const schedules=inputs?.sch.filter(x=>x.orderId===r.id)??[];
+      const payments=inputs?.pay.filter(x=>x.orderId===r.id)??[];
+      const adjustments=inputs?.adjustments.get(r.id);
+      const gross=receivable(schedules,payments,today);
+      const net=netReturnInputs(schedules,payments,adjustments);
+      const debt=receivable(net.schedules,net.payments,today);
+      // Settlements combine refunds and exchanges. Check the ledger independently of the schedule.
+      const ledger=returnBalance(terms.total,gross.paid,adjustments?.credit??0,adjustments?.settled??0,0);
+      return {...r,next:assignedNext({...r,contractStatus:terms.contractStatus,invoiceStatus,invalidInvoice,openReturn,
+        held,liquidation,progress:progress.get(r.id),
+        debt:validSchedule(terms,gross,debt,ledger.balance)?debt:undefined,
+        trips:trips.filter(t=>t.orderId===r.id).map(t=>t.status),slips:slips.filter(s=>s.orderId===r.id)})};
+    });
     return json({rows:items, total: Number(total?.n ?? 0), admins});
   }, 'business');
 
