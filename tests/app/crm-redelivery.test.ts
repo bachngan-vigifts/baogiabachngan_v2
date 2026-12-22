@@ -405,3 +405,39 @@ test('damaged logistics receipt opens replacement quantity without adding sellab
  assert.equal((await f.db.select().from(stockMoves).where(eq(stockMoves.refId,r.id))).length,0);
  assert.equal((await crmStockFulfilment(f.db,['damaged-logistics'])).get('damaged-logistics')?.lines[0]?.issued,1);
 });
+
+test("phiếu nhận để giao lại chọn nhầm: Manager chuyển sang trả hàng giảm công nợ, trả lại số đã giao, không nhập kho lần nữa; đã giao lại thì chặn", async () => {
+  const f = await fixture("tocredit");
+  await f.physical("tc-original");
+  await f.db.insert(deliveries).values({ id: "tc-old", deliveryNo: "GH-TC", orderId: "tocredit", plannedDate: date, deliveredAt: date, status: "delivered", createdBy: "mgr", createdAt: f.at, updatedAt: f.at });
+  await f.db.insert(deliveryLines).values([{ deliveryId: "tc-old", orderLineId: "tocredit-a", qty: 2 }]);
+  const before = await f.detail(), r = await f.logistics();
+  f.ok(await f.call(f.base + "/" + r.id + "/approve", f.mgr, "POST", {}));
+  f.ok(await f.call(f.base + "/" + r.id + "/receive", f.emp, "POST", { confirmed: true }));
+  const moves = (await f.db.select().from(stockMoves)).length;
+  assert.equal((await f.detail()).receivable.balance, before.receivable.balance, "giao lại: chưa giảm công nợ");
+  const path = f.base + "/" + r.id + "/credit";
+  assert.equal((await f.call(path, f.emp, "POST", { confirmed: true, reason: "Khách trả hàng" })).status, 403);
+  assert.equal((await f.call(path, f.mgr, "POST", { confirmed: true, reason: "" })).status, 400);
+  f.ok(await f.call(path, f.mgr, "POST", { confirmed: true, reason: "Khách trả hàng, chọn nhầm giao lại" }));
+  assert.equal(f.ok(await f.call(path, f.mgr, "POST", { confirmed: true, reason: "Khách trả hàng, chọn nhầm giao lại" })).replayed, true);
+  const [ret] = await f.db.select().from(posReturns).where(eq(posReturns.id, r.id));
+  assert.equal(returnPurpose(ret!.sourceSnapshot), "credit");
+  assert.ok(ret!.creditEffectiveAt);
+  const account = (await f.call(f.base, f.emp)).data.account;
+  assert.equal(account.credit, ret!.total, "đã giảm công nợ đúng giá trị phiếu");
+  const d = await f.detail();
+  assert.equal(d.lines.find((l: { id: string }) => l.id === "tocredit-a").deliveredQty, 2, "trả lại số đã giao như trước khi mở giao lại");
+  assert.equal((await f.db.select().from(stockMoves)).length, moves, "không nhập kho lần nữa");
+  assert.equal(f.ok(await f.call("/orders/tocredit/packing", f.mgr)).lines.find((l: { id: string }) => l.id === "tocredit-a").left, 0, "không còn chờ giao lại");
+
+  const g = await fixture("shipped");
+  await g.physical("sh-original");
+  await g.db.insert(deliveries).values({ id: "sh-old", deliveryNo: "GH-SH", orderId: "shipped", plannedDate: date, deliveredAt: date, status: "delivered", createdBy: "mgr", createdAt: g.at, updatedAt: g.at });
+  await g.db.insert(deliveryLines).values([{ deliveryId: "sh-old", orderLineId: "shipped-a", qty: 2 }]);
+  const r2 = await g.logistics();
+  g.ok(await g.call(g.base + "/" + r2.id + "/approve", g.mgr, "POST", {}));
+  g.ok(await g.call(g.base + "/" + r2.id + "/receive", g.emp, "POST", { confirmed: true }));
+  g.ok(await g.call("/deliveries", g.mgr, "POST", { orderId: "shipped", plannedDate: date, lines: [{ orderLineId: "shipped-a", qty: 2 }] }), 201);
+  assert.equal((await g.call(g.base + "/" + r2.id + "/credit", g.mgr, "POST", { confirmed: true, reason: "Khách trả hàng" })).status, 409, "đã lập phiếu giao lại: chặn");
+});
