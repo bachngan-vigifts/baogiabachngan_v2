@@ -1,3 +1,4 @@
+import {voidedSepayLink} from './sepay-unlink.ts';
 import {requireCreditTime} from './pos-credit-time.ts';
 import {checkPriorDeposit} from './pos-qr-credit.ts';
 import {assertUnclaimed,matchesStore,sharedSource} from './sepay-credit-guard.ts';
@@ -68,6 +69,33 @@ async function summary(c:Ctx,db:CashDb){
  return {transactionId:event.id,bankDate:sepayPaidDate(event.transactionAt),amount:event.amount,revision:s?.revision??0,detailed:!!s,needsReview:!!review?.needed,canVoid:canVoidPayment(who(c)),canReplaceReceipt:canReplaceSepayReceipt(who(c)),allocated,remaining:event.amount-allocated,canLookupGhn:who(c).role==='manager',allocations:rows.map(a=>({...a,...receiptDates.get(a.id),settlementKind:carrierComparisons.has(a.id)?'ghn_cod':null,ghnCode:carrierComparisons.get(a.id)||null,expectedAmount:comparisons.get(a.id)??a.amount+a.ghnFee,difference:a.amount+a.ghnFee-(comparisons.get(a.id)??a.amount+a.ghnFee),targetNo:labels.get(a.webOrderId?'web:'+a.webOrderId:a.orderId!)||a.targetKey}))};
 }
 export function registerSepayAllocationRoutes(router:Router<StaffEnv>){
+ router.post('/sepay/transactions/:id/unlink-voided',async c=>{
+  const actor=who(c);
+  assertSepayReconcileAccess(actor);
+  if(actor.role!=='manager'||!canVoidPayment(actor))fail('Chỉ Manager có quyền hủy phiếu thu được gỡ đối soát.',403);
+  const body=await readJson(c.req,4000);
+  const reason=typeof body.reason==='string'?body.reason.trim():'';
+  if(reason.length<3||reason.length>500||body.confirmed!==true)fail('Nhập lý do và xác nhận gỡ đối soát.',400);
+  return json(await c.env.db.transaction(async tx=>{
+   const e=await readEvent(c,tx,true);
+   await cashLock(tx);
+   if(!e.orderId||!e.paymentId||e.orderId!==body.orderId||e.paymentId!==body.paymentId||
+      e.amount!==body.amount||e.providerId!==body.providerId)fail('Liên kết đã thay đổi. Hãy tải lại giao dịch.');
+   const link=await voidedSepayLink(tx,e.id,true);
+   if(!link)fail('Không xác minh được phiếu thu đã hủy hoặc khoản tiền đã được sử dụng.');
+   await assertSepayCrmSource(tx,e);
+   await assertNoReturnActivity(tx,e.orderId);
+   // A detailed marker keeps webhook replay and quick matching from restoring the old order.
+   await tx.insert(states).values({transactionId:e.id,revision:1});
+   await tx.update(bank).set({status:'review',orderId:null,paymentId:null,matchedOrderAt:null,
+     reason:'Đã gỡ liên kết phiếu thu đã hủy. Chọn đơn đúng trong Đối soát chi tiết.'}).where(eq(bank.id,e.id));
+   await cashAudit(tx,actor.id,'sepay.unlink-voided','sepay_transaction',e.id,{
+     orderId:e.orderId,orderNo:link.orderNo,paymentId:e.paymentId,providerId:e.providerId,amount:e.amount,
+     matchMethod:e.matchMethod,matchedOrderAt:e.matchedOrderAt,previousReason:e.reason,reason,
+   });
+   return {transactionId:e.id};
+  }));
+ },'business');
  const path='/sepay/transactions/:id/allocations';
  router.get(path,async c=>json(await summary(c,c.env.db)),'business');
  router.get('/sepay/transactions/:id/ghn-waybill',async c=>{
