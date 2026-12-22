@@ -549,6 +549,47 @@ export function registerSalesRoutes(router: Router<StaffEnv>, options: { purchas
   }, 'sapo-sync');
 
   // ================= ĐƠN ĐẶT HÀNG =================
+  // A contract and its backing order represent one handoff. Always use the
+  // current quote assignment, even for admins with company-wide read access.
+  router.get('/orders/assigned-to-me', async c => {
+    const m = viewer(c), manager = m.role === 'manager', mine = supportOrderScope(m);
+    if ((!manager && !mine) || !can(m, 'page.orders') || !can(m, 'page.contracts'))
+      throw new AppError(403, 'Không có quyền xem phân công Sale Admin.');
+    const p = c.url.searchParams, kind = p.get('kind'), status = p.get('status') || 'active';
+    const admin = manager ? p.get('admin') : null;
+    const {limit, offset} = paging(c.url, 50, 200);
+    const scope = and(orderScope(c), mine);
+    const where = and(scope,
+      admin === 'unassigned' ? isNull(quotations.supportAssigneeId) : admin ? eq(quotations.supportAssigneeId, admin) : undefined,
+      kind === 'contract' ? isNotNull(salesContracts.id) : kind === 'order' ? isNull(salesContracts.id) : undefined,
+      status === 'active' ? and(ne(salesOrders.status, 'cancelled'), ne(salesOrders.status, 'delivered'))
+        : status === 'draft' || status === 'unsubmitted' ? and(eq(salesOrders.status, 'draft'),
+          status === 'draft' ? isNotNull(salesOrders.submittedAt) : isNull(salesOrders.submittedAt))
+        : status === 'all' ? undefined : eq(salesOrders.status, status as OrderStatus),
+      matchAllWords(foldSql(salesOrders.orderNo, salesContracts.contractNo, salesOrders.quoteNo, salesOrders.customerName), p.get('q')));
+    const db = c.env.db;
+    const [rows, [total], admins] = await Promise.all([
+      db.select({id:salesOrders.id, orderNo:salesOrders.orderNo, contractNo:salesContracts.contractNo,
+        quoteNo:salesOrders.quoteNo, customerName:salesOrders.customerName, status:salesOrders.status,
+        submittedAt:salesOrders.submittedAt, expectedDeliveryDate:salesOrders.expectedDeliveryDate,
+        ownerName:employees.name, adminId:quotations.supportAssigneeId})
+        .from(salesOrders).innerJoin(quotations, eq(quotations.id, salesOrders.quoteId))
+        .leftJoin(salesContracts, eq(salesContracts.orderId, salesOrders.id))
+        .leftJoin(employees, eq(employees.id, salesOrders.ownerId)).where(where)
+        .orderBy(sql`nullif(${salesOrders.expectedDeliveryDate}, '') asc nulls last`, desc(salesOrders.createdAt), desc(salesOrders.id))
+        .limit(limit).offset(offset),
+      db.select({n:count()}).from(salesOrders).innerJoin(quotations, eq(quotations.id, salesOrders.quoteId))
+        .leftJoin(salesContracts, eq(salesContracts.orderId, salesOrders.id)).where(where),
+      manager ? db.selectDistinct({id:employees.id, name:employees.name}).from(salesOrders)
+        .innerJoin(quotations, eq(quotations.id, salesOrders.quoteId))
+        .innerJoin(employees, eq(employees.id, quotations.supportAssigneeId)).where(scope).orderBy(asc(employees.name)) : [],
+    ]);
+    return json({rows, total: Number(total?.n ?? 0), admins});
+  }, 'business');
+
+  const supportName = () => sql<string | null>`(select a.name from ${quotations} q
+    join ${employees} a on a.id=q.support_assignee_id where q.id=${salesOrders.quoteId})`;
+
   router.get('/orders', async c => {
     const q = c.url.searchParams.get('q'), status = c.url.searchParams.get('status') || '', flow = c.url.searchParams.get('flow') || '';
     const invoice = c.url.searchParams.get('invoice') || '';
@@ -580,7 +621,7 @@ export function registerSalesRoutes(router: Router<StaffEnv>, options: { purchas
     const live = and(where, ne(salesOrders.status, 'cancelled'));
     const [[{ n: total = 0 } = {}], rows, [{ n: invoicePending = 0 } = {}], ownerOptions, branchOptions, [{ n: crmCount = 0 } = {}], [sum], [paidRow]] = await Promise.all([
       c.env.db.select({ n: count() }).from(salesOrders).where(where),
-      c.env.db.select({ order: salesOrders, ownerName: employees.name,
+      c.env.db.select({ order: salesOrders, ownerName: employees.name, supportName: supportName(),
         branchName: sql<string>`coalesce((select ${posRegisters.name} from ${posShifts} inner join ${posRegisters} on ${posRegisters.id}=${posShifts.registerId} where ${posShifts.id}=${salesOrders.shiftId} limit 1),'VIGIFTS / CRM')`,
         deliveryStatus: sql<string>`coalesce((select ${deliveries.status} from ${deliveries} where ${deliveries.orderId}=${salesOrders.id} and ${deliveries.status}<>'cancelled' order by ${deliveries.updatedAt} desc limit 1),'')`,
         deliveryCarrier: sql<string>`coalesce((select ${deliveries.carrier} from ${deliveries} where ${deliveries.orderId}=${salesOrders.id} and ${deliveries.status}<>'cancelled' order by ${deliveries.updatedAt} desc limit 1),'')`,
@@ -608,10 +649,10 @@ export function registerSalesRoutes(router: Router<StaffEnv>, options: { purchas
         .where(and(inArray(deliveries.orderId,ids),sql`lower(trim(${deliveries.carrier}))='ghn'`,sql`trim(${deliveries.trackingCode})<>''`)).orderBy(desc(deliveries.updatedAt),desc(deliveries.createdAt),asc(deliveries.id)) : [],
     ]);
     const me=viewer(c),peerOwners=!canSalesCreateSapo(me,{status:'draft'})?new Set((await c.env.db.select({id:employees.id}).from(employees).where(departmentOwner(employees.id,me)??sql`false`)).map(m=>m.id)):new Set<string>();
-    const crmDocuments=rows.map(({ order: r, ownerName, branchName, deliveryStatus, deliveryCarrier }) => { const contract = contracts.find(x => x.orderId === r.id) ?? null;
+    const crmDocuments=rows.map(({ order: r, ownerName, supportName, branchName, deliveryStatus, deliveryCarrier }) => { const contract = contracts.find(x => x.orderId === r.id) ?? null;
       // debtCounts = false (đơn chờ xác nhận chưa ký HĐKT / đã huỷ): chưa phát sinh công nợ.
       const orderSource = r.channel !== 'pos' ? 'crm' : r.fulfillmentMode === 'cod' || /ghn/i.test(deliveryCarrier) ? 'ghn' : 'pos';
-      return { ...r,sapoOrderUrl:r.sapoOrderId?`${(c.env.sapoAdminBase||DEFAULT_SAPO_BASE).replace(/\/+$/,'')}/orders/${encodeURIComponent(r.sapoOrderId)}`:'',canCreateSapo:!r.sapoOrderId&&r.status!=='cancelled'&&(canSalesCreateSapo(me,r)||canEditOrderFor(me,r)||r.status==='draft'&&(peerOwners.has(r.ownerId)||peerOwners.has(r.createdBy))), ownerName, branchName, deliveryStatus, deliveryCarrier, orderSource, ghnShipments:ghnShipments.filter(s=>s.orderId===r.id), receivable: debts.get(r.id), debtCounts: debtCounts(r.status, contract?.status), contract }; });
+      return { ...r,supportName,sapoOrderUrl:r.sapoOrderId?`${(c.env.sapoAdminBase||DEFAULT_SAPO_BASE).replace(/\/+$/,'')}/orders/${encodeURIComponent(r.sapoOrderId)}`:'',canCreateSapo:!r.sapoOrderId&&r.status!=='cancelled'&&(canSalesCreateSapo(me,r)||canEditOrderFor(me,r)||r.status==='draft'&&(peerOwners.has(r.ownerId)||peerOwners.has(r.createdBy))), ownerName, branchName, deliveryStatus, deliveryCarrier, orderSource, ghnShipments:ghnShipments.filter(s=>s.orderId===r.id), receivable: debts.get(r.id), debtCounts: debtCounts(r.status, contract?.status), contract }; });
     const byId=new Map([...crmDocuments,...webPage.documents].map(o=>[o.id,o]));
     const ordered=webPage.page.map(p=>byId.get(p.kind==='web'?'web:'+p.id:p.id)).filter((o):o is NonNullable<typeof o>=>!!o);
     const exportDetails=exportMode?await orderExportDetails(c.env.db,ordered):undefined;
@@ -1176,7 +1217,7 @@ export function registerSalesRoutes(router: Router<StaffEnv>, options: { purchas
     const live = and(where, ne(salesOrders.status, 'cancelled'));
     const [[{ n: total = 0 } = {}], rows, [{ n: invoicePending = 0 } = {}], [sum], [paidRow], ownerOptions] = await Promise.all([
       c.env.db.select({ n: count() }).from(salesContracts).innerJoin(salesOrders, eq(salesOrders.id, salesContracts.orderId)).where(where),
-      c.env.db.select({ contract: contractListColumns, orderNo: salesOrders.orderNo, customerName: salesOrders.customerName, quoteNo: salesOrders.quoteNo, orderStatus: salesOrders.status,
+      c.env.db.select({ contract: contractListColumns, supportName: supportName(), orderNo: salesOrders.orderNo, customerName: salesOrders.customerName, quoteNo: salesOrders.quoteNo, orderStatus: salesOrders.status,
       invoiceStatus: salesOrders.invoiceStatus, invoiceNo: salesOrders.invoiceNo, submittedAt: salesOrders.submittedAt, ownerName: employees.name })
       .from(salesContracts).innerJoin(salesOrders, eq(salesOrders.id, salesContracts.orderId)).leftJoin(employees, eq(employees.id, salesOrders.ownerId))
       .where(where).orderBy(...rankFirst(searchRank([salesContracts.contractNo, salesOrders.quoteNo], salesOrders.customerName, c.url.searchParams.get('q'))), desc(salesContracts.createdAt), desc(salesContracts.id)).limit(limit).offset(offset),
@@ -1192,7 +1233,7 @@ export function registerSalesRoutes(router: Router<StaffEnv>, options: { purchas
     const revenue = Number(sum?.value ?? 0), paid = Number(paidRow?.paid ?? 0);
     const summary = { count: Number(sum?.n ?? 0), cancelled: Number(total) - Number(sum?.n ?? 0), revenue, deposit: Number(sum?.deposit ?? 0), paid, remaining: Math.max(0, revenue - paid) };
     const debts = await receivableOf(c.env.db, [...new Set(rows.map(r => r.contract.orderId))]);
-    return json({ contracts: rows.map(r => ({ ...r.contract, data: undefined, orderNo: r.orderNo, customerName: r.customerName, quoteNo: r.quoteNo, orderStatus: r.orderStatus,
+    return json({ contracts: rows.map(r => ({ ...r.contract, supportName: r.supportName, data: undefined, orderNo: r.orderNo, customerName: r.customerName, quoteNo: r.quoteNo, orderStatus: r.orderStatus,
       invoiceStatus: r.invoiceStatus, invoiceNo: r.invoiceNo, ownerName: r.ownerName ?? '',
       receivable: debts.get(r.contract.orderId), debtCounts: debtCounts(r.orderStatus, r.contract.status), submittedAt: r.submittedAt })), total: Number(total), limit, offset, invoicePending: Number(invoicePending),
       summary, filterOptions: { owners: ownerOptions } });

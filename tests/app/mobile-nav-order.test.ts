@@ -5,7 +5,7 @@ const {orderedMobileNavKeys}=await import(new URL('../../trial-ui/mobile-design.
 const sidebar=readFileSync(new URL('../../trial-ui/index.html',import.meta.url),'utf8').split('<aside')[1]!.split('</aside>')[0]!;
 const keys=[...sidebar.matchAll(/data-nav="([^"]+)"/g)].map(m=>m[1]!);
 const expected=[
- 'pos','quotes','orders','contracts','products','product-custody','receivables','order-products','deliveries','trips',
+ 'pos','quotes','orders','contracts','products','product-custody','receivables','order-products','deliveries','trips','assigned',
  'cashbook','cash','sepay','accounting',
  'customers','care','stock-requests',
  'tasks','dashboard','flow','feedback','ai-chat',
@@ -36,7 +36,7 @@ test('menu chân trang gom theo chức năng: đủ trang, đúng thứ tự, ch
  const groups=groupMobileNav(keys);
  assert.deepEqual(groups.map((g:any)=>g.label),['Bán hàng','Tiền','Khách hàng','Công việc','Kho','Mua hàng','Quản trị']);
  assert.deepEqual(groups.flatMap((g:any)=>g.items),expected,'gom lại vẫn đủ mọi trang, theo thứ tự cũ');
- assert.deepEqual(groups[0].items,['pos','quotes','orders','contracts','products','product-custody','receivables','order-products','deliveries','trips']);
+ assert.deepEqual(groups[0].items,['pos','quotes','orders','contracts','products','product-custody','receivables','order-products','deliveries','trips','assigned']);
  const sale=groupMobileNav(['orders','customers','care','quotes','tasks']);
  assert.deepEqual(sale.map((g:any)=>[g.key,g.items]),[['sell',['quotes','orders']],['customers',['customers','care']],['work',['tasks']]]);
  assert.deepEqual(groupMobileNav(['future','orders']).map((g:any)=>[g.label,g.items]),[['Bán hàng',['orders']],['Khác',['future']]]);
@@ -92,3 +92,11 @@ test('SePay is only included in the money group when the destination is permissi
  assert.equal(groupMobileNav(['tasks']).some((g:any)=>g.items.includes('ai-chat')),false);
  assert.deepEqual(orderedMobileNavKeys(['ai-chat','feedback','orders']),['orders','feedback','ai-chat']);
  });
+
+test('Sale Admin worklist appears only in the permitted sales group and preserves existing order',()=>{
+ const previous=expected.filter(k=>k!=='assigned');
+ assert.deepEqual(orderedMobileNavKeys(keys.filter(k=>k!=='assigned')),previous);
+ assert.deepEqual(groupMobileNav(['assigned','contracts','orders']).map((g:any)=>[g.key,g.items]),
+   [['sell',['orders','contracts','assigned']]]);
+ assert.deepEqual(groupMobileNav(['contracts','orders']).map((g:any)=>g.items),[['orders','contracts']]);
+});
