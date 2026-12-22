@@ -43,6 +43,8 @@ try {
   const rows=page.locator('.assigned-row');
   await rows.nth(1).waitFor();
   assert.equal(await rows.count(),2);
+  assert.equal(await rows.locator(".assigned-next strong").count(),2);
+  assert.ok(await rows.evaluateAll(rs=>rs.every(r=>r.scrollWidth<=r.clientWidth+1)));
   assert.equal(await page.locator('[data-nav=assigned]').evaluate(a=>a.hidden),false);
   assert.ok(await rows.first().evaluate(r=>r.getBoundingClientRect().right<=window.innerWidth+1));
   assert.equal(await page.locator('#assigned-admin').isVisible(),cookie===f.mgr);

@@ -1,3 +1,4 @@
+import {salesOrders,deliveries,customerPayments,paymentSchedules} from '../../src/modules/sales/schema.ts';
 import {test} from 'node:test';
 import {readFileSync} from 'node:fs';
 import {createTestDb} from '../helpers/postgres.ts';
@@ -120,4 +121,33 @@ for (const contract of [false,true]) test('Phân công theo báo giá, độc l�
  assert.equal((await f.call(f.path,f.emp,'POST',{assigneeId:null,revision:2})).status,200);
  assert.equal((await f.call(path+'?status=all',f.sa)).data.total,0);
  assert.equal((await f.call(path+'?admin=unassigned&q=HANDOFF',f.mgr)).data.total,1);
+});
+
+test('Gợi ý trên hồ sơ được giao theo chuyến và phiếu thu còn hiệu lực',async()=>{
+  const f=await fixture(),orderId=f.oid,now=new Date().toISOString();
+  const [order]=await f.db.update(salesOrders).set({status:'confirmed'}).where(eq(salesOrders.id,orderId)).returning();
+  const createdBy=order!.ownerId;
+  await f.call(f.path,f.emp,'POST',{assigneeId:'ops-admin',revision:0});
+  const read=async()=>{
+    const r=await f.call('/orders/assigned-to-me?status=all',f.sa);
+    assert.equal(r.status,200);
+    const row=r.data.rows.find((x:any)=>x.id===orderId);
+    assert.equal('debt' in row || 'held' in row || 'slips' in row,false);
+    return row.next.action;
+  };
+  const trip={orderId,createdBy,createdAt:now,updatedAt:now,plannedDate:'2026-12-22'};
+  await f.db.insert(deliveries).values([
+    {...trip,id:'first',deliveryNo:'FIRST',status:'delivered'},
+    {...trip,id:'second',deliveryNo:'SECOND',status:'planned'},
+  ]);
+  assert.match(await read(),/theo lịch/);
+  await f.db.update(deliveries).set({status:'cancelled'}).where(eq(deliveries.id,'second'));
+  assert.match(await read(),/số lượng/);
+  await f.db.update(salesOrders).set({status:'delivered'}).where(eq(salesOrders.id,orderId));
+  await f.db.delete(paymentSchedules).where(eq(paymentSchedules.orderId,orderId));
+  await f.db.insert(paymentSchedules).values({id:'balance',orderId,kind:'balance',amount:2000,createdAt:now});
+  await f.db.insert(customerPayments).values({id:'payment',orderId,amount:1000,createdBy,createdAt:now,paidAt:now,method:'cash'});
+  assert.match(await read(),/phần còn lại/);
+  await f.db.update(customerPayments).set({voidedAt:now,voidedBy:createdBy,voidReason:'Phiếu thử'}).where(eq(customerPayments.id,'payment'));
+  assert.equal(await read(),'Theo dõi thu tiền');
 });

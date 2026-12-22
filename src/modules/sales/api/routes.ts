@@ -5,6 +5,8 @@ import {orderPaymentQr} from '../domain/order-payment-qr.ts';
 import {registerOrderLiquidationRoutes,assertNoOrderLiquidationHistory} from './order-liquidation.ts';
 import {assertSalePurchasing,missingSalePurchasing} from '../../quotes/domain/sale-template.ts';
 import {registerContractSourceRoutes} from './contract-template-sources.ts';
+import {assignedNext} from '../domain/assigned-next.ts';
+import {contractLiquidations, orderLiquidations} from '../liquidation-schema.ts';
 import {registerSaleAdminHandoff,supportOrderScope,handlesQuote} from './sale-admin-handoff.ts';
 import {registerSubmissionReview,submissionQuoteFingerprint,submissionDeliveryFingerprint} from './submission-review.ts';
 import {readSubmissionRecord} from '../domain/submission-review.ts';
@@ -572,7 +574,15 @@ export function registerSalesRoutes(router: Router<StaffEnv>, options: { purchas
       db.select({id:salesOrders.id, orderNo:salesOrders.orderNo, contractNo:salesContracts.contractNo,
         quoteNo:salesOrders.quoteNo, customerName:salesOrders.customerName, status:salesOrders.status,
         submittedAt:salesOrders.submittedAt, expectedDeliveryDate:salesOrders.expectedDeliveryDate,
-        ownerName:employees.name, adminId:quotations.supportAssigneeId})
+        ownerName:employees.name, adminId:quotations.supportAssigneeId,
+        contractStatus:salesContracts.status, invoiceStatus:salesOrders.invoiceStatus,
+        held:sql<boolean>`exists(select 1 from ${cashCollections} where ${cashCollections.orderId}=${salesOrders.id} and ${cashCollections.status}='held')`,
+        liquidation:sql<string|null>`case when ${salesOrders.status}='delivered' then
+          case when ${salesContracts.id} is null then
+            (select ${orderLiquidations.status} from ${orderLiquidations} where ${orderLiquidations.orderId}=${salesOrders.id}
+              and ${orderLiquidations.status} in ('pending','approved'))
+          else (select ${contractLiquidations.status} from ${contractLiquidations} where ${contractLiquidations.contractId}=${salesContracts.id}
+              and ${contractLiquidations.status} in ('pending','approved')) end end`})
         .from(salesOrders).innerJoin(quotations, eq(quotations.id, salesOrders.quoteId))
         .leftJoin(salesContracts, eq(salesContracts.orderId, salesOrders.id))
         .leftJoin(employees, eq(employees.id, salesOrders.ownerId)).where(where)
@@ -584,7 +594,20 @@ export function registerSalesRoutes(router: Router<StaffEnv>, options: { purchas
         .innerJoin(quotations, eq(quotations.id, salesOrders.quoteId))
         .innerJoin(employees, eq(employees.id, quotations.supportAssigneeId)).where(scope).orderBy(asc(employees.name)) : [],
     ]);
-    return json({rows, total: Number(total?.n ?? 0), admins});
+    // Only the authorised page. Do not send balances, warehouse or payment records to the list.
+    const ids=rows.filter(r=>r.status!=='draft' && r.status!=='cancelled').map(r=>r.id);
+    const [debts,trips,slips]=await Promise.all([
+      receivableOf(db,ids),
+      ids.length ? db.select({orderId:deliveries.orderId,status:deliveries.status}).from(deliveries)
+        .where(and(inArray(deliveries.orderId,ids),ne(deliveries.status,'cancelled'))) : [],
+      ids.length ? db.select({orderId:packingSlips.orderId,status:packingSlips.status,source:packingSlips.source,planSource:packingSlips.planSource})
+        .from(packingSlips).where(and(inArray(packingSlips.orderId,ids),ne(packingSlips.status,'cancelled'))) : [],
+    ]);
+    const items=rows.map(({contractStatus,invoiceStatus,held,liquidation,...r})=>({
+      ...r, next:assignedNext({...r,contractStatus,invoiceStatus,held,liquidation,debt:debts.get(r.id),
+        trips:trips.filter(t=>t.orderId===r.id).map(t=>t.status),slips:slips.filter(s=>s.orderId===r.id)}),
+    }));
+    return json({rows:items, total: Number(total?.n ?? 0), admins});
   }, 'business');
 
   const supportName = () => sql<string | null>`(select a.name from ${quotations} q
