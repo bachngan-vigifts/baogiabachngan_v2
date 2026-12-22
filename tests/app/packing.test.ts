@@ -92,7 +92,15 @@ test('yêu cầu đóng gói: chia nguồn hàng → mỗi nguồn một phiếu
   assert.equal((await call(`/packing/${sup.id}/confirm`, kho, 'POST', { photos: [] })).status, 400);
   assert.equal((await call(`/packing/${sup.id}/confirm`, kho, 'POST', { photos: [photo, photo, photo, photo] })).status, 400);
   assert.equal((await call(`/packing/${sup.id}/confirm`, kho, 'POST', { photos: ['data:text/html;base64,PHNjcmlwdD4='] })).status, 400);
-  assert.equal((await call(`/packing/${sup.id}/confirm`, kho, 'POST', { warehouseId:'packing-stock',photos: [photo, photo], note: 'Đã dán tem' })).status, 200);
+  const pickedCounts = Object.fromEntries(view.lines.map((line: {id:string;qty:number}) => [line.id, line.qty]));
+  const first = view.lines[0];
+  for (const invalid of [null, {}, [], { ...pickedCounts, other: 1 },
+    ...[first.qty - 1, first.qty + 1, String(first.qty)].map(value => ({ ...pickedCounts, [first.id]: value }))]) {
+    assert.equal((await call(`/packing/${sup.id}/confirm`, kho, 'POST', {
+      warehouseId:'packing-stock', photos:[photo], pickedCounts: invalid,
+    })).status, 409);
+  }
+  assert.equal((await call(`/packing/${sup.id}/confirm`, kho, 'POST', { pickedCounts, warehouseId:'packing-stock',photos: [photo, photo], note: 'Đã dán tem' })).status, 200);
   const done = (await call(`/packing/${sup.id}`, emp)).data;
   assert.deepEqual([done.slip.status, done.slip.packedByName, done.photos.length, done.canConfirm], ['packed', 'Thủ kho', 2, false]);
   assert.equal((await khoTasks()).length, 0, 'việc đóng gói tự hoàn thành');

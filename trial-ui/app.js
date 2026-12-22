@@ -211,14 +211,16 @@ function compressImage(file, steps = [[800, .8], [640, .72], [480, .65], [360, .
       const img = new Image();
       img.onerror = () => reject(new Error('File không phải ảnh hợp lệ.'));
       img.onload = () => {
-        for (const [max, q] of steps) {
-          const scale = Math.min(1, max / Math.max(img.width, img.height)), c = document.createElement('canvas');
-          c.width = Math.round(img.width * scale); c.height = Math.round(img.height * scale);
-          c.getContext('2d').drawImage(img, 0, 0, c.width, c.height);
-          const url = c.toDataURL('image/jpeg', q);
-          if (url.length <= limit) return resolve(url);
-        }
-        reject(new Error(tooBig));
+        try {
+          for (const [max, q] of steps) {
+            const scale = Math.min(1, max / Math.max(img.width, img.height)), c = document.createElement('canvas');
+            c.width = Math.round(img.width * scale); c.height = Math.round(img.height * scale);
+            c.getContext('2d').drawImage(img, 0, 0, c.width, c.height);
+            const url = c.toDataURL('image/jpeg', q);
+            if (url.startsWith('data:image/jpeg;base64,') && url.length <= limit) return resolve(url);
+          }
+          reject(new Error(tooBig));
+        } catch { reject(new Error('Không nén được ảnh. Vui lòng chọn lại.')); }
       };
       img.src = reader.result;
     };
@@ -1047,6 +1049,7 @@ function route() {
   const chatMatch = /^#\/chat(?:\/([\w-]+))?/.exec(location.hash);
   if (chatMatch) { chatView().show(chatMatch[1]); history.replaceState(null, '', lastRoutedHash || homeHash()); if (lastRoutedHash) return; }
   document.querySelectorAll('dialog.product-card').forEach(dlg => { dlg.close(); dlg.remove(); });
+  if (lastRoutedHash.startsWith('#/packing/') && location.hash !== lastRoutedHash) discardSlipDraft();
   lastRoutedHash = location.hash;
   const [path, query = ''] = location.hash.replace(/^#\/?/, '').split('?');
   const [page = 'quotes', id] = path.split('/');
@@ -5179,16 +5182,30 @@ $('#packing-body').addEventListener('submit', e => {
   Object.assign(packingQuery, { q: String(v.q || '').trim(), source: v.source || '', from: v.from || '', to: v.to || '' }); openPacking(null);
 });
 /** Trang phiếu đóng gói (#/packing/<id>): kho xem hàng cần đóng, quy cách gợi ý, cân nặng; xác nhận kèm 1–3 ảnh. Không id: danh sách phiếu chờ đóng. */
-const slipPhotos = [];
+let slipDraft = null;
+function discardSlipDraft() {
+  openPacking.run = null;
+  packingView = null;
+  if (!slipDraft) return;
+  slipDraft.photos.length = 0;
+  slipDraft = null;
+  $('#packing-body').replaceChildren();
+}
+function activeSlip(draft) {
+  return draft && draft === slipDraft && draft.view === packingView && draft.run === openPacking.run
+    && !draft.session.aborted && draft.target === location.hash && draft.input.isConnected;
+}
+window.addEventListener('pagehide', discardSlipDraft);
+window.addEventListener('pageshow', e => {
+  if (e.persisted && state.user && location.hash.startsWith('#/packing/')) route();
+});
 let packingView = null; // phiếu đang mở ở #/packing/<id> (cho nút in)
 function clearPackingSession() {
   orderLoadRun++;
   sales.order = sales.detail = null;
   Object.assign(packing, {lines:[],orderId:'',hasSchedule:false});
   $('#order-packing').replaceChildren();
-  packingView = null;
-  slipPhotos.length = 0;
-  openPacking.run = null;
+  discardSlipDraft();
   for (const id of ['packing-title','packing-status','packing-actions','packing-body']) $('#'+id).replaceChildren();
   $('#packing-back').removeAttribute('href');
   resetPrintSheet();
@@ -5199,6 +5216,7 @@ function clearPackingSession() {
   }
 }
 async function openPacking(id, previewDelivery = false) {
+  discardSlipDraft();
   const target = location.hash;
   const session = state.packingSession?.signal;
   if (!session || session.aborted) return;
@@ -5242,9 +5260,9 @@ async function openPacking(id, previewDelivery = false) {
     return;
   }
   const mine = openPacking.run = Symbol();
-  let d; try { d = await api('/packing/' + encodeURIComponent(id), 'GET', undefined, {fresh:previewDelivery}); } catch (e) { if (openPacking.run === mine) body.innerHTML = `<p class="error card">${esc(e.message)}</p>`; return; }
-  if (session.aborted || openPacking.run !== mine) return;
-  const k = d.slip, o = d.order, needsWarehouse = d.requiresWarehouseIssue ?? (k.source === 'warehouse' || d.lines.some(l => String(l.sku || '').trim())); slipPhotos.length = 0;
+  let d; try { d = await api('/packing/' + encodeURIComponent(id), 'GET', undefined, {fresh:true}); } catch (e) { if (openPacking.run === mine) body.innerHTML = `<p class="error card">${esc(e.message)}</p>`; return; }
+  if (session.aborted || openPacking.run !== mine || target !== location.hash) return;
+  const k = d.slip, o = d.order, needsWarehouse = d.requiresWarehouseIssue ?? (k.source === 'warehouse' || d.lines.some(l => String(l.sku || '').trim()));
   $('#packing-title').textContent = k.slipNo; $('#breadcrumb').textContent = k.slipNo; document.title = k.slipNo + ' · Bách Ngân';
   $('#packing-status').innerHTML = pill(PACK_STATUS, k.status);
   $('#packing-back').href = d.canOpenOrder ? docHref(o.id, o.contractNo) : isWarehouse() ? '#/packing' : '#/tasks'; $('#packing-back').textContent = d.canOpenOrder ? (o.contractNo ? '‹ HĐKT' : '‹ Đơn hàng') : isWarehouse() ? '‹ Phiếu đóng gói' : '‹ Công việc';
@@ -5261,11 +5279,12 @@ async function openPacking(id, previewDelivery = false) {
       <dt>Lập</dt><dd>${esc(k.createdByName)} · ${at(k.createdAt)}</dd>${k.sentAt ? `<dt>Gửi kho</dt><dd>${esc(k.sentByName)} · ${at(k.sentAt)}</dd>` : ''}
       ${k.packedAt ? `<dt>Kho đóng</dt><dd>${esc(k.packedByName)} · ${at(k.packedAt)}${k.packedNote ? `<small>${esc(k.packedNote)}</small>` : ''}</dd>` : ''}
       ${k.note ? `<dt>Ghi chú</dt><dd>${esc(k.note)}</dd>` : ''}</dl></div></div>
-    <div class="card"><h2 class="card-title">${d.canConfirm ? '<span class="step-no">1</span> Lấy hàng – tick từng món đã lấy đủ' : 'Hàng cần đóng'}</h2><div class="table-wrap"><table class="data-table${d.canConfirm ? ' pick-table' : ''}"><thead><tr>${d.canConfirm ? '<th class="pick-col"><span class="sr-only">Đã lấy</span></th>' : ''}<th>Sản phẩm</th><th class="right">SL</th><th>Quy cách gợi ý</th><th class="right">Cân nặng</th></tr></thead><tbody>
-      ${d.lines.map((l, i) => `<tr${d.canConfirm ? ` class="pick-row" data-pick-row="${i}"` : ''}>${d.canConfirm ? `<td class="pick-col"><input type="checkbox" class="pick-tick" data-pick="${i}" aria-label="Đã lấy ${esc(l.name)}"></td>` : ''}<td>${esc(l.name)}<small>${esc(l.sku || '')}</small></td><td class="right"><b class="pick-qty">${fmtNum(l.qty)}</b> ${esc(l.unit)}</td>
+    <div class="card"><h2 class="card-title">${d.canConfirm ? '<span class="step-no">1</span> Nhập số lượng thực lấy từng dòng' : 'Hàng cần đóng'}</h2><div class="table-wrap"><table class="data-table${d.canConfirm ? ' pick-table' : ''}"><thead><tr><th>Sản phẩm</th><th class="right">SL</th>${d.canConfirm ? '<th>SL thực lấy</th>' : ''}<th>Quy cách gợi ý</th><th class="right">Cân nặng</th></tr></thead><tbody>
+      ${d.lines.map((l, i) => `<tr${d.canConfirm ? ' class="pick-row"' : ''}><td>${esc(l.name)}<small>${esc(l.sku || '')}</small></td><td class="right"><b class="pick-qty">${fmtNum(l.qty, 12)}</b> ${esc(l.unit)}</td>
+        ${d.canConfirm ? `<td class="pick-actual"><label><span>SL thực lấy</span><input class="pick-count" data-line="${esc(l.id)}" data-qty="${l.qty}" inputmode="decimal" autocomplete="off" required placeholder="Nhập SL" aria-label="SL thực lấy dòng ${i+1}, ${esc(l.name)}" aria-describedby="pick-status-${i}"></label><small id="pick-status-${i}" aria-live="polite"></small></td>` : ''}
         <td>${l.suggestion ? esc(l.suggestion) : '<span class="muted">Chưa có quy cách thùng</span>'}${l.cartonSize ? `<small>Thùng ${esc(l.cartonSize)}${l.cartonWeight ? ' · ' + fmtNum(l.cartonWeight) + ' kg/thùng' : ''}</small>` : ''}</td>
         <td class="right">${l.weight ? kg(l.weight) : '—'}</td></tr>`).join('')}
-      <tr>${d.canConfirm ? '<td class="pick-col"></td>' : ''}<td><b>Tổng</b></td><td class="right"><b>${fmtNum(k.totalQty)}</b></td><td></td><td class="right"><b>${k.totalWeight ? kg(k.totalWeight) : '—'}</b></td></tr></tbody></table></div>
+      <tr><td><b>Tổng</b></td><td class="right"><b>${fmtNum(k.totalQty, 12)}</b></td>${d.canConfirm ? '<td></td>' : ''}<td></td><td class="right"><b>${k.totalWeight ? kg(k.totalWeight) : '—'}</b></td></tr></tbody></table></div>
       ${d.canConfirm ? `<p class="pick-progress" id="pick-progress"></p>` : ''}</div>
     ${d.photos.length ? `<div class="card"><h2 class="card-title">Ảnh hàng đã đóng</h2><div class="pack-photos">${d.photos.map(p => `<img src="${esc(p.dataUrl)}" alt="Ảnh hàng đã đóng" loading="lazy">`).join('')}</div></div>` : ''}
     ${d.canConfirm ? `<div class="card pack-steps">
@@ -5273,18 +5292,29 @@ async function openPacking(id, previewDelivery = false) {
       <p class="muted small">Chụp 1–3 ảnh (ảnh tự nén nhỏ để không đầy bộ nhớ).</p>
       <label class="btn secondary big-btn pick-photo">📷 Chụp / chọn ảnh<input type="file" id="slip-photo-input" accept="image/*" capture="environment" multiple hidden></label>
       <div class="pack-photos" id="slip-photo-preview"></div>
-      ${needsWarehouse ? '<h2 class="card-title"><span class="step-no">3</span> Chọn kho xuất hàng</h2><p class="muted small">Hàng từ NCC, đại lý hoặc điều chuyển phải nhập đủ vào kho xuất trước khi giao.</p><label class="sr-only" for="slip-confirm-wh">Xuất từ kho</label><select id="slip-confirm-wh" class="big-select" required><option value="">— Chọn kho xuất —</option></select>' : ''}
+      ${needsWarehouse ? '<h2 class="card-title"><span class="step-no">3</span> Chọn kho xuất hàng</h2><p class="muted small" id="slip-wh-hint">Hàng từ NCC, đại lý hoặc điều chuyển phải nhập đủ vào kho xuất trước khi giao.</p><label class="sr-only" for="slip-confirm-wh">Xuất từ kho</label><select id="slip-confirm-wh" class="big-select" required><option value="">— Chọn kho xuất —</option></select>' : ''}
       <label>Ghi chú (tuỳ chọn)<input id="slip-confirm-note" maxlength="1000" placeholder="Ví dụ: 3 thùng, đã dán tem"></label>
       <h2 class="card-title"><span class="step-no">${needsWarehouse ? 4 : 3}</span> Bấm khi đã đóng xong</h2>
       <p class="muted small" id="slip-confirm-hint"></p>
       <button class="btn primary big-btn" id="slip-confirm" disabled>✅ ${needsWarehouse ? 'Đã xuất kho' : 'Đã đóng xong'}</button></div>` : ''}`;
-  slipPicks.clear(); slipPickTotal = d.canConfirm ? d.lines.length : 0;
-  try { for (const i of JSON.parse(localStorage.getItem('bn-pick-' + k.id) || '[]')) if (i < slipPickTotal) slipPicks.add(i); } catch { /* bỏ qua */ }
-  $$('.pick-tick', body).forEach(c => { c.checked = slipPicks.has(Number(c.dataset.pick)); c.closest('tr').classList.toggle('picked', c.checked); });
+  if (d.canConfirm) slipDraft = {
+    view: d, session, target, run: mine, input: body.querySelector('#slip-photo-input'),
+    photos: [], pending: null, error: false, saving: false,
+  };
   drawSlipGate();
   // Mọi nguồn hàng vật lý đều chọn kho thực xuất; nguồn NCC/đại lý không thay phiếu nhập/xuất.
   const whSel = document.getElementById('slip-confirm-wh');
-  if (whSel) stockWarehouses().then(list => {
+  if (whSel && 'fixedIssueWarehouse' in d) {
+    const warehouse = d.fixedIssueWarehouse;
+    whSel.disabled = true;
+    const label = o.contractNo ? 'HĐKT' : 'đơn hàng';
+    whSel.replaceChildren(new Option(warehouse ? warehouse.name : 'Kho xuất không khả dụng', warehouse?.id || ''));
+    document.getElementById('slip-wh-hint').textContent = warehouse
+      ? 'Xuất theo kho đã chọn trên ' + label + '. Hàng phải nhập đủ vào kho này trước khi giao.'
+      : 'Kho trên ' + label + ' đã ngừng hoạt động hoặc bạn không có quyền xem. Vui lòng liên hệ quản lý.';
+    drawSlipGate();
+  } else if (whSel) api('/stock-warehouses', 'GET', undefined, {fresh:true}).then(({warehouses:list}) => {
+    if (session.aborted || !whSel.isConnected) return;
     let last = ''; try { last = localStorage.getItem('bn-pack-wh') || ''; } catch { /* bỏ qua */ }
     for (const w of list) { const o = document.createElement('option'); o.value = w.id; o.textContent = w.name; whSel.append(o); }
     if (list.length === 1) whSel.value = list[0].id; else if (list.some(w => w.id === last)) whSel.value = last;
@@ -5300,68 +5330,134 @@ document.addEventListener('click',async e=>{
   }
   if(e.target.closest?.('[data-packed-history]')&&packingView?.canAdjustQuantities)showAudit({api,toast,entityType:'packing_slips',entityId:packingView.slip.id,title:'Lịch sử '+packingView.slip.slipNo});
 });
-let stockWarehouseList = null;
-/** Kho thật đang dùng (GET /stock-warehouses) – dùng chung cho chọn kho xuất / kho nhận. */
-function stockWarehouses() { return stockWarehouseList ||= api('/stock-warehouses').then(r => r.warehouses).catch(e => { stockWarehouseList = null; throw e; }); }
-function drawSlipPhotos() {
+function drawSlipPhotos(draft) {
+  if (!activeSlip(draft)) return;
   const box = document.getElementById('slip-photo-preview'); if (!box) return;
-  box.innerHTML = slipPhotos.map((u, i) => `<span class="pack-photo"><img src="${esc(u)}" alt="Ảnh ${i + 1}"><button type="button" class="icon-btn danger" data-photo-del="${i}" aria-label="Bỏ ảnh ${i + 1}">×</button></span>`).join('');
+  box.innerHTML = draft.photos.map((u, i) => `<span class="pack-photo"><img src="${esc(u)}" alt="Ảnh ${i + 1}"><button type="button" class="icon-btn danger" data-photo-del="${i}" aria-label="Bỏ ảnh ${i + 1}">×</button></span>`).join('');
   drawSlipGate();
 }
-/** Tick từng món khi lấy hàng (nhớ trên máy theo phiếu): đủ mọi món + có ảnh + đã chọn kho xuất mới bấm "Đã đóng xong" được. */
-const slipPicks = new Set();
-let slipPickTotal = 0;
+// Đếm lại khi mở phiếu. Không dùng dấu tick đã lưu theo vị trí dòng.
 function drawSlipGate() {
+  const draft = slipDraft;
+  if (!activeSlip(draft)) return;
   const btn = document.getElementById('slip-confirm'); if (!btn) return;
-  const whSel = document.getElementById('slip-confirm-wh'), left = slipPickTotal - slipPicks.size;
+  const whSel = document.getElementById('slip-confirm-wh');
+  const fields = $$('.pick-count', btn.closest('section'));
+  const counts = Object.create(null);
+  let matched = 0;
+  for (const field of fields) {
+    const raw = field.value.trim(), expected = Number(field.dataset.qty);
+    const qty = /^\d+(?:[.,]\d+)?$/.test(raw) ? Number(raw.replace(',', '.')) : NaN;
+    const ok = Number.isFinite(qty) && qty === expected;
+    if (ok) { counts[field.dataset.line] = qty; matched++; }
+    field.closest('tr').classList.toggle('picked', ok);
+    field.setAttribute('aria-invalid', String(!!raw && !ok));
+    const hint = !raw ? '' : ok ? '✓ Đủ' : !Number.isFinite(qty) ? 'Nhập số hợp lệ'
+      : (qty < expected ? 'Thiếu ' : 'Dư ') + fmtNum(Math.abs(expected - qty), 12);
+    const status = field.closest('td').querySelector('small');
+    if (status.textContent !== hint) status.textContent = hint;
+  }
+  const left = fields.length - matched;
   const prog = document.getElementById('pick-progress');
-  if (prog) { prog.textContent = left ? `Đã lấy ${slipPicks.size}/${slipPickTotal} món – còn ${left} món chưa tick.` : `✔ Đã lấy đủ ${slipPickTotal}/${slipPickTotal} món.`; prog.classList.toggle('done', !left); }
-  const missing = [left ? `tick đủ ${left} món còn lại` : '', slipPhotos.length ? '' : 'chụp ít nhất 1 ảnh', whSel && !whSel.value ? 'chọn kho xuất' : ''].filter(Boolean);
-  btn.disabled = missing.length > 0;
+  prog.textContent = 'Đã lấy đủ ' + matched + '/' + fields.length + ' dòng.';
+  prog.classList.toggle('done', !left);
+  const missing = [!fields.length ? 'kiểm tra lại phiếu' : left ? 'nhập đúng SL thực lấy cho ' + left + ' dòng' : '', draft.pending ? 'chờ xử lý ảnh' : draft.error ? 'chọn lại ảnh bị lỗi' : draft.photos.length ? '' : 'chụp ít nhất 1 ảnh', whSel && !whSel.value ? (whSel.disabled ? 'kiểm tra kho xuất với quản lý' : 'chọn kho xuất') : ''].filter(Boolean);
+  btn.disabled = missing.length > 0 || draft.saving;
   document.getElementById('slip-confirm-hint').textContent = missing.length ? 'Cần ' + missing.join(', ') + '.' : 'Sẵn sàng – bấm nút dưới để báo đã đóng xong.';
+  if (!btn.disabled) return counts;
 }
 document.addEventListener('change', e => {
-  if (e.target.id === 'slip-confirm-wh') { drawSlipGate(); return; }
-  const c = e.target.closest?.('.pick-tick'); if (!c) return;
-  const i = Number(c.dataset.pick);
-  if (c.checked) slipPicks.add(i); else slipPicks.delete(i);
-  c.closest('tr').classList.toggle('picked', c.checked);
-  try { localStorage.setItem('bn-pick-' + location.hash.slice(10), JSON.stringify([...slipPicks])); } catch { /* bỏ qua */ }
-  drawSlipGate();
+  if (e.target.id === 'slip-confirm-wh') drawSlipGate();
 });
-// Bấm cả dòng (ngón tay to) cũng tick được.
-document.addEventListener('click', e => {
-  const row = e.target.closest('tr[data-pick-row]'); if (!row || e.target.closest('input, a, button')) return;
-  const c = row.querySelector('.pick-tick'); c.checked = !c.checked; c.dispatchEvent(new Event('change', { bubbles: true }));
+document.addEventListener('input', e => {
+  if (e.target.matches?.('.pick-count')) drawSlipGate();
 });
 document.addEventListener('change', async e => {
   if (e.target.id !== 'slip-photo-input') return;
-  const files = [...e.target.files]; e.target.value = '';
-  for (const f of files) {
-    if (slipPhotos.length >= 3) { toast('Tối đa 3 ảnh.', 'err'); break; }
-    try { slipPhotos.push(await compressImage(f, [[1280, .72], [1024, .68], [800, .62], [640, .6]], 450000, 'Ảnh quá lớn, chụp lại giúp.')); } catch (ex) { toast(ex.message, 'err'); }
+  const draft = slipDraft;
+  if (!activeSlip(draft) || draft.saving || e.target !== draft.input) return;
+  const files = [...draft.input.files];
+  draft.input.value = '';
+  if (!files.length) return;
+  if (draft.photos.length >= 3) { toast('Tối đa 3 ảnh.', 'err'); return; }
+  // Lần chọn mới thay thế nhóm đang nén. Chỉ thêm nhóm khi mọi ảnh đều thành công.
+  const batch = draft.pending = Symbol();
+  const current = () => activeSlip(draft) && draft.pending === batch;
+  draft.error = false;
+  drawSlipGate();
+  try {
+    const photos = [];
+    if (files.length + draft.photos.length > 3) throw new Error('Tối đa 3 ảnh. Vui lòng chọn lại.');
+    for (const f of files) {
+      photos.push(await compressImage(f, [[1280, .72], [1024, .68], [800, .62], [640, .6]], 450000, 'Ảnh quá lớn, chụp lại giúp.'));
+      if (!current()) return;
+    }
+    draft.photos.push(...photos);
+  } catch (ex) {
+    if (!current()) return;
+    draft.error = true;
+    toast(ex.message, 'err');
+  } finally {
+    if (current()) {
+      draft.pending = null;
+      drawSlipPhotos(draft);
+    }
   }
-  drawSlipPhotos();
 });
 document.addEventListener('click', async e => {
   const del = e.target.closest('[data-photo-del]');
-  if (del) { slipPhotos.splice(Number(del.dataset.photoDel), 1); drawSlipPhotos(); return; }
-  if (e.target.id !== 'slip-confirm') return;
-  const id = location.hash.slice(10); e.target.disabled = true;
+  if (!del && e.target.id !== 'slip-confirm') return;
+  const draft = slipDraft;
+  if (!activeSlip(draft) || draft.saving || !$('#packing-body').contains(e.target)) return;
+  if (del) {
+    draft.pending = null;
+    draft.error = false;
+    draft.photos.splice(Number(del.dataset.photoDel), 1);
+    drawSlipPhotos(draft);
+    return;
+  }
+  const pickedCounts = drawSlipGate();
+  if (!pickedCounts) return;
+  const id = packingView.slip.id;
   const whSel = document.getElementById('slip-confirm-wh');
-  if (whSel && !whSel.value) { toast('Chọn kho xuất hàng.', 'err'); whSel.focus(); e.target.disabled = false; return; }
-  if (whSel) try { localStorage.setItem('bn-pack-wh', whSel.value); } catch { /* bỏ qua */ }
-  const send = overrideHolds => api(`/packing/${encodeURIComponent(id)}/confirm`, 'POST', { photos: slipPhotos, note: document.getElementById('slip-confirm-note').value, ...(whSel ? { warehouseId: whSel.value } : {}), ...(overrideHolds ? { overrideHolds } : {}) });
+  const fields = $$('.pick-count', e.target.closest('section'));
+  draft.saving = true;
+  draft.input.disabled = true;
+  $$('#slip-photo-preview button').forEach(button => button.disabled = true);
+  e.target.disabled = true;
+  fields.forEach(field => field.readOnly = true);
+  if (whSel && !whSel.disabled) try { localStorage.setItem('bn-pack-wh', whSel.value); } catch { /* bỏ qua */ }
+  let confirmed = false;
+  const payload = {
+    pickedCounts, expectedRevision: packingView.slip.revision,
+    photos: [...draft.photos], note: document.getElementById('slip-confirm-note').value,
+    ...(whSel ? { warehouseId: whSel.value, expectedWarehouseId: packingView.fixedIssueWarehouse?.id ?? null } : {}),
+  };
+  const send = overrideHolds => api(`/packing/${encodeURIComponent(id)}/confirm`, 'POST', { ...payload, ...(overrideHolds ? { overrideHolds } : {}) });
   try {
     // Hàng đang giữ cho đơn khác: Manager xuất vượt phải ghi lý do (máy chủ ghi nhật ký); người khác chỉ thấy lỗi.
     try { await send(); } catch (ex) {
+      if (!activeSlip(draft)) return;
       if (ex.code !== 'HELD_FOR_OTHER_ORDER' || !isManager()) throw ex;
       const reason = prompt(ex.message + '\n\nVẫn xuất? Nhập lý do lấy hàng đang giữ cho đơn khác (ít nhất 5 ký tự):', '');
-      if (!reason) { e.target.disabled = false; return; }
+      if (!reason || !activeSlip(draft)) return;
       await send({ reason });
     }
-    toast('Đã xác nhận đóng hàng.'); try { localStorage.removeItem('bn-pick-' + id); } catch { /* bỏ qua */ } tasksView().badge(); openPacking(id); }
-  catch (ex) { toast(ex.message, 'err'); e.target.disabled = false; }
+    if (!activeSlip(draft)) return;
+    confirmed = true;
+    toast('Đã xác nhận đóng hàng.'); tasksView().badge();
+    if (e.target.isConnected) openPacking(id);
+    return;
+  } catch (ex) { if (activeSlip(draft)) toast(ex.message, 'err'); }
+  finally {
+    if (!confirmed && activeSlip(draft)) {
+      draft.saving = false;
+      draft.input.disabled = false;
+      $$('#slip-photo-preview button').forEach(button => button.disabled = false);
+      fields.forEach(field => field.readOnly = false);
+      if (e.target.isConnected) drawSlipGate();
+    }
+  }
 });
 /** Kho dự kiến xuất của đơn CRM (chỉ trừ khi xác nhận xuất): nháp – người sửa được đơn đổi; đã duyệt – chỉ Manager (docs/SO-KHO.md). */
 function saleWarehouseRow(o) {
