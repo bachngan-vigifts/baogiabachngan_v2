@@ -109,6 +109,7 @@ import { createPager } from './pager.js';
 import { showAudit } from './audit-ui.js';
 import { watchCsp } from './csp-report.js';
 import { verifyBox, duePill, allocatePayments, installmentStatus } from './verify.js';
+import { scanPickCode, openPickScanCamera } from './pick-scan.js';
 import { orderReference, orderPrintData, orderSheetHtml, readEdits, downloadOrderExcel, sellerOf, SELLERS, SLIP_KINDS, packingPrintData, deliveryPrintData, transferPrintData, slipSheetHtml } from './order-print.js';
 import { openContractDocs } from './contract-ui.js';
 import { initTasks } from './tasks.js';
@@ -5236,15 +5237,15 @@ async function openPacking(id, previewDelivery = false) {
     const back = isWarehouse() ? [KHO_HOME, '‹ Trang kho'] : ['#/tasks', '‹ Công việc'];
     const sources = Object.entries({ warehouse: 'Kho', store: 'Điều chuyển từ cửa hàng', supplier: 'Nhập từ NCC', agent: 'Lấy từ đại lý', other: 'Nguồn khác' });
     const top = `<div class="page-head"><div><span class="eyebrow">Kho hàng</span><h1>Phiếu đóng gói</h1><p class="muted">Phiếu Sale gửi kho để lấy hàng, đóng gói và xuất kho. Bấm một dòng để mở phiếu, tick hàng và xác nhận đã đóng.</p></div>
-      <div class="head-actions row-gap"><a class="btn ghost small" href="${esc(back[0])}">${esc(back[1])}</a><button type="button" class="btn secondary small" data-packing-refresh>Làm mới</button></div></div>
-      <section class="panel packing-list-panel"><div class="toolbar chips packing-filter" role="tablist">${PACKING_FILTERS.map(([k, t]) =>
+      <div class="head-actions row-gap"><a class="btn ghost" href="${esc(back[0])}">${esc(back[1])}</a><button type="button" class="btn secondary" data-packing-refresh>Làm mới</button></div></div>
+      <section class="panel packing-list-panel"><div class="toolbar chips packing-seg" role="tablist" aria-label="Trạng thái phiếu">${PACKING_FILTERS.map(([k, t]) =>
         `<button type="button" class="chip ${k === filter ? 'active' : ''}" role="tab" data-packing-filter="${k}" aria-selected="${k === filter}">${t}</button>`).join('')}</div>
       <form class="transfer-filter-grid" id="packing-filter-form">
         <label>Tìm phiếu<input type="search" name="q" maxlength="80" value="${esc(q.q)}" placeholder="Số phiếu, số đơn / HĐKT hoặc khách…" aria-label="Tìm phiếu đóng gói"></label>
         <label>Nguồn hàng<select name="source" aria-label="Lọc nguồn hàng"><option value="">Tất cả nguồn</option>${sources.map(([k, t]) => `<option value="${k}"${k === q.source ? ' selected' : ''}>${t}</option>`).join('')}</select></label>
         <label>Giao từ ngày<input type="date" name="from" value="${esc(q.from)}" aria-label="Giao từ ngày"></label>
         <label>Giao đến ngày<input type="date" name="to" value="${esc(q.to)}" aria-label="Giao đến ngày"></label>
-        <button type="submit" class="btn primary small">Lọc</button><button type="button" class="btn secondary small" data-packing-reset>Xoá bộ lọc</button>
+        <button type="submit" class="btn primary">Lọc</button><button type="button" class="btn secondary" data-packing-reset>Xoá bộ lọc</button>
       </form>`;
     body.innerHTML = top + '<p class="muted transfer-filter-note">Đang tải phiếu…</p></section>';
     try {
@@ -5259,9 +5260,18 @@ async function openPacking(id, previewDelivery = false) {
         <td data-label="Giao dự kiến">${x.expectedDeliveryDate ? duePill(x.expectedDeliveryDate, { done: x.status === 'packed', fmt: fmtDate }) : '—'}</td>
         <td data-label="Cân nặng" class="num">${x.totalWeight ? kg(x.totalWeight) : '—'}</td>
         <td data-label="Trạng thái">${pill(PACK_STATUS, x.status)}${x.packedAt ? `<small>đóng ${new Date(x.packedAt).toLocaleDateString('vi-VN')}</small>` : ''}</td>
-        <td class="actions-cell"><div class="row-actions"><a class="btn ${x.status === 'sent' ? 'primary' : 'secondary'} small" href="#/packing/${esc(x.id)}">${x.status === 'sent' ? 'Đóng gói' : 'Xem phiếu'}</a></div></td></tr>`).join('');
+        <td class="actions-cell"><div class="row-actions"><a class="btn ${x.status === 'sent' ? 'primary' : 'secondary'}" href="#/packing/${esc(x.id)}">${x.status === 'sent' ? 'Đóng gói' : 'Xem phiếu'}</a></div></td></tr>`).join('');
+      // Điện thoại: mỗi phiếu một thẻ, đủ khách, đơn, hạn, trạng thái và một nút lớn (không qua nút "Chi tiết").
+      const cards = slips.map(x => { const late = x.status === 'sent' && x.expectedDeliveryDate && x.expectedDeliveryDate < todayIso();
+        const tone = late ? 'late' : x.status === 'sent' ? 'wait' : x.status === 'packed' ? 'ok' : 'muted';
+        const label = late ? 'Trễ hạn – chờ đóng' : x.status === 'sent' ? 'Chờ đóng' : PACK_STATUS[x.status]?.[0] || x.status;
+        return `<li class="packing-card" data-packing-open="${esc(x.id)}"><div class="packing-card-top"><b>${esc(x.slipNo)}</b><span class="packing-card-pill ${tone}">${esc(label)}</span></div>
+        <p class="packing-card-cust">${esc(x.customerName)}</p>
+        <p class="packing-card-meta"><span>${esc(x.contractNo ? 'HĐKT ' + x.contractNo : x.orderNo)}</span><span>${fmtNum(x.totalQty, 12)} sp${x.totalWeight ? ' · ' + kg(x.totalWeight) : ''}</span>${x.source !== 'warehouse' ? `<span>${esc(x.sourceLabel)}${x.sourceNote ? ': ' + esc(x.sourceNote) : ''}</span>` : ''}</p>
+        <p class="packing-card-due">${x.status === 'packed' && x.packedAt ? 'Đóng ' + new Date(x.packedAt).toLocaleDateString('vi-VN') : x.expectedDeliveryDate ? 'Hạn giao ' + duePill(x.expectedDeliveryDate, { done: x.status === 'packed', fmt: fmtDate }) : 'Chưa có hạn giao'}</p>
+        <a class="btn ${x.status === 'sent' ? 'primary' : 'secondary'} packing-card-btn" href="#/packing/${esc(x.id)}">${x.status === 'sent' ? 'Đóng gói' : 'Xem phiếu'}</a></li>`; }).join('');
       body.innerHTML = top + `<p class="muted transfer-filter-note" role="status">${slips.length ? `${fmtNum(slips.length)} phiếu${slips.length >= 200 ? ' · hiện 200 phiếu mới nhất' : ''}` : filtered ? 'Không có phiếu khớp bộ lọc.' : filter === 'packed' ? 'Chưa có phiếu nào đã đóng.' : 'Không có phiếu nào chờ đóng gói.'}</p>`
-        + (slips.length ? `<div class="table-wrap"><table class="data-table packing-table"><thead><tr><th>Số phiếu</th><th>Khách hàng</th><th>Nguồn hàng</th><th>Giao dự kiến</th><th class="num">Cân nặng</th><th>Trạng thái</th><th></th></tr></thead><tbody>${rows}</tbody></table></div>` : '') + '</section>';
+        + (slips.length ? `<div class="table-wrap"><table class="data-table packing-table"><thead><tr><th>Số phiếu</th><th>Khách hàng</th><th>Nguồn hàng</th><th>Giao dự kiến</th><th class="num">Cân nặng</th><th>Trạng thái</th><th></th></tr></thead><tbody>${rows}</tbody></table></div><ul class="packing-cards">${cards}</ul>` : '') + '</section>';
     } catch (e) { if (openPacking.run === mine) body.innerHTML = top + `<p class="error transfer-filter-note">${esc(e.message)}</p></section>`; }
     return;
   }
@@ -5273,36 +5283,51 @@ async function openPacking(id, previewDelivery = false) {
   $('#packing-status').innerHTML = pill(PACK_STATUS, k.status);
   $('#packing-back').href = d.canOpenOrder ? docHref(o.id, o.contractNo) : isWarehouse() ? '#/packing' : '#/tasks'; $('#packing-back').textContent = d.canOpenOrder ? (o.contractNo ? '‹ HĐKT' : '‹ Đơn hàng') : isWarehouse() ? '‹ Phiếu đóng gói' : '‹ Công việc';
   packingView = d;
-  $('#packing-actions').innerHTML = (d.canAdjustQuantities ? '<button class="btn primary" data-packed-adjust data-mobile-confirmation-page data-mobile-inline>Điều chỉnh số lượng</button><button class="btn ghost" data-packed-history data-mobile-navigation>Lịch sử điều chỉnh</button>' : '') + '<button class="btn secondary" data-slip-print="packing">In phiếu đóng gói</button><button class="btn secondary" data-slip-print="delivery">In phiếu giao hàng</button>' + (d.canSend ? `<button class="btn primary" data-slip-send="${esc(k.id)}">Gửi kho</button>` : '') + (d.canCancel ? `<button class="btn ghost" data-slip-cancel="${esc(k.id)}">Huỷ phiếu</button>` : '');
+  $('#packing-actions').innerHTML = (d.canAdjustQuantities ? '<button class="btn primary" data-packed-adjust data-mobile-confirmation-page data-mobile-inline>Điều chỉnh số lượng</button><button class="btn ghost" data-packed-history data-mobile-navigation>Lịch sử điều chỉnh</button>' : '') + '<button class="btn secondary slip-icon-btn" data-slip-print="packing" aria-label="In phiếu đóng gói" title="In phiếu đóng gói"><svg viewBox="0 0 24 24" width="20" height="20" fill="none" stroke="currentColor" stroke-width="1.8" aria-hidden="true"><path d="M7 9V3h10v6"/><rect x="3" y="9" width="18" height="8" rx="2"/><path d="M7 14h10v7H7z"/></svg><span>In phiếu đóng gói</span></button><button class="btn secondary slip-icon-btn" data-slip-print="delivery" aria-label="In phiếu giao hàng" title="In phiếu giao hàng"><svg viewBox="0 0 24 24" width="20" height="20" fill="none" stroke="currentColor" stroke-width="1.8" aria-hidden="true"><path d="M3 6h11v10H3z"/><path d="M14 10h4l3 3v3h-7"/><circle cx="7" cy="18" r="1.6"/><circle cx="17" cy="18" r="1.6"/></svg><span>In phiếu giao hàng</span></button>' + (d.canSend ? `<button class="btn primary" data-slip-send="${esc(k.id)}">Gửi kho</button>` : '') + (d.canCancel ? `<button class="btn ghost" data-slip-cancel="${esc(k.id)}">Huỷ phiếu</button>` : '');
   const at = v => v ? new Date(v).toLocaleString('vi-VN') : '';
-  body.innerHTML = `<div class="editor-grid">
-    <div class="card"><h2 class="card-title">${k.shipTo === 'workshop' ? '🖨️ Giao về xưởng in' : '🏠 Giao thẳng cho khách'}</h2><dl class="kv"><dt>Khách hàng</dt><dd><b>${esc(o.customerName)}</b></dd><dt>${orderReference(o).label}</dt><dd>${esc(orderReference(o).number)}</dd>
-      ${k.shipTo === 'workshop' ? `<dt>Xưởng in</dt><dd><b>${esc(k.shipName)}</b></dd>${k.shipPhone ? `<dt>SĐT xưởng</dt><dd>${esc(k.shipPhone)}</dd>` : ''}${k.shipAddress ? `<dt>Địa chỉ xưởng</dt><dd>${esc(k.shipAddress)}</dd>` : ''}`
-        : `${k.shipPhone || o.contact || o.phone ? `<dt>Người nhận</dt><dd>${esc(k.shipPhone || [o.contact, o.phone].filter(Boolean).join(' · '))}</dd>` : ''}${k.shipAddress || o.address ? `<dt>Địa chỉ</dt><dd>${esc(k.shipAddress || o.address)}</dd>` : ''}`}
-      ${k.carrierName ? `<dt>Gửi xe</dt><dd><b>${esc(k.carrierName)}</b>${k.carrierPhone ? ` · <a href="tel:${esc(k.carrierPhone.replace(/[^\d+]/g, ''))}">${esc(k.carrierPhone)}</a>` : ''}</dd>` : ''}
-      <dt>Giao dự kiến</dt><dd>${o.expectedDeliveryDate ? duePill(o.expectedDeliveryDate, { done: k.status === 'packed', fmt: fmtDate }) : '—'}</dd></dl></div>
-    <div class="card"><h2 class="card-title">Phiếu</h2><dl class="kv"><dt>Nguồn hàng</dt><dd><b>${esc(k.sourceLabel)}</b>${k.sourceNote ? ': ' + esc(k.sourceNote) : ''}</dd>
+  // "Từng bước" (bản mẫu Phieu.dc.html): đầu phiếu gọn → bước 1 lấy hàng (mỗi dòng một thẻ) → 2 chụp ảnh → 3 xuất kho; thông tin lập phiếu gập ở cuối.
+  const ref = orderReference(o), tel = v => `<a href="tel:${esc(String(v).replace(/[^\d+]/g, ''))}">${esc(v)}</a>`;
+  const ship = k.shipTo === 'workshop'
+    ? `Giao về xưởng in: <b>${esc(k.shipName)}</b>${k.shipPhone ? ' · ' + tel(k.shipPhone) : ''}${k.shipAddress ? `<small>${esc(k.shipAddress)}</small>` : ''}`
+    : `Giao thẳng cho khách${k.shipPhone || o.contact || o.phone ? ' · ' + esc(k.shipPhone || [o.contact, o.phone].filter(Boolean).join(' · ')) : ''}${k.shipAddress || o.address ? `<small>${esc(k.shipAddress || o.address)}</small>` : ''}`;
+  const hasSpec = d.lines.some(l => l.suggestion || l.cartonSize), hasWeight = d.lines.some(l => l.weight) || !!k.totalWeight;
+  const spec = l => [l.suggestion ? esc(l.suggestion) : '', l.cartonSize ? 'Thùng ' + esc(l.cartonSize) + (l.cartonWeight ? ' · ' + fmtNum(l.cartonWeight) + ' kg/thùng' : '') : ''].filter(Boolean).join(' · ');
+  const lastStep = needsWarehouse ? 'Xuất kho' : 'Đóng xong';
+  const more = `<details class="card slip-more"><summary>Thông tin phiếu (người lập, giờ, ghi chú)</summary><dl class="kv"><dt>Nguồn hàng</dt><dd><b>${esc(k.sourceLabel)}</b>${k.sourceNote ? ': ' + esc(k.sourceNote) : ''}</dd>
       <dt>Lập</dt><dd>${esc(k.createdByName)} · ${at(k.createdAt)}</dd>${k.sentAt ? `<dt>Gửi kho</dt><dd>${esc(k.sentByName)} · ${at(k.sentAt)}</dd>` : ''}
       ${k.packedAt ? `<dt>Kho đóng</dt><dd>${esc(k.packedByName)} · ${at(k.packedAt)}${k.packedNote ? `<small>${esc(k.packedNote)}</small>` : ''}</dd>` : ''}
-      ${k.note ? `<dt>Ghi chú</dt><dd>${esc(k.note)}</dd>` : ''}</dl></div></div>
-    <div class="card"><h2 class="card-title">${d.canConfirm ? '<span class="step-no">1</span> Nhập số lượng thực lấy từng dòng' : 'Hàng cần đóng'}</h2><div class="table-wrap"><table class="data-table${d.canConfirm ? ' pick-table' : ''}"><thead><tr><th>Sản phẩm</th><th class="right">SL</th>${d.canConfirm ? '<th>SL thực lấy</th>' : ''}<th>Quy cách gợi ý</th><th class="right">Cân nặng</th></tr></thead><tbody>
-      ${d.lines.map((l, i) => `<tr${d.canConfirm ? ' class="pick-row"' : ''}><td>${esc(l.name)}<small>${esc(l.sku || '')}</small></td><td class="right"><b class="pick-qty">${fmtNum(l.qty, 12)}</b> ${esc(l.unit)}</td>
-        ${d.canConfirm ? `<td class="pick-actual"><label><span>SL thực lấy</span><input class="pick-count" data-line="${esc(l.id)}" data-qty="${l.qty}" inputmode="decimal" autocomplete="off" required placeholder="Nhập SL" aria-label="SL thực lấy dòng ${i+1}, ${esc(l.name)}" aria-describedby="pick-status-${i}"></label><small id="pick-status-${i}" aria-live="polite"></small></td>` : ''}
-        <td>${l.suggestion ? esc(l.suggestion) : '<span class="muted">Chưa có quy cách thùng</span>'}${l.cartonSize ? `<small>Thùng ${esc(l.cartonSize)}${l.cartonWeight ? ' · ' + fmtNum(l.cartonWeight) + ' kg/thùng' : ''}</small>` : ''}</td>
-        <td class="right">${l.weight ? kg(l.weight) : '—'}</td></tr>`).join('')}
-      <tr><td><b>Tổng</b></td><td class="right"><b>${fmtNum(k.totalQty, 12)}</b></td>${d.canConfirm ? '<td></td>' : ''}<td></td><td class="right"><b>${k.totalWeight ? kg(k.totalWeight) : '—'}</b></td></tr></tbody></table></div>
-      ${d.canConfirm ? `<p class="pick-progress" id="pick-progress"></p>` : ''}</div>
+      ${k.note ? `<dt>Ghi chú</dt><dd>${esc(k.note)}</dd>` : ''}</dl></details>`;
+  body.innerHTML = `<section class="card slip-head"><p class="slip-cust"><b>${esc(o.customerName)}</b> · ${esc(ref.label)} ${esc(ref.number)}</p>
+      <p class="slip-ship">${ship}</p>
+      ${k.carrierName ? `<p class="slip-ship">Gửi xe: <b>${esc(k.carrierName)}</b>${k.carrierPhone ? ' · ' + tel(k.carrierPhone) : ''}</p>` : ''}
+      <p class="slip-due">Hạn giao ${o.expectedDeliveryDate ? duePill(o.expectedDeliveryDate, { done: k.status === 'packed', fmt: fmtDate }) : '—'}</p>
+      ${k.note ? `<p class="slip-note">Ghi chú của Sale: ${esc(k.note)}</p>` : ''}
+      ${d.canConfirm ? `<div class="slip-progress"><div class="slip-track" aria-hidden="true"><span id="pick-bar"></span></div><p class="pick-progress" id="pick-progress"></p></div>
+      <ol class="slip-steps" id="slip-steps"><li data-step="1">1. Lấy hàng</li><li data-step="2">2. Chụp ảnh</li><li data-step="3">3. ${lastStep}</li></ol>` : ''}</section>
+    ${d.canConfirm ? `<section class="card slip-lines-card"><h2 class="card-title"><span class="step-no">1</span> Lấy hàng – nhập SL thực lấy từng dòng</h2>
+      <div class="pick-scan">${navigator.mediaDevices?.getUserMedia ? '<button type="button" class="pick-scan-btn" data-pick-scan-camera><svg viewBox="0 0 24 24" width="20" height="20" fill="none" stroke="currentColor" stroke-width="1.8" aria-hidden="true"><path d="M4 7V5h3M17 5h3v2M20 17v2h-3M7 19H4v-2M8 9v6M11 9v6M14 9v6M17 9v6"/></svg>Quét mã</button>' : ''}
+        <form class="pick-scan-form" id="pick-scan-form" autocomplete="off"><label class="sr-only" for="pick-scan-code">Mã vạch hoặc SKU (mỗi lần cộng 1)</label><input id="pick-scan-code" placeholder="Gõ / quét mã rồi Enter" enterkeyhint="done" autocapitalize="characters" spellcheck="false"><button type="submit" class="btn secondary">+1</button></form>
+        <p class="sr-only" id="pick-scan-live" aria-live="polite"></p></div>
+      <ul class="slip-lines">
+      ${d.lines.map((l, i) => `<li class="pick-row"><div class="pick-info"><span class="pick-name">${esc(l.name)}</span>${l.sku ? `<small>${esc(l.sku)}</small>` : ''}${spec(l) ? `<small>${spec(l)}</small>` : ''}${l.weight ? `<small>${kg(l.weight)}</small>` : ''}</div>
+        <div class="pick-need"><b class="pick-qty">${fmtNum(l.qty, 12)}</b><small>${esc(l.unit)}</small></div>
+        <div class="pick-actual"><label><span>SL thực lấy</span><input class="pick-count" data-line="${esc(l.id)}" data-qty="${l.qty}" inputmode="decimal" autocomplete="off" required placeholder="Nhập SL" aria-label="SL thực lấy dòng ${i+1}, ${esc(l.name)}" aria-describedby="pick-status-${i}"></label><small id="pick-status-${i}" aria-live="polite"></small></div></li>`).join('')}</ul>
+      <p class="slip-total">Tổng ${fmtNum(k.totalQty, 12)}${k.totalWeight ? ' · ' + kg(k.totalWeight) : ''}</p></section>`
+    : `<section class="card"><h2 class="card-title">Hàng cần đóng</h2><div class="table-wrap"><table class="data-table"><thead><tr><th>Sản phẩm</th><th class="right">SL</th>${hasSpec ? '<th>Quy cách gợi ý</th>' : ''}${hasWeight ? '<th class="right">Cân nặng</th>' : ''}</tr></thead><tbody>
+      ${d.lines.map(l => `<tr><td>${esc(l.name)}<small>${esc(l.sku || '')}</small></td><td class="right"><b class="pick-qty">${fmtNum(l.qty, 12)}</b> ${esc(l.unit)}</td>${hasSpec ? `<td>${spec(l) || '—'}</td>` : ''}${hasWeight ? `<td class="right">${l.weight ? kg(l.weight) : '—'}</td>` : ''}</tr>`).join('')}</tbody>
+      <tfoot><tr><td><b>Tổng</b></td><td class="right"><b>${fmtNum(k.totalQty, 12)}</b></td>${hasSpec ? '<td></td>' : ''}${hasWeight ? `<td class="right"><b>${k.totalWeight ? kg(k.totalWeight) : '—'}</b></td>` : ''}</tr></tfoot></table></div></section>`}
     ${d.photos.length ? `<div class="card"><h2 class="card-title">Ảnh hàng đã đóng</h2><div class="pack-photos">${d.photos.map(p => `<img src="${esc(p.dataUrl)}" alt="Ảnh hàng đã đóng" loading="lazy">`).join('')}</div></div>` : ''}
-    ${d.canConfirm ? `<div class="card pack-steps">
+    ${d.canConfirm ? `<section class="card pack-steps">
       <h2 class="card-title"><span class="step-no">2</span> Chụp ảnh hàng đã đóng</h2>
       <p class="muted small">Chụp 1–3 ảnh (ảnh tự nén nhỏ để không đầy bộ nhớ).</p>
       <label class="btn secondary big-btn pick-photo">📷 Chụp / chọn ảnh<input type="file" id="slip-photo-input" accept="image/*" capture="environment" multiple hidden></label>
-      <div class="pack-photos" id="slip-photo-preview"></div>
-      ${needsWarehouse ? '<h2 class="card-title"><span class="step-no">3</span> Chọn kho xuất hàng</h2><p class="muted small" id="slip-wh-hint">Hàng từ NCC, đại lý hoặc điều chuyển phải nhập đủ vào kho xuất trước khi giao.</p><label class="sr-only" for="slip-confirm-wh">Xuất từ kho</label><select id="slip-confirm-wh" class="big-select" required><option value="">— Chọn kho xuất —</option></select>' : ''}
-      <label>Ghi chú (tuỳ chọn)<input id="slip-confirm-note" maxlength="1000" placeholder="Ví dụ: 3 thùng, đã dán tem"></label>
-      <h2 class="card-title"><span class="step-no">${needsWarehouse ? 4 : 3}</span> Bấm khi đã đóng xong</h2>
-      <p class="muted small" id="slip-confirm-hint"></p>
-      <button class="btn primary big-btn" id="slip-confirm" disabled>✅ ${needsWarehouse ? 'Đã xuất kho' : 'Đã đóng xong'}</button></div>` : ''}`;
+      <div class="pack-photos" id="slip-photo-preview"></div></section>
+      <section class="card pack-steps"><h2 class="card-title"><span class="step-no">3</span> ${lastStep}</h2>
+      ${needsWarehouse ? '<p class="muted small" id="slip-wh-hint">Hàng từ NCC, đại lý hoặc điều chuyển phải nhập đủ vào kho xuất trước khi giao.</p><label class="sr-only" for="slip-confirm-wh">Xuất từ kho</label><select id="slip-confirm-wh" class="big-select" required><option value="">— Chọn kho xuất —</option></select>' : ''}
+      <label>Ghi chú (tuỳ chọn)<input id="slip-confirm-note" maxlength="1000" placeholder="Ví dụ: 3 thùng, đã dán tem"></label></section>` : ''}
+    ${more}
+    ${d.canConfirm ? `<div class="slip-bar"><p class="muted small" id="slip-confirm-hint"></p><button type="button" class="btn primary big-btn" id="slip-next" hidden></button>
+      <button class="btn primary big-btn" id="slip-confirm" disabled>${needsWarehouse ? 'Xác nhận xuất kho' : 'Xác nhận đã đóng xong'}</button></div>` : ''}`;
   if (d.canConfirm) slipDraft = {
     view: d, session, target, run: mine, input: body.querySelector('#slip-photo-input'),
     photos: [], pending: null, error: false, saving: false,
@@ -5356,11 +5381,11 @@ function drawSlipGate() {
     const qty = /^\d+(?:[.,]\d+)?$/.test(raw) ? Number(raw.replace(',', '.')) : NaN;
     const ok = Number.isFinite(qty) && qty === expected;
     if (ok) { counts[field.dataset.line] = qty; matched++; }
-    field.closest('tr').classList.toggle('picked', ok);
+    field.closest('.pick-row').classList.toggle('picked', ok);
     field.setAttribute('aria-invalid', String(!!raw && !ok));
     const hint = !raw ? '' : ok ? '✓ Đủ' : !Number.isFinite(qty) ? 'Nhập số hợp lệ'
       : (qty < expected ? 'Thiếu ' : 'Dư ') + fmtNum(Math.abs(expected - qty), 12);
-    const status = field.closest('td').querySelector('small');
+    const status = field.closest('.pick-actual').querySelector('small');
     if (status.textContent !== hint) status.textContent = hint;
   }
   const left = fields.length - matched;
@@ -5370,14 +5395,42 @@ function drawSlipGate() {
   const missing = [!fields.length ? 'kiểm tra lại phiếu' : left ? 'nhập đúng SL thực lấy cho ' + left + ' dòng' : '', draft.pending ? 'chờ xử lý ảnh' : draft.error ? 'chọn lại ảnh bị lỗi' : draft.photos.length ? '' : 'chụp ít nhất 1 ảnh', whSel && !whSel.value ? (whSel.disabled ? 'kiểm tra kho xuất với quản lý' : 'chọn kho xuất') : ''].filter(Boolean);
   btn.disabled = missing.length > 0 || draft.saving;
   document.getElementById('slip-confirm-hint').textContent = missing.length ? 'Cần ' + missing.join(', ') + '.' : 'Sẵn sàng – bấm nút dưới để báo đã đóng xong.';
+  drawSlipSteps(draft, btn, whSel, fields.length, matched, missing.length);
   if (!btn.disabled) return counts;
 }
+/** Thanh tiến độ, bước đang làm và nút chính của thanh dưới (chỉ hiển thị; điều kiện xác nhận vẫn ở drawSlipGate). */
+function drawSlipSteps(draft, btn, whSel, total, matched, missing) {
+  const bar = document.getElementById('pick-bar'); if (bar) bar.style.width = (total ? matched / total * 100 : 0) + '%';
+  const photoReady = !draft.pending && !draft.error && draft.photos.length > 0;
+  const step = !total || matched < total ? 1 : photoReady ? 3 : 2;
+  for (const li of $$('#slip-steps [data-step]')) { const n = Number(li.dataset.step); li.classList.toggle('done', n < step); if (n === step) li.setAttribute('aria-current', 'step'); else li.removeAttribute('aria-current'); }
+  const next = document.getElementById('slip-next'); if (!next) return;
+  const ready = !missing; btn.hidden = !ready; next.hidden = ready; if (ready) return;
+  const pickWh = whSel && !whSel.value && !whSel.disabled;
+  const [go, label] = !total ? ['', 'Kiểm tra lại phiếu'] : step === 1 ? ['lines', 'Nhập SL còn thiếu (' + (total - matched) + ' dòng)'] : step === 2 ? [draft.pending ? '' : 'photo', draft.pending ? 'Đang xử lý ảnh…' : 'Tiếp: Chụp ảnh'] : pickWh ? ['wh', 'Tiếp: Chọn kho xuất'] : ['', 'Liên hệ quản lý về kho xuất'];
+  next.dataset.goto = go; next.textContent = label; next.disabled = !go || draft.saving;
+}
+document.addEventListener('click', e => {
+  const next = e.target.closest?.('#slip-next'); if (!next || next.disabled) return;
+  const go = next.dataset.goto;
+  if (go === 'photo') { const input = document.getElementById('slip-photo-input'); if (input && !input.disabled) input.click(); return; }
+  const target = go === 'lines' ? $$('.pick-count').find(f => !f.closest('.pick-row').classList.contains('picked')) : go === 'wh' ? document.getElementById('slip-confirm-wh') : null;
+  if (target) { target.scrollIntoView({ block: 'center' }); target.focus(); }
+});
 document.addEventListener('change', e => {
   if (e.target.id === 'slip-confirm-wh') drawSlipGate();
 });
 document.addEventListener('input', e => {
   if (e.target.matches?.('.pick-count')) drawSlipGate();
 });
+// Quét mã ở bước Lấy hàng: mỗi mã khớp cộng 1 vào ô "SL thực lấy" (pick-scan.js); không gửi gì lên máy chủ.
+const pickScan = raw => { const draft = slipDraft; if (!activeSlip(draft) || draft.saving) return; const root = $('#packing-body'); scanPickCode(raw, { root, lines: draft.view.lines, toast, live: document.getElementById('pick-scan-live') }); };
+document.addEventListener('submit', e => {
+  if (e.target.id !== 'pick-scan-form') return;
+  e.preventDefault();
+  const input = document.getElementById('pick-scan-code'); pickScan(input.value); input.value = ''; input.focus();
+});
+document.addEventListener('click', e => { if (e.target.closest?.('[data-pick-scan-camera]') && activeSlip(slipDraft)) openPickScanCamera(pickScan); });
 document.addEventListener('change', async e => {
   if (e.target.id !== 'slip-photo-input') return;
   const draft = slipDraft;

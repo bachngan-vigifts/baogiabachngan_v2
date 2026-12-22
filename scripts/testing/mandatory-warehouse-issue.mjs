@@ -73,7 +73,7 @@ try{
   assert.equal(await page.locator('#slip-confirm-wh').count(),1,source);
   assert.equal(await page.locator('#slip-confirm').isDisabled(),true,'photo/counts alone cannot bypass warehouse');
   await page.locator('#slip-confirm-wh').selectOption('vig');
-  assert.equal(await page.locator('#slip-confirm').isEnabled(),true);assert.match(await page.locator('#slip-confirm').textContent(),/Đã xuất kho/);
+  assert.equal(await page.locator('#slip-confirm').isEnabled(),true);assert.match(await page.locator('#slip-confirm').textContent(),/Xác nhận xuất kho/);
   if(source==='warehouse'){
     await upload('slow-extra');
     assert.ok(await page.locator('#slip-confirm').isDisabled());
