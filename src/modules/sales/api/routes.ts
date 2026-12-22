@@ -638,7 +638,8 @@ export function registerSalesRoutes(router: Router<StaffEnv>, options: { purchas
       return {...r,next:assignedNext({...r,contractStatus:terms.contractStatus,invoiceStatus,invalidInvoice,
         invalidDelivery,invalidReturn:inputs?.invalidReturns.has(r.id)??false,openReturn:inputs?.openReturns.has(r.id)??false,
         held,liquidation,progress:progress.get(r.id),
-        debt:validSchedule(terms,gross,debt,ledger.balance)?debt:undefined,
+        credited:(adjustments?.credit??0)>0,
+        debt:validSchedule(terms,gross,debt,ledger.balance,adjustments)?debt:undefined,
         trips:trips.filter(t=>t.orderId===r.id).map(t=>t.status),slips:slips.filter(s=>s.orderId===r.id)})};
     });
     return json({rows:items, total: Number(total?.n ?? 0), admins});

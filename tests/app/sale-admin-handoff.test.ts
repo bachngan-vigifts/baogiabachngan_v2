@@ -215,3 +215,49 @@ test('HĐKT ký cọc 50% thiếu lịch hoặc thiếu dòng cọc phải kiể
   await f.db.insert(paymentSchedules).values({id:'dep',kind:'deposit',orderId,createdAt,amount});
   assert.equal(await action(),'Kiểm tra khoản cọc');
 });
+
+for (const contract of [false,true]) test('Phân công sau chuyển giao lại sang giảm công nợ #1049 · '+(contract?'HĐKT':'đơn hàng'),async()=>{
+  const f=await fixture(contract),orderId=f.oid,now=new Date().toISOString();
+  await f.call(f.path,f.emp,'POST',{assigneeId:'ops-admin',revision:0});
+  const [o]=await f.db.update(salesOrders).set({status:'delivered',invoiceStatus:'none'}).where(eq(salesOrders.id,orderId)).returning();
+  const createdBy=o!.ownerId;
+  if(contract) await f.db.update(salesContracts).set({status:'signed',signedDate:'2026-12-22',depositRate:0,depositAmount:0})
+    .where(eq(salesContracts.orderId,orderId));
+  await f.db.delete(paymentSchedules).where(eq(paymentSchedules.orderId,orderId));
+  await f.db.insert(paymentSchedules).values({id:'sched',kind:'balance',orderId,amount:o!.total,createdAt:now});
+  const [line]=await f.db.update(salesOrderLines).set({deliveredQty:2}).where(eq(salesOrderLines.orderId,orderId)).returning();
+  await postMoves(f.db,createdBy,[{warehouseId:'pos-wh',sku:'00123',kind:'sale',qty:-2,refType:'sales_order',refId:orderId}]);
+  await f.db.insert(deliveries).values({id:'done',deliveryNo:'DONE',orderId,plannedDate:'2026-12-22',status:'delivered',deliveredAt:now,createdAt:now,updatedAt:now,createdBy});
+  await f.db.insert(deliveryLines).values({deliveryId:'done',orderLineId:line!.id,qty:2});
+  const paid=contract?1000:0;
+  if(paid) await f.db.insert(customerPayments).values({id:'paid',amount:paid,method:'cash',orderId,createdBy,createdAt:now,paidAt:now});
+  const path='/orders/'+orderId;
+  const post=async(suffix:string,body:object,status=200)=>{
+    const r=await f.call(path+'/returns'+suffix,f.mgr,'POST',body);
+    assert.equal(r.status,status,JSON.stringify(r.data));return r.data;
+  };
+  const check=async(due:number,received:number,label:RegExp)=>{
+    const detail=(await f.call(path,f.mgr)).data.receivable;
+    assert.deepEqual([detail.due,detail.paid,detail.balance],[due,received,due-received]);
+    const row=(await f.call('/orders/assigned-to-me?status=all',f.sa)).data.rows.find((x:any)=>x.id===orderId);
+    assert.match(row.next.action,label,JSON.stringify(row.next));
+    assert.ok(!('credit' in row || 'debt' in row));
+  };
+  const r=await post('',{key:crypto.randomUUID(),warehouseId:'pos-wh',reason:'Nhận để giao lại',
+    lines:[{orderLineId:line!.id,qty:2,disposition:'restock'}]},201);
+  await check(o!.total,paid,/đổi trả/);
+  await post('/'+r.id+'/approve',{});
+  await post('/'+r.id+'/receive',{confirmed:true});
+  await post('/'+r.id+'/credit',{confirmed:true,reason:'Khách trả toàn bộ'});
+  if (paid) {
+    await check(0,paid,/Đối chiếu tiền cần hoàn/);
+    const {refund}=await assignedReturns(f.db,orderId,createdBy);
+    await refund('refund',r.id,paid);
+    await post('/'+r.id+'/complete',{});
+  }
+  await check(0,0,/thanh lý/);
+  await f.db.update(salesOrders).set({invoiceStatus:'requested'}).where(eq(salesOrders.id,orderId));
+  await check(0,0,/hoá đơn/);
+  await f.db.update(paymentSchedules).set({amount:o!.total+100}).where(eq(paymentSchedules.orderId,orderId));
+  await check(100,0,/kiểm tra dữ liệu/);
+});

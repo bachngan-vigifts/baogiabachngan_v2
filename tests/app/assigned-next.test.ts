@@ -50,8 +50,8 @@ for (const [i,[input,expected]] of cases.entries())
 test('Đổi trả đã tất toán phải khớp công nợ sau điều chỉnh',()=>{
   const terms={total:100,contractStatus:null,rate:null,amount:null,value:null,signedDate:null};
   const net=receivable([{amount:80,dueDate:null}],[{amount:80}],'2026-12-22');
-  assert.equal(validSchedule(terms,balance(100),net,0),true);
-  assert.equal(validSchedule(terms,balance(100),net,-20),false);
+  assert.equal(validSchedule(terms,balance(100),net,0,{credit:20,settled:20}),true);
+  assert.equal(validSchedule(terms,balance(100),net,-20,{credit:20,settled:20}),false);
 });
 
 test('Đối chiếu từng dòng dù cùng SKU, không dùng tổng của dòng khác',()=>{
@@ -65,4 +65,24 @@ test('Đối chiếu từng dòng dù cùng SKU, không dùng tổng của dòng
   const repeat=[...proof,{lineId:'a',qty:40}];
   assert.equal(verifiedDelivery(lines,repeat,new Map()),false);
   assert.ok(verifiedDelivery(lines,repeat,new Map([['a',{qty:40}]])));
+});
+
+test('Giảm toàn bộ 6.852.600đ chỉ hợp lệ khi có chứng từ và cả hai vế khớp',()=>{
+  const total=6852600, paid=2000000;
+  const terms={total,contractStatus:null,rate:null,amount:null,value:null,signedDate:null};
+  const account=(due:number,amount:number)=>receivable([{amount:due,dueDate:null}],[{amount}],'2026-12-22');
+  const zero=account(0,0),gross=account(total,paid);
+  assert.ok(validSchedule(terms,account(total,0),zero,0,{credit:total,settled:0}));
+  assert.ok(validSchedule(terms,gross,zero,0,{credit:total,settled:paid}));
+  assert.ok(validSchedule(terms,gross,account(0,paid),-paid,{credit:total,settled:0}));
+  assert.equal(validSchedule(terms,gross,zero,0),false);
+  assert.equal(validSchedule(terms,gross,zero,0,{credit:total+100,settled:paid+100}),false);
+  assert.equal(validSchedule(terms,gross,zero,0,{credit:total,settled:paid-100}),false);
+  assert.equal(validSchedule(terms,zero,zero,0,{credit:total,settled:0}),false);
+  assert.match(next({...delivered,credited:true,debt:zero}).detail,/Không còn phải thu/);
+  assert.match(next({...delivered,credited:true,debt:zero,invoiceStatus:'requested'}).action,/hoá đơn/);
+  assert.match(next({...delivered,credited:true,debt:zero,liquidation:'pending'}).action,/Theo dõi duyệt/);
+  assert.match(next({...delivered,credited:true,debt:zero,liquidation:'approved'}).action,/Đã duyệt/);
+  assert.match(next({...delivered,credited:true,debt:account(0,paid),openReturn:true}).action,/cần hoàn/);
+  assert.match(next({...delivered,credited:true,debt:account(0,paid),liquidation:'approved'}).action,/kiểm tra dữ liệu/);
 });

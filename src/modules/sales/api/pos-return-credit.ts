@@ -309,7 +309,7 @@ export async function returnAdjustmentSummary(db: CashDb, orderIds: string[]) {
     const credit = !!r.creditEffectiveAt;
     if ((!inactive && r.status!=='completed') || (logistics && !r.receivedAt && !inactive))
       openReturns.add(r.orderId);
-    if ((credit && (inactive || logistics)) || (r.status==='completed' && !logistics && !credit)
+    if ((credit && (inactive || logistics || (r.source==='crm' && !r.receivedAt))) || (r.status==='completed' && !logistics && !credit)
         || (used.get(r.id)??0) > (credit ? r.total : 0))
       invalidReturns.add(r.orderId);
   }

@@ -15,15 +15,22 @@ type Context = {
   invalidInvoice: boolean;
   progress?: Pick<OrderProgress,'current'|'reconciliationRequired'|'done'>;
   debt?: Receivable;
+  credited?: boolean;
   trips: (typeof deliveries.$inferSelect.status)[];
   slips: Pick<typeof packingSlips.$inferSelect,'status'|'source'|'planSource'>[];
 };
 
 type Terms = {total:number; contractStatus:Context['contractStatus']; value:number|null;
   rate:number|null; amount:number|null; signedDate:string|null};
-export function validSchedule(o:Terms, gross:Receivable, net:Receivable, balance:number) {
+export function validSchedule(o:Terms, gross:Receivable, net:Receivable, balance:number,
+  {credit,settled}={credit:0,settled:0}) {
+  // netReturnInputs floors a reduced schedule/payment at zero. Validate both
+  // sides before classifying a zero due or a surplus as a legitimate return.
+  if (!(credit>=0 && credit<=o.total && settled>=0 && settled<=credit && settled<=gross.paid
+      && gross.paid<=o.total && Math.abs(net.due-(o.total-credit))<0.5
+      && Math.abs(net.paid-(gross.paid-settled))<0.5)) return false;
   if (!(o.total>0 && Math.abs(gross.due-o.total)<0.5 && Math.abs(net.balance-balance)<0.5
-      && net.due>0 && net.balance>=0 && net.paid>=0)) return false;
+      && net.due>=0 && net.paid>=0 && (net.due>0 || credit===o.total) && (net.balance>=0 || credit>settled))) return false;
   if (!o.contractStatus || o.contractStatus==='draft') return true;
   return !!o.signedDate?.trim() && o.value!==null && Math.abs(o.value-o.total)<0.5 &&
     o.rate!==null && o.rate>=0 && o.rate<=100 && o.amount!==null &&
@@ -61,15 +68,20 @@ export function assignedNext(c: Context) {
     : hint('Hồ sơ','Kiểm tra và trình duyệt','Rà soát bản in '+doc);
   if (c.invalidDelivery) return check('Đối chiếu từng dòng với chứng từ giao thành công');
   if (c.invalidReturn) return check('Đối chiếu tiền hoàn và tiền đổi hàng theo từng phiếu trả');
-  if (c.openReturn) return hint('Đổi trả','Đối chiếu hồ sơ đổi trả','Kiểm tra hàng và công nợ sau điều chỉnh');
   if (c.held) return hint('Thanh toán','Đối chiếu tiền đang giữ','Xác nhận với kế toán trước khi thu thêm');
   if (c.contractStatus==='draft') return hint('Hồ sơ','In HĐKT nếu chưa có bản ký','Theo dõi xác nhận ký');
   const {debt,progress}=c;
-  if (!debt || debt.due<=0 || debt.balance<0) return check('Đối chiếu tổng đơn, điều khoản cọc và công nợ');
+  if (!debt || (!c.credited && (debt.due<=0 || debt.balance<0))) return check('Đối chiếu tổng đơn, điều khoản cọc và công nợ');
   if (!progress || progress.reconciliationRequired || progress.current==='approve' ||
       progress.done!==(c.status==='delivered')) return check('Đối chiếu xuất kho và tiến độ giao hàng');
   if (c.status==='delivered' && c.trips.some(t=>t!=='delivered' && t!=='cancelled'))
     return check('Đơn đã giao xong nhưng còn chuyến chưa hoàn tất');
+  if (debt.balance<0) {
+    if (c.liquidation) return check('Đối chiếu hồ sơ thanh lý và khoản dư sau trả hàng');
+    return hint('Đổi trả','Đối chiếu tiền cần hoàn','Kiểm tra với kế toán trước khi hoàn hoặc bù trừ');
+  }
+  if (c.openReturn) return hint('Đổi trả','Đối chiếu hồ sơ đổi trả','Kiểm tra hàng và công nợ sau điều chỉnh');
+  if (debt.due===0 && c.status!=='delivered') return check('Đối chiếu tiến độ giao và hàng đã trả');
   if (c.trips.includes('failed')) return hint('Giao hàng','Kiểm tra chuyến giao thất bại','Đối chiếu kết quả các đợt giao');
   if (c.trips.includes('in_transit')) return hint('Giao hàng','Theo dõi chuyến đang giao','Đối chiếu kết quả từng chuyến');
   if (c.status!=='delivered' && debt.deposit>debt.depositPaid && debt.balance>0)
@@ -100,8 +112,9 @@ export function assignedNext(c: Context) {
   if (debt.balance>0) return hint('Thanh toán',debt.paid>0?'Theo dõi thu phần còn lại':'Theo dõi thu tiền',
     debt.overdue>0?'Có khoản quá hạn':'Đối chiếu theo lịch thanh toán');
   if (c.invalidInvoice) return check('Xác minh số và trạng thái hoá đơn chính thức');
-  if (c.invoiceStatus==='requested') return hint('Hoá đơn','Theo dõi xuất hoá đơn','Kiểm tra với kế toán');
-  if (c.liquidation==='approved') return hint('Thanh lý','Đã duyệt thanh lý','');
-  if (c.liquidation==='pending') return hint('Thanh lý','Theo dõi duyệt thanh lý','');
-  return hint('Thanh lý','Kiểm tra điều kiện thanh lý','Đối chiếu chứng từ giao nhận và xuất kho');
+  const settledReturn=debt.due===0?'Không còn phải thu sau trả hàng':'';
+  if (c.invoiceStatus==='requested') return hint('Hoá đơn',settledReturn?'Đối chiếu hoá đơn với kế toán':'Theo dõi xuất hoá đơn',settledReturn||'Kiểm tra với kế toán');
+  if (c.liquidation==='approved') return hint('Thanh lý','Đã duyệt thanh lý',settledReturn);
+  if (c.liquidation==='pending') return hint('Thanh lý','Theo dõi duyệt thanh lý',settledReturn);
+  return hint('Thanh lý','Kiểm tra điều kiện thanh lý',settledReturn||'Đối chiếu chứng từ giao nhận và xuất kho');
 }

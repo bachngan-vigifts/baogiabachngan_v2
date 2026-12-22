@@ -209,6 +209,20 @@ try {
  await voidRefund('RF1');
  await refund('RF2','R1',500);
  await verify('Theo dõi thu phần còn lại');
+ await credit('cancelled-credit',order.total-500,0,true);
+ await verify('Theo dõi thu phần còn lại');
+ await credit('R2',order.total-500);
+ await verify('Đối chiếu tiền cần hoàn');
+ await refund('RF3','R2',500);
+ await verify('Kiểm tra điều kiện thanh lý');
+ for (const {page,width} of views) {
+   await page.locator('.assigned-next small').getByText('Không còn phải thu sau trả hàng',{exact:true}).waitFor();
+   console.log('PASS partial, cancelled and full credit, surplus and settled',width);
+ }
+ await f.db.update(salesOrders).set({invoiceStatus:'requested'}).where(eq(salesOrders.id,orderId));
+ await verify('Đối chiếu hoá đơn với kế toán');
+ await f.db.insert(paymentSchedules).values({id:'extra-again',kind:'balance',amount:100,orderId,createdAt});
+ await verify('Cần kiểm tra dữ liệu');
  for(const {page,width} of views){
    console.log('PASS incomplete delivery, excess refund and corrected refund',width);
    await page.context().close();
