@@ -1,11 +1,12 @@
 import { orderNotesFromQuote, orderDeliveryAddress, syncOrderDeliveryNotes, orderRecipient } from './order-notes.js';
 /** Open the business form first. Sapo is contacted only after submitting with its creation option enabled. */
 /** Đơn / HĐKT Sale không quản lý tồn: không đẩy Sapo (máy chủ cũng bỏ qua) – docs/SALE-KHONG-QUAN-LY-TON.md. */
-export function lockSapoForSale(form, sale) {
-  const yes = form.querySelector('input[name="pushSapo"][value="yes"]'), no = form.querySelector('input[name="pushSapo"][value="no"]');
-  if (!yes || !no) return;
-  yes.disabled = sale; yes.closest('label').title = sale ? 'Báo giá Sale không quản lý tồn, không đẩy Sapo.' : '';
-  if (sale) no.checked = true;
+function lockSapoForSale(form, sale) {
+  const group = form.elements.pushSapo; if (!group) return;
+  if (sale) group.value = 'no';
+  for (const radio of typeof group.length === 'number' ? Array.from(group) : []) if (radio.value === 'yes') {
+    radio.disabled = sale; const label = radio.closest?.('label'); if (label) label.title = sale ? 'Báo giá Sale không quản lý tồn, không đẩy Sapo.' : '';
+  }
 }
 export function initOrderCreate({ api, $, todayIso, chooseSapo, confirmBox, createSourcing, createProductionFiles }) {
   const dialog = $('#order-create-dialog'), form = $('#order-create-form'), submit = $('#order-create-submit');
@@ -82,5 +83,5 @@ export function initOrderCreate({ api, $, todayIso, chooseSapo, confirmBox, crea
     } catch (e) { if (current === me) error.textContent = e.message; }
     finally { if (current === me) { me.busy = false; submit.disabled = false; } submit.textContent = 'Sinh đơn hàng'; }
   });
-  return { choose };
+  return { choose, lockSapoForSale };
 }
