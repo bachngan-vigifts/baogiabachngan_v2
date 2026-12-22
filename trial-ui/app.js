@@ -109,6 +109,7 @@ import { createPager } from './pager.js';
 import { showAudit } from './audit-ui.js';
 import { watchCsp } from './csp-report.js';
 import { verifyBox, duePill, allocatePayments, installmentStatus } from './verify.js';
+import { scanPickCode, openPickScanCamera } from './pick-scan.js';
 import { orderReference, orderPrintData, orderSheetHtml, readEdits, downloadOrderExcel, sellerOf, SELLERS, SLIP_KINDS, packingPrintData, deliveryPrintData, transferPrintData, slipSheetHtml } from './order-print.js';
 import { openContractDocs } from './contract-ui.js';
 import { initTasks } from './tasks.js';
@@ -5297,7 +5298,11 @@ async function openPacking(id, previewDelivery = false) {
       ${k.note ? `<p class="slip-note">Ghi chú của Sale: ${esc(k.note)}</p>` : ''}
       ${d.canConfirm ? `<div class="slip-progress"><div class="slip-track" aria-hidden="true"><span id="pick-bar"></span></div><p class="pick-progress" id="pick-progress"></p></div>
       <ol class="slip-steps" id="slip-steps"><li data-step="1">1. Lấy hàng</li><li data-step="2">2. Chụp ảnh</li><li data-step="3">3. ${lastStep}</li></ol>` : ''}</section>
-    ${d.canConfirm ? `<section class="card slip-lines-card"><h2 class="card-title"><span class="step-no">1</span> Lấy hàng – nhập SL thực lấy từng dòng</h2><ul class="slip-lines">
+    ${d.canConfirm ? `<section class="card slip-lines-card"><h2 class="card-title"><span class="step-no">1</span> Lấy hàng – nhập SL thực lấy từng dòng</h2>
+      <div class="pick-scan">${navigator.mediaDevices?.getUserMedia ? '<button type="button" class="pick-scan-btn" data-pick-scan-camera><svg viewBox="0 0 24 24" width="20" height="20" fill="none" stroke="currentColor" stroke-width="1.8" aria-hidden="true"><path d="M4 7V5h3M17 5h3v2M20 17v2h-3M7 19H4v-2M8 9v6M11 9v6M14 9v6M17 9v6"/></svg>Quét mã</button>' : ''}
+        <form class="pick-scan-form" id="pick-scan-form" autocomplete="off"><label class="sr-only" for="pick-scan-code">Mã vạch hoặc SKU (mỗi lần cộng 1)</label><input id="pick-scan-code" placeholder="Gõ / quét mã rồi Enter" enterkeyhint="done" autocapitalize="characters" spellcheck="false"><button type="submit" class="btn secondary">+1</button></form>
+        <p class="sr-only" id="pick-scan-live" aria-live="polite"></p></div>
+      <ul class="slip-lines">
       ${d.lines.map((l, i) => `<li class="pick-row"><div class="pick-info"><span class="pick-name">${esc(l.name)}</span>${l.sku ? `<small>${esc(l.sku)}</small>` : ''}${spec(l) ? `<small>${spec(l)}</small>` : ''}${l.weight ? `<small>${kg(l.weight)}</small>` : ''}</div>
         <div class="pick-need"><b class="pick-qty">${fmtNum(l.qty, 12)}</b><small>${esc(l.unit)}</small></div>
         <div class="pick-actual"><label><span>SL thực lấy</span><input class="pick-count" data-line="${esc(l.id)}" data-qty="${l.qty}" inputmode="decimal" autocomplete="off" required placeholder="Nhập SL" aria-label="SL thực lấy dòng ${i+1}, ${esc(l.name)}" aria-describedby="pick-status-${i}"></label><small id="pick-status-${i}" aria-live="polite"></small></div></li>`).join('')}</ul>
@@ -5412,6 +5417,14 @@ document.addEventListener('change', e => {
 document.addEventListener('input', e => {
   if (e.target.matches?.('.pick-count')) drawSlipGate();
 });
+// Quét mã ở bước Lấy hàng: mỗi mã khớp cộng 1 vào ô "SL thực lấy" (pick-scan.js); không gửi gì lên máy chủ.
+const pickScan = raw => { const draft = slipDraft; if (!activeSlip(draft) || draft.saving) return; const root = $('#packing-body'); scanPickCode(raw, { root, lines: draft.view.lines, toast, live: document.getElementById('pick-scan-live') }); };
+document.addEventListener('submit', e => {
+  if (e.target.id !== 'pick-scan-form') return;
+  e.preventDefault();
+  const input = document.getElementById('pick-scan-code'); pickScan(input.value); input.value = ''; input.focus();
+});
+document.addEventListener('click', e => { if (e.target.closest?.('[data-pick-scan-camera]') && activeSlip(slipDraft)) openPickScanCamera(pickScan); });
 document.addEventListener('change', async e => {
   if (e.target.id !== 'slip-photo-input') return;
   const draft = slipDraft;

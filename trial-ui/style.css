@@ -3461,6 +3461,16 @@ body.chat-fab-tucked .reminder-launcher { transform:translateY(calc(100% + 120px
   .slip-bar p { margin: 0; text-align: center; }
   .slip-bar .big-btn { width: 100%; min-height: 52px; font-size: 17px; }
   #view-packing .editor-head .btn, #view-packing .page-head .btn { min-height: var(--ctl-h, 42px); }
+  /* Quét mã bước Lấy hàng (bản mẫu Phieu.dc.html: nút viền đứt trên danh sách món). */
+  .pick-scan { display: grid; gap: 8px; margin: 0 0 12px; }
+  .pick-scan-btn { min-height: 48px; display: flex; align-items: center; justify-content: center; gap: 8px; border: 1px dashed var(--blue); border-radius: var(--radius); background: var(--blue-50); color: var(--blue); font: inherit; font-size: 15px; cursor: pointer; }
+  .pick-scan-btn:focus-visible { outline: 2px solid var(--blue); outline-offset: 2px; }
+  .pick-scan-form { display: grid; grid-template-columns: minmax(0, 1fr) auto; gap: 8px; margin: 0; }
+  .pick-scan-form input { font-size: 16px; }
+  .pick-scan-form .btn { min-height: var(--ctl-h, 44px); min-width: 56px; }
+  .slip-lines .pick-row.pick-flash { border-color: var(--blue); box-shadow: 0 0 0 3px var(--blue-50), 0 0 0 4px var(--blue); }
+  .pick-scan-dialog video { width: min(80vw, 420px); }
+  @media (min-width: 851px) { .pick-scan:has(.pick-scan-btn) { grid-template-columns: minmax(180px, 240px) minmax(0, 1fr); align-items: center; } }
   /* Nút nổi không che nút chính của thanh dưới phiếu đóng gói. */
   body:has(#view-packing:not([hidden]) .slip-bar) :is(#reminder-launcher, #chat-launcher, #approval-launcher) { display: none !important; }
   @media (min-width: 851px) {
