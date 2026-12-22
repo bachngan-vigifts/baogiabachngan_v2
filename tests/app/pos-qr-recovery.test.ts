@@ -109,20 +109,22 @@ test('revalidate QR credit, stock and shift at commit even after successful prev
  assert.ok((await f.db.select().from(qr)).every(r=>!r.confirmedAt));
 });
 
-test('new basket sees original QR as review only, including previous shift',async t=>{
+test('QR gốc chưa thành đơn: khoản đã chuyển hiện trong danh sách chọn (kèm mã QR), không hiện trùng ở mục đối chiếu; thiếu bằng chứng ngân hàng thì không hiện',async t=>{
  t.mock.timers.enable({apis:['Date'],now:Date.parse('2026-12-18T10:10:00Z')});
  const f=await fixture();
  const url='/pos/sepay-deposit-candidates?'+new URLSearchParams({shiftId:f.shift.id,registerId:f.registerId,amount:String(f.credit.amount)});
- assert.deepEqual((await f.call(url,f.mgr)).data,{candidates:[]});
+ const picked=(d:any)=>d.candidates.map((c:any)=>[c.id,c.sourceQrOrderNo]);
+ assert.deepEqual(picked((await f.call(url,f.mgr)).data),[[f.credit.id,f.reference]]);
  const read=async()=> (await f.call(url+'&qrReview=1',f.mgr)).data;
- assert.deepEqual(await read(),{candidates:[],qrHints:[{orderNo:f.reference,reason:'review'}]});
+ assert.deepEqual(await read(),{candidates:(await read()).candidates});
+ assert.deepEqual(picked(await read()),[[f.credit.id,f.reference]]);
  await f.db.update(bank).set({payload:'{}'});
  assert.deepEqual(await read(),{candidates:[]});
  await f.db.update(bank).set({payload:f.credit.payload,transactionAt:f.stamp(-2600)});
- assert.deepEqual(await read(),{candidates:[],qrHints:[{orderNo:f.reference,reason:'outside-window'}]});
+ assert.deepEqual(picked(await read()),[],'giờ giao dịch lệch bằng chứng ngân hàng: không cho chọn');
  await f.db.update(bank).set({transactionAt:f.credit.transactionAt});
  await f.db.update(posShifts).set({businessDate:'2026-12-17'});
- assert.deepEqual(await read(),{candidates:[],qrHints:[{orderNo:f.reference,reason:'other-shift'}]});
+ assert.deepEqual(picked(await read()),[[f.credit.id,f.reference]],'QR ca trước vẫn chọn được');
  assert.equal((await f.call(f.path,f.mgr)).status,409);
  assert.equal((await f.db.select().from(salesOrders)).length,0);
  assert.equal((await f.db.select().from(customerPayments)).length,0);
