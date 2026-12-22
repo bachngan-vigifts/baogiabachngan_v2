@@ -408,13 +408,13 @@ const pageCache = createPageCache({ storage: { local: () => localStorage, sessio
 const customerSearch = createCustomerSearch({ api });
 class ApiError extends Error { constructor(message, status, code) { super(message); this.status = status; this.code = code; } }
 /** Gọi API; lời gọi ghi khoá nút vừa bấm tới khi xong (busy-buttons.js – chống bấm trùng, có vòng xoay đang xử lý). */
-function api(path, method = 'GET', body, { fresh = false } = {}) {
+function api(path, method = 'GET', body, { fresh = false, isCurrent } = {}) {
   // Trang đã mở gần đây: hiện ngay bản đệm, tải bản mới ở nền, khác thì vẽ lại (page-cache.js).
   if (isCacheable(path, method)) {
     const access = state.packingSession?.signal;
     const session = token, hit = !fresh && pageCache.get(path, session);
     if (hit) { if (!hit.recent) revalidate(path, session, location.hash); return Promise.resolve(hit.data); }
-    return withBusy(method, apiRequest(path, method, body), path).then(data => { if (session === token && !access?.aborted) pageCache.set(path, session, data); return data; });
+    return withBusy(method, apiRequest(path, method, body, isCurrent), path).then(data => { if (session === token && !access?.aborted && (!isCurrent || isCurrent())) pageCache.set(path, session, data); return data; });
   }
   const request = withBusy(method, apiRequest(path, method, body), path);
   // Mọi lệnh ghi (kể cả lỗi – có thể máy chủ đã lưu) làm bản đệm cũ đi: lần mở sau lấy dữ liệu mới.
@@ -434,7 +434,7 @@ function revalidate(path, session, hash) {
     /* mạng lỗi / 5xx: giữ bản đang hiện, lần sau thử lại */
   });
 }
-async function apiRequest(path, method = 'GET', body) {
+async function apiRequest(path, method = 'GET', body, isCurrent) {
   const headers = { 'content-type': 'application/json' };
   const requestRoute = location.hash;
   const requestToken = token;
@@ -469,7 +469,7 @@ async function apiRequest(path, method = 'GET', body) {
     if (res.status === 401 && requestToken && sameSession && !['/login', '/activate', '/password', '/logout'].includes(path)) { showAuth('Phiên đăng nhập đã hết hạn. Vui lòng đăng nhập lại.'); }
     throw new ApiError(data.error || 'Không thực hiện được thao tác.', res.status, data.code);
   }
-  if (state.user && sameSession) {
+  if (state.user && sameSession && (!isCurrent || isCurrent())) {
     if (method !== 'GET' && /^\/(quotes|orders|contracts|purchase-orders|stock-transfers|customers|products|cash|pos)(\/|\?|$)/.test(path)) approvalUi?.scheduleRefresh();
     if(method!=='GET'&&state.user?.role==='manager'&&/^\/(packing|stock-transfers|purchase-orders|purchase-early-requests)(\/|$)/.test(path))globalThis.dispatchEvent?.(new CustomEvent('crm:warehouse-source-written',{detail:{path,method,data,body}}));
     if (method === 'GET') dataRefresh.observe(path, data, requestRoute);
@@ -515,7 +515,8 @@ const PAGE_PERM = {
 const seesPrices = () => isManager() || can('page.quotes') || can('page.orders') || can('page.contracts');
 const canAccounting = () => isManager() || state.user?.role === 'employee' && state.user?.positionId === 'accounting';
 const canPurchasePage=()=>isManager()||['accounting','sale-admin','sales-ml','sales-lock'].includes(state.user?.positionId)&&can('page.purchases');
-const canPage = view => view==='receiving'?(isWarehouse()?can('purchases.receive'):canPurchasePage()):['purchases','early-requests'].includes(view)?canPurchasePage()&&(!PAGE_PERM[view]||can(PAGE_PERM[view])):view === 'accounting' ? canAccounting() : view === 'finance' ? isManager() : view === 'order' ? can('page.orders') || can('page.contracts') || can('page.receivables') : !PAGE_PERM[view] || can(PAGE_PERM[view]);
+const canPage = view => view==='assigned' ? (isManager() || (state.user?.role==='employee' && state.user.positionId==='sale-admin')) && can('page.orders') && can('page.contracts') :
+  view==='receiving'?(isWarehouse()?can('purchases.receive'):canPurchasePage()):['purchases','early-requests'].includes(view)?canPurchasePage()&&(!PAGE_PERM[view]||can(PAGE_PERM[view])):view === 'accounting' ? canAccounting() : view === 'finance' ? isManager() : view === 'order' ? can('page.orders') || can('page.contracts') || can('page.receivables') : !PAGE_PERM[view] || can(PAGE_PERM[view]);
 /** Link "#/<trang>/<id>" mở được với quyền hiện tại (cùng cách `route()` đổi trang chi tiết) – không thì hiện chữ, không đưa người dùng về trang chủ. */
 const linkAllowed = hash => {
   const [view, id] = String(hash).replace(/^#\//, '').split(/[/?]/);
@@ -618,9 +619,16 @@ function applyWorkspaceUser(user) {
   if (user.role === 'customer' || user.positionId === 'customer') { location.replace('customer.html'); return; } // tài khoản khách: chỉ trang khách hàng
   if (!state.packingSession || state.packingSession.signal.aborted) {
     state.packingSession = new AbortController();
+    state.packingSession.signal.addEventListener('abort', clearAssigned, {once:true});
     state.packingSession.signal.addEventListener('abort', clearPackingSession, {once:true});
   }
   state.user = user;
+  $('[data-nav=assigned]').hidden = !canPage('assigned');
+  $('[data-nav=assigned] span').textContent = isManager() ? 'Phân công Sale Admin' : 'Đơn hàng / HĐKT của tôi';
+  $$('[data-assigned-link]').forEach(link => {
+    link.hidden = !canPage('assigned');
+    link.textContent = isManager() ? 'Phân công Sale Admin' : 'Được giao cho tôi';
+  });
   $('#workspace').dataset.homeHref = homeHash();
   $('#auth').hidden = true; $('#workspace').hidden = false; $('#reminder-launcher').hidden = false;
   $('#user-name').textContent = $('#menu-name').textContent = user.name;
@@ -991,7 +999,7 @@ var sepayUi=null,sepayLoading=null;
 async function sepayView(query){const hash=location.hash,userId=state.user?.id;try{const {initSepay}=await(sepayLoading ||= import('./sepay.js'));if(location.hash!==hash||!state.user||state.user.id!==userId||!canPage('sepay')||$('#workspace').hidden)return;sepayUi ||= initSepay({api,root:$('#view-sepay'),go,canOpenOrders:()=>canPage('order')});await sepayUi.show(query);}catch(e){sepayLoading=null;if(location.hash===hash)toast(e.message,'err');}}
 var accountingUi=null,accountingLoading=null;
 async function accountingView(){const hash=location.hash,userId=state.user?.id;try{const {initAccounting}=await(accountingLoading ||= import('./accounting.js'));if(location.hash!==hash||state.user?.id!==userId||!canAccounting()||$('#workspace').hidden)return;accountingUi ||= initAccounting({api,root:$('#view-accounting')});await accountingUi.show();}catch(e){accountingLoading=null;if(location.hash===hash)toast(e.message,'err');}}
-const VIEWS = { accounting:'Không gian kế toán', sepay:'Thanh toán SePay', finance:'Tài chính & KPI', home: 'Trang chủ', 'product-custody':'Hàng bảo hành & mượn mẫu', 'shift-reports':'Báo cáo ca', 'order-products':'Sản phẩm theo đơn', feedback: 'Góp ý phần mềm', 'ai-chat':'Chat cùng AI', 'store-reports': 'Báo cáo CHT', 'weekly-reports': 'Báo cáo tuần', 'monthly-reports': 'Báo cáo tháng', receiving:'Nhận hàng NCC', transfers: 'Điều chuyển kho', 'stock-moves': 'Sổ kho', cash: 'Sổ quỹ', pos: 'Bán hàng nhanh', permissions: 'Phân quyền', kho: 'Kho của tôi', 'stock-lookup': 'Tra tồn', inventory: 'Cân bằng kho', stocktake: 'Kiểm kê hàng', flow: 'Sơ đồ quy trình', suppliers: 'Nhà cung cấp', purchases: 'Đơn mua NCC', dashboard: 'Tổng quan', profit: 'Phân tích lợi nhuận', tasks: 'Công việc', quotes: 'Báo giá', orders: 'Đơn đặt hàng', contracts: 'HĐKT', deliveries: 'Lịch giao hàng', trips: 'Xếp xe', receivables: 'Công nợ', cashbook: 'Sổ thu / chi', 'stock-requests': 'Khách hỏi tồn', products: 'Sản phẩm', customers: 'Khách hàng', staff: 'Nhân viên', editor: 'Báo giá', order: 'Đơn đặt hàng', customer: 'Khách hàng', product: 'Sản phẩm', member: 'Nhân viên', payroll: 'Bảng lương', packing: 'Phiếu đóng gói', care: 'Giao dịch & chăm sóc' };
+const VIEWS = { assigned:'Phân công đơn hàng / HĐKT', accounting:'Không gian kế toán', sepay:'Thanh toán SePay', finance:'Tài chính & KPI', home: 'Trang chủ', 'product-custody':'Hàng bảo hành & mượn mẫu', 'shift-reports':'Báo cáo ca', 'order-products':'Sản phẩm theo đơn', feedback: 'Góp ý phần mềm', 'ai-chat':'Chat cùng AI', 'store-reports': 'Báo cáo CHT', 'weekly-reports': 'Báo cáo tuần', 'monthly-reports': 'Báo cáo tháng', receiving:'Nhận hàng NCC', transfers: 'Điều chuyển kho', 'stock-moves': 'Sổ kho', cash: 'Sổ quỹ', pos: 'Bán hàng nhanh', permissions: 'Phân quyền', kho: 'Kho của tôi', 'stock-lookup': 'Tra tồn', inventory: 'Cân bằng kho', stocktake: 'Kiểm kê hàng', flow: 'Sơ đồ quy trình', suppliers: 'Nhà cung cấp', purchases: 'Đơn mua NCC', dashboard: 'Tổng quan', profit: 'Phân tích lợi nhuận', tasks: 'Công việc', quotes: 'Báo giá', orders: 'Đơn đặt hàng', contracts: 'HĐKT', deliveries: 'Lịch giao hàng', trips: 'Xếp xe', receivables: 'Công nợ', cashbook: 'Sổ thu / chi', 'stock-requests': 'Khách hỏi tồn', products: 'Sản phẩm', customers: 'Khách hàng', staff: 'Nhân viên', editor: 'Báo giá', order: 'Đơn đặt hàng', customer: 'Khách hàng', product: 'Sản phẩm', member: 'Nhân viên', payroll: 'Bảng lương', packing: 'Phiếu đóng gói', care: 'Giao dịch & chăm sóc' };
 installChatFab();
 const pageBack=createPageBack({button:$('#page-back'),history:window.history,hash:()=>location.hash,user:()=>state.user?.id,home:homeHash,
  canVisit:hash=>{const [path]=hash.slice(2).split('?'),[page,id]=path.split('/');return canPage(id&&page==='quotes'?'editor':id&&['orders','contracts'].includes(page)?'order':id&&page==='customers'?'customer':id&&page==='members'?'member':id&&page==='packing'?'packing-slip':page);},
@@ -1105,6 +1113,7 @@ function route() {
   // Như Đơn hàng / HĐKT: vào trang danh sách Báo giá là tải. Mở app ở Trang chủ không tải sẵn báo giá (loadAll trả sớm),
   // nên trước đây bấm sang Báo giá chỉ thấy khung chờ mãi tới khi có nhịp làm mới.
   if (view === 'quotes') loadQuotes();
+  if (view === 'assigned') loadAssigned();
   if (view === 'orders') loadOrders();
   if (view === 'contracts') loadContracts();
   if (view === 'receiving') receivingView().load();
@@ -3962,14 +3971,89 @@ function fillList(key, rows, emptyText) {
   $(`#${key}-empty`).hidden = rows.length > 0; $(`#${key}-empty-text`).textContent = emptyText;
 }
 const listError = (key, e) => { const view=$('#view-'+key);if(view)view.dataset.loadState='error';$(`#${key}-list`).innerHTML = ''; $(`#${key}-empty`).hidden = false; $(`#${key}-empty-text`).textContent = e.message; };
-window.addEventListener('crm-reload-current',e=>{if(!state.user)return;const reload={quotes:loadQuotes,orders:loadOrders,contracts:loadContracts,customers:()=>customerScreen(location.hash.split('?')[1]||''),tasks:()=>tasksView().load(),care:()=>careView().load()}[e.detail?.view];reload?.();});
+window.addEventListener('crm-reload-current',e=>{if(!state.user)return;const reload={assigned:loadAssigned,quotes:loadQuotes,orders:loadOrders,contracts:loadContracts,customers:()=>customerScreen(location.hash.split('?')[1]||''),tasks:()=>tasksView().load(),care:()=>careView().load()}[e.detail?.view];reload?.();});
 
 const NO_SCHEDULE = 'Lên lịch giao trước rồi mới yêu cầu đóng gói / in phiếu đóng gói, phiếu giao hàng.';
 /** Nút in nhanh phiếu đóng gói / phiếu giao hàng trên dòng đơn / HĐKT (đơn đã xác nhận, chưa huỷ). */
 const slipButtons = (orderId, status) => status === 'draft' || status === 'cancelled' ? ''
   : `<button type="button" class="btn ghost small" data-pack-print-for="${esc(orderId)}" title="In phiếu đóng gói">Phiếu ĐG</button><button type="button" class="btn ghost small" data-ship-print-for="${esc(orderId)}" title="In phiếu giao hàng">Phiếu GH</button>`;
 // ----- danh sách đơn
-let ordersPager, ordersReq = 0, ordersData = null;
+function adminLabel(name) {
+  return `<small>Sale Admin: ${name ? esc(name) : 'Chưa giao'}</small>`;
+}
+let assignedPager, assignedReq = 0;
+const assignedForm = $('#assigned-filters');
+function clearAssigned() {
+  // Invalidate in-flight lists before changing account or permissions.
+  ++ordersReq;
+  ++contractsReq;
+  for (const key of ['orders', 'contracts']) {
+    $(`#${key}-list`).replaceChildren();
+    delete $(`#view-${key}`).dataset.resultCount;
+    salesListSummary(key, null);
+    invoiceCount(key, 0);
+  }
+  ordersPager?.reset();
+  contractsPager?.reset();
+  fillOrderFilter('#orders-owner', 'Tất cả nhân viên', []);
+  fillOrderFilter('#contracts-owner', 'Tất cả nhân viên', []);
+  fillOrderFilter('#orders-branch', 'Tất cả chi nhánh', []);
+  ++assignedReq;
+  assignedForm.elements.q.value = '';
+  assignedForm.elements.kind.value = '';
+  assignedForm.elements.status.value = 'active';
+  $('#assigned-admin').replaceChildren();
+  $('#assigned-list').replaceChildren();
+  $('#assigned-count').textContent = '';
+  assignedPager?.reset();
+}
+async function loadAssigned(reset = false) {
+  if (!state.user || !canPage('assigned') || $('#view-assigned').hidden) return;
+  const req = ++assignedReq, manager = isManager();
+  assignedPager ||= createPager($('#assigned-pager'), 'assigned', () => loadAssigned(), 50);
+  if (reset) assignedPager.reset();
+  $('#assigned-title').textContent = manager ? 'Phân công đơn hàng / HĐKT' : 'Đơn hàng / HĐKT của tôi';
+  $('#assigned-hint').textContent = (manager ? 'Hồ sơ từ báo giá, theo Sale Admin hiện tại.' : 'Hồ sơ được giao cho bạn qua báo giá.') + ' Xếp theo ngày giao dự kiến, ngày sớm nhất trước.';
+  $('#assigned-admin').parentElement.hidden = !manager;
+  $('#assigned-admin').disabled = !manager;
+  $('#assigned-list').textContent = 'Đang tải…';
+  $('#assigned-count').textContent = '';
+  $('#assigned-empty').hidden = true;
+  const p = new URLSearchParams(new FormData(assignedForm));
+  p.set('limit', assignedPager.limit);
+  p.set('offset', assignedPager.offset);
+  try {
+    const d = await api('/orders/assigned-to-me?' + p, 'GET', undefined, {fresh:true, isCurrent:() => req === assignedReq});
+    if (req !== assignedReq) return;
+    if (!d.rows.length && assignedPager.offset) return loadAssigned(true);
+    if (manager) {
+      const options = [{id:'unassigned',name:'Chưa giao'}, ...d.admins];
+      const selected = $('#assigned-admin');
+      if (selected.value && !options.some(a => a.id === selected.value))
+        options.push({id:selected.value, name:selected.selectedOptions[0].textContent});
+      fillOrderFilter('#assigned-admin', 'Tất cả Sale Admin', options);
+    }
+    const names = new Map(d.admins.map(a => [a.id,a.name]));
+    $('#assigned-count').textContent = d.total + ' hồ sơ';
+    assignedPager.render(d.total);
+    fillList('assigned', d.rows.map(r => `<a class="assigned-row" href="${esc(docHref(r.id,r.contractNo))}">
+      <span><b>${r.contractNo?'HĐKT':'Đơn hàng'} · ${esc(r.contractNo||r.orderNo)}</b><small>${esc(r.quoteNo)}</small></span>
+      <span>${esc(r.customerName)}<small>NV bán hàng: ${esc(r.ownerName||'—')}</small>${manager?adminLabel(names.get(r.adminId)):''}</span>
+      <span>Ngày giao dự kiến<br><b>${fmtDate(r.expectedDeliveryDate)||'Chưa hẹn'}</b></span>
+      <span>${pill(ORDER_STATUS,r.status==='draft'&&!r.submittedAt?'unsubmitted':r.status)}</span>
+    </a>`), 'Không có hồ sơ phù hợp với bộ lọc.');
+  } catch (e) {
+    if (req === assignedReq) { listError('assigned',e); assignedPager.render(0); }
+  }
+}
+assignedForm.addEventListener('submit', e => { e.preventDefault(); loadAssigned(true); });
+assignedForm.addEventListener('input', e => { if(e.target.name==='q') searchAssigned(); });
+const searchAssigned = debounce(() => loadAssigned(true));
+assignedForm.addEventListener('change', e => { if(e.target.tagName==='SELECT') loadAssigned(true); });
+assignedForm.addEventListener('reset', () => setTimeout(() => loadAssigned(true), 0));
+$('#assigned-refresh').onclick = () => loadAssigned(true);
+
+let ordersPager, ordersReq = 0;
 const ORDER_SOURCE = { crm: 'CRM', pos: 'POS tại quầy', ghn: 'COD / GHN',web:'Đơn website' };
 function ordersQuery(exportMode = false) {
   const status = $('#orders-status-tabs .chip.active')?.dataset.status || '', inv = $('#orders-filters .chip.active')?.dataset.invoice || '';
@@ -3990,21 +4074,19 @@ async function loadOrders() {
   $('#orders-list').innerHTML = skeleton(7);
   try {
     // Đơn hàng và HĐKT là 2 luồng song song: trang này chỉ hiện đơn không có HĐKT.
-    const d = await api('/orders?' + ordersQuery());
+    const d = await api('/orders?' + ordersQuery(), 'GET', undefined, {fresh:true, isCurrent:() => req === ordersReq});
     if (req !== ordersReq) return;
-    ordersData = d;
     $('#view-orders').dataset.resultCount=String(d.total??d.orders.length);
     fillOrderFilter('#orders-owner', 'Tất cả nhân viên', d.filterOptions?.owners);
     fillOrderFilter('#orders-branch', 'Tất cả chi nhánh', d.filterOptions?.branches);
     invoiceCount('orders', d.invoicePending);
-    if (req !== ordersReq) return;
     salesListSummary('orders', d.summary);
     ordersPager.render(d.total ?? d.orders.length);
     fillList('orders', d.orders.map(o => `<tr class="clickable" data-href="${esc(orderOpenHref(o,can('pos.sell')))}">
       <td><a href="${esc(orderOpenHref(o,can('pos.sell')))}">${esc(o.orderNo)}</a><small>${esc(o.external?'Web '+o.sourceOrderNo:(o.quoteNo || 'Không từ báo giá'))} · ${fmtDate(String(o.createdAt || o.orderDate).slice(0, 10))}</small></td>
       <td>${esc(o.customerName)}<small>${esc([o.contact, o.phone].filter(Boolean).join(' · '))}</small></td>
       <td><span class="pill ${o.orderSource === 'ghn' ? 'warn' : o.orderSource === 'pos' ? 'ok' : 'blue'}">${esc(ORDER_SOURCE[o.orderSource] || o.orderSource)}</span><small>${esc(o.branchName || '—')}</small></td>
-      <td>${esc(o.ownerName || '—')}</td>
+      <td>${esc(o.ownerName || '—')}${o.quoteId ? adminLabel(o.supportName) : ''}</td>
       <td>${o.external?'<span class="pill info">'+esc(o.statusLabel)+'</span>':pill(ORDER_STATUS, (o.status === 'draft' && o.submittedAt === null ? 'unsubmitted' : o.status))}</td>
       <td class="orders-shipping-cell${o.ghnShipments?.length?' has-ghn-tracking':''}">${o.deliveryStatus ? pill(DELIVERY_STATUS, o.deliveryStatus) : o.orderSource === 'ghn' ? '<span class="pill warn">Chờ tạo vận đơn</span>' : '<span class="muted">—</span>'}<small>${esc(o.deliveryCarrier || '')}</small>${o.external?'<small>'+esc(o.ghnOrderCode||'Chưa tạo GHN')+' · '+esc(o.ghnStatus||'')+'</small>':ghnOrderSummary(o.ghnShipments,esc)}</td>
       <td>${o.external&&o.paid===null?'<span class="muted">Chưa rõ thanh toán</span>':payCell(o.receivable, o.debtCounts, o.status)}</td>
@@ -4022,9 +4104,9 @@ async function loadContracts() {
   $('#contracts-list').innerHTML = skeleton(9);
   try {
     const p = contractsQuery(document,{limit:contractsPager.limit,offset:contractsPager.offset});
-    const d = await api('/contracts?' + p);
-    invoiceCount('contracts', d.invoicePending);
+    const d = await api('/contracts?' + p, 'GET', undefined, {fresh:true, isCurrent:() => req === contractsReq});
     if (req !== contractsReq) return;
+    invoiceCount('contracts', d.invoicePending);
     $('#view-contracts').dataset.resultCount=String(d.total??d.contracts.length);
     fillOrderFilter('#contracts-owner', 'Tất cả nhân viên', d.filterOptions?.owners);
     salesListSummary('contracts', d.summary);
@@ -4032,7 +4114,7 @@ async function loadContracts() {
     // HĐKT là luồng riêng: mở #/contracts/<id>, dòng phụ là số báo giá (không hiện số đơn).
     fillList('contracts', d.contracts.map(k => `<tr class="clickable" data-href="#/contracts/${esc(k.orderId)}">
       <td><a href="#/contracts/${esc(encodeURIComponent(k.orderId))}"><b>${esc(k.contractNo)}</b></a></td><td>${esc(k.customerName)}<small>${k.quoteNo ? 'Báo giá ' + esc(k.quoteNo) : ''}</small></td>
-      <td>${esc(k.legalEntity)}<small>${esc(k.ownerName || '')}</small></td><td>${pill(ORDER_STATUS, k.orderStatus === 'draft' && !k.submittedAt ? 'unsubmitted' : k.orderStatus)}<small>${esc(CONTRACT_STATUS[k.status]?.[0] || '')}</small></td><td>${fmtDate(k.signedDate) || '—'}</td>
+      <td>${esc(k.legalEntity)}<small>${esc(k.ownerName || '')}</small>${adminLabel(k.supportName)}</td><td>${pill(ORDER_STATUS, k.orderStatus === 'draft' && !k.submittedAt ? 'unsubmitted' : k.orderStatus)}<small>${esc(CONTRACT_STATUS[k.status]?.[0] || '')}</small></td><td>${fmtDate(k.signedDate) || '—'}</td>
       <td class="right num">${money(k.value)}</td><td class="right num">${money(k.depositAmount)}<small>${fmtNum(k.depositRate)}%</small></td><td>${payCell(k.receivable, k.debtCounts, k.orderStatus, 'HĐKT')}</td><td>${invoiceCell(k.invoiceStatus, k.invoiceNo, k.orderStatus)}</td><td class="actions-cell"><div class="row-actions"><button type="button" class="btn secondary small" data-contract-docs-for="${esc(k.orderId)}" title="Xem, sửa, tải bộ 3 file Word">Xem / Tải hồ sơ</button>${slipButtons(k.orderId, k.orderStatus)}</div></td></tr>`),
       'Chưa có HĐKT. Bấm ＋ để lập HĐKT từ báo giá đã duyệt.');
   } catch (e) { if (req === contractsReq) { salesListSummary('contracts', null); listError('contracts', e); contractsPager.render(0); } }
