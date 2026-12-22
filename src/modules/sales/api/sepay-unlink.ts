@@ -3,61 +3,15 @@ import {sepayTransactions as bank} from '../../integrations/schema.ts';
 import {customerPayments as payments,salesOrders as orders,salesContracts as contracts} from '../schema.ts';
 import {sepayAllocationBatches as batches,sepayPaymentAllocations as lines} from '../sepay-allocation-schema.ts';
 import {detailedSepay} from './sepay-allocation-store.ts';
-import {creditUnclaimed,providerMatches} from './sepay-credit-guard.ts';
+import {creditUnclaimed} from './sepay-credit-guard.ts';
 import type {CashDb} from './cash-store.ts';
-import {parseSepayPayment,sepayPaidDate} from '../../integrations/domain/sepay-payment.ts';
+import {sepayPaidDate} from '../../integrations/domain/sepay-payment.ts';
 
-import {bankTimeValid,proofInstant} from './pos-credit-time.ts';
-import {bankCode,posAccount,qrBankEvidence} from './pos-bank-destination.ts';
-import {sepayManualAccountApproved} from './sepay-manual-account.ts';
-import {sepayEntityMap,sepayHolderEntity} from '../domain/sepay-entities.ts';
-import {posRegisters as registers} from '../pos-schema.ts';
+import {proofInstant} from './pos-credit-time.ts';
+import {allocationSource,matchesCrmTarget} from './sepay-allocation-source.ts';
 import type {StaffEnv} from '../../staff/api/auth-routes.ts';
 
-type Credit=typeof bank.$inferSelect;
 type Config=Pick<StaffEnv,'sepayReceiptAccounts'>;
-
-function originalCredit(e:Credit){
-  if(!providerMatches(e)||!bankTimeValid(e))return false;
-  try {
-    const raw=JSON.parse(e.payload);
-    const parsed=parseSepayPayment(raw);
-    if(![raw.id,raw.transactionId,raw.transaction_id].some(v=>String(v)===e.providerId) ||
-       parsed.providerId!==e.providerId || parsed.amount!==e.amount ||
-       parsed.content!==e.content || parsed.accountNumber!==e.accountNumber)return false;
-    if(raw.source==='sepay_api'){
-      const row=raw.sepayApi;
-      const amount=(v:unknown)=>/^\d+(?:\.0+)?$/.test(String(v))?Number(v):NaN;
-      if(String(row.id)!==e.providerId || amount(row.amount_in)!==e.amount ||
-         amount(row.amount_out)!==0 || row.transaction_content?.trim()!==e.content)return false;
-    }
-    return true;
-  }catch{return false;}
-}
-
-// The two official CRM accounts use ACB (see orderPaymentQr). Other accounts
-// need an active register. An allow-list alone cannot prove bank or ownership.
-async function verifiedDestination(db:CashDb,env:Config,e:Credit,quoteType:string,lock:boolean){
-  const evidence=qrBankEvidence(e.payload,e.accountNumber);
-  const account=posAccount(e.accountNumber);
-  if(!account || !evidence?.complete || !evidence.code)return false;
-  const contractQuery=db.select({no:contracts.contractNo,entity:contracts.legalEntity})
-    .from(contracts).where(eq(contracts.orderId,e.orderId!));
-  const [contract]=await (lock?contractQuery.for('share'):contractQuery);
-  const entity=contract?.entity ?? (quoteType==='VIGIFTS'?'VG':['HRC','B2B'].includes(quoteType)?'BN':null);
-  if(entity!=='VG' && entity!=='BN')return false;
-  const owner=entity==='VG'?'vigifts':'bach-ngan';
-  const standard=sepayEntityMap([]).get(account);
-  if(standard && (standard!==owner || evidence.code!=='ACB'))return false;
-  const query=db.select({number:registers.bankAccount,name:registers.bankAccountName,
-    code:registers.bankCode,active:registers.active}).from(registers)
-    .where(sql`regexp_replace(${registers.bankAccount},'[^0-9]','','g')=${account}`);
-  const matches=await (lock?query.for('share'):query);
-  if(matches.some(r=>posAccount(r.number)!==account || bankCode(r.code)!==evidence.code ||
-      sepayHolderEntity(r.name)!==owner))return false;
-  if((matches.length || !standard) && !matches.some(r=>r.active))return false;
-  return sepayManualAccountApproved(db,env,account,contract?.no);
-}
 
 // Only a direct, system-issued receipt with intact evidence can be detached.
 // Missing receipts and unrelated manual transfers require separate investigation.
@@ -78,9 +32,14 @@ export async function voidedSepayLink(db:CashDb,env:Config,id:string,lock=false)
   if(!link)return null;
   const {event:e,receipt:p}=link;
   const cancelled=proofInstant(p.voidedAt);
-  return originalCredit(e) && proofInstant(p.createdAt)<=cancelled && cancelled<=Date.now()
+  const source=await allocationSource(db,env,e,lock);
+  if(!source)return null;
+  const contractQuery=db.select({no:contracts.contractNo,entity:contracts.legalEntity})
+    .from(contracts).where(eq(contracts.orderId,p.orderId));
+  const [contract]=await (lock?contractQuery.for('share'):contractQuery);
+  return matchesCrmTarget(source,link.quoteType,contract) && proofInstant(p.createdAt)<=cancelled && cancelled<=Date.now()
     && p.voidedBy?.trim() && p.voidReason.trim().length>=3
     && p.reference==='SEPAY:'+e.providerId && p.requestKey==='sepay:'+e.providerId
     && p.paidAt===sepayPaidDate(e.transactionAt)
-    && await verifiedDestination(db,env,e,link.quoteType,lock) ? link : null;
+    ? {...link,source} : null;
 }
