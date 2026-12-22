@@ -587,7 +587,7 @@ export function registerSalesRoutes(router: Router<StaffEnv>, options: { purchas
     return json({rows, total: Number(total?.n ?? 0), admins});
   }, 'business');
 
-  const supportName = sql<string | null>`(select a.name from ${quotations} q
+  const supportName = () => sql<string | null>`(select a.name from ${quotations} q
     join ${employees} a on a.id=q.support_assignee_id where q.id=${salesOrders.quoteId})`;
 
   router.get('/orders', async c => {
@@ -621,7 +621,7 @@ export function registerSalesRoutes(router: Router<StaffEnv>, options: { purchas
     const live = and(where, ne(salesOrders.status, 'cancelled'));
     const [[{ n: total = 0 } = {}], rows, [{ n: invoicePending = 0 } = {}], ownerOptions, branchOptions, [{ n: crmCount = 0 } = {}], [sum], [paidRow]] = await Promise.all([
       c.env.db.select({ n: count() }).from(salesOrders).where(where),
-      c.env.db.select({ order: salesOrders, ownerName: employees.name, supportName,
+      c.env.db.select({ order: salesOrders, ownerName: employees.name, supportName: supportName(),
         branchName: sql<string>`coalesce((select ${posRegisters.name} from ${posShifts} inner join ${posRegisters} on ${posRegisters.id}=${posShifts.registerId} where ${posShifts.id}=${salesOrders.shiftId} limit 1),'VIGIFTS / CRM')`,
         deliveryStatus: sql<string>`coalesce((select ${deliveries.status} from ${deliveries} where ${deliveries.orderId}=${salesOrders.id} and ${deliveries.status}<>'cancelled' order by ${deliveries.updatedAt} desc limit 1),'')`,
         deliveryCarrier: sql<string>`coalesce((select ${deliveries.carrier} from ${deliveries} where ${deliveries.orderId}=${salesOrders.id} and ${deliveries.status}<>'cancelled' order by ${deliveries.updatedAt} desc limit 1),'')`,
@@ -1217,7 +1217,7 @@ export function registerSalesRoutes(router: Router<StaffEnv>, options: { purchas
     const live = and(where, ne(salesOrders.status, 'cancelled'));
     const [[{ n: total = 0 } = {}], rows, [{ n: invoicePending = 0 } = {}], [sum], [paidRow], ownerOptions] = await Promise.all([
       c.env.db.select({ n: count() }).from(salesContracts).innerJoin(salesOrders, eq(salesOrders.id, salesContracts.orderId)).where(where),
-      c.env.db.select({ contract: contractListColumns, supportName, orderNo: salesOrders.orderNo, customerName: salesOrders.customerName, quoteNo: salesOrders.quoteNo, orderStatus: salesOrders.status,
+      c.env.db.select({ contract: contractListColumns, supportName: supportName(), orderNo: salesOrders.orderNo, customerName: salesOrders.customerName, quoteNo: salesOrders.quoteNo, orderStatus: salesOrders.status,
       invoiceStatus: salesOrders.invoiceStatus, invoiceNo: salesOrders.invoiceNo, submittedAt: salesOrders.submittedAt, ownerName: employees.name })
       .from(salesContracts).innerJoin(salesOrders, eq(salesOrders.id, salesContracts.orderId)).leftJoin(employees, eq(employees.id, salesOrders.ownerId))
       .where(where).orderBy(...rankFirst(searchRank([salesContracts.contractNo, salesOrders.quoteNo], salesOrders.customerName, c.url.searchParams.get('q'))), desc(salesContracts.createdAt), desc(salesContracts.id)).limit(limit).offset(offset),

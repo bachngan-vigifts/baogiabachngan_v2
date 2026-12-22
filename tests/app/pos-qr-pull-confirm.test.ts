@@ -82,3 +82,25 @@ test('khoản QR cũ mà nhân viên đã lập lại đơn cùng khách, cùng 
   const sale = await f.call('/pos/checkout', f.mgr, 'POST', { ...body, key: crypto.randomUUID(), confirmed: true, sepayDeposit: { id: credit, reason: 'Thử lập thêm đơn trùng', confirmed: true } });
   assert.equal(sale.status, 409);
 });
+
+test('nháp mất mã QR đã nhận tiền: bấm tạo QR lại trả về chính QR đã nhận (cọc COD và tại quầy), quầy hoàn tất không thu lại', async () => {
+  const f = await setup(), shift = await f.open();
+  const delivery = { deliveryMethod: 'anh_chinh', address: 'Địa chỉ thử', receiverName: 'Khách', receiverPhone: '0900000000' };
+  const cod = f.cart(shift.id, { fulfillmentMode: 'cod', method: 'transfer', depositAmount: 194400, delivery });
+  const first = await f.call('/pos/qr', f.emp, 'POST', { ...cod, key: crypto.randomUUID() }); assert.equal(first.status, 200, JSON.stringify(first.data));
+  await f.sepayPay(first.data);
+  const again = await f.call('/pos/qr', f.emp, 'POST', { ...cod, key: crypto.randomUUID() });
+  assert.equal(again.status, 200, JSON.stringify(again.data)); assert.equal(again.data.id, first.data.id, 'trả lại QR đã nhận');
+  assert.equal((await f.call('/pos/qr/' + again.data.id + '/status', f.emp)).data.paid, true);
+  const other = await f.call('/pos/qr', f.emp, 'POST', { ...cod, depositAmount: 100000, key: crypto.randomUUID() });
+  assert.equal(other.status, 409, 'khác số cọc: không tạo mã mới');
+  const sale = await f.call('/pos/checkout', f.emp, 'POST', { ...cod, key: crypto.randomUUID(), confirmed: true, paymentRequestId: again.data.id });
+  assert.equal(sale.status, 201, JSON.stringify(sale.data));
+  assert.equal((await f.db.select().from(customerPayments).where(eq(customerPayments.orderId, sale.data.id))).length, 1);
+
+  const s2 = (await setup()), sh2 = await s2.open(), counter = s2.cart(sh2.id, { method: 'transfer' });
+  const q1 = await s2.call('/pos/qr', s2.emp, 'POST', { ...counter, key: crypto.randomUUID() }); assert.equal(q1.status, 200);
+  await s2.sepayPay(q1.data);
+  const q2 = await s2.call('/pos/qr', s2.emp, 'POST', { ...counter, key: crypto.randomUUID() });
+  assert.equal(q2.data.id, q1.data.id, 'tại quầy cũng trả lại QR đã nhận');
+});

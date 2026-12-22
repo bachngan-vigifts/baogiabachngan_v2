@@ -582,7 +582,7 @@
             <option value="unsubmitted">Nháp</option><option value="draft">Chờ duyệt</option><option value="confirmed">Đã duyệt</option>
             <option value="delivering">Đang giao</option><option value="delivered">Đã giao xong</option><option value="cancelled">Đã huỷ</option></select></label>
           <label hidden>Sale Admin<select id="assigned-admin" name="admin"></select></label>
-          <button type="reset" class="btn ghost">Xóa bộ lọc</button>
+          <button type="reset" class="btn ghost">Xoá bộ lọc</button>
         </form>
         <p class="muted" id="assigned-count" aria-live="polite"></p>
         <div id="assigned-list"></div>
@@ -1144,38 +1144,40 @@
   <form id="pack-form" novalidate>
     <div class="modal-head"><div><span class="eyebrow" id="pack-order">Đơn hàng</span><h2>Yêu cầu đóng gói - Giao hàng</h2></div><button type="button" class="icon-btn" data-close aria-label="Đóng">×</button></div>
     <div class="modal-body">
-      <p class="muted small">Mặc định lấy đủ số lượng trong đơn từ kho. Kho không đủ thì nhập phần còn lại lấy từ đâu (điều chuyển cửa hàng, NCC, đại lý…). Mỗi nguồn hàng sinh một phiếu đóng gói. Một nguồn gửi kho ngay; nhiều nguồn lưu nháp để kiểm tra rồi gửi kho.</p>
-      <fieldset class="pack-ship"><legend>Lịch giao cho khách</legend>
-        <label class="check"><input type="checkbox" name="createSchedule"> Tạo lịch giao mới cùng phiếu</label>
-        <p class="muted small" id="pack-existing-schedule"></p>
-        <div class="form-grid" id="pack-schedule-fields">
-          <label>Ngày giao<input type="date" name="plannedDate" required></label>
-          <label>Khung giờ<input name="timeSlot" maxlength="100" placeholder="Ví dụ: trước 9h"></label>
-          <label class="span-2">Người nhận hàng<input name="receiverName" maxlength="500"></label>
-        </div>
-        <p class="muted small">Giao thẳng: dùng địa chỉ và SĐT bên dưới. Nếu đưa hàng về xưởng in, lịch giao cho khách vẫn dùng địa chỉ/SĐT của đơn.</p>
-      </fieldset>
-      <div id="pack-lines"></div>
-      <!-- Giao hàng: đơn có phí in logo → mặc định giao về xưởng in; không thì giao thẳng cho khách. Xưởng / nhà xe mới gõ trong ô tự thêm vào danh sách. -->
-      <fieldset class="pack-ship"><legend>Giao hàng</legend>
-        <div class="ship-to"><label class="chip-check"><input type="radio" name="shipTo" value="customer"> 🏠 Giao thẳng cho khách</label><label class="chip-check"><input type="radio" name="shipTo" value="workshop"> 🖨️ Giao về xưởng in</label></div>
+      <p class="muted small pack-intro">Hàng đủ tồn được lấy sẵn từ kho; chỉ sửa khi kho thiếu. Mỗi nguồn hàng là một phiếu (một nguồn gửi kho ngay, nhiều nguồn lưu nháp).</p>
+      <section class="pack-sec" aria-labelledby="pack-lines-title"><h3 class="pack-sec-title" id="pack-lines-title">1. Hàng cần đóng</h3><div id="pack-lines"></div></section>
+      <div class="pack-cols">
+      <!-- Giao tới: đơn có phí in logo → mặc định giao về xưởng in; không thì giao thẳng cho khách. Xưởng / nhà xe mới gõ trong ô tự thêm vào danh sách. -->
+      <fieldset class="pack-ship"><legend>2. Giao tới</legend>
+        <div class="ship-to" role="radiogroup" aria-label="Giao tới"><label class="pack-to-opt"><input type="radio" name="shipTo" value="workshop"> Xưởng in</label><label class="pack-to-opt"><input type="radio" name="shipTo" value="customer"> Thẳng cho khách</label></div>
         <p class="muted small" id="pack-ship-hint"></p>
         <div class="form-grid" data-ship="workshop">
-          <label>Xưởng in<input name="wsName" list="pack-ws-list" maxlength="180" placeholder="Chọn trong danh sách hoặc gõ tên xưởng mới" autocomplete="off"></label>
+          <label class="span-2">Xưởng in<input name="wsName" list="pack-ws-list" maxlength="180" placeholder="Chọn trong danh sách hoặc gõ tên xưởng mới" autocomplete="off"></label>
           <label>SĐT xưởng<input name="wsPhone" maxlength="40" inputmode="tel"></label>
-          <label class="span-2">Địa chỉ xưởng<input name="wsAddress" maxlength="1000"></label>
+          <label>Địa chỉ xưởng<input name="wsAddress" maxlength="1000"></label>
         </div>
         <div class="form-grid" data-ship="customer">
           <label class="span-2">Địa chỉ giao<input name="custAddress" maxlength="1000"></label>
           <label class="span-2">SĐT người nhận<input name="custPhone" maxlength="100"></label>
         </div>
         <div class="form-grid">
-          <label>Gửi xe (nhà xe / chành)<input name="carrierName" list="pack-carrier-list" maxlength="120" placeholder="Chọn hoặc gõ nhà xe mới · để trống nếu giao trực tiếp" autocomplete="off"></label>
+          <label>Gửi xe (nhà xe / chành)<input name="carrierName" list="pack-carrier-list" maxlength="120" placeholder="Để trống nếu giao trực tiếp" autocomplete="off"></label>
           <label>SĐT bác tài / nhà xe<input name="carrierPhone" maxlength="40" inputmode="tel"></label>
         </div>
         <datalist id="pack-ws-list"></datalist><datalist id="pack-carrier-list"></datalist>
       </fieldset>
-      <label>Ghi chú cho kho<textarea name="note" rows="2" maxlength="1000" placeholder="Ví dụ: bọc chống sốc, dán tem, giao trước 9h"></textarea></label>
+      <fieldset class="pack-ship"><legend>3. Lịch giao</legend>
+        <label class="check pack-check"><input type="checkbox" name="createSchedule"> Tạo lịch giao mới cùng phiếu</label>
+        <p class="muted small" id="pack-existing-schedule"></p>
+        <div class="form-grid" id="pack-schedule-fields">
+          <label>Ngày giao<input type="date" name="plannedDate" required></label>
+          <label>Khung giờ<input name="timeSlot" maxlength="100" placeholder="Ví dụ: trước 9h"></label>
+          <label class="span-2">Người nhận hàng<input name="receiverName" maxlength="500"></label>
+        </div>
+        <p class="muted small">Giao về xưởng in: lịch giao cho khách vẫn dùng địa chỉ/SĐT của đơn.</p>
+        <label>Ghi chú cho kho<textarea name="note" rows="2" maxlength="1000" placeholder="Ví dụ: bọc chống sốc, dán tem, giao trước 9h"></textarea></label>
+      </fieldset>
+      </div>
       <p class="error" id="pack-error" role="alert"></p>
     </div>
     <div class="modal-foot"><button type="button" class="btn secondary" data-close>Huỷ</button><button class="btn primary" id="pack-save">Lưu lịch & phiếu đóng gói</button></div>
