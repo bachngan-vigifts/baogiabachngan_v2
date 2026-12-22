@@ -16,7 +16,7 @@ import { warehouses } from '../../catalog/schema.ts';
 import { postMoves, assertWarehousesOpened } from '../../inventory/api/ledger.ts';
 import { recordMovements } from '../../catalog/api/product-history.ts';
 import { notifyMany } from '../../notifications/api/routes.ts';
-import { salesOrders, salesOrderLines, packingSlips, packingSlipLines } from '../schema.ts';
+import { salesOrders, salesOrderLines, packingSlips, packingSlipLines, deliveries } from '../schema.ts';
 import { posReturns, posReturnLines, posRefunds, posExchangeAllocations } from '../return-schema.ts';
 import { posShifts } from '../pos-schema.ts';
 import { cashDrawers, cashEntries } from '../cash-schema.ts';
@@ -372,6 +372,43 @@ export function registerCrmReturnRoutes(router: Router<StaffEnv>, loadOrder: Loa
       await tx.update(posReturns).set({sourceSnapshot:snapshot,creditEffectiveAt:null,status:r.receivedAt?'completed':r.status,updatedAt:at}).where(eq(posReturns.id,r.id));
       await cashAudit(tx,who(c).id,'crm-return-to-redelivery','pos-returns',r.id,{orderId:o.id,reason,previousCreditEffectiveAt:r.creditEffectiveAt,restoredCredit:r.creditEffectiveAt?r.total:0,stockReplayed:false});
       return{id:r.id};
+    }));
+  },'business');
+  /**
+   * Ngược với /redelivery: phiếu "nhận để giao lại" đã nhận hàng nhưng thực ra khách trả hàng → chuyển sang giảm công nợ.
+   * Chỉ khi chưa giao lại (không có phiếu giao/đóng gói mới sau khi nhận hàng). Không nhập kho lần nữa;
+   * trả lại số lượng đã giao về như trước khi mở giao lại, rồi ghi nhận giảm công nợ từ lúc chuyển.
+   */
+  router.post(base+'/:returnId/credit',async c=>{
+    if(who(c).role!=='manager')throw new AppError(403,'Chỉ Manager được chuyển phiếu giao lại sang trả hàng giảm công nợ.');
+    const body=await readJson(c.req,4000),reason=posText(body.reason,2000);
+    if(body.confirmed!==true||reason.length<5)throw new AppError(400,'Xác nhận khách trả hàng, giảm công nợ và ghi rõ lý do (ít nhất 5 ký tự).');
+    return json(await c.env.db.transaction(async tx=>{
+      await cashLock(tx);await lockHolds(tx);const {o,r}=await request(c,tx);
+      if(returnPurpose(r.sourceSnapshot)!=='redelivery'){if(r.creditEffectiveAt)return{id:r.id,replayed:true};throw new AppError(409,'Phiếu không phải nhận để giao lại.');}
+      if(r.status!=='completed'||!r.receivedAt)throw new AppError(409,'Chỉ chuyển phiếu giao lại đã nhận hàng.');
+      const [laterDelivery,laterPacking]=await Promise.all([
+        tx.select({id:deliveries.id}).from(deliveries).where(and(eq(deliveries.orderId,o.id),sql`${deliveries.status}<>'cancelled'`,sql`${deliveries.createdAt}>${r.receivedAt}`)).limit(1),
+        tx.select({id:packingSlips.id}).from(packingSlips).where(and(eq(packingSlips.orderId,o.id),sql`${packingSlips.status}<>'cancelled'`,sql`${packingSlips.createdAt}>${r.receivedAt}`)).limit(1),
+      ]);
+      if(laterDelivery.length||laterPacking.length)throw new AppError(409,'Đơn đã lập phiếu giao/đóng gói lại sau khi nhận hàng; huỷ các phiếu đó trước khi chuyển sang giảm công nợ.');
+      await checkUnchanged(tx,o,r);
+      const lines=await tx.select().from(posReturnLines).where(eq(posReturnLines.returnId,r.id));
+      for(const line of lines){
+        const qty=line.receivedQty;
+        if(!(qty>0))throw new AppError(409,'Phiếu chưa có lượng hàng thực nhận hợp lệ.');
+        const changed=await tx.update(salesOrderLines).set({deliveredQty:sql`${salesOrderLines.deliveredQty}+${qty}`})
+          .where(and(eq(salesOrderLines.id,line.orderLineId),eq(salesOrderLines.orderId,o.id),sql`${salesOrderLines.deliveredQty}+${qty}<=${salesOrderLines.qty}+1e-9`)).returning({id:salesOrderLines.id});
+        if(!changed.length)throw new AppError(409,'Số hàng đã giao vừa thay đổi; không chuyển được sang giảm công nợ.');
+      }
+      const fresh=await linesOf(tx,o.id),at=now();
+      await tx.update(salesOrders).set({status:fresh.every(l=>l.deliveredQty+1e-9>=l.qty)?'delivered':'delivering',revision:sql`${salesOrders.revision}+1`,updatedAt:at}).where(eq(salesOrders.id,o.id));
+      const {redeliveryIssuedByLine:_i,redeliveryPackedByLine:_p,...rest}=JSON.parse(r.sourceSnapshot);
+      await tx.update(posReturns).set({sourceSnapshot:JSON.stringify({...rest,returnPurpose:'credit'}),creditEffectiveAt:at,status:'processing',updatedAt:at}).where(eq(posReturns.id,r.id));
+      await cashAudit(tx,who(c).id,'crm-redelivery-to-credit','pos-returns',r.id,{orderId:o.id,reason,credit:r.total,stockReplayed:false});
+      const [o2]=await tx.select().from(salesOrders).where(eq(salesOrders.id,o.id));
+      const completed=await completeIn(c,tx,o2!,await reload(tx,r.id),false);
+      return{id:r.id,completed};
     }));
   },'business');
   router.post(base + '/:returnId/refund', async c => {

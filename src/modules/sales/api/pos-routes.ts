@@ -1364,9 +1364,12 @@ export function registerPosRoutes(router: Router<StaffEnv>) {
           if (codDepositAmount===null&&(existing.expiresAt < posNow() || existing.confirmedAt)) throw new AppError(409, 'QR hết hạn hoặc đã thu.');
           return { request: existing, register: calc.register };
         }
-        if(codDepositAmount!==null){
-          const [paid]=await tx.select({id:posPaymentRequests.id}).from(posPaymentRequests).where(and(eq(posPaymentRequests.shiftId,s.id),eq(posPaymentRequests.fingerprint,calc.fingerprint),sql`${posPaymentRequests.confirmedAt} is not null`,sql`not exists(select 1 from ${salesOrders} where ${salesOrders.posPaymentRequestId}=${posPaymentRequests.id})`)).limit(1);
-          if(paid)throw new AppError(409,'Giỏ đã có QR nhận tiền. Hoàn tất hoặc đối soát khoản đó trước khi tạo mã mới.');
+        // Giỏ đã có QR được SePay xác nhận nhận tiền mà chưa thành đơn (vd. nháp mất mã QR):
+        // đúng số tiền và đúng loại (cọc/thanh toán) thì trả lại chính QR đó để quầy hoàn tất, không tạo mã mới.
+        const [paid]=await tx.select().from(posPaymentRequests).where(and(eq(posPaymentRequests.shiftId,s.id),eq(posPaymentRequests.fingerprint,calc.fingerprint),sql`${posPaymentRequests.confirmedAt} is not null`,sql`not exists(select 1 from ${salesOrders} where ${salesOrders.posPaymentRequestId}=${posPaymentRequests.id})`)).orderBy(desc(posPaymentRequests.confirmedAt)).limit(1);
+        if(paid){
+          if(paid.amount===qrAmount&&(JSON.parse(paid.cart).codDepositAmount??null)===codDepositAmount)return { request: paid, register: calc.register };
+          if(codDepositAmount!==null)throw new AppError(409,'Giỏ đã có QR nhận tiền. Hoàn tất hoặc đối soát khoản đó trước khi tạo mã mới.');
         }
         const reservedOrderNo = await nextPosOrderNo(tx, vietnamDate().iso, prefix);
         const now = posNow(),
