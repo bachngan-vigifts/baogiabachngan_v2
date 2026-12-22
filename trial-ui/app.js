@@ -121,6 +121,7 @@ import { initInventory } from './inventory.js';
 import { initStocktake } from './stocktake-workspace.js';
 import { initTransfers, initStockMoves, initSellerConfig } from './stock-ops.js';
 import { showOrderHolds } from './order-holds.js';
+import { showOrderStockMode } from './order-stock-mode.js';
 import { initPermissions } from './permissions.js';
 import { initKhoHome, initStockLookup } from './kho.js';
 import { initCustomerDetail } from './customer-detail.js';
@@ -4906,7 +4907,13 @@ async function openOrder(id, confirmed = null, previewTrip = '') {
   if(!shipDone&&unscheduled.length)$('#order-deliveries').insertAdjacentHTML('beforeend',`<p class="warn small" id="order-delivery-unscheduled">Còn hàng chưa lên lịch giao: ${unscheduled.map(x=>`${esc(x.line.name)}: ${fmtNum(x.qty)} ${esc(x.line.unit||'')}`).join(' · ')}. Chọn “＋ Lên lịch giao” khi đã chốt ngày giao khách.</p>`);
   loadOrderPacking(o.id);
   // Giữ hàng theo đơn CRM (order-holds.js): ≤ có thể bán, tự giữ khi duyệt có ngày giao, giữ thêm / huỷ / gia hạn.
-  if ((o.channel || 'crm') === 'crm' && (isK || ['confirmed', 'delivering'].includes(o.status))) {
+  if ((o.channel || 'crm') === 'crm') {
+    const modeBox = document.createElement('div'); $('#order-deliveries').append(modeBox);
+    showOrderStockMode({ api, toast, root: modeBox, order: o, isManager,
+      isCurrent: () => run === orderLoadRun && session === token && sales.order?.id === o.id,
+      onChanged: () => openOrder(o.id) });
+  }
+  if ((o.channel || 'crm') === 'crm' && o.stockMode !== 'untracked' && (isK || ['confirmed', 'delivering'].includes(o.status))) {
     const holdBox = isK ? $('#order-holds-card') : document.createElement('div');
     if (isK) holdBox.hidden = false; else $('#order-deliveries').append(holdBox);
     showOrderHolds({ api, toast, root: holdBox, orderId: o.id, isManager,
@@ -5407,6 +5414,7 @@ async function openPacking(id, previewDelivery = false) {
       <label class="btn secondary big-btn pick-photo">📷 Chụp / chọn ảnh<input type="file" id="slip-photo-input" accept="image/*" capture="environment" multiple hidden></label>
       <div class="pack-photos" id="slip-photo-preview"></div></section>
       <section class="card pack-steps"><h2 class="card-title"><span class="step-no">3</span> ${lastStep}</h2>
+      ${o.stockMode === 'untracked' ? '<p class="muted small">Đơn Sale không quản lý tồn: xác nhận chỉ ghi đã đóng hàng, không trừ kho.</p>' : ''}
       ${needsWarehouse ? '<p class="muted small" id="slip-wh-hint">Hàng từ NCC, đại lý hoặc điều chuyển phải nhập đủ vào kho xuất trước khi giao.</p><label class="sr-only" for="slip-confirm-wh">Xuất từ kho</label><select id="slip-confirm-wh" class="big-select" required><option value="">— Chọn kho xuất —</option></select>' : ''}
       <label>Ghi chú (tuỳ chọn)<input id="slip-confirm-note" maxlength="1000" placeholder="Ví dụ: 3 thùng, đã dán tem"></label></section>` : ''}
     ${more}

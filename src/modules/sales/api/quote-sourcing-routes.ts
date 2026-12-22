@@ -58,8 +58,10 @@ async function sourcingScope(db: StaffEnv['db'] | Tx, lines: { sku: string; name
 /** Persist the plan as separate packing drafts. Nothing is issued or sent to the warehouse here. */
 export async function saveQuoteStockPlan(tx: Tx, orderId: string, by: string, raw: unknown) {
   if (raw === undefined) return;
-  if (!Array.isArray(raw) || !raw.length || raw.length > 500) throw new AppError(400, 'Kế hoạch nguồn hàng không hợp lệ.');
   const [order] = await tx.select().from(salesOrders).where(eq(salesOrders.id, orderId));
+  // Đơn Sale không quản lý tồn: không lập kế hoạch nguồn / phiếu kho từ báo giá.
+  if (order?.stockMode === 'untracked') return;
+  if (!Array.isArray(raw) || !raw.length || raw.length > 500) throw new AppError(400, 'Kế hoạch nguồn hàng không hợp lệ.');
   if (!order?.warehouseId) throw new AppError(400, 'Chọn kho bán / kho xuất cho kế hoạch nguồn hàng.');
   const lines = await tx.select().from(salesOrderLines).where(eq(salesOrderLines.orderId, orderId)).orderBy(asc(salesOrderLines.lineNo));
   const needs = new Map<string, number>();

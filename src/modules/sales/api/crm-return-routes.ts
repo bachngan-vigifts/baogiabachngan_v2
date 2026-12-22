@@ -142,7 +142,7 @@ export function registerCrmReturnRoutes(router: Router<StaffEnv>, loadOrder: Loa
     const returns = await Promise.all(account.returns.map(async r => {
       const snapshot=JSON.parse(r.sourceSnapshot) as CrmReturnRestockSnapshot & {stockBasis?:StockBasis;refundRequest?:unknown};
       const lines=(await db.select().from(posReturnLines).where(eq(posReturnLines.returnId,r.id))).map(l=>{
-        try{return {...l,plannedRestockQty:restockPortion(l,snapshot.unprovenDamagedByLine?.[l.orderLineId]),restockWarning:null};}
+        try{return {...l,plannedRestockQty:o.stockMode==='untracked'?0:restockPortion(l,snapshot.unprovenDamagedByLine?.[l.orderLineId]),restockWarning:null};}
         catch(error){
           // A broken split must not hide the list (or the cancel action). Write paths still validate strictly.
           if(!(error instanceof AppError)||error.code!=='RETURN_STOCK_SPLIT_INVALID')throw error;
@@ -222,11 +222,13 @@ export function registerCrmReturnRoutes(router: Router<StaffEnv>, loadOrder: Loa
       throw new AppError(409, 'Nhập lại vượt lượng đã xuất có chứng từ (' + describeUnproven(unproven) + '). Manager cần chọn căn cứ trên phiếu trước khi nhận hàng.', 'RETURN_STOCK_UNPROVEN');
     const lines = await tx.select().from(posReturnLines).where(eq(posReturnLines.returnId, r.id)), at = now();
     const damaged=(JSON.parse(r.sourceSnapshot) as CrmReturnRestockSnapshot).unprovenDamagedByLine??{};
-    const quantities=lines.map(l=>({line:l,restock:restockPortion(l,damaged[l.orderLineId])}));
+    // Đơn Sale không quản lý tồn: hàng trả không nhập lại kho, chỉ giảm công nợ (docs/SALE-KHONG-QUAN-LY-TON.md).
+    const untracked=o.stockMode==='untracked';
+    const quantities=lines.map(l=>({line:l,restock:untracked?0:restockPortion(l,damaged[l.orderLineId])}));
     await postMoves(tx,who(c).id,quantities.filter(x=>x.restock>0).map(({line:l,restock})=>({sku:l.sku,warehouseId:r.warehouseId,qty:restock,kind:'customer_return' as const,refType:'pos_return' as const,refId:r.id,refNo:r.returnNo,note:r.reason})),at);
     await recordMovements(tx,quantities.flatMap(({line:l,restock})=>[
       {qty:restock,status:'Đã nhập lại kho',suffix:'restock'},
-      {qty:l.requestedQty-restock,status:'Hàng hỏng, không nhập tồn bán',suffix:'damaged'},
+      {qty:l.requestedQty-restock,status:untracked?'Đơn Sale không quản lý tồn, không nhập kho':'Hàng hỏng, không nhập tồn bán',suffix:untracked?'untracked':'damaged'},
     ].filter(x=>x.qty>0).map(x=>({refKey:`return:${r.id}:${l.id}:${x.suffix}`,sku:l.sku,name:l.name,qty:x.qty,unit:l.unit,unitPrice:l.subtotal/l.requestedQty,kind:'customer_return',partner:o.customerName,refCode:r.returnNo,link:'#/orders/'+o.id,status:x.status,occurredAt:at}))));
     for(const {line:l,restock} of quantities)await tx.update(posReturnLines).set({receivedQty:l.requestedQty,restockQty:restock}).where(eq(posReturnLines.id,l.id));
     const logistics=returnPurpose(r.sourceSnapshot)==='redelivery',snapshot=logistics?await reopenForRedelivery(tx,o,r,lines):r.sourceSnapshot;

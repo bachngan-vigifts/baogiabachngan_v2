@@ -44,8 +44,8 @@ export function registerOrderHoldRoutes(router: Router<StaffEnv>) {
       c.env.db.select({ sku: orderStockHolds.sku, qty: orderStockHolds.qty, source: orderStockHolds.source, expiresAt: orderStockHolds.expiresAt }).from(orderStockHolds)
         .where(and(eq(orderStockHolds.orderId, o.id), eq(orderStockHolds.status, 'active'), gt(orderStockHolds.expiresAt, now))).orderBy(asc(orderStockHolds.expiresAt)),
     ]);
-    const open = o.channel === 'crm' && o.holdMode === 'capped' && ['confirmed', 'delivering'].includes(o.status);
-    const blockedReason = o.status === 'draft' ? 'Duyệt đơn hàng / HĐKT trước khi giữ hàng.'
+    const open = o.channel === 'crm' && o.holdMode === 'capped' && o.stockMode !== 'untracked' && ['confirmed', 'delivering'].includes(o.status);
+    const blockedReason = o.stockMode === 'untracked' ? 'Đơn Sale không quản lý tồn, không giữ hàng.' : o.status === 'draft' ? 'Duyệt đơn hàng / HĐKT trước khi giữ hàng.'
       : o.status === 'cancelled' ? 'Chứng từ đã huỷ, không giữ hàng.'
       : o.status === 'delivered' ? 'Chứng từ đã giao xong, không giữ thêm hàng.'
       : !o.warehouseId ? 'Chọn kho bán cho đơn hàng / HĐKT trước khi giữ hàng.' : null;

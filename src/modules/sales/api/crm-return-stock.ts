@@ -3,7 +3,7 @@ import {restockPortion} from '../domain/crm-return-restock.ts';
 import { and, asc, eq, inArray, isNotNull, ne, or, sql } from 'drizzle-orm';
 import { AppError } from '../../../core/errors.ts';
 import { inventoryAdjustments, stockMoves } from '../../inventory/schema.ts';
-import { deliveries, deliveryLines } from '../schema.ts';
+import { deliveries, deliveryLines, salesOrders } from '../schema.ts';
 import { posReturns, posReturnLines } from '../return-schema.ts';
 import { crmStockFulfilment } from './crm-stock-lifecycle.ts';
 import type { CashDb } from './cash-store.ts';
@@ -28,6 +28,9 @@ const vnDate = (iso: string) => /^\d{4}-\d{2}-\d{2}$/.test(iso) ? iso : new Date
 export async function unprovenRestock(db: CashDb, orderId: string, returnId: string): Promise<UnprovenLine[]> {
   const lines = (await db.select().from(posReturnLines).where(eq(posReturnLines.returnId, returnId))).filter(l => l.disposition === 'restock' && l.requestedQty > 0);
   if (!lines.length) return [];
+  // Đơn Sale không quản lý tồn: không nhập lại kho nên không cần căn cứ nhập.
+  const [order] = await db.select({ stockMode: salesOrders.stockMode }).from(salesOrders).where(eq(salesOrders.id, orderId));
+  if (order?.stockMode === 'untracked') return [];
   const [ret]=await db.select({snapshot:posReturns.sourceSnapshot}).from(posReturns).where(eq(posReturns.id,returnId));
   const damaged=(JSON.parse(ret!.snapshot) as CrmReturnRestockSnapshot).unprovenDamagedByLine??{};
   const state = (await crmStockFulfilment(db, [orderId], {gross:true})).get(orderId);

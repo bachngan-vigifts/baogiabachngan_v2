@@ -1,3 +1,4 @@
+import { isSaleTemplate } from '../../quotes/domain/sale-template.ts';
 import { legacyOrderHoldsQuery } from './legacy-order-holds.ts';
 import { pendingGhnEdit } from '../domain/pos-ghn-edit.ts';
 import type { PermissionMember } from '../../staff/domain/permissions.ts';
@@ -85,7 +86,7 @@ const hasActiveOrder = async (db: Db, quoteId: string) =>
   (await db.select({ id: salesOrders.id }).from(salesOrders).where(and(eq(salesOrders.quoteId, quoteId), ne(salesOrders.status, 'cancelled'))).limit(1)).length > 0;
 
 async function loadQuote(c: Ctx, id: string) {
-  const [q] = await c.env.db.select({ id: quotations.id, no: quotations.quoteNo, customer: quotations.customer, approvalStatus: quotations.approvalStatus })
+  const [q] = await c.env.db.select({ id: quotations.id, no: quotations.quoteNo, customer: quotations.customer, approvalStatus: quotations.approvalStatus, data: quotations.data })
     .from(quotations).where(and(eq(quotations.id, id), quotationPredicate(viewer(c)))).limit(1);
   if (!q) fail(404, 'Không tìm thấy báo giá.');
   return q!;
@@ -132,6 +133,7 @@ export function registerHoldRoutes(router: Router<StaffEnv>) {
   router.post('/quotes/:id/hold', async c => {
     const m = viewer(c), q = await loadQuote(c, c.params.id!), db = c.env.db;
     if (q.approvalStatus !== 'approved') fail(409, 'Chỉ giữ hàng cho báo giá đã duyệt.', 'QUOTE_NOT_APPROVED');
+    if (isSaleTemplate(JSON.parse(q.data))) fail(409, 'Báo giá Sale không quản lý tồn, không giữ hàng.', 'SALE_UNTRACKED');
     if (await hasActiveOrder(db, q.id)) fail(409, 'Báo giá đã lập đơn / HĐKT – hàng đã được đơn giữ.', 'QUOTE_HAS_ORDER');
     await expireHolds(c.env).catch(() => 0);
     const result = { held: [] as { sku: string; name: string; need: number; qty: number }[], short: [] as { sku: string; name: string; need: number; qty: number }[] };
