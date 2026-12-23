@@ -578,7 +578,7 @@
         <form id="assigned-filters">
           <label>Tìm hồ sơ<input type="search" name="q" placeholder="Số đơn, HĐKT, báo giá, khách hàng"></label>
           <label>Loại hồ sơ<select name="kind"><option value="">Tất cả</option><option value="order">Đơn hàng</option><option value="contract">HĐKT</option></select></label>
-          <label>Trạng thái<select name="status"><option value="active">Đang xử lý</option><option value="all">Tất cả trạng thái</option>
+          <label>Trạng thái<select name="status"><option value="noncancelled">Tất cả trừ đã huỷ</option><option value="active">Đang xử lý (chưa giao xong)</option><option value="all">Tất cả, kể cả đã huỷ</option>
             <option value="unsubmitted">Nháp</option><option value="draft">Chờ duyệt</option><option value="confirmed">Đã duyệt</option>
             <option value="delivering">Đang giao</option><option value="delivered">Đã giao xong</option><option value="cancelled">Đã huỷ</option></select></label>
           <label hidden>Sale Admin<select id="assigned-admin" name="admin"></select></label>
