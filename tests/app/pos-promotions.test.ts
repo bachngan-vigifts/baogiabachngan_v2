@@ -1,3 +1,4 @@
+import {sepayTransactions as bank} from '../../src/modules/integrations/schema.ts';
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import {and,eq} from 'drizzle-orm';
@@ -126,4 +127,118 @@ test('highest eligible tier wins and one tier can issue several distinct gifts',
  assert.equal(saved.programs.length,2);assert.equal(saved.revision,2);
  const low=ok(await f.call('/pos/preview',f.emp,'POST',f.body({rows:[{sku:'00123',qty:20}],promotionRevision:2})));assert.equal(low.promotion.title,PROGRAM.title);assert.equal(low.lines.filter((l:any)=>l.isPromotionGift).length,1);
  const high=ok(await f.call('/pos/preview',f.emp,'POST',f.body({rows:[{sku:'00123',qty:24}],promotionRevision:2})));assert.equal(high.promotion.title,'Minh Long · Tặng bộ 3 dĩa Camellia');assert.deepEqual(high.lines.filter((l:any)=>l.isPromotionGift).map((l:any)=>l.sku),giftSkus);
+});
+
+test('line discount + gift requires explicit cashier proof for this invoice, QR and sale; only same-key replay succeeds',async()=>{
+ const f=await promotionFixture();
+ const post=(path:string,b:object,actor=f.emp)=>f.call('/pos/'+path,actor,'POST',b);
+ const rows=[{sku:'00123',qty:10,discountType:'percent',discountValue:5}];
+ const body=f.body({rows,giftInvoice:crypto.randomUUID()});
+ const pending=ok(await post('preview',body));
+ assert.equal(pending.total,1026000);
+ assert.equal(pending.lines.length,1);
+ assert.equal(pending.promotion.applied,false);
+ assert.ok(pending.giftChallenge);
+ for(const extra of [{},{acceptGift:true,giftConsent:crypto.randomUUID()},{giftConsent:pending.giftChallenge}]){
+  for(const path of ['checkout','qr'])assert.equal(ok(await post(path,{...body,...extra}),409).code,'POS_GIFT_CONFIRM_REQUIRED');
+ }
+ const confirm={...body,acceptGift:true,giftChallenge:pending.giftChallenge};
+ for(const change of [{giftChallenge:'fake'},{acceptGift:false},{giftInvoice:crypto.randomUUID()},{promotionRevision:0}])
+  ok(await post('confirm-discount-gift',{...confirm,...change}),409);
+ ok(await post('confirm-discount-gift',confirm,f.other),403);
+ const approved={...body,giftConsent:ok(await post('confirm-discount-gift',confirm)).giftConsent};
+ assert.equal(ok(await post('confirm-discount-gift',confirm)).giftConsent,approved.giftConsent);
+ assert.equal(ok(await post('preview',approved)).promotion.applied,true);
+ ok(await post('qr',{...approved,registerId:'other-register'}),403);
+ ok(await post('checkout',{...approved,registerId:'other-register'}),403);
+ for(const change of [{giftInvoice:crypto.randomUUID()},{rows:[{...rows[0],qty:11}]},{rows:[{...rows[0],discountValue:4}]},{rows:[{...rows[0],qty:9},{sku:GIFT,qty:1}]}]){
+  const stale={...approved,...change};
+  assert.ok(ok(await post('preview',stale)).giftChallenge);
+  for(const path of ['qr','checkout'])ok(await post(path,stale),409);
+ }
+ assert.equal((await f.db.select().from(posPaymentRequests)).length,0);
+ assert.equal((await f.db.select().from(customerPayments)).length,0);
+ const qr=ok(await post('qr',approved));
+ await f.sepayPay(qr);
+ const sale={...approved,method:'transfer',confirmed:true,paymentRequestId:qr.id};
+ const result=ok(await post('checkout',sale),201);
+ assert.equal(result.total,1026000);
+ assert.equal(result.lines.at(-1).isPromotionGift,true);
+ assert.equal(ok(await post('checkout',sale),201).replayed,true);
+ ok(await post('checkout',{...sale,key:crypto.randomUUID()}),409);
+ ok(await post('confirm-discount-gift',confirm),409);
+ assert.equal((await f.db.select().from(customerPayments)).length,1);
+ assert.equal((await f.db.select().from(stockMoves).where(eq(stockMoves.refId,result.id))).length,2);
+});
+
+test('gift proof expires on program revision and survives failed stock check; voucher cannot bypass confirmation',async()=>{
+ const f=await promotionFixture();
+ const post=(path:string,b:object)=>f.call('/pos/'+path,f.emp,'POST',b);
+ const b=f.body({giftInvoice:crypto.randomUUID(),voucher:{type:'amount',value:1000}});
+ const approve=async(body:object)=>{
+  const preview=ok(await post('preview',body));assert.ok(preview.giftChallenge);
+  return ok(await post('confirm-discount-gift',{...body,giftChallenge:preview.giftChallenge,acceptGift:true})).giftConsent;
+ };
+ const proof=await approve(b);
+ ok(await f.call('/pos/promotions/'+f.registerId,f.mgr,'PUT',{...PROGRAM,revision:1,giftQty:11}));
+ const changed={...b,promotionRevision:2,giftConsent:proof};
+ ok(await post('checkout',changed),409);
+ ok(await post('qr',changed),409);
+ changed.giftConsent=await approve(changed);
+ const fail=await post('checkout',changed);
+ assert.equal(fail.data.code,'POS_STOCK_SHORT');
+ assert.ok(fail.status>=400);
+ assert.equal((await f.db.select().from(customerPayments)).length,0);
+ assert.equal(ok(await post('preview',changed)).promotion.applied,true);
+ const only={...changed,promotionOptOutReason:'Chỉ áp dụng CK'};
+ assert.equal(ok(await post('checkout',only),201).lines.length,1);
+});
+
+test('Manager recovers the exact paid QR with staff gift consent once, never a missing or altered decision',async()=>{
+ const f=await promotionFixture();
+ const post=(path:string,b:object,actor=f.emp)=>f.call('/pos/'+path,actor,'POST',b);
+ const b=f.body({giftInvoice:crypto.randomUUID(),rows:[{sku:'00123',qty:10,discountType:'percent',discountValue:5}]});
+ const preview=ok(await post('preview',b));
+ const giftConsent=ok(await post('confirm-discount-gift',{...b,giftChallenge:preview.giftChallenge,acceptGift:true})).giftConsent;
+ const approved={...b,giftConsent};
+ const qr=ok(await post('qr',approved));
+ assert.equal(ok(await post('qr',approved)).id,qr.id);
+ ok(await post('qr',{...approved,promotionOptOutReason:'Không nhận quà'}),409);
+ const [request]=await f.db.select().from(posPaymentRequests).where(eq(posPaymentRequests.id,qr.id));
+ const cart=JSON.parse(request!.cart);
+ const path='/pos/qr-recovery?'+new URLSearchParams({reference:cart.reservedOrderNo,shiftId:f.shift.id});
+ ok(await f.call(path,f.mgr),409);
+ await f.sepayPay(qr);
+ ok(await f.call(path,f.emp),403);
+ const recovery=ok(await f.call(path,f.mgr));
+ assert.equal(recovery.amount,1026000);
+ const submit=(actor=f.mgr)=>post('checkout',{qrRecovery:recovery,confirmed:true},actor);
+ ok(await submit(f.emp),403);
+ for(const delta of [-1,1]){
+  await f.db.update(bank).set({amount:recovery.amount+delta}).where(eq(bank.id,recovery.id));
+  ok(await f.call(path,f.mgr),409);ok(await submit(),409);
+ }
+ await f.db.update(bank).set({amount:recovery.amount}).where(eq(bank.id,recovery.id));
+ ok(await post('checkout',{...approved,method:'transfer',confirmed:true,paymentRequestId:qr.id,promotionOptOutReason:'Không nhận quà'}),409);
+ ok(await post('checkout',{...approved,method:'transfer',confirmed:true,paymentRequestId:qr.id,rows:[{sku:'00123',qty:10,discountValue:4}]}),409);
+ ok(await post('checkout',approved,f.mgr),409);
+ const [paid]=await f.db.select().from(posPaymentRequests).where(eq(posPaymentRequests.id,qr.id));
+ const original=JSON.parse(paid!.cart);
+ assert.equal(original.giftConsent,giftConsent);
+ for(const change of [{giftConsent:undefined},{giftInvoice:crypto.randomUUID()},{giftConsent:crypto.randomUUID()},{promotionOptOutReason:'Thay đổi lựa chọn'}]){
+  await f.db.update(posPaymentRequests).set({cart:JSON.stringify({...original,...change})}).where(eq(posPaymentRequests.id,qr.id));
+  ok(await f.call(path,f.mgr),409);ok(await submit(),409);
+ }
+ await f.db.update(posPaymentRequests).set({cart:paid!.cart}).where(eq(posPaymentRequests.id,qr.id));
+ assert.equal((await f.db.select().from(customerPayments)).length,0);
+ const results=await Promise.all([submit(),submit()]);
+ const sale=ok(results[0],201);
+ assert.equal(results.filter(r=>ok(r,201).replayed).length,1);
+ assert.equal(sale.orderNo,cart.reservedOrderNo);
+ assert.equal(sale.total,1026000);
+ assert.equal(sale.lines.filter((l:any)=>l.isPromotionGift).length,1);
+ assert.equal(ok(await submit(),201).replayed,true);
+ assert.equal((await f.db.select().from(salesOrders)).length,1);
+ assert.equal((await f.db.select().from(customerPayments)).length,1);
+ assert.equal((await f.db.select().from(stockMoves).where(eq(stockMoves.refId,sale.id))).length,2);
 });

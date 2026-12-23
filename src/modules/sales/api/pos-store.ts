@@ -1,3 +1,4 @@
+import { auditLogs } from '../../../core/db/schema.ts';
 import {checkConfirmedQr} from './pos-qr-credit.ts';
 import {sepayPaidDate} from "../../integrations/domain/sepay-payment.ts";
 import { depositDestination } from './pos-bank-destination.ts';
@@ -119,7 +120,80 @@ export const emptyCart = (b: Record<string, unknown>) => {
     ...(b.promotionRevision!==undefined?{promotionRevision:b.promotionRevision}:{}),
   };
 };
-export async function calculateCart(db: PosDb, b: Record<string, unknown>) {
+type IssuedQr = typeof posPaymentRequests.$inferSelect;
+type GiftCheck = { actor: string; mode: 'preview' | 'confirm' | 'qr' | 'checkout' | 'recover-preview'; recoveryQr?: IssuedQr };
+const giftConflict = () => new AppError(409, 'Giỏ hoặc quà đã thay đổi. Xác nhận lại chiết khấu và quà tặng.', 'POS_GIFT_CONFIRM_REQUIRED');
+
+// Persist only an immutable binding. Webhooks may append bank evidence to the QR cart.
+function giftQrBinding(qr: IssuedQr) {
+  const cart = JSON.parse(qr.cart);
+  return JSON.stringify({digest:sha256Hex(JSON.stringify([qr.id, qr.shiftId, qr.fingerprint, qr.amount, cart.reservedOrderNo,
+    cart.registerId, cart.giftInvoice, cart.giftConsent, cart.promotionRevision, cart.promotionOptOutReason]))});
+}
+
+export async function bindGiftQr(db: PosDb, qr: IssuedQr, actorId: string) {
+  await db.insert(auditLogs).values({id:'gift-qr-'+qr.id, actorId, module:'cash', action:'bind-discount-gift',
+    entityType:'pos-qr', entityId:qr.id, data:giftQrBinding(qr), createdAt:posNow()});
+}
+
+// Only a verified Manager recovery can inherit the cashier identity, never a client-supplied actor.
+async function giftQrIssuer(db: PosDb, qr: IssuedQr, consent: unknown) {
+  const [link] = await db.select().from(auditLogs).where(eq(auditLogs.id,'gift-qr-'+qr.id));
+  if (!link && !consent && !JSON.parse(qr.cart).giftConsent) return;
+  if (!link?.actorId || link.action!=='bind-discount-gift' || link.entityId!==qr.id ||
+      link.data!==giftQrBinding(qr) || !consent || consent!==JSON.parse(qr.cart).giftConsent) throw giftConflict();
+  return link.actorId;
+}
+
+export function assertQrGiftChoice(qr: IssuedQr, consent?: string) {
+  if (JSON.parse(qr.cart).giftConsent !== consent) throw giftConflict();
+}
+
+// An explicit confirmation is an authenticated audit event. A preview digest alone never grants consent.
+async function checkGift(db: PosDb, b: Record<string, unknown>, check: GiftCheck | undefined,
+  fingerprint: string, promotion: NonNullable<Awaited<ReturnType<typeof cartPromotion>>['promotion']>) {
+  if (!check) throw giftConflict();
+  const invoice = typeof b.giftInvoice === 'string' && /^[a-zA-Z0-9-]{8,80}$/.test(b.giftInvoice) ? b.giftInvoice : '';
+  const issuer = check.recoveryQr ? await giftQrIssuer(db,check.recoveryQr,b.giftConsent) : check.actor;
+  if (!issuer) throw giftConflict();
+  const digest = sha256Hex(JSON.stringify([issuer, invoice, fingerprint, promotion]));
+  const entityType = 'pos-gift-consent';
+  if (check.mode === 'confirm') {
+    if (!invoice || b.acceptGift !== true || b.giftChallenge !== digest || b.promotionRevision !== promotion.revision)
+      throw giftConflict();
+    // The confirm route holds cashLock too. A retried confirmation cannot mint a second usable proof.
+    const [prior] = await db.select({id:auditLogs.id}).from(auditLogs).where(and(
+      eq(auditLogs.entityType,entityType),eq(auditLogs.entityId,digest),eq(auditLogs.action,'accept-discount-gift'))).limit(1);
+    if (prior) {
+      const [used] = await db.select({id:auditLogs.id}).from(auditLogs).where(eq(auditLogs.id,'gift-used-'+prior.id));
+      if (used) throw giftConflict();
+      return {giftConsent:prior.id};
+    }
+    const id = crypto.randomUUID();
+    await db.insert(auditLogs).values({id, actorId:check.actor, module:'cash', action:'accept-discount-gift',
+      entityType, entityId:digest, data:JSON.stringify({invoice, revision:promotion.revision}), createdAt:posNow()});
+    return { giftConsent:id };
+  }
+  if (invoice && typeof b.giftConsent === 'string' && b.giftConsent.length === 36) {
+    const [proof] = await db.select({id:auditLogs.id}).from(auditLogs).where(and(eq(auditLogs.id,b.giftConsent),
+      eq(auditLogs.actorId,issuer), eq(auditLogs.action,'accept-discount-gift'),
+      eq(auditLogs.entityType,entityType), eq(auditLogs.entityId,digest)));
+    if (proof) {
+      const usedId = 'gift-used-' + proof.id;
+      const [used] = await db.select({id:auditLogs.id}).from(auditLogs).where(eq(auditLogs.id,usedId));
+      if (!used) {
+        // Checkout already holds cashLock. Rollback also releases the proof on stock/payment failure.
+        if (check.mode === 'checkout') await db.insert(auditLogs).values({id:usedId, actorId:check.actor,
+          module:'cash', action:'use-discount-gift', entityType, entityId:digest, createdAt:posNow()});
+        return {giftConsent:proof.id};
+      }
+    }
+  }
+  if (check.mode !== 'preview') throw giftConflict();
+  return {giftChallenge:digest};
+}
+
+export async function calculateCart(db: PosDb, b: Record<string, unknown>, check?: GiftCheck) {
   const input = emptyCart(b),
     r = await registerOf(db, input.registerId);
   const policy = input.pricePolicyId || r.pricePolicyId;
@@ -159,7 +233,7 @@ export async function calculateCart(db: PosDb, b: Record<string, unknown>) {
   });
   // Voucher của đơn: chia vào các dòng theo tiền hàng sau chiết khấu dòng, trừ thẳng vào giá đã gồm VAT, VAT tách lại (pos-money.ts › allocatePosVoucher).
   const base = lineOf([]), voucherSplit = allocatePosVoucher(base.map((l) => l.listAmount - l.discountAmount), input.voucher ?? null);
-  const lines = voucherSplit.amount ? lineOf(voucherSplit.shares) : base;
+  const lines = voucherSplit.amount ? lineOf(voucherSplit.shares) : [...base];
   const offer=await cartPromotion(db,r.id,lines.reduce((n,l)=>n+l.total,0),b.promotionOptOutReason,withVat?r.taxRate:0);
   if(offer.gifts.length)lines.push(...offer.gifts);
   const voucher = input.voucher ? { ...input.voucher, amount: voucherSplit.amount } : null;
@@ -191,21 +265,29 @@ export async function calculateCart(db: PosDb, b: Record<string, unknown>) {
   };
   // Gifts change fulfillment, not the amount already collected by the bank. Keep paid QR detection stable when a free offer changes.
   const financialCanonical={...canonical};delete financialCanonical.promotionRevision;delete financialCanonical.promotionOptOutReason;
+  const fingerprint = sha256Hex(JSON.stringify({ canonical:financialCanonical, lines:offer.gifts.length?lines.slice(0,-offer.gifts.length):lines, total }));
+  const combined = offer.promotion?.applied && (base.some(l => l.discountValue > 0) || voucherSplit.amount > 0);
+  if (!combined && check?.recoveryQr) await giftQrIssuer(db,check.recoveryQr,undefined);
+  if (!combined && check?.mode === 'confirm') throw giftConflict();
+  const decision = combined ? await checkGift(db,b,check,fingerprint,offer.promotion!) : null;
+  const pending = decision?.giftChallenge;
+  if (pending) lines.splice(raw.length);
   return {
+    giftConsent:decision?.giftConsent, giftChallenge:pending,
     register: r,
     customer,
     note: input.note ?? '',
     exchange, payable,
     fees,
     lines,
-    promotion:offer.promotion,
+    promotion:pending && offer.promotion ? {...offer.promotion,applied:false} : offer.promotion,
     subtotal,
     tax,
     discount,
     voucher,
     total,
     canonical,
-    fingerprint: sha256Hex(JSON.stringify({ canonical:financialCanonical, lines:offer.gifts.length?lines.slice(0,-offer.gifts.length):lines, total })),
+    fingerprint,
   };
 }
 /** Phần giữ không gắn kho (báo giá, đơn chưa chọn kho) rơi vào `warehouseId`: tổng giữ trừ tồn trống ở các kho thật khác (tồn − hàng đơn đang giữ ở kho đó). */
@@ -448,7 +530,11 @@ export async function checkout(env: StaffEnv, m: PosMember, b: Record<string, un
     }
     assertOpen(s, m);
     if (posText(b.registerId) !== s.registerId) throw new AppError(400, 'Quầy không khớp ca.');
-    const c = await calculateCart(tx, b);
+    const evidence = recovery ? await qrEvidence(tx,s.id,recovery.orderNo) : null;
+    if (recovery && (!evidence || m.role!=='manager' || !canReconcileSepay(m) ||
+        evidence.qr.id!==recovery.qrId || evidence.credit.providerId!==recovery.providerId))
+      throw new AppError(409,'Thông tin đối soát QR đã thay đổi.');
+    const c = await calculateCart(tx, b, {actor:m.id,mode:'checkout',recoveryQr:evidence?.qr});
     if(c.promotion&&b.promotionRevision!==c.promotion.revision)throw new AppError(409,'Chương trình khuyến mãi vừa thay đổi. Tính lại giỏ trước khi thanh toán.','POS_PROMOTION_CHANGED');
     const customerIssue = posCustomerIssue(c.customer);
     if (customerIssue) throw new AppError(400, customerIssue, 'POS_CUSTOMER_REQUIRED');
@@ -486,7 +572,6 @@ export async function checkout(env: StaffEnv, m: PosMember, b: Record<string, un
     if (depositAmount > c.total) throw new AppError(400, 'Tiền thu trước không được vượt tổng đơn.');
     if (c.total === 0 && mode === 'cod') throw new AppError(400, 'Đơn COD phải có số tiền cần thu.');
     await assertOpening(tx, c.register.warehouseId);
-    const evidence = recovery ? await qrEvidence(tx,s.id,recovery.orderNo) : null;
     if (recovery && (evidence?.credit.id!==recovery.id || evidence.qr.id!==paymentRequestId ||
         recovery.qrId!==paymentRequestId || recovery.shiftId!==s.id || qrDeposit || flow || sepay ||
         m.role!=='manager' || !canReconcileSepay(m))) throw new AppError(409,'Thông tin đối soát QR đã thay đổi.');
@@ -508,6 +593,8 @@ export async function checkout(env: StaffEnv, m: PosMember, b: Record<string, un
         throw new AppError(409, 'Yêu cầu QR hết hạn hoặc giỏ/giá đã đổi. Tạo QR mới.');
     }
     if(qr){
+      assertQrGiftChoice(qr,c.giftConsent);
+      if (evidence && qr.cart!==evidence.qr.cart) throw giftConflict();
       const [used]=await tx.select({id:salesOrders.id}).from(salesOrders).where(eq(salesOrders.posPaymentRequestId,qr.id)).limit(1);
       if(used)throw new AppError(409,'QR đã được ghi nhận vào đơn khác. Không thu lại.');
       if(qrDeposit){
@@ -580,6 +667,7 @@ export async function checkout(env: StaffEnv, m: PosMember, b: Record<string, un
       note: c.note,
       lines: c.lines,
       ...(c.promotion?{promotion:c.promotion}:{}),
+      ...(c.giftConsent?{giftConsent:c.giftConsent}:{}),
       fees: c.fees,
       subtotal: c.subtotal,
       tax: c.tax,
