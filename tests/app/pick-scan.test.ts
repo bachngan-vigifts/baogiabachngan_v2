@@ -33,3 +33,15 @@ test('Quét mã đóng gói: cùng SKU tách nhiều dòng thì cộng vào dòn
   const r = [{ name: 'A1', codes: ['A'], qty: 1, current: 1 }, { name: 'A2', codes: ['A'], qty: 2, current: 0 }];
   assert.equal(applyScan(r, 'a').row.name, 'A2');
 });
+
+test('Quét mã đóng gói: quét EAN (barcodes từ API) cộng vào đúng dòng, SKU vẫn khớp', () => {
+  // Giống rowsOf: codes = [sku, ...line.barcodes].
+  const line = (name: string, sku: string, barcodes: string[], qty: number) => ({ name, codes: [sku, ...barcodes], qty, current: 0 });
+  const r = [line('Bình', 'LL-TUM-550NV', [], 2), line('Túi', 'TUI-K3', ['8938505974194', '0012345678905'], 3)];
+  const res = applyScan(r, ' 8938505974194 ');
+  assert.equal(res.kind, 'added'); assert.equal(res.row.name, 'Túi'); assert.equal(res.value, 1);
+  r[1]!.current = res.value;
+  assert.equal(applyScan(r, '0012345678905').value, 2);
+  assert.equal(applyScan(r, 'tui-k3').row.name, 'Túi');
+  assert.equal(r[0]!.current, 0, 'dòng khác không bị cộng');
+});
