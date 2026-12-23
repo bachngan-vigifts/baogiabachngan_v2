@@ -75,5 +75,30 @@ try{for(const width of [1440,390])for(const brand of ['BN','VG']){
  await page.locator('[data-save]').click();
  await page.waitForFunction(()=>globalThis.saved?.plannedSigningDate==='2028-02-29');
  assert.equal(await page.evaluate(()=>fixture.detail.contract.signedDate),null);
+ for (const legacy of [undefined,'2027-02-29','2028-02-29']){
+   await page.locator('[data-x]').last().click();
+   await page.evaluate(date=>{
+     Object.assign(fixture.detail.contract,{calendarDate:date==='2028-02-29'?date:null,sourceTerms:{signedDate:'2026-01-01'},
+       data:{details:{signedDate:date,advanceRequestDate:'2028-02-18',documentQualityVersion:1}}});
+     return reopen();
+   },legacy);
+   if(legacy!=='2028-02-29'){
+     await page.waitForFunction(()=>document.querySelector('[data-status]')?.textContent.includes('không hợp lệ'));
+     assert.ok(await page.locator('[data-print]').isDisabled());
+     assert.equal(await page.locator('[data-d="signedDate"]').inputValue(),'');
+     continue;
+   }
+   await ready();
+   assert.equal(await page.locator('[data-d="signedDate"]').inputValue(),legacy);
+   const one=page.waitForEvent('download');await page.locator('[data-one]').click();
+   const xml=bytes=>strFromU8(unzipSync(bytes)['word/document.xml']).replace(/<[^>]*>/g,'');
+   const single=xml(await readFile(await(await one).path()));
+   assert.match(single,/29 tháng 02 năm 2028/);
+   const archive=page.waitForEvent('download');await page.locator('[data-zip]').click();
+   const zip=unzipSync(await readFile(await(await archive).path()));
+   assert.equal(xml(zip['HDKT.docx']),single);
+   assert.match(xml(zip['TAM_UNG.docx']),/18 tháng 02 năm 2028/);
+   assert.doesNotMatch(xml(zip['TAM_UNG.docx']),/ký ngày\s+29/);
+ }
  assert.deepEqual(errors,[]);await page.close();console.log(`PASS ${brand} ${width}px signed collection amendment and Word/ZIP parity`);
 }}finally{await browser.close();await new Promise(r=>server.close(r));}

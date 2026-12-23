@@ -50,6 +50,16 @@ function representativeDetails(details) {
     representativeHonorific: chosen ?? (prefix ? (/^ông$/i.test(prefix[1]) ? 'Ông' : 'Bà') : '') };
 }
 
+function contractPrintDate(k) {
+  // Only an archived document may use a quote-only date for historical reprints.
+  const stored = k && Object.hasOwn(k,'calendarDate') ? k.calendarDate :
+    k?.signedDate ?? k?.data?.plannedSigningDate ?? k?.data?.details?.signedDate;
+  if (stored != null) return stored;
+  if (['signed','completed'].includes(k?.status) && !k.data?.confirmedTermsVersion &&
+      k.signedDate == null && k.data?.plannedSigningDate == null && k.data?.details?.signedDate == null)
+    return k.sourceTerms?.signedDate ?? '';
+  return '';
+}
 /** Thông tin điền mẫu mặc định: lấy từ HĐKT + đơn; phần đã lưu trước (data.details) được giữ. */
 export function contractDetails(detail) {
   const o = detail.order, k = detail.contract, saved = k?.data?.details || {};
@@ -67,7 +77,7 @@ export function contractDetails(detail) {
     depositRate: issued?.depositRate ?? 0, paymentDays: issued?.paymentDays ?? 0,
     ...Object.fromEntries(Object.entries(k?.sourceTerms || {}).filter(([key, value]) => value !== undefined && (key !== 'paymentMethod' || (k.status === 'draft' && !k.signedDate)))),
     ...(k?.data?.confirmedTermsVersion === 1 ? {depositRate:issued.depositRate,paymentDays:issued.paymentDays,deliveryAddress:k.deliveryAddress,paymentMethod:k.paymentMethod || 'Chuyển khoản.'} : {}),
-    signedDate: k?.signedDate || k?.data?.plannedSigningDate || saved.signedDate || k?.sourceTerms?.signedDate || todayIso(),
+    signedDate: contractPrintDate(k),
   });
 }
 
@@ -137,7 +147,7 @@ export function legacyQuote(detail, quoteRows, edits, clauseState, choices, sign
         (Number(k.data?.details?.documentQualityVersion)===1 && !k.data?.confirmedTermsVersion ? k.sourceTerms?.signedDate : undefined)
       : undefined,
     contractStatus:k?.status, actualSignedDate:k?.status==='draft'?null:k?.signedDate,
-    quote_type: k?.legalEntity === 'VG' ? 'VIGIFTS' : o.quoteType === 'VIGIFTS' ? 'B2B' : o.quoteType, quote_number: o.quoteNo, quote_date: k?.signedDate || todayIso(), notes: '',
+    quote_type: k?.legalEntity === 'VG' ? 'VIGIFTS' : o.quoteType === 'VIGIFTS' ? 'B2B' : o.quoteType, quote_number: o.quoteNo, quote_date: contractPrintDate(k), notes: '',
     printing_enabled: contractPrinting(detail,snapshot?snapshot.mapped.map(m=>({...m.notes,qty:1,printFee:m.printing?1:0})):quoteRows||[]),
     contract_print_clause: clauseState,
     subtotal: o.subtotal, vat_amount: o.tax, total: o.total, delivery_address:o.address,
@@ -535,7 +545,10 @@ export async function openContractDocs({ detail, api, toast, onSaved, signing=fa
         ...(canEditFinancial && selectedDetails.paymentDays !== k.paymentDays ? { paymentDays: selectedDetails.paymentDays } : {}),
         details: { ...(k.data || {}), details: selectedDetails, edits, printingClause:clauseState },
       });
-      if(selectedDetails.signedDate!==initialDate)k.data={...k.data,plannedSigningDate:selectedDetails.signedDate};
+      if(selectedDetails.signedDate!==initialDate){
+        k.calendarDate=selectedDetails.signedDate;
+        k.data={...k.data,plannedSigningDate:selectedDetails.signedDate};
+      }
       if(selectedDetails.deliveryAddress!==initialAddress)k.deliveryAddress=selectedDetails.deliveryAddress;
       if(selectedDetails.paymentMethod!==initialPaymentMethod)k.paymentMethod=selectedDetails.paymentMethod;
       initialPaymentMethod=selectedDetails.paymentMethod;initialDate=selectedDetails.signedDate;initialAddress=selectedDetails.deliveryAddress;

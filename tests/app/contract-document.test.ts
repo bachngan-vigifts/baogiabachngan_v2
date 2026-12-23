@@ -132,8 +132,10 @@ test('VG draft: require explicit choices for repeated SKU even with unique quant
   assert.throws(()=>legacyQuote({...detail,lines:[renamed]},[rows[0]],{}),/Cần đối chiếu/);
   assert.equal(legacyQuote({...detail,lines:[renamed]},[rows[0]],{},undefined,new Map([[renamed,rows[0]]])).items[0].print_description,'Logo số 1');
   assert.deepEqual(quote.items.map((i:{print_description:string})=>i.print_description),['Logo số 1','Logo số 2']);
-  const bytes = await g.ContractDocument.build({quote,contractNumber:'TEST',details:{depositRate:30,paymentDays:5},
-    templateBytes:readFileSync(join(ui,'mau-hop-dong-vigifts-hdkt.docx'))});
+  const options = {quote,contractNumber:'TEST',details:{depositRate:30,paymentDays:5},
+    templateBytes:readFileSync(join(ui,'mau-hop-dong-vigifts-hdkt.docx'))};
+  await assert.rejects(g.ContractDocument.build(options),/ngày dự kiến ký/);
+  const bytes = await g.ContractDocument.build({...options,details:{...options.details,signedDate:'2028-02-29'}});
   const xml = g.fflate.strFromU8(g.fflate.unzipSync(bytes)['word/document.xml']!);
   assert.match(xml,/Logo số 1[\s\S]*Logo số 2/);
   for (const changed of [[lines[0]], [lines[0],lines[0]], [lines[0],{...lines[1],qty:'3'}]]) {

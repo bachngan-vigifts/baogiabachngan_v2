@@ -398,6 +398,8 @@ globalThis.ContractDocument = (() => {
     }
     if (!files[path]) throw new Error('Mẫu HĐKT không hợp lệ.');
     const printedDate=documentType==='TAM_UNG' ? quote.actualSignedDate || quote.archivedSigningLabel || details?.signedDate : details?.signedDate;
+    if (quote.contractStatus === 'draft' && !details?.signedDate)
+      throw Error('Cần nhập ngày dự kiến ký hợp lệ trước khi xuất Word.');
     // This builder also runs standalone, outside the form (single DOCX and ZIP).
     for (const value of [printedDate || quote.quote_date, details?.advanceRequestDate]) {
       if (!value) continue;
