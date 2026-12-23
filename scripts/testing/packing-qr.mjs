@@ -31,7 +31,7 @@ try{
  assert.equal((await f.call('/packing-qr-config','')).status,401);
  f.env.sapoAdminBase='https://user:secret@invalid.example/admin';
  assert.equal((await f.call('/packing-qr-config',f.mgr)).data.sapoBase,null);
- let seeded=false,tripImage;
+ let seeded=false;
  for(const base of [undefined, alternate+'/'])for(const width of [1440,390]){
   f.env.sapoAdminBase=base;
   const expected=base?alternate:defaultBase;
@@ -70,6 +70,13 @@ try{
   const dlg=page.locator('.order-print-dialog[open]');
   await dlg.waitFor();
   const imgs=dlg.locator('.packing-code img');
+  const checkDelivery=async root=>{
+    const slip=root.locator('.delivery-slip');
+    await slip.waitFor({state:'attached'});
+    assert.equal(await slip.locator('.packing-code,.packing-heading').count(),0);
+    assert.deepEqual(await slip.locator('.ddh-delivery-sign b').allTextContents(),[
+      'ĐẠI DIỆN BÊN NHẬN','ĐẠI DIỆN BÊN GIAO','NHÂN VIÊN PHỤ TRÁCH','NHÂN VIÊN XUẤT KHO']);
+  };
   const codes=await imgs.evaluateAll(async nodes=>Promise.all(nodes.map(async img=>{
     await img.decode();
     return (await new ZXingBrowser.BrowserQRCodeReader().decodeFromImageElement(img)).getText();
@@ -85,12 +92,14 @@ try{
     assert.equal(await imgs.count(),1);
     await dlg.locator('[data-choice]').selectOption('adjust-slip');
     assert.equal(await imgs.count(),2);
-    const checkPdf=async()=> {
+    const checkPdf=async(delivery=false)=> {
       for(const orientation of ['portrait','landscape']){
         await dlg.locator('[data-orient]').selectOption(orientation);
-        await page.evaluate(()=>window.printed=0);
+        await page.evaluate(()=>window.printed=-1);
         await dlg.locator('[data-print]').click();
-        await page.waitForFunction(()=>window.printed===2);
+        await page.waitForFunction(()=>window.printed>=0);
+        assert.equal(await page.evaluate(()=>window.printed),delivery?0:2);
+        if(delivery)await checkDelivery(page.locator('#print-sheet'));
         const pdf=await page.pdf({preferCSSPageSize:true,printBackground:true});
         const box=pdf.toString('latin1').match(/\/MediaBox\s*\[0 0 ([\d.]+) ([\d.]+)/);
         assert.ok(box);
@@ -102,26 +111,27 @@ try{
     await dlg.locator('[data-x]').first().click();
     await page.locator('[data-ship-print-for="adjust-order"]:visible').first().click();
     await dlg.waitFor();
-    const readCodes=()=>imgs.evaluateAll(async nodes=>Promise.all(nodes.map(async img=>{
-      await img.decode();
-      return (await new ZXingBrowser.BrowserQRCodeReader().decodeFromImageElement(img)).getText();
-    })));
     for(const id of ['trip','trip-two']){
       await dlg.locator('[data-choice]').selectOption(id);
-      await imgs.first().waitFor();
-      assert.deepEqual(await readCodes(),[origin+'/#/orders/adjust-order?deliverySlip='+id,sapo]);
+      await checkDelivery(dlg);
     }
-    tripImage=await imgs.first().getAttribute('src');
-    await checkPdf();
+    await checkPdf(true);
     await dlg.locator('[data-choice]').selectOption('');
     await dlg.locator('.delivery-slip').waitFor();
-    assert.deepEqual(await readCodes(),[sapo]);
+    await checkDelivery(dlg);
   } else {
     const sources=await imgs.evaluateAll(nodes=>nodes.map(i=>i.src));
     await dlg.locator('[data-x]').first().click();
     await page.locator('[data-slip-print="delivery"]:visible').first().click();
     await dlg.waitFor();
-    const warehouseImage=await imgs.first().getAttribute('src');
+    await checkDelivery(dlg);
+    // Previously printed delivery codes must still scan.
+    const [tripImage,warehouseImage]=await page.evaluate(async()=>{
+      const {qrImage}=await import('/qr-image.js');
+      const writer=new ZXingBrowser.BrowserQRCodeSvgWriter();
+      return ['orders/adjust-order?deliverySlip=trip-two','packing/adjust-slip?deliverySlip=1']
+        .map(path=>qrImage(writer,location.origin+'/#/'+path));
+    });
     await dlg.locator('[data-x]').first().click();
     await f.db.update(salesOrders).set({sapoOrderId:null}).where(eq(salesOrders.id,'adjust-order'));
     await page.reload();
@@ -169,7 +179,7 @@ try{
         await dlg.waitFor();
         assert.equal(await dlg.locator('.ddh-info b').first().innerText(),number);
         if(number==='GH-2')assert.equal(await dlg.locator('tbody tr').first().locator('td').nth(6).innerText(),'7');
-        assert.equal(await imgs.count(),1);
+        await checkDelivery(dlg);
         await dlg.locator('[data-x]').first().click();
       } else if(url!==sapo)await page.locator('[data-slip-print="packing"]').first().waitFor();
     }
@@ -198,13 +208,13 @@ try{
   for(const value of ['in_transit','delivered']){
     await status(value);
     await choice.selectOption('trip');
-    await imgs.first().waitFor();
+    await checkDelivery(dlg);
     await choice.selectOption('trip-two');
-    await imgs.first().waitFor();
+    await checkDelivery(dlg);
     assert.equal(await dlg.locator('.ddh-info b').first().innerText(),'GH-2');
     await page.evaluate(()=>window.printed=-1);
     await print.click();
-    await page.waitForFunction(()=>window.printed>0);
+    await page.waitForFunction(()=>window.printed===0);
   }
   // A previously printed delivery must not remain printable after cancellation.
   await status('cancelled');
@@ -212,7 +222,7 @@ try{
   await blocked();
   await status('in_transit');
   await choice.selectOption('trip-two');
-  await imgs.first().waitFor();
+  await checkDelivery(dlg);
   await page.evaluate(()=>{
     window.printed=-1;
     const proto=HTMLImageElement.prototype,decode=proto.decode;
@@ -288,7 +298,8 @@ try{
       await rejectPrint(changed);
       // A fresh aggregate with one remaining active trip is still supported.
       await dlg.locator('[data-x]').first().click();
-      await page.reload();
+      await page.goto(origin+'/');
+      await page.goto(url+'trip-two');
       await choice.selectOption('');
       await dlg.locator('.delivery-slip').waitFor();
       await page.evaluate(()=>window.printed=-1);
@@ -324,7 +335,7 @@ try{
   await openSource();
   await dlg.locator('[data-f="note"]').fill('Giao từ kho');
   await print.click();
-  await page.waitForFunction(()=>window.printed>0);
+  await page.waitForFunction(()=>window.printed===0);
   assert.match(await page.locator('#print-sheet .ddh-note').textContent(),/Giao từ kho/);
   await page.evaluate(()=>window.printed=-1);
   await source({carrierName:'Nhà xe khác'});
@@ -367,15 +378,15 @@ try{
   await page.goto(origin+'/');
   await page.goto(packingUrl);
   await sourceButton.waitFor();
-  // Cancel between reading the source and rendering the QR preview.
-  await page.route('**/api/staff/packing-qr-config',async r=>{
+  // Cancel between reading the source and rendering the delivery preview.
+  await page.route('**/api/staff/packing/adjust-slip',async r=>{
     await source({status:'cancelled'});
     await r.continue();
   });
   await sourceButton.click();
   await cancelled.first().waitFor();
   assert.equal(await dlg.count(),0);
-  await page.unroute('**/api/staff/packing-qr-config');
+  await page.unroute('**/api/staff/packing/adjust-slip');
   await source({status:'packed'});
   console.log('PASS source guard',width,expected);
   assert.deepEqual(errors,[]);console.log('PASS',width,codes);await context.close();

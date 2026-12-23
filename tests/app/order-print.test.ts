@@ -88,16 +88,18 @@ test('Excel đơn đặt hàng giữ ghi chú và cùng ngày hẹn giao/ba ch�
 
 test('phiếu giao hàng: đại diện bên nhận trái, bên giao phải, để trống tên ký tay', () => {
   const p = print.deliveryPrintData({ seller: 'BN', order: { ...order, contact: 'Anh Hải' }, lines: [] }, 'Nhân viên lập phiếu');
-  assert.deepEqual(print.SLIP_KINDS.delivery.signers, ['ĐẠI DIỆN BÊN NHẬN', 'ĐẠI DIỆN BÊN GIAO']);
-  assert.deepEqual(p.names, ['', '']);
+  assert.deepEqual(print.SLIP_KINDS.delivery.signers, ['ĐẠI DIỆN BÊN NHẬN', 'ĐẠI DIỆN BÊN GIAO', 'NHÂN VIÊN PHỤ TRÁCH', 'NHÂN VIÊN XUẤT KHO']);
+  assert.deepEqual(p.names, ['', '', '', '']);
+  p.codes = {crm:'old-crm', sapo:'old-sapo'};
   for (const edit of [false, true]) {
     const html = print.slipSheetHtml(p, { edit });
     const signatures = html.slice(html.indexOf('<div class="ddh-sign'));
     assert.match(signatures, /ddh-delivery-sign/);
+    assert.doesNotMatch(html, /packing-code|packing-heading|old-crm|old-sapo|Đơn Sapo/);
     assert.match(signatures, /<b>ĐẠI DIỆN BÊN NHẬN<\/b>[\s\S]*?<b>ĐẠI DIỆN BÊN GIAO<\/b>/);
     assert.doesNotMatch(signatures, /Người lập phiếu|Người phê duyệt|Nhân viên lập phiếu|Lê Minh Thái/);
-    assert.equal((signatures.match(/class="space"/g) || []).length, 2);
-    if (edit) for (const i of [0, 1]) assert.ok(signatures.includes(`data-f="names.${i}"></span>`));
+    assert.equal((signatures.match(/class="space"/g) || []).length, 4);
+    if (edit) for (const i of [0, 1, 2, 3]) assert.ok(signatures.includes(`data-f="names.${i}"></span>`));
   }
   assert.deepEqual(print.SLIP_KINDS.packing.signers, ['Người lập phiếu', 'Thủ kho', 'Người đóng gói', 'Người kiểm tra']);
 });

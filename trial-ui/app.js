@@ -5745,7 +5745,7 @@ async function openSlipPrint({ kind, choices, initial, build, verifyTrip }) {
   const session = state.packingSession?.signal, startHash = location.hash;
   if (!session || session.aborted) return;
   let makeQr;
-  if (kind === 'packing' || kind === 'delivery') {
+  if (kind === 'packing') {
     const qr = await import('./packing-qr.js');
     if (session.aborted) return;
     makeQr = await qr.packingCodes(api);
@@ -5804,7 +5804,7 @@ async function openSlipPrint({ kind, choices, initial, build, verifyTrip }) {
     printButton.disabled = true;
     if (choice) choice.disabled = true;
     const output = $('#print-sheet');
-    // Keep unverified delivery QR images out of the browser's printable DOM.
+    // Keep unverified delivery slips out of the browser's printable DOM.
     const stage = verifyTrip ? document.createElement('div') : output;
     const current = () => !session.aborted && dlg.open && run === revision;
     try {
