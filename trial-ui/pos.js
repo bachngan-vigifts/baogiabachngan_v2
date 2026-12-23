@@ -506,13 +506,15 @@ export function initPos({ api, root, toast, user, confirmBox, go, onCloseShift, 
       );
       regSelect.setAttribute('aria-label', 'Chọn quầy');
       regSelect.addEventListener('change', () => {
-        if (dirty()) { regSelect.value = st.register.id; toast('Hoàn tất hoặc huỷ đơn hiện tại trước khi đổi quầy.', 'err'); return; }
+        if (dirty() || invoiceLocked()) { regSelect.value = st.register.id; toast('Hoàn tất hoặc huỷ đơn hiện tại trước khi đổi quầy.', 'err'); return; }
         st.register = st.options.registers.find((r) => r.id === regSelect.value);
-        st.policy = st.register.pricePolicyId;
+        // Dispose editors bound to the old shift before loading the new register.
+        resetInvoice();
+        workspace.invoiceBook = null; workspace.bookScope = "";
+        st.products = []; st.offset = null; st.localSkus = null;
         st.orderRegisterId = st.register.id;
         st.orderBoard = null;
         st.shift = null;
-        invalidate();
         draw();
         run(load);
       });
@@ -1285,8 +1287,8 @@ export function initPos({ api, root, toast, user, confirmBox, go, onCloseShift, 
     nodes.reference=mountPosReference({page,head,left,right,board:orderBoard,searchRow:row,nodes,user:user(),register:st.register,workspace,
       action:{cancel:()=>run(cancelCurrentOrder),orders:()=>web.click(),returns:openReturns,print:()=>run(printTemporary),web:()=>{orderBoard.hidden=false;st.orderStatus='web';run(loadOrderBoard);}},
       onMode:id=>{if(id!=='grid'&&nodes.counterEditor?.locked()){toast('Hoàn tất hoặc đối soát QR tiền cọc trước khi đổi chế độ.','err');return false;}if(st.busy||st.pending||nodes.deliveryEditor?.busy())return false;if((id==='delivery'||id==='grid')&&st.qr){toast('Hoàn tất hoặc đối soát QR hiện tại trước khi chuyển sang giao hàng.','err');return false;}workspace.mode=id;st.catalogDisplayPage=0;renderProducts();if(id==='grid')run(()=>fillCatalogPage());return true;},
-      onDelivery:hosts=>{if(!nodes.deliveryEditor)nodes.deliveryEditor=codForm(hosts);else if(st.preview)nodes.deliveryEditor.refresh();},
-      onCounterDeposit:hosts=>{nodes.counterEditor=counterDepositForm(hosts);},
+      onDelivery:hosts=>{if(!active())return;if(!nodes.deliveryEditor)nodes.deliveryEditor=codForm(hosts);else if(st.preview)nodes.deliveryEditor.refresh();},
+      onCounterDeposit:hosts=>{if(active())nodes.counterEditor=counterDepositForm(hosts);},
       onCheckout:openPayment,
     });
     nodes.reference.updateWebCount(st.orderBoardError?null:st.orderBoard?.counts?.web);
