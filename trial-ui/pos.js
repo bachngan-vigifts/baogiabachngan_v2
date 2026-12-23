@@ -257,6 +257,7 @@ export function initPos({ api, root, toast, user, confirmBox, go, onCloseShift, 
   function restorePending() {
     if (pendingUser === user().id) return;
     pendingUser = user().id;
+    workspace.registerCheck = '';
     st.qr = null;
     workspace.invoiceBook=null;workspace.bookScope='';workspace.invoiceSwitching=false;
     workspace.counterDepositDraft=null;nodes.counterEditor?.dispose();nodes.counterEditor=null;workspace.deliveryDraft=null;nodes.deliveryEditor=null;
@@ -432,7 +433,19 @@ export function initPos({ api, root, toast, user, confirmBox, go, onCloseShift, 
     clearTimeout(stockRefreshTimer);
     const seq = ++st.request;
     const d = await run(() => api('/pos/options?stock=0' + (st.register?.id ? '&registerId=' + encodeURIComponent(st.register.id) : '') + (st.policy ? '&pricePolicyId='+encodeURIComponent(st.policy):'')));
-    if (!d || seq !== st.request) return;
+    if (seq !== st.request) return;
+    if (workspace.registerCheck) {
+      const target = st.register.id;
+      const register = d?.registers?.find(r => r.id === target);
+      if (!register?.warehouseId || register.warehouseId !== st.register.warehouseId || !register.pricePolicyId ||
+          (d.current !== null && (!d.current?.id || d.current.registerId !== target || d.current.closedAt))) {
+        workspace.registerCheck = 'failed';
+        draw();
+        return;
+      }
+      workspace.registerCheck = '';
+    }
+    if (!d) return;
     st.options = d;
     st.shift = d.current;
     st.register =
@@ -506,19 +519,45 @@ export function initPos({ api, root, toast, user, confirmBox, go, onCloseShift, 
       );
       regSelect.setAttribute('aria-label', 'Chọn quầy');
       regSelect.addEventListener('change', () => {
-        if (dirty()) { regSelect.value = st.register.id; toast('Hoàn tất hoặc huỷ đơn hiện tại trước khi đổi quầy.', 'err'); return; }
-        st.register = st.options.registers.find((r) => r.id === regSelect.value);
-        st.policy = st.register.pricePolicyId;
+        const next = st.options.registers.find(r => r.id === regSelect.value);
+        if (!next || next.id === st.register.id) { regSelect.value = st.register.id; return; }
+        const draft = invoiceDraft();
+        const delivery = draft.deliveryDraft;
+        if (st.qr || qrBusy || delivery?.depositQr || nodes.counterEditor?.locked()) {
+          regSelect.value = st.register.id;
+          toast('Giữ nguyên quầy để kiểm tra QR và khoản tiền đã nhận trước khi đổi quầy.', 'err');
+          return;
+        }
+        if (dirty() || invoiceLocked() || st.customer || st.note || st.serviceFees.length ||
+            Number(st.shippingFee) || voucherInput() || Number(delivery?.deposit) ||
+            delivery?.address || delivery?.receiver || delivery?.phone || delivery?.shipNote || delivery?.ghnOrderCode ||
+            Number(draft.counterDepositDraft?.deposit)) { regSelect.value = st.register.id; toast('Hoàn tất hoặc huỷ đơn hiện tại trước khi đổi quầy.', 'err'); return; }
+        st.register = next;
+        // Dispose editors bound to the old shift before loading the new register.
+        clearTimeout(searchTimer); clearTimeout(detailRefreshTimer);
+        ++searchSeq; ++searchInputVersion;
+        st.catalogLoading = false;
+        workspace.registerCheck = 'loading';
+        resetInvoice();
+        workspace.invoiceBook = null; workspace.bookScope = '';
+        st.products = []; st.offset = null; st.localSkus = null;
         st.orderRegisterId = st.register.id;
         st.orderBoard = null;
         st.shift = null;
-        invalidate();
         draw();
         run(load);
       });
       tools.append(regSelect);
     }
-    if (!active() || st.options.canCloseCurrent !== false) tools.append(button(active() ? 'Kết ca' : 'Mở ca', active() ? 'btn pos-close-shift' : 'btn primary', () => run(active() ? closeShift : openShift)));
+    if (workspace.registerCheck) {
+      const failed = workspace.registerCheck === 'failed';
+      tools.append(el('span', 'pos-warning', failed ? 'Chưa xác minh được quầy và ca.' : 'Đang kiểm tra quầy và ca…'));
+      if (failed) tools.append(button('Thử lại quầy', 'btn secondary', () => {
+        workspace.registerCheck = 'loading';
+        draw();
+        run(load);
+      }));
+    } else if (!active() || st.options.canCloseCurrent !== false) tools.append(button(active() ? 'Kết ca' : 'Mở ca', active() ? 'btn pos-close-shift' : 'btn primary', () => run(active() ? closeShift : openShift)));
     else { const shared = el('span', 'pos-note pos-shared-shift-note', 'Ca dùng chung'); shared.setAttribute('title', 'Người mở ca: ' + (st.shift.memberName || 'cửa hàng')); tools.append(shared); }
     const more = el('details', 'pos-more-menu'), moreSummary = el('summary', '', '⋯'), morePanel = el('div', 'pos-more-panel');
     moreSummary.setAttribute('aria-label', 'Thao tác khác');
@@ -537,7 +576,8 @@ export function initPos({ api, root, toast, user, confirmBox, go, onCloseShift, 
       root.append(page);
       return;
     }
-    if (!active()) page.append(el('div', 'pos-warning', 'Mở ca trước khi bán.'));
+    if (!active()) page.append(el('div', 'pos-warning', workspace.registerCheck
+      ? 'Chờ xác minh quầy và ca trước khi bán.' : 'Mở ca trước khi bán.'));
     if (st.pending) {
       const warn = el('div', 'pos-warning');
       warn.append(
@@ -1285,8 +1325,8 @@ export function initPos({ api, root, toast, user, confirmBox, go, onCloseShift, 
     nodes.reference=mountPosReference({page,head,left,right,board:orderBoard,searchRow:row,nodes,user:user(),register:st.register,workspace,
       action:{cancel:()=>run(cancelCurrentOrder),orders:()=>web.click(),returns:openReturns,print:()=>run(printTemporary),web:()=>{orderBoard.hidden=false;st.orderStatus='web';run(loadOrderBoard);}},
       onMode:id=>{if(id!=='grid'&&nodes.counterEditor?.locked()){toast('Hoàn tất hoặc đối soát QR tiền cọc trước khi đổi chế độ.','err');return false;}if(st.busy||st.pending||nodes.deliveryEditor?.busy())return false;if((id==='delivery'||id==='grid')&&st.qr){toast('Hoàn tất hoặc đối soát QR hiện tại trước khi chuyển sang giao hàng.','err');return false;}workspace.mode=id;st.catalogDisplayPage=0;renderProducts();if(id==='grid')run(()=>fillCatalogPage());return true;},
-      onDelivery:hosts=>{if(!nodes.deliveryEditor)nodes.deliveryEditor=codForm(hosts);else if(st.preview)nodes.deliveryEditor.refresh();},
-      onCounterDeposit:hosts=>{nodes.counterEditor=counterDepositForm(hosts);},
+      onDelivery:hosts=>{if(!active())return;if(!nodes.deliveryEditor)nodes.deliveryEditor=codForm(hosts);else if(st.preview)nodes.deliveryEditor.refresh();},
+      onCounterDeposit:hosts=>{if(active())nodes.counterEditor=counterDepositForm(hosts);},
       onCheckout:openPayment,
     });
     nodes.reference.updateWebCount(st.orderBoardError?null:st.orderBoard?.counts?.web);
@@ -1796,7 +1836,7 @@ export function initPos({ api, root, toast, user, confirmBox, go, onCloseShift, 
     nodes.mobileReference?.closeCatalog();
   }
   async function search(addScanned = false, more = false, typed = false, previous = false) {
-    if (!st.register) return;
+    if (!st.register || workspace.registerCheck) return;
     if (addScanned && (!active() || st.pending || st.busy)) { if (!active()) toast('Mở ca trước khi thêm hàng.', 'err'); return; }
     if (more && st.catalogLoading) return;
     if (more && (nodes.search?.value.trim() || '') !== st.query) return;
@@ -1820,6 +1860,7 @@ export function initPos({ api, root, toast, user, confirmBox, go, onCloseShift, 
       }
     }
     if (!typed && !more && !addScanned) { liveCache.clear(); if(!stockPreloadSupported)scanLookup.clear(); if(justBootstrappedStock)justBootstrappedStock=false;else await refreshStockSnapshot(); } // bán xong, đổi bảng giá, mở ca…: lấy tồn mới
+    if (workspace.registerCheck || st.register?.id !== registerId || st.policy !== policyId) return;
     st.catalogLoading = true;
     nodes.more.disabled = true;
     nodes.previous.disabled = true;
