@@ -104,7 +104,7 @@ import { hydrateSnapshot, matchRanges, searchProducts as searchCatalog } from '.
 import { defaultPaymentTerms, withPaymentNotes } from './quote-payment.js';
 import { setupNotifications } from './notify.js';
 import { setupDataRefresh } from './auto-refresh.js';
-import { printSheet, resetPrintSheet } from './print-page.js';
+import { printSheet, resetPrintSheet, clearQuotePrint } from './print-page.js';
 import { createPager } from './pager.js';
 import { showAudit } from './audit-ui.js';
 import { watchCsp } from './csp-report.js';
@@ -1348,10 +1348,10 @@ function updateBankWarning() {
 // immediately before handing bytes to the browser. Never refresh the form here.
 function quoteExportGuard() {
   const { id, revision, base } = editor;
-  const session = token, user = state.user?.id, route = location.hash, version = quoteEditVersion;
+  const session = token, user = workspaceAccess(state.user), route = location.hash, version = quoteEditVersion;
   const stale = () => Error('Báo giá hoặc quyền truy cập đã thay đổi. Tải lại báo giá và kiểm tra trước khi xuất.');
   function checkLocal() {
-    if (!user || user !== state.user?.id || session !== token || location.hash !== route ||
+    if (!state.user?.id || user !== workspaceAccess(state.user) || session !== token || location.hash !== route ||
         editor.loading || saving || editor.base !== base || editor.id !== id || editor.revision !== revision ||
         quoteEditVersion !== version || approvalBlock()) throw stale();
   }
@@ -1374,6 +1374,7 @@ function quoteExportGuard() {
   };
 }
 function checkExportBank(data) {
+  clearQuotePrint();
   try { bankPolicy.assertPaymentOwner(data); return true; }
   catch (error) {
     setMobileQuoteStep('review', false);
@@ -1552,6 +1553,7 @@ function fillEditor(id, revision, data, meta = {}) {
   // Lưu xong (cùng báo giá) thì giữ nguyên mục lợi nhuận / cột giá nhập đang mở; mở báo giá khác thì đóng lại.
   const keepProfit = !!id && (editor.id === id || (!editor.id && saving));
   editor.approval = id ? { status: meta.approvalStatus || 'pending', at: meta.approvedAt || '', by: meta.approvedByName || '', canApprove: meta.canApprove ?? (keepProfit ? editor.approval?.canApprove : undefined), fromCustomer: meta.fromCustomer ?? (keepProfit ? editor.approval?.fromCustomer : false), canEdit: meta.canEdit ?? (keepProfit ? editor.approval?.canEdit : undefined), editRequest: meta.editRequest ?? (keepProfit && editor.revision === revision ? editor.approval?.editRequest : null) } : null;
+  clearQuotePrint();
   editor.id = id; editor.revision = revision; editor.base = structuredClone(data);
   editor.type = ['B2B', 'HRC', 'VIGIFTS'].includes(data.type) ? data.type : 'B2B';
   editor.customerId = data.customerId || ''; editor.customerName = data.customerId ? data.customer : ''; loadBrandDiscounts();
@@ -2735,9 +2737,10 @@ async function printQuoteTemplate(state, verify) {
   const data = state.type === 'HRC' ? { ...state, rows: globalThis.EditableQuotePdf.hrcRows(state) } : state;
   const pages = globalThis.HrcPdf.createPages({ state: data, images, banner, createCanvas: (w, h) => Object.assign(document.createElement('canvas'), { width: w, height: h }) });
   await verify();
+  resetPrintSheet();
   $('#print-sheet').replaceChildren(...pages);
   // Mỗi canvas đã là một trang A4 đủ lề → in lề 0; canvas co theo vùng in (Safari vẫn giữ lề riêng thì cũng không bị cắt).
-  printSheet({ page: { size: 'A4', margin: '0' }, cls: 'canvas-pages', title: `${state.quoteNo || 'Bao-gia'}`.replace(/[^\w.-]+/g, '-') });
+  printSheet({ quote: true, page: { size: 'A4', margin: '0' }, cls: 'canvas-pages', title: `${state.quoteNo || 'Bao-gia'}`.replace(/[^\w.-]+/g, '-') });
 }
 async function downloadQuotePdf(hideDiscount) {
   const block = approvalBlock(); if (block) return toast(block, 'err');
@@ -2809,6 +2812,7 @@ $('#print-quote').addEventListener('click', async () => {
   const showTax = new Set(d.rows.map(r => Number.isFinite(r.taxRate) ? r.taxRate : d.vat)).size > 1;
   const showImg = d.rows.some(r => r.image);
   const cols = 6 + (showImg ? 1 : 0) + (showDisc ? 1 : 0) + (showPrint ? 1 : 0) + (showTax ? 1 : 0);
+  resetPrintSheet();
   $('#print-sheet').innerHTML = `
     <div class="ps-head">
       <div class="ps-brand"><span class="ps-mark">${d.type === 'VIGIFTS' ? 'VG' : 'BN'}</span><div><b>${esc(bankPolicy.sellerFor(d.type).name)}</b><br><small>MST ${esc(bankPolicy.sellerFor(d.type).tax)}</small></div></div>
@@ -2840,8 +2844,8 @@ $('#print-quote').addEventListener('click', async () => {
     <div class="ps-sign"><div><p><b>XÁC NHẬN CỦA KHÁCH HÀNG</b></p><p><i>(Ký, ghi rõ họ tên)</i></p><div class="space"></div></div>
       <div><p><b>NGƯỜI LẬP BÁO GIÁ</b></p><p><i>(Ký, ghi rõ họ tên)</i></p><div class="space"></div><p><b>${esc(d.owner)}</b>${d.ownerPhone ? `<br>${esc(d.ownerPhone)}` : ''}</p></div></div>`;
   // Bản demo chạy trong khung không cho mở hộp thoại in → xem trước bản in trên màn hình.
-  if (window.BN_DEMO) { $('#print-preview-body').innerHTML = $('#print-sheet').innerHTML; $('#print-preview').showModal(); return; }
-  printSheet({ title: `Bao-gia-${d.quoteNo}`.replace(/[^\w.-]+/g, '-') });
+  if (window.BN_DEMO) { $('#print-preview-body').replaceChildren(...$('#print-sheet').childNodes); $('#print-preview').addEventListener('close', () => $('#print-preview-body').replaceChildren(), {once:true}); $('#print-preview').showModal(); return; }
+  printSheet({ quote: true, title: `Bao-gia-${d.quoteNo}`.replace(/[^\w.-]+/g, '-') });
 });
 
 // ---------------------------------------------------------------- sản phẩm

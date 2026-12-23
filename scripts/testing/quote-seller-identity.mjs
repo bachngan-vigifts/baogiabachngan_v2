@@ -36,13 +36,16 @@ try{for(const width of [390,1280])for(const [type,template] of (matrix?[['VIGIFT
  const response=page.waitForResponse(r=>r.url().includes('/api/staff/quotes/'+q.data.id)&&r.request().method()==='PUT');await page.keyboard.press('Control+s');assert.equal((await response).status(),200);
  const saved=(await f.call('/quotes/'+q.data.id,f.mgr)).data;if(saved.approvalStatus!=='approved'){const approved=await f.call('/quotes/'+q.data.id+'/approve',f.mgr,'POST',{revision:saved.revision});assert.equal(approved.status,200,JSON.stringify(approved.data));}
  await page.reload();await page.locator('#line-list tr').first().waitFor();assert.equal(await page.locator('#quote-form [name=notes]').inputValue(),notes);
- await page.evaluate(()=>{window.__prints=0;window.print=()=>{window.__prints++;};});
+ await page.evaluate(()=>{window.__prints=0;window.print=()=>{window.dispatchEvent(new Event('beforeprint'));window.__header=document.querySelector('#print-sheet .ps-brand')?.textContent;window.__prints++;window.dispatchEvent(new Event('afterprint'));};});
  const clickExport=async id=>{
   if(!await page.locator('#quote-download').isVisible())await page.locator('#quote-mobile-more').click();
   await page.locator('#quote-download').click();await page.locator(id).click();
  };
  await clickExport('#print-quote');await page.waitForFunction(()=>window.__prints===1);
- const header=await page.locator('#print-sheet .ps-brand').textContent();assert.ok(header.includes(owner));assert.ok(header.includes(type==='VIGIFTS'?'1801291722':'1801686576'));
+ const header=await page.evaluate(()=>window.__header);assert.ok(header.includes(owner));assert.ok(header.includes(type==='VIGIFTS'?'1801291722':'1801686576'));
+ // Native print during delayed cleanup must not receive the previous quote.
+ await page.evaluate(()=>window.dispatchEvent(new Event('beforeprint')));
+ assert.equal(await page.locator('#print-sheet > *').count(),0);
  const download=page.waitForEvent('download');await clickExport(template==='sale'?'#pdf-quote-sale':'#pdf-quote');const file=await download;assert.ok((await file.suggestedFilename()).endsWith('.pdf'));
  if(process.env.TEST_PDF_DIR)await file.saveAs(process.env.TEST_PDF_DIR+'/'+width+'-'+(template||type)+'.pdf');
  const pdfTask=getDocument({data:new Uint8Array(await readFile(await file.path())),useSystemFonts:false,useWasm:false});try{const pdf=await pdfTask.promise;const text=(await(await pdf.getPage(1)).getTextContent()).items.map(x=>x.str||'').join(' ');assert.ok(text.includes(owner));assert.ok(text.includes(tax));
