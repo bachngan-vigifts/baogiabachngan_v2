@@ -161,7 +161,7 @@ export async function calculateCart(db: PosDb, b: Record<string, unknown>) {
   const base = lineOf([]), voucherSplit = allocatePosVoucher(base.map((l) => l.listAmount - l.discountAmount), input.voucher ?? null);
   const lines = voucherSplit.amount ? lineOf(voucherSplit.shares) : base;
   const offer=await cartPromotion(db,r.id,lines.reduce((n,l)=>n+l.total,0),b.promotionOptOutReason,withVat?r.taxRate:0);
-  if(offer.gift)lines.push(offer.gift);
+  if(offer.gifts.length)lines.push(...offer.gifts);
   const voucher = input.voucher ? { ...input.voucher, amount: voucherSplit.amount } : null;
   const [customer] = input.customerId
     ? await db
@@ -205,7 +205,7 @@ export async function calculateCart(db: PosDb, b: Record<string, unknown>) {
     voucher,
     total,
     canonical,
-    fingerprint: sha256Hex(JSON.stringify({ canonical:financialCanonical, lines:offer.gift?lines.slice(0,-1):lines, total })),
+    fingerprint: sha256Hex(JSON.stringify({ canonical:financialCanonical, lines:offer.gifts.length?lines.slice(0,-offer.gifts.length):lines, total })),
   };
 }
 /** Phần giữ không gắn kho (báo giá, đơn chưa chọn kho) rơi vào `warehouseId`: tổng giữ trừ tồn trống ở các kho thật khác (tồn − hàng đơn đang giữ ở kho đó). */

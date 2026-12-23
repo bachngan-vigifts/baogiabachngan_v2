@@ -1376,7 +1376,7 @@ export function initPos({ api, root, toast, user, confirmBox, go, onCloseShift, 
       const idx=el('span','pos-line-index',index+1),sku=el('span','pos-line-code',x.sku),base=el('span','pos-line-price',money(x.price));
       top.append(idx,sku,name,base,amount,remove);
       if(x.stockStale||Number(x.available)<Number(x.qty))name.append(el('small','pos-row-warning',x.stockStale?'Tồn cần cập nhật':'Số lượng vượt tồn tham khảo; máy chủ sẽ kiểm tra.'));
-      if(st.preview?.promotion?.applied&&st.preview.promotion.giftSku===x.sku)name.append(el('small','pos-row-promotion','Khuyến mãi'));
+      if(st.preview?.promotion?.applied&&st.preview.promotion.gifts?.some(g=>g.sku===x.sku))name.append(el('small','pos-row-promotion','Khuyến mãi'));
       const unit = el('strong', 'pos-line-unit-value', 'Đang tính…');
       lineTotals.set(x.sku, {amount,unit,base});
       row.append(top);
