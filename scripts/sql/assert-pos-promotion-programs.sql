@@ -40,4 +40,10 @@ BEGIN
    AND conname='chk_pos_promotion_values' AND convalidated) THEN
   RAISE EXCEPTION 'Incomplete 20261113054030_pos_promotion_programs.sql: values constraint';
  END IF;
+ IF NOT EXISTS(SELECT 1 FROM pg_constraint WHERE conrelid=r AND contype='c'
+   AND conname='chk_pos_promotion_programs_json' AND convalidated
+   AND pg_catalog.pg_get_expr(conbin,conrelid) =
+     $expr$((programs IS NULL) OR (jsonb_typeof(programs) = 'array'::text))$expr$) THEN
+  RAISE EXCEPTION 'Incomplete 20261223072000_pos_promotion_tiers.sql: programs array constraint';
+ END IF;
 END $$;
