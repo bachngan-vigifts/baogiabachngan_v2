@@ -1,4 +1,6 @@
 import { allocateInTx, fulfilSourceReceipt, prepareSourceReceipt, releaseSourceLines, revertSourceReceipt } from './source-allocation.ts';
+import { mailState, reconcileMail, orderMailId } from './purchase-mail-review.ts';
+import { matchingOrders, sameReference, warnDuplicates } from './purchase-duplicates.ts';
 import {purchasePriceBases,recordPriceBases} from './purchase-price-basis.ts';
 import { purchasePriceFallbacks } from './purchase-price-fallback.ts';
 import {assertPurchaseProducts} from './purchase-product-scope.ts';
@@ -20,7 +22,7 @@ import type { Router, RouteContext } from '../../../core/http/router.ts';
 import { json, readJson } from '../../../core/http/router.ts';
 import { sha256Hex } from '../../staff/domain/session.ts';
 import { AppError } from '../../../core/errors.ts';
-import { sendMail } from '../../../core/mail/send-mail.ts';
+import { sendMail, mailerReady, MailRejected, MAIL_NOT_CONFIGURED, isEmail } from '../../../core/mail/send-mail.ts';
 import { sapoLocationName } from '../../catalog/api/warehouse-alias.ts';
 import type { AnyDb } from '../../../core/db/client.ts';
 import { postMoves, assertWarehousesOpened, lockLedger, reverseRef, stockWarehouseByName } from '../../inventory/api/ledger.ts';
@@ -108,6 +110,8 @@ const bump = (tx: Tx, id: string, by: string, set: Partial<typeof incomingShipme
 /** Chi tiết đơn mua cho trình duyệt: kèm link ảnh hàng hỏng của từng phiếu nhận. */
 const poLabel = (v: { ticketNumber: string; supplier: { name: string } }) => `${v.ticketNumber} · ${v.supplier.name}`;
 
+
+
 async function viewOf(c: Ctx, id: string) {
   await loadPurchase(c.env.db,me(c),id,today());
   // Mọi thao tác ghi trả về qua đây: cập nhật tồn "Hàng chờ về" theo số còn thiếu của các đơn mua (chỉ ghi phần đổi).
@@ -116,7 +120,9 @@ async function viewOf(c: Ctx, id: string) {
   const urls = await photoUrls(c.env.db, c.env.files, 'supplier_receipt', v.receipts.map(r => r.id));
   const costs = me(c).role === 'manager' ? await purchasePriceFallbacks(c.env.db, v.lines.filter(l => l.price == null)) : new Map<string,number>();
   const bases=canApprovePurchase(asActor(me(c)))?await purchasePriceBases(c.env.db,id):new Map();
-  return { ...v, ...(canApprovePurchase(asActor(me(c))) ? {purchasePriceBases:Object.fromEntries(v.lines.filter(l=>bases.get(l.id)?.price===l.price).map(l=>[l.id,bases.get(l.id)?.basis]))} : {}), ...(me(c).role==='manager'?{purchaseCostFallbacks:Object.fromEntries(costs)}:{}), canReturn:v.canReturn&&!c.env.supplierReturnsDisabled,canRefund:v.canRefund&&!c.env.supplierReturnsDisabled, receipts: v.receipts.map(r => ({ ...r, photos: urls.get(r.id) ?? [] })) };
+  const state = await mailState(c.env.db, id, v.revision);
+  return { ...v, mailPending: state.pending, mailVerified: state.verified,
+    ...(me(c).role === 'manager' && state.attempt ? {mailAttempt:state.attempt} : {}), duplicateOrders: await matchingOrders(c.env.db, me(c), {id, supplierId: v.supplier?.id ?? null, internalNo:v.internalNo}), ...(canApprovePurchase(asActor(me(c))) ? {purchasePriceBases:Object.fromEntries(v.lines.filter(l=>bases.get(l.id)?.price===l.price).map(l=>[l.id,bases.get(l.id)?.basis]))} : {}), ...(me(c).role==='manager'?{purchaseCostFallbacks:Object.fromEntries(costs)}:{}), canReturn:v.canReturn&&!c.env.supplierReturnsDisabled,canRefund:v.canRefund&&!c.env.supplierReturnsDisabled, receipts: v.receipts.map(r => ({ ...r, photos: urls.get(r.id) ?? [] })) };
 }
 const receiptViewOf=async(c:Ctx,id:string)=>{if(!isWarehouseStaff(me(c)))return viewOf(c,id);await receivingContext(c.env.db,me(c),id,today());await syncIncomingStock(c.env.db).catch(()=>{});return receivingContext(c.env.db,me(c),id,today());};
 /** Dấu nội dung yêu cầu nhận hàng (không gồm ảnh: gửi lại có thể nén ảnh khác). */
@@ -317,6 +323,7 @@ export function registerPurchaseRoutes(router: Router<StaffEnv>) {
       // Khoá theo bảng nguồn để hai người lập đơn cùng lúc không cùng vượt phần còn cần đặt.
       await lockSources(tx);
       await checkSources(tx as unknown as Db, m, prepared.map(p => p.lines));
+      await warnDuplicates(tx, m, body, prepared);
       for (const p of prepared) {
         const receivingWarehouseId=await validateReceivingWarehouse(tx as unknown as Db,p.receivingWarehouseId);
         const id = crypto.randomUUID(), now = nowIso(), ticket = await nextNumber(tx as unknown as Db, 'DMH', today());
@@ -370,7 +377,7 @@ export function registerPurchaseRoutes(router: Router<StaffEnv>) {
       await db.transaction(async tx => {
         await tx.execute(sql`select pg_advisory_xact_lock(hashtext(${'purchase-import:' + supplier.id}))`);
         const [dup] = await tx.select({ ticketNumber: incomingShipments.ticketNumber }).from(incomingShipments)
-          .where(and(eq(incomingShipments.supplierId, supplier.id), isNull(incomingShipments.cancelledAt), sql`lower(${incomingShipments.supplierInternalOrderNumber}) = ${o.internalNo.toLowerCase()}`)).limit(1);
+          .where(and(eq(incomingShipments.supplierId, supplier.id), isNull(incomingShipments.cancelledAt), sameReference(o.internalNo))).limit(1);
         if (dup) { skipped.push({ internalNo: o.internalNo, ticketNumber: dup.ticketNumber }); return; }
         const id = crypto.randomUUID(), now = nowIso(), ticket = await nextNumber(tx as unknown as Db, 'DMH', today());
         await tx.insert(incomingShipments).values({ id, ticketNumber: ticket, source: 'supplier-order', approvalStatus: 'approved', approvedAt: now, approvedBy: m.id, submittedAt: now,
@@ -423,11 +430,36 @@ export function registerPurchaseRoutes(router: Router<StaffEnv>) {
     return { db, m, id, p, to, cc };
   }
 
+  async function checkMailOrder(tx: Tx, m: Member, body: Record<string, unknown>, snapshot: typeof incomingShipments.$inferSelect) {
+    const [o] = await tx.select().from(incomingShipments)
+      .where(eq(incomingShipments.id, snapshot.id)).for('update');
+    if (!o || o.cancelledAt || o.approvalStatus !== 'approved' || o.revision !== snapshot.revision ||
+        (body.revision !== undefined && body.revision !== o.revision) || o.supplierId !== snapshot.supplierId ||
+        o.supplierInternalOrderNumber !== snapshot.supplierInternalOrderNumber) {
+      throw new AppError(409, 'Đơn đã thay đổi. Tải lại đơn trước khi gửi email.');
+    }
+    await warnDuplicates(tx, m, body, [{ id: o.id, supplierId: o.supplierId, internalNo: o.supplierInternalOrderNumber }]);
+  }
+
+  router.post('/purchase-orders/:id/reconcile-email', async c => {
+    await guard(c);
+    const m = me(c);
+    if (m.role !== 'manager') throw new AppError(403, 'Chỉ Manager được đối chiếu email.');
+    return json(await reconcileMail(c.env.db, c.env.mailer, c.params.id!, m.id, await readJson(c.req, 2000)));
+  }, 'business');
+
   router.post('/purchase-orders/:id/mail', async c => {
     await guard(c);
     const body = await readJson(c.req, 4_000), kind = body.kind === 'order' ? 'order' : 'stock';
     const { db, m, id, p, to, cc } = await mailTarget(c, kind);
-    await event(db, id, m.id, 'mail', (kind === 'order' ? 'Gửi email đơn đặt hàng tới ' : 'Gửi email hỏi tồn tới ') + to + (cc.length ? ` (CC ${cc.join(', ')})` : ''), { kind, to, cc });
+    await db.transaction(async tx => {
+      if (kind === 'order') {
+        await checkMailOrder(tx, m, body, p.raw.order);
+        const state = await mailState(tx,id,p.raw.order.revision);
+        if (state.pending || state.verified) throw new AppError(409,'Kiểm tra lịch sử email. Không gửi lại.');
+      }
+      await event(tx, id, m.id, 'mail', (kind === 'order' ? 'Gửi email đơn đặt hàng tới ' : 'Gửi email hỏi tồn tới ') + to + (cc.length ? ` (CC ${cc.join(', ')})` : ''), { kind, to, cc });
+    });
     return json({ to, cc, ticketNumber: p.raw.order.ticketNumber });
   }, 'business');
 
@@ -451,8 +483,60 @@ export function registerPurchaseRoutes(router: Router<StaffEnv>) {
     const text = `Kính gửi ${sup},\n\nBách Ngân gửi đơn đặt hàng ${o.ticketNumber} (file PDF đính kèm)${due}:\n${list}\n\n`
       + `Đề nghị Quý NCC xác nhận đơn hàng, ngày giao và số đơn nội bộ (nếu có) bằng cách trả lời email này.\n\nTrân trọng,\n${m.name || 'Bách Ngân'}`;
     const filename = 'Don-dat-hang-' + o.ticketNumber.replace(/[^a-zA-Z0-9_-]/g, '').slice(0, 60) + '.pdf';
-    const mailId = await sendMail(c.env.mailer, { to: [to], cc, replyTo: m.email, subject: `Đơn đặt hàng ${o.ticketNumber} – Bách Ngân`, text, attachments: [{ filename, content: pdf }] });
-    await event(db, id, m.id, 'mail', 'Đã gửi email đơn đặt hàng (kèm PDF) tới ' + to + (cc.length ? ` (CC ${cc.join(', ')})` : ''), { kind: 'order', to, cc, sent: true, mailId });
+    // Reserve in the existing history before network I/O. A lost response cannot trigger another send.
+    const key = typeof body.clientKey === 'string' && body.clientKey.trim() ? body.clientKey : 'legacy:' + o.revision;
+    if (body.revision !== o.revision) throw new AppError(409, 'Tải lại đúng phiên bản đơn trước khi gửi.');
+    const eventId = orderMailId(id, o.revision);
+    let bytes: Uint8Array;
+    try { bytes = Uint8Array.from(atob(pdf), c => c.charCodeAt(0)); }
+    catch { throw new AppError(400, 'File PDF không hợp lệ.'); }
+    const pdfHash = Array.from(new Uint8Array(await crypto.subtle.digest('SHA-256', bytes.buffer as ArrayBuffer)),
+      b => b.toString(16).padStart(2, '0')).join('');
+    const requestHash = sha256Hex(JSON.stringify([m.id, key]));
+    const intent = sha256Hex(JSON.stringify([eventId, to.toLowerCase(),
+      cc.filter(isEmail).map(lower).sort(), pdfHash]));
+    const pending = 'Chưa rõ kết quả gửi email. Đối chiếu lịch sử gửi trước khi gửi lại.';
+    const events = supplierOrderEvents;
+    const attempt = crypto.randomUUID();
+    const subject = (`Đơn đặt hàng ${o.ticketNumber} – Bách Ngân`).slice(0,250);
+    const reservation = JSON.stringify({attempt,subject,intent,requestHash,pdfHash,to,cc:cc.filter(isEmail),revision:o.revision});
+    const owns = and(eq(events.id,eventId),eq(events.action,'mail_pending'),eq(events.data,reservation));
+    const replay = await db.transaction(async tx => {
+      await checkMailOrder(tx, m, body, o);
+      const [existing] = await tx.select().from(events).where(eq(events.id, eventId));
+      if (existing) {
+        if (existing.action !== 'mail' && existing.action !== 'mail_verified') throw new AppError(409, pending);
+        const saved = JSON.parse(existing.data);
+        if (saved.requestHash !== requestHash) throw new AppError(409, 'Phiên bản đơn này đã gửi. Kiểm tra lịch sử email.');
+        if (saved.intent !== intent) throw new AppError(409, 'Yêu cầu gửi email đã thay đổi.');
+        return true;
+      }
+      const state = await mailState(tx,id,o.revision);
+      if (state.pending) throw new AppError(409, pending);
+      if (state.verified) throw new AppError(409, 'Đã đối chiếu và xác nhận gửi phiên bản này. Không gửi lại.');
+      if (!mailerReady(c.env.mailer)) throw new AppError(503, 'Máy chủ chưa cấu hình gửi email.', MAIL_NOT_CONFIGURED);
+      if (!isEmail(to)) throw new AppError(400, 'Email người nhận không hợp lệ.');
+      await tx.insert(events).values({ id: eventId, shipmentId: id, at: nowIso(), actorId: m.id,
+        action: 'mail_pending', summary: pending, data:reservation });
+      return false;
+    });
+    if (!replay) {
+      try {
+        const mailId = await sendMail(c.env.mailer, { to: [to], cc, replyTo: m.email, attempt, subject, text, attachments: [{ filename, content: pdf }] });
+        if (!mailId) throw new AppError(502, pending);
+        const updated = await db.update(events).set({ action: 'mail', at: nowIso(),
+          summary: 'Đã gửi email đơn đặt hàng (kèm PDF) tới ' + to + (cc.length ? ` (CC ${cc.join(', ')})` : ''),
+          data: JSON.stringify({ kind: 'order', to, cc, sent: true, mailId, intent, requestHash, pdfHash, revision:o.revision, attempt }) }).where(owns).returning({id:events.id});
+        if (!updated.length) throw new AppError(409, pending);
+      } catch (error) {
+        if (error instanceof MailRejected) {
+          await db.update(events).set({ action: 'mail_rejected', id: crypto.randomUUID(), summary: error.message })
+            .where(owns);
+          throw error;
+        }
+        throw new AppError(502, pending, 'MAIL_OUTCOME_UNKNOWN');
+      }
+    }
     return json({ to, cc, sent: true });
   }, 'business');
 
@@ -467,6 +551,7 @@ export function registerPurchaseRoutes(router: Router<StaffEnv>) {
       const p = await lockAndCheck(c, tx, id, 'reference', body.revision);
       const before = p.raw.order.supplierInternalOrderNumber || '';
       if (before === internalNo) return;
+      await warnDuplicates(tx, m, body, [{id, supplierId:p.raw.order.supplierId, internalNo}]);
       await bump(tx, id, m.id, { supplierInternalOrderNumber: internalNo });
       await event(tx, id, m.id, 'supplier-reference', `Cập nhật số đơn phía NCC: ${before || '(trống)'} → ${internalNo}`, { before, after: internalNo });
     });
@@ -504,6 +589,7 @@ export function registerPurchaseRoutes(router: Router<StaffEnv>) {
       const p = await lockAndCheck(c, tx, id, 'edit', body.revision);
       // A number belongs to its supplier; omitted values survive same-supplier edits only.
       const internalNo = internalOrderNumber(body.internalNo === undefined ? (p.raw.order.supplierId === supplier.id ? p.raw.order.supplierInternalOrderNumber : '') : body.internalNo);
+      await warnDuplicates(tx, m, body, [{id, supplierId:supplier.id, internalNo}]);
       const warehouse = deliveryAddress(body.warehouse);
       const receivingWarehouseId=body.receivingWarehouseId===undefined?p.raw.order.receivingWarehouseId:await validateReceivingWarehouse(tx as unknown as Db,body.receivingWarehouseId);
       const needs = await checkSources(tx as unknown as Db, m, [lines], id);
@@ -555,6 +641,7 @@ export function registerPurchaseRoutes(router: Router<StaffEnv>) {
     await db.transaction(async tx => {
       const p = await lockAndCheck(c, tx, id, 'approve', body.revision);
       const internalNo = internalOrderNumber(body.internalNo === undefined ? p.raw.order.supplierInternalOrderNumber : body.internalNo, p.view.supplier?.name, true);
+      await warnDuplicates(tx, m, body, [{id, supplierId:p.raw.order.supplierId, internalNo}]);
       const input = new Map((Array.isArray(body.lines) ? body.lines as Record<string, unknown>[] : []).map(l => [String(l.lineId), l]));
       const rows = p.raw.lines.map(l => {
         const r = input.get(l.id), rawPrice = r?.price ?? l.price, price = rawPrice === null || rawPrice === undefined || rawPrice === '' ? NaN : Number(rawPrice), taxRate = Number(r?.taxRate ?? l.taxRate ?? 0), discount = Number(r?.purchaseDiscount ?? l.purchaseDiscount ?? 0);
@@ -585,7 +672,8 @@ export function registerPurchaseRoutes(router: Router<StaffEnv>) {
     await guard(c);
     const db = c.env.db, m = me(c), id = c.params.id!, body = await readJson(c.req, 4_000);
     await db.transaction(async tx => {
-      await lockAndCheck(c, tx, id, 'submit', body.revision);
+      const p = await lockAndCheck(c, tx, id, 'submit', body.revision);
+      await warnDuplicates(tx, m, body, [{id, supplierId:p.raw.order.supplierId, internalNo:p.raw.order.supplierInternalOrderNumber}]);
       await bump(tx, id, m.id, { submittedAt: nowIso() });
       await event(tx, id, m.id, 'submit', 'Gửi Manager duyệt đơn mua');
     });
@@ -624,6 +712,7 @@ export function registerPurchaseRoutes(router: Router<StaffEnv>) {
     await db.transaction(async tx => {
       const p = await lockAndCheck(c, tx, id, 'confirm', body.revision);
       const internalNo = internalOrderNumber(body.internalNo === undefined ? p.raw.order.supplierInternalOrderNumber : body.internalNo, p.view.supplier?.name, true);
+      await warnDuplicates(tx, m, body, [{id, supplierId:p.raw.order.supplierId, internalNo}]);
       const arrival = body.arrivalDate ? (isIsoDate(body.arrivalDate) ? body.arrivalDate : fail(400, 'Ngày hẹn giao không hợp lệ.')) : p.raw.order.arrivalDate;
       const input = new Map((Array.isArray(body.lines) ? body.lines as Record<string, unknown>[] : []).map(l => [String(l.lineId), l]));
       const changes: string[] = [];
@@ -646,7 +735,8 @@ export function registerPurchaseRoutes(router: Router<StaffEnv>) {
     const db = c.env.db, m = me(c), id = c.params.id!, body = await readJson(c.req, 8_000), reason = str(body.reason, 500);
     if (reason.length < 3) fail(400, 'Nhập lý do huỷ đơn mua.');
     await db.transaction(async tx => {
-      await lockAndCheck(c, tx, id, 'cancel', body.revision);
+      const locked = await lockAndCheck(c, tx, id, 'cancel', body.revision);
+      if (locked.raw.order.supplierId) await tx.execute(sql`select pg_advisory_xact_lock(hashtext(${'purchase-import:' + locked.raw.order.supplierId}))`);
       await bump(tx, id, m.id, { cancelledAt: nowIso(), cancelledBy: m.id, cancelReason: reason });
       await releaseSourceLines(tx, 'purchase', (await tx.select({ id: incomingShipmentLines.id }).from(incomingShipmentLines).where(eq(incomingShipmentLines.shipmentId, id))).map(l => l.id), m.id, 'Huỷ đơn mua – ' + reason);
       await event(tx, id, m.id, 'cancel', 'Huỷ đơn mua – ' + reason);

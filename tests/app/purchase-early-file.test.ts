@@ -1,3 +1,4 @@
+import {setupEarly} from '../helpers/purchase-early-fixture.ts';
 import {test} from 'node:test';
 import assert from 'node:assert/strict';
 import {readFileSync} from 'node:fs';
@@ -31,7 +32,6 @@ test('file Excel thật: mẫu tải về, mã Text, định dạng số, CSV, c
 });
 
 test('file → existing draft API: correct permissions, supplier scope, no early submission or stock writes',async()=>{
- const {setupEarly}=await import('../helpers/purchase-early-fixture.ts');
  const {call,cookies:c,client}=await setupEarly();
  for(const role of ['mgr','sa','emp','kho','kt']){
   const options=await call('/purchase-options',c[role]);if(['emp','kho'].includes(role)){assert.equal(options.status,403);continue;}assert.equal(options.status,200);

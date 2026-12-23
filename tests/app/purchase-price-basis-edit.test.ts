@@ -28,7 +28,8 @@ test('PUT keeps exact line identity/net basis across note and reorder; ambiguous
  const noId=editBody(current);noId.lines.forEach((l:any)=>delete l.lineId);assert.equal((await f.call('/purchase-orders/a1',f.cookies.mgr,'PUT',noId)).status,409);
  const duplicate=editBody(current);duplicate.lines=[duplicate.lines.find((l:any)=>l.lineId==='line-a1'),duplicate.lines.find((l:any)=>l.lineId==='line-a1')];assert.equal((await f.call('/purchase-orders/a1',f.cookies.mgr,'PUT',duplicate)).status,400);
  // Both the API and DB prohibit duplicate SKU rows, including case variants; never silently map them.
- await assert.rejects(async()=>f.db.insert(incomingShipmentLines).values({id:'historical-duplicate',shipmentId:'a1',lineNo:3,sku:'other',name:'Duplicate',unit:'Thùng',quantity:1,price:999}),(e:any)=>e.cause?.constraint==='idx_incoming_shipment_lines_sku');
+ await assert.rejects(async()=>f.db.insert(incomingShipmentLines).values({id:'historical-duplicate',shipmentId:'a1',lineNo:3,sku:'other',name:'Duplicate',unit:'Thùng',quantity:1,price:999}),(e:any)=>
+  e.cause?.code==='23505' && (e.cause.constraint ?? e.cause.constraint_name)==='idx_incoming_shipment_lines_sku');
  assert.equal((await f.call('/purchase-orders/a1',f.cookies.mgr,'PUT',noId)).status,409);
  await f.db.delete(incomingShipmentLines).where(eq(incomingShipmentLines.id,'historical-duplicate'));
  const delegated=await get('kt');assert.equal(delegated.purchasePriceBases['line-a1'],'purchase-net');assert.equal(delegated.purchaseCostFallbacks,undefined);
