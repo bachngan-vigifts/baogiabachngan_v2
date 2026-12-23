@@ -1,4 +1,4 @@
-# Giai đoạn 1 – Phân bổ nguồn theo dòng đơn (thiết kế, chờ duyệt)
+# Giai đoạn 1 – Phân bổ nguồn theo dòng đơn (thiết kế, anh Thái đã chốt 23/12/2026)
 
 Lộ trình tinh gọn đơn hàng / HĐKT: giai đoạn 0 là #1057. Tài liệu này chỉ là thiết kế: chưa có code và chưa có migration. Giai đoạn 2 (tạo nháp mua NCC, xin hàng, điều chuyển từ hồ sơ) dùng lại cấu trúc này, làm ở PR riêng.
 
@@ -35,7 +35,7 @@ Ràng buộc kiểm ở server, trong transaction:
 1. Tổng phân bổ `active` + giữ hàng còn hiệu lực + đã xuất của một dòng đơn ≤ lượng dòng đơn còn phải giao.
 2. Tổng phân bổ `active` + `fulfilled` vào một dòng nguồn, gộp mọi đơn bán, ≤ sức chứa của dòng nguồn: đơn mua là `quantity − credited_qty`; điều chuyển là `qty`, hoặc `received_qty` khi đã nhận.
 3. SKU dòng nguồn phải trùng SKU dòng đơn. Điều chuyển phải về đúng kho bán của đơn. Đơn mua phải nhận về đúng kho bán, hoặc là giao thẳng từ NCC.
-4. Đơn Sale `untracked`: chỉ được `purchase`, không giữ kho, không điều chuyển.
+4. Đơn Sale `untracked`: **không phân bổ** (bỏ qua quản lý xuất nhập kho, docs/SALE-KHONG-QUAN-LY-TON.md).
 
 ## 3. Chống phân bổ vượt khi hai người cùng thao tác
 
@@ -53,7 +53,7 @@ Thứ tự này giống cách giữ hàng và xuất kho đang làm, để khôn
 | Sửa đơn giảm số lượng dưới lượng đã phân bổ | **Chặn**, báo cần huỷ bớt phân bổ trước. Không tự cắt |
 | NCC giảm hoặc huỷ dòng mua (`credited_qty` tăng, huỷ đơn mua) | Không tự cắt phân bổ của đơn nào. Đánh dấu dòng nguồn **thiếu** (tổng phân bổ > sức chứa); Việc tiếp theo của các đơn liên quan báo "NCC giảm X, chọn lại nguồn". Đơn mua bị huỷ hẳn thì `released` kèm lý do |
 | Huỷ hoặc từ chối phiếu điều chuyển | `released` |
-| Hàng về kho bán (nhận đơn mua / nhận điều chuyển) | Mặc định chỉ cảnh báo "Hàng đã về, bấm Giữ hàng". Tuỳ chọn 1b (chờ anh chốt): tự tạo giữ hàng cho đúng dòng và lượng đã phân bổ, rồi `fulfilled` |
+| Hàng về kho bán (nhận đơn mua / nhận điều chuyển) | **Tự tạo giữ hàng** cho đúng dòng và lượng đã phân bổ (tối đa lượng thực nhận, đơn còn hiệu lực, kho nhận = kho bán), rồi `fulfilled`. Kho nhận khác kho bán: không giữ, chỉ cảnh báo |
 | Xuất kho / giao | Không đổi phân bổ; lượng còn phải giao giảm thì ràng buộc 1 tự đúng |
 | Trả hàng giao lại | Lượng còn phải giao tăng; không tự phân bổ lại |
 
@@ -67,7 +67,7 @@ Không thêm cron: mọi cập nhật chạy trong lệnh gốc (huỷ, sửa, n
 | Đã xuất | `crmStockFulfilment` |
 | Đã giữ tại kho | `order_stock_holds` còn hiệu lực |
 | Điều chuyển đã duyệt / đang chuyển | phân bổ `transfer` có phiếu `approved` / `shipped` |
-| NCC đã xác nhận, kịp hạn | phân bổ `purchase`: đơn mua đã duyệt, `supplier_status = confirmed`, `arrival_date` ≤ ngày giao dự kiến − **N ngày đệm** |
+| NCC đã xác nhận, kịp hạn | phân bổ `purchase`: đơn mua đã duyệt, `supplier_status = confirmed`, `arrival_date` ≤ ngày giao dự kiến − **2 ngày** |
 | NCC đã xác nhận, trễ | như trên nhưng `arrival_date` trễ hơn |
 | Đang chờ (duyệt mua, NCC chưa xác nhận, điều chuyển chờ duyệt) | phần còn lại của phân bổ `active` |
 | **Chưa có nguồn bảo đảm** | Nhu cầu − đã xuất − đã giữ − điều chuyển đã duyệt − NCC xác nhận kịp hạn |
@@ -91,12 +91,12 @@ Danh sách đơn và Việc tiếp theo trên danh sách giữ nguyên ở giai 
 - `supplier_order_sources` giữ nguyên làm lịch sử "đơn mua lập vì chứng từ nào".
 - Kế hoạch nguồn từ báo giá (`plan_source` trên phiếu nháp) giữ nguyên ở giai đoạn 1. Giai đoạn 2 chuyển sang dùng phân bổ.
 
-## 8. Cần anh chốt
+## 8. Quyết định của anh Thái (23/12/2026)
 
-1. **Ai được phân bổ / huỷ phân bổ?** Đề xuất: người phụ trách đơn và Sale Admin được giao hồ sơ được phân bổ vào nguồn **đã có**. Nhóm Mua hàng phân bổ đơn mua. Kho phân bổ điều chuyển. Manager làm được tất cả. Huỷ phân bổ của người khác: chỉ Manager.
-2. **Hàng về kho bán có tự giữ hàng cho đơn đã phân bổ không (1b)?** Đề xuất: có, chỉ khi kho nhận đúng kho bán của đơn và đơn còn hiệu lực. Nếu anh muốn an toàn trước thì làm sau.
-3. **"Kịp hạn" là về trước ngày giao bao nhiêu ngày?** Đề xuất N = 2 ngày.
-4. **Đơn Sale `untracked`** chỉ phân bổ đơn mua NCC (giao thẳng hoặc về kho rồi giao), không giữ, không điều chuyển: anh xác nhận.
+1. **Quyền phân bổ:** ai có quyền sinh đơn / HĐKT đều được phân bổ và huỷ phân bổ cho đơn mình xem được (kiểm phạm vi đơn ở server). Manager làm được tất cả. Huỷ phân bổ của người khác: em đề xuất chỉ người tạo phân bổ hoặc Manager (chờ anh xác nhận nếu muốn khác).
+2. **Hàng về đúng kho bán:** tự giữ hàng cho đơn đã phân bổ.
+3. **Kịp hạn:** hàng về trước ngày giao dự kiến ít nhất 2 ngày.
+4. **Đơn Sale:** bỏ qua quản lý xuất nhập kho, không phân bổ, không hiện bảng độ phủ nguồn.
 
 ## 9. Kiểm thử bắt buộc (PR giai đoạn 1)
 
@@ -105,6 +105,6 @@ Danh sách đơn và Việc tiếp theo trên danh sách giữ nguyên ở giai 
 - Huỷ đơn B: 350 trở về sức chứa còn lại; đơn A, C giữ nguyên.
 - NCC giảm 1.000 → 800: không tự cắt; ba đơn báo thiếu; Manager huỷ bớt thì hết báo.
 - Sửa đơn giảm dưới lượng đã phân bổ: bị chặn.
-- Đơn Sale: từ chối `transfer`, nhận `purchase`.
+- Đơn Sale: mọi phân bổ bị từ chối.
 - Quyền: nhân viên ngoài phạm vi đơn → 404; sai vai trò → 403.
 - Migration: chuyển đúng trường hợp rõ ràng, bỏ qua trường hợp mơ hồ, chạy lại an toàn.
