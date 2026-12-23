@@ -75,6 +75,9 @@ test('đơn tạo từ báo giá Sale tự ở chế độ không quản lý t�
  const next=ok(await f.call('/orders',c.emp,'POST',{quoteId}),201);
  const [o]=await f.db.select().from(salesOrders).where(eq(salesOrders.id,next.id));
  assert.equal(o!.stockMode,'untracked');assert.equal(o!.holdsStock,false);
+ // Không đẩy Sapo cho đơn Sale (Sapo sẽ tự trừ tồn).
+ assert.equal(ok(await f.call('/orders/'+next.id,c.mgr)).order.canCreateSapo,false);
+ assert.equal((await f.call('/orders/'+next.id+'/sapo',c.mgr,'POST',{})).data.code,'SAPO_SALE_UNTRACKED');
 });
 
 test('migration chuyển đơn Sale chưa có bút toán kho sang không quản lý tồn, giữ nguyên đơn đã có bút toán; chạy lại an toàn',async()=>{
