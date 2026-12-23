@@ -28,7 +28,7 @@ async function apiRequest(path,method='GET',body,options={}) {
   if(valid&&typeof d.sessionToken==='string')saveToken(d.sessionToken);
   if(!r.ok){const message=valid&&typeof d.error==='string'?d.error:r.status===401?'Phiên đăng nhập đã hết hạn. Vui lòng đăng nhập lại.':'Máy chủ tạm thời không thực hiện được yêu cầu. Vui lòng thử lại sau.';
     if(r.status===401&&!path.startsWith('/login')){document.querySelectorAll('.supplier-detail-dialog').forEach(d=>d.close());showAuth();$('supplier-auth-error').textContent=token?message:'';}
-    throw Object.assign(Error(message),{status:r.status});}
+    throw Object.assign(Error(message),{status:r.status,...(d?.code==='DUPLICATE_SUPPLIER_NUMBER'?{code:d.code}:{})});}
   if(!valid)throw Object.assign(Error(method==='GET'?'Phản hồi máy chủ không hợp lệ. Vui lòng tải lại trang.':writeFailureMessage(body)),{status:r.status,...(method==='GET'?{}:{code:UNKNOWN_OUTCOME})});
   return d;
 }
