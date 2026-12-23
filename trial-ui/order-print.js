@@ -85,7 +85,7 @@ const signDateText = () => { const t = new Date(); return `Ngày ${String(t.getD
 export const deliverySignDate = (now = new Date()) => `Ngày …… Tháng …… Năm ${new Intl.DateTimeFormat('en', { year: 'numeric', timeZone: 'Asia/Ho_Chi_Minh' }).format(now)}`;
 export const SLIP_KINDS = {
   packing: { title: 'PHIẾU ĐÓNG GÓI', file: 'Phieu-dong-goi', signers: ['Người lập phiếu', 'Thủ kho', 'Người đóng gói', 'Người kiểm tra'] },
-  delivery: { title: 'PHIẾU GIAO HÀNG', file: 'Phieu-giao-hang', signers: ['ĐẠI DIỆN BÊN NHẬN', 'ĐẠI DIỆN BÊN GIAO'] },
+  delivery: { title: 'PHIẾU GIAO HÀNG', file: 'Phieu-giao-hang', signers: ['ĐẠI DIỆN BÊN NHẬN', 'ĐẠI DIỆN BÊN GIAO', 'NHÂN VIÊN PHỤ TRÁCH', 'NHÂN VIÊN XUẤT KHO'] },
   transfer: { title: 'PHIẾU ĐIỀU CHUYỂN KHO', file: 'Phieu-dieu-chuyen', signers: ['Người lập phiếu', 'Người nhận hàng', 'Người giao hàng', 'Người phê duyệt'] },
 };
 const contactOf = o => [o.contact, o.phone].filter(Boolean).join(' · ');
@@ -125,7 +125,7 @@ export function deliveryPrintData({ seller, order, contract = null, delivery = n
     cols: [{ h: 'Mã hàng', k: 'sku' }, { h: 'Hình ảnh', k: 'imageUrl', image: true }, { h: 'Tên sản phẩm', k: 'name' }, { h: 'ĐVT', k: 'unit', c: true }, { h: 'SL đặt', k: 'ordered', num: true, sum: true },
       { h: 'SL giao', k: 'qty', num: true, sum: true }, { h: 'Ghi chú', k: 'note' }],
     lines: lines.map(l => ({ sku: l.sku || '', imageUrl: l.imageUrl || '', name: l.name, unit: l.unit || '', ordered: Number(l.ordered) || 0, qty: Number(l.qty) || 0, note: '' })),
-    note: '- Phiếu bàn giao sản phẩm này cũng chính là biên bản nghiệm thu sản phẩm và được kết thúc ngay sau khi hai bên ký giao – nhận đầy đủ sản phẩm.', signDate: deliverySignDate(), names: ['', ''],
+    note: '- Phiếu bàn giao sản phẩm này cũng chính là biên bản nghiệm thu sản phẩm và được kết thúc ngay sau khi hai bên ký giao – nhận đầy đủ sản phẩm.', signDate: deliverySignDate(), names: SLIP_KINDS.delivery.signers.map(() => ''),
   };
 }
 
@@ -160,8 +160,8 @@ export function slipSheetHtml(p, { edit = false } = {}) {
   const first = p.cols.findIndex(c => c.sum);
   return `<div class="ddh slip${p.kind === 'delivery' ? ' delivery-slip' : ''}">
     ${letterheadImg(p.brand)}
-    ${p.codes ? `<div class="ddh-top packing-heading">
-      ${codeBlock(p.codes.crm, p.kind === 'delivery' ? 'Phiếu GH · CRM' : 'Phiếu ĐG · CRM', p.kind === 'delivery' ? 'Chưa chọn chuyến' : 'Chưa chọn phiếu')}
+    ${p.kind === 'packing' && p.codes ? `<div class="ddh-top packing-heading">
+      ${codeBlock(p.codes.crm, 'Phiếu ĐG · CRM', 'Chưa chọn phiếu')}
       <h1>${kind.title}</h1>
       ${codeBlock(p.codes.sapo, 'Đơn Sapo', p.codes.unavailable ? 'Chưa xác minh được liên kết Sapo' : 'Chưa có liên kết Sapo')}
     </div>` : `<div class="ddh-top"><h1>${kind.title}</h1></div>`}
