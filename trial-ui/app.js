@@ -437,7 +437,7 @@ function revalidate(path, session, hash) {
     /* mạng lỗi / 5xx: giữ bản đang hiện, lần sau thử lại */
   });
 }
-async function apiRequest(path, method = 'GET', body, isCurrent) {
+async function apiRequest(path, method = 'GET', body, isCurrent, cache) {
   const headers = { 'content-type': 'application/json' };
   const requestRoute = location.hash;
   const requestToken = token;
@@ -448,7 +448,7 @@ async function apiRequest(path, method = 'GET', body, isCurrent) {
   let sentAt = 0, sentWall = 0;
   // Đo tốc độ: từng lần gửi thật (thử lại khi quá giờ / 502–504, chuyển máy chủ dự phòng) – để không gộp chúng vào "mạng".
   const attempts = [];
-  const send = (regionHeaders, readPolicy) => requestPriority.run(isBackgroundRequest(path, method), () => { if (!sentAt) { sentAt = performance.now(); sentWall = Date.now(); } const region = !!regionHeaders?.['x-region']; return apiFetch(API + path, { method, headers: { ...headers, ...regionHeaders, ...managerPoolHeaders() }, body: body === undefined ? undefined : JSON.stringify(body) }, { ...readPolicy, onAttempt: a => attempts.push({ ...a, region }) }); });
+  const send = (regionHeaders, readPolicy) => requestPriority.run(isBackgroundRequest(path, method), () => { if (!sentAt) { sentAt = performance.now(); sentWall = Date.now(); } const region = !!regionHeaders?.['x-region']; return apiFetch(API + path, { method, ...(cache ? {cache} : {}), headers: { ...headers, ...regionHeaders, ...managerPoolHeaders() }, body: body === undefined ? undefined : JSON.stringify(body) }, { ...readPolicy, onAttempt: a => attempts.push({ ...a, region }) }); });
   try { res = await requestWithRegion(regionCanary, send, {read: method === 'GET'}); }
   catch {
     throw method === 'GET' ? new ApiError('Chưa kết nối được máy chủ. Vui lòng kiểm tra mạng rồi thử lại.', 0) : new ApiError(writeFailureMessage(body), 0, UNKNOWN_OUTCOME);
@@ -1343,6 +1343,35 @@ function updateBankWarning() {
   $('#quote-bank-warning').hidden = !message;
   $('#quote-bank-message').textContent = message;
   $('#quote-bank-reset').hidden = !message || !bankPolicy.bankCorrection(notes,type);
+}
+// Capture the editor and session once. Check again after asynchronous rendering,
+// immediately before handing bytes to the browser. Never refresh the form here.
+function quoteExportGuard() {
+  const { id, revision, base } = editor;
+  const session = token, user = state.user?.id, route = location.hash, version = quoteEditVersion;
+  const stale = () => Error('Báo giá hoặc quyền truy cập đã thay đổi. Tải lại báo giá và kiểm tra trước khi xuất.');
+  function checkLocal() {
+    if (!user || user !== state.user?.id || session !== token || location.hash !== route ||
+        editor.loading || saving || editor.base !== base || editor.id !== id || editor.revision !== revision ||
+        quoteEditVersion !== version || approvalBlock()) throw stale();
+  }
+  return async () => {
+    checkLocal();
+    let fresh;
+    try {
+      fresh = await apiRequest('/quotes/' + encodeURIComponent(id), 'GET', undefined, () => false, 'no-store');
+    } catch {
+      throw Error('Không xác minh được phiên bản và quyền truy cập. Tải lại báo giá trước khi xuất.');
+    }
+    checkLocal();
+    const data = fresh?.data;
+    if (fresh?.id !== id || !Number.isInteger(revision) || fresh.revision !== revision ||
+        fresh.approvalStatus !== 'approved' || !data || data.type !== base.type ||
+        data.template !== base.template || data.quoteNo !== base.quoteNo ||
+        (data.notes ?? '') !== (base.notes ?? '') || !data.rows?.length) throw stale();
+    bankPolicy.assertPaymentOwner(data);
+    return data;
+  };
 }
 function checkExportBank(data) {
   try { bankPolicy.assertPaymentOwner(data); return true; }
@@ -2698,13 +2727,14 @@ function loadTemplateFonts() {
  * Bản in theo MẪU WEB CŨ (HRC / B2B / VIGIFTS): vẽ bằng chính bộ dựng trang của web cũ (hrc-pdf.js) lên canvas A4 rồi in qua
  * trình duyệt – ảnh hiển thị như in nhanh nên luôn có, kể cả ảnh chỉ xem được khi đăng nhập web cũ.
  */
-async function printQuoteTemplate(state) {
+async function printQuoteTemplate(state, verify) {
   globalThis.QuoteSellerIdentity.assertPaymentOwner(state);
   await Promise.all([loadPdfTools(), loadTemplateFonts()]);
   const images = await Promise.all(state.rows.map(r => loadDisplayImage(r.image)));
   const banner = await loadCanvasImage(state.type === 'VIGIFTS' ? 'vigifts-letterhead.png' : 'hrc-letterhead.jpg');
   const data = state.type === 'HRC' ? { ...state, rows: globalThis.EditableQuotePdf.hrcRows(state) } : state;
   const pages = globalThis.HrcPdf.createPages({ state: data, images, banner, createCanvas: (w, h) => Object.assign(document.createElement('canvas'), { width: w, height: h }) });
+  await verify();
   $('#print-sheet').replaceChildren(...pages);
   // Mỗi canvas đã là một trang A4 đủ lề → in lề 0; canvas co theo vùng in (Safari vẫn giữ lề riêng thì cũng không bị cắt).
   printSheet({ page: { size: 'A4', margin: '0' }, cls: 'canvas-pages', title: `${state.quoteNo || 'Bao-gia'}`.replace(/[^\w.-]+/g, '-') });
@@ -2719,6 +2749,8 @@ async function downloadQuotePdf(hideDiscount) {
   if (tab) tab.document.body.innerHTML = '<p style="font:16px Arial;padding:24px">Đang tạo file PDF, vui lòng chờ…</p>';
   pdfBusy = true; toast('Đang tạo file PDF…');
   try {
+    const verify = quoteExportGuard();
+    await verify();
     await loadPdfTools();
     const state = { ...d, ...(d.type === 'HRC' ? { hideHrcDiscountColumn: !!hideDiscount } : {}), ...(d.type === 'B2B' ? { hideB2bDiscountColumn: !!hideDiscount } : {}) };
     const images = await loadQuoteImages(d.rows);
@@ -2727,13 +2759,14 @@ async function downloadQuotePdf(hideDiscount) {
     // → hộp in mở ra, chọn "Lưu dưới dạng PDF". Cùng bố cục, cùng cột (kể cả bản ẩn cột CK).
     if (d.rows.some((r, i) => r.image && !images[i])) {
       if (tab && !tab.closed) tab.close();
-      await printQuoteTemplate(state);
+      await printQuoteTemplate(state, verify);
       toast('Đã mở bản in theo mẫu PDF (ảnh lấy như In nhanh): chọn "Lưu dưới dạng PDF" / "Save as PDF" để tải file.');
       return;
     }
     const banner = await loadCanvasImage(d.type === 'VIGIFTS' ? 'vigifts-letterhead.png' : 'hrc-letterhead.jpg');
     const bytes = await globalThis.EditableQuotePdf.create({ state, images, banner });
     
+    await verify();
     // Tên file không dấu: vài trình duyệt / máy bỏ tên có dấu và lưu thành "download".
     const clean = v => String(v || '').normalize('NFD').replace(/[\u0300-\u036f]/g, '').replace(/[đĐ]/g, c => c === 'đ' ? 'd' : 'D').replace(/[\\/:*?"<>|]+/g, ' ').trim();
     const name = `${clean(d.quoteNo)} - ${clean(d.customer)} - ${(d.date || todayIso()).split('-').reverse().join('-')}.pdf`;
@@ -2763,11 +2796,13 @@ $('#quote-price-labels').addEventListener('click', async e => {
 });
 
 // ----- in nhanh trên trình duyệt
-$('#print-quote').addEventListener('click', () => {
+$('#print-quote').addEventListener('click', async () => {
   const block = approvalBlock(); if (block) return toast(block, 'err');
   const d = collectQuote();
   if (!d.rows.length) { toast('Chưa có sản phẩm để in.', 'err'); return; }
   if (!checkExportBank(d)) return;
+  const verify = quoteExportGuard();
+  try { await verify(); } catch (error) { return toast(error.message, 'err'); }
   const doc = { type: d.type, vat: d.vat, rows: d.rows }, t = totals(doc);
   const showPrint = d.type !== 'HRC' && d.rows.some(r => Number(r.printFee) > 0);
   const showDisc = d.rows.some(r => Number(r.discount) > 0);
@@ -6596,13 +6631,16 @@ $('#excel-quote').addEventListener('click', async () => {
   const block = approvalBlock(); if (block) return toast(block, 'err');
   if (excelBusy) return;
   const d = collectQuote(); if (!d.rows.length) return toast('Chưa có sản phẩm để xuất Excel.', 'err');
-  if (!globalThis.QuoteExcel) return toast('Chưa tải được bộ tạo Excel. Vui lòng tải lại trang.', 'err');
+  if (!globalThis.QuoteExcel?.downloadVerified) return toast('Chưa tải được bộ tạo Excel. Vui lòng tải lại trang.', 'err');
   if (!checkExportBank(d)) return;
-  excelBusy = true; toast('Đang tạo file Excel…');
+  excelBusy = true;
   try {
+    const verify = quoteExportGuard();
+    await verify();
+    toast('Đang tạo file Excel…');
     const images = await loadQuoteImages(d.rows);
     const banner = await loadCanvasImage(d.type === 'VIGIFTS' ? 'vigifts-letterhead.png' : 'hrc-letterhead.jpg');
-    await QuoteExcel.download(d, { images, banner });
+    await QuoteExcel.downloadVerified(d, { images, banner }, verify);
     const missing = d.rows.filter((r, i) => r.image && !images[i]).length;
     toast('Đã tải file Excel gồm báo giá và phí vận chuyển' + (missing ? ` (${missing} ảnh không tải được nên để trống${images.errors[0] ? ': ' + images.errors[0] : ''})` : '') + '.', missing ? 'err' : undefined);
   } catch (ex) { console.error(ex); toast(ex?.message || 'Không thể tạo file Excel. Vui lòng thử lại.', 'err'); }
@@ -6618,17 +6656,17 @@ async function downloadSaleQuote(format) {
   if(format==='pdf')pdfBusy=true;else excelBusy=true;
   toast(`Đang tạo ${format==='pdf'?'PDF':'Excel'} cho Sale…`);
   try{
-    const exportId=editor.id, exportRevision=editor.revision, fresh=await api('/quotes/'+encodeURIComponent(exportId));
-    if(fresh.revision!==exportRevision||fresh.approvalStatus!=='approved'||editor.id!==exportId||editor.dirty)throw Error('Báo giá đã thay đổi. Mở lại và kiểm tra trước khi xuất.');
-    data=fresh.data;globalThis.QuoteSellerIdentity.assertPaymentOwner(data);const problem=saleDesignProblem(data);if(problem)throw Error(problem);
+    const verify = quoteExportGuard();
+    data = await verify();
+    const problem=saleDesignProblem(data);if(problem)throw Error(problem);
     const skus=[...new Set(data.rows.map(r=>r.sku).filter(Boolean))];
     const suggestions=await fetchSaleSuggestions(api,skus);
     const prices=new Map(suggestions.map(p=>[p.sku,p.average]));data={...data,rows:data.rows.map(r=>({...r,suggestedAverage:prices.get(r.sku)??null}))};
     if(format==='pdf')await loadPdfTools();
     const module=await import('./sale-quote-export.js'),options={images:module.canvasExportImages(await loadQuoteImages(data.rows))};
     if(format==='pdf'){const banner=await loadCanvasImage(data.type === 'VIGIFTS' ? 'vigifts-letterhead.png' : 'hrc-letterhead.jpg');if(!banner)throw Error('Chưa tải được tiêu đề báo giá. Tải lại trang rồi xuất PDF Sale.');options.banner=module.canvasExportImages([banner])[0];}
-    if(editor.id!==exportId||editor.revision!==exportRevision||editor.dirty)throw Error('Báo giá đang được sửa. Lưu và kiểm tra lại trước khi xuất.');
     const bytes=await (format==='pdf'?module.salePdfBytes(data,options):module.saleExcelBytes(data,options));
+    await verify();
     const mime=format==='pdf'?'application/pdf':'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet';
     const url=URL.createObjectURL(new Blob([bytes],{type:mime}));
     if(tab&&!tab.closed)tab.location.href=url;

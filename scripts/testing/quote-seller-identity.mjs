@@ -7,9 +7,12 @@ import {execFileSync} from 'node:child_process';
 import {createServer} from 'node:http';
 import {readFile,mkdir,writeFile} from 'node:fs/promises';
 import {fileURLToPath} from 'node:url';
+import {PASSWORD} from '../../tests/helpers/staff-fixture.ts';
 import {setup} from '../../tests/helpers/pos-fixture.ts';
 const {chromium}=await import(process.env.PLAYWRIGHT_MODULE||'playwright');
 const f=await setup(),user=(await f.call('/me',f.mgr)).data.user,token=f.mgr.split('=')[1];
+const second=(await f.call('/login','','POST',{email:'mgr@x.vn',password:PASSWORD})).cookie;
+assert.ok(second && second!==f.mgr);
 const root=fileURLToPath(new URL('../../trial-ui/',import.meta.url));let writes=0;
 const server=createServer(async(req,res)=>{try{const u=new URL(req.url,'http://localhost'),path=u.pathname;
  if(path.startsWith('/api/staff/')){let body;const chunks=[];for await(const chunk of req)chunks.push(chunk);if(chunks.length)body=JSON.parse(Buffer.concat(chunks).toString());
@@ -38,7 +41,7 @@ try{for(const width of [390,1280])for(const [type,template] of (matrix?[['VIGIFT
   if(!await page.locator('#quote-download').isVisible())await page.locator('#quote-mobile-more').click();
   await page.locator('#quote-download').click();await page.locator(id).click();
  };
- await clickExport('#print-quote');assert.equal(await page.evaluate(()=>window.__prints),1);
+ await clickExport('#print-quote');await page.waitForFunction(()=>window.__prints===1);
  const header=await page.locator('#print-sheet .ps-brand').textContent();assert.ok(header.includes(owner));assert.ok(header.includes(type==='VIGIFTS'?'1801291722':'1801686576'));
  const download=page.waitForEvent('download');await clickExport(template==='sale'?'#pdf-quote-sale':'#pdf-quote');const file=await download;assert.ok((await file.suggestedFilename()).endsWith('.pdf'));
  if(process.env.TEST_PDF_DIR)await file.saveAs(process.env.TEST_PDF_DIR+'/'+width+'-'+(template||type)+'.pdf');
@@ -58,10 +61,64 @@ try{for(const width of [390,1280])for(const [type,template] of (matrix?[['VIGIFT
   assert.ok(fallback.drawn.includes(owner+' · MST '+tax));
   if(process.env.TEST_PDF_DIR)await writeFile(process.env.TEST_PDF_DIR+'/'+width+'-fallback.png',Buffer.from(fallback.header.split(',')[1],'base64'));
  }
+ if(!matrix && type==='VIGIFTS'){
+  const path='/quotes/'+q.data.id,url=origin+'/api/staff'+path,before=writes;
+  let leaks=0;
+  const watch=()=>leaks++;
+  page.on('download',watch);
+  for(const mode of ['denied','offline','changed-during-build']){
+   let reads=0;
+   const intercept=async route=>{
+    reads++;
+    if(mode==='offline')return route.abort('internetdisconnected');
+    if(mode==='denied')return route.fulfill({status:403,json:{error:'Không có quyền'}});
+    if(reads===2){
+     const prior=(await f.call(path,second)).data;
+     const updated=await f.call(path,second,'PUT',{revision:prior.revision,data:{...prior.data,notes:'STK: 579268'}});
+     assert.equal(updated.status,200);
+     if(updated.data.approvalStatus!=='approved')assert.equal((await f.call(path+'/approve',second,'POST',{revision:updated.data.revision})).status,200);
+    }
+    return route.continue();
+   };
+   await page.route(url,intercept);
+   await page.evaluate(()=>document.querySelector('#toasts').replaceChildren());
+   await clickExport(mode==='denied'?'#print-quote':'#excel-quote');
+   await page.locator('#toasts .err').first().waitFor();
+   assert.match(await page.locator('#toasts').textContent(),/Tải lại báo giá/);
+   await page.unroute(url,intercept);
+   assert.ok(reads>=1);
+   if(mode==='changed-during-build')assert.equal(reads,2);
+   assert.equal(await page.evaluate(()=>window.__prints),1);
+   assert.equal(await page.locator('#quote-form [name=notes]').inputValue(),notes);
+   assert.equal(writes,before);
+   assert.equal(leaks,0,mode);
+  }
+  page.off('download',watch);
+ }
  // Stored custom/legacy exact-template bank numbers must survive reload and block actual buttons.
  for(const bad of (matrix?[sample.notes(other)]:[sample.notes(other),'Chủ tài khoản: CÔNG TY KHÁC', 'Số tài khoản: '+(type==='VIGIFTS'?'579268 tại Ngân hàng TMCP Á Châu - Chi Nhánh Cần Thơ':'159063909 tại Ngân Hàng TMCP Á Châu, CN Cần Thơ.')])){  const stored=(await f.call('/quotes/'+q.data.id,f.mgr)).data;
-  const update=await f.call('/quotes/'+q.data.id,f.mgr,'PUT',{revision:stored.revision,data:{...stored.data,notes:bad}});assert.equal(update.status,200);
-  const current=(await f.call('/quotes/'+q.data.id,f.mgr)).data;if(current.approvalStatus!=='approved')assert.equal((await f.call('/quotes/'+q.data.id+'/approve',f.mgr,'POST',{revision:current.revision})).status,200);
+  const update=await f.call('/quotes/'+q.data.id,second,'PUT',{revision:stored.revision,data:{...stored.data,notes:bad}});assert.equal(update.status,200);
+  const current=(await f.call('/quotes/'+q.data.id,second)).data;if(current.approvalStatus!=='approved')assert.equal((await f.call('/quotes/'+q.data.id+'/approve',second,'POST',{revision:current.revision})).status,200);
+  if(!matrix && bad===sample.notes(other)){
+   const before=writes;
+   let leaked=0;
+   const watch=()=>leaked++;
+   page.on('download',watch);
+   const buttons=['#excel-quote','#pdf-quote','#pdf-quote-nock','#print-quote'];
+   if(template==='sale')buttons.push('#excel-quote-sale','#pdf-quote-sale');
+   for(const button of buttons){
+    if(type==='VIGIFTS' && button==='#pdf-quote-nock')continue;
+    await page.evaluate(()=>document.querySelector('#toasts').replaceChildren());
+    await clickExport(button);
+    await page.waitForFunction(()=>document.querySelector('#toasts .err')||document.querySelector('#toasts')?.textContent.includes('Đã tải')||window.__prints>1);
+    assert.equal(leaked,0,button);
+    assert.match(await page.locator('#toasts').textContent(),/Tải lại báo giá/,button);
+    assert.equal(await page.evaluate(()=>window.__prints),1);
+   }
+   page.off('download',watch);
+   assert.equal(writes,before);
+   assert.equal(await page.locator('#quote-form [name=notes]').inputValue(),notes);
+  }
   await page.reload();await page.locator('#line-list tr').first().waitFor();assert.equal(await page.locator('#quote-form [name=notes]').inputValue(),bad);
   await page.evaluate(()=>{window.__prints=0;window.print=()=>{window.__prints++;};});
   let downloads=0;const record=()=>downloads++;page.on('download',record);
