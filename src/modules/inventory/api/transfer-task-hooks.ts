@@ -5,3 +5,7 @@ export async function transferTasksChanged(env: StaffEnv, id: string, actorId: s
   const job = Promise.resolve().then(() => transferTaskHooks.afterCommit?.(env, id, actorId)).catch(e => console.error('transfer task sync failed', e instanceof Error ? e.message : e));
   if (env.waitUntil) env.waitUntil(job); else await job;
 }
+
+type Tx = Parameters<Parameters<StaffEnv['db']['transaction']>[0]>[0];
+/** Phân bổ nguồn theo dòng đơn bán (module suppliers, nối ở app/router). Chạy TRONG transaction của phiếu. */
+export const transferSourceHooks: { prepare?: (tx: Tx, transferId: string) => Promise<void>; onStatus?: (tx: Tx, transferId: string, status: 'rejected' | 'cancelled' | 'edited' | 'done', by: string) => Promise<void> } = {};

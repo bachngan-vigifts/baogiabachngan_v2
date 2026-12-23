@@ -1,3 +1,4 @@
+import { fulfilSourceReceipt, prepareSourceReceipt, releaseSourceLines, revertSourceReceipt } from './source-allocation.ts';
 import {purchasePriceBases,recordPriceBases} from './purchase-price-basis.ts';
 import { purchasePriceFallbacks } from './purchase-price-fallback.ts';
 import {assertPurchaseProducts} from './purchase-product-scope.ts';
@@ -532,6 +533,8 @@ export function registerPurchaseRoutes(router: Router<StaffEnv>) {
       await tx.delete(supplierOrderSources).where(eq(supplierOrderSources.shipmentId, id));
       await tx.delete(incomingShipmentLines).where(eq(incomingShipmentLines.shipmentId, id));
       const insertedIds=await insertLines(tx, id, lines, needs,0,lineIds);
+      // Dòng bị bỏ khỏi đơn nháp: phân bổ nguồn của dòng đó trả lại (docs/PHAN-BO-NGUON-THEO-DONG.md).
+      await releaseSourceLines(tx, 'purchase', p.raw.lines.map(l => l.id).filter(lineId => !insertedIds.includes(lineId)), m.id, 'Sửa đơn mua nháp: bỏ dòng');
       await recordPriceBases(tx,id,m.id,p.raw.order.revision+1,lines.map((l,i)=>({id:insertedIds[i]!,price:l.price,purchaseDiscount:l.purchaseDiscount??0})),new Map());
       await bump(tx, id, m.id, { supplierId: supplier.id, supplierName: supplier.name, supplierInternalOrderNumber: internalNo, arrivalDate, note: str(body.note, 2000), warehouse, receivingWarehouseId });
       const before = new Map(p.raw.lines.map(l => [l.sku, l.quantity])), after = new Map(lines.map(l => [l.sku, l.quantity]));
@@ -642,6 +645,7 @@ export function registerPurchaseRoutes(router: Router<StaffEnv>) {
     await db.transaction(async tx => {
       await lockAndCheck(c, tx, id, 'cancel', body.revision);
       await bump(tx, id, m.id, { cancelledAt: nowIso(), cancelledBy: m.id, cancelReason: reason });
+      await releaseSourceLines(tx, 'purchase', (await tx.select({ id: incomingShipmentLines.id }).from(incomingShipmentLines).where(eq(incomingShipmentLines.shipmentId, id))).map(l => l.id), m.id, 'Huỷ đơn mua – ' + reason);
       await event(tx, id, m.id, 'cancel', 'Huỷ đơn mua – ' + reason);
     });
     const v = await viewOf(c, id);
@@ -697,6 +701,7 @@ export function registerPurchaseRoutes(router: Router<StaffEnv>) {
       const whName = str(body.warehouse, 120);
       const whId = await stockWarehouseByName(tx as unknown as Db, whName);
       if (!whId) throw new AppError(400, 'Chọn kho nhận hàng là kho thật đang hoạt động trong danh sách kho.');
+      await prepareSourceReceipt(tx, 'purchase', v.lines.map(l => l.lineId));
       await lockLedger(tx);
       await assertWarehousesOpened(tx, [whId]);
       await tx.insert(supplierReceipts).values({ id: receiptId, receiptNo: no, shipmentId: id, receivedDate: v.receivedDate, receivedBy: m.id, warehouse: whName,
@@ -705,6 +710,8 @@ export function registerPurchaseRoutes(router: Router<StaffEnv>) {
       await recordPhotos(tx as unknown as Db, uploaded);
       // Sổ kho: hàng đạt cộng vào kho nhận (Sapo vẫn là nguồn chính – sổ kho chạy song song để đối chiếu).
       await postMoves(tx as unknown as Db, m.id, v.lines.map(l => ({ sku: l.sku, warehouseId: whId, qty: l.goodQty, kind: 'receipt' as const, refType: 'supplier_receipt' as const, refId: receiptId, refNo: no, note: `${p.raw.order.ticketNumber} · ${p.raw.order.supplierName ?? ''}` })));
+      // Hàng về đúng kho bán: tự giữ cho dòng đơn đã phân bổ nguồn (anh Thái chốt 23/12/2026).
+      await fulfilSourceReceipt(tx, 'purchase', v.lines.map(l => ({ sourceLineId: l.lineId, qty: l.goodQty })), whId, 'receipt:' + receiptId, m.id);
 
       const after = p.raw.progress.missing - v.lines.reduce((s, l) => s + l.goodQty, 0);
       // Nhận đủ: đánh dấu đơn đã nhận (cột cũ dùng cho cổng NCC / luật đóng băng).
@@ -805,6 +812,7 @@ export function registerPurchaseRoutes(router: Router<StaffEnv>) {
       await tx.update(supplierReceipts).set({ cancelledAt: nowIso(), cancelledBy: m.id, cancelReason: reason }).where(eq(supplierReceipts.id, r!.id));
       await reverseRef(tx as unknown as Db, m.id, 'supplier_receipt', r!.id, `Huỷ phiếu nhận ${r!.receiptNo}: ${reason}`);
       await removeMovements(tx, `receipt:${r!.id}:`);
+      await revertSourceReceipt(tx, 'receipt:' + r!.id, m.id);
       await tx.update(incomingShipments).set({ receivedAt: null, receivedBy: null }).where(eq(incomingShipments.id, shipmentId));
       await event(tx, shipmentId, m.id, 'cancel_receipt', `Huỷ phiếu nhận ${r!.receiptNo} – ${reason}`);
     });

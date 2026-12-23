@@ -308,6 +308,8 @@ async function assertCanCancelDocument(tx:Tx,orderId:string) {
   if(Number(paid?.n)>0||shipped.length)throw new AppError(409,'Đơn đã giao hoặc đã thu tiền, không huỷ được.');
   await assertNotDispatched(tx,orderId);
 }
+/** Phân bổ nguồn theo dòng (module suppliers, nối ở app/router – sales không import suppliers). docs/PHAN-BO-NGUON-THEO-DONG.md. */
+export const orderSourceHooks: { release?: (tx: Tx, orderId: string, by: string, reason: string) => Promise<unknown>; openByLine?: (tx: Tx, lineIds: readonly string[]) => Promise<Map<string, number>> } = {};
 async function cancelDocumentChildren(tx:Tx,order:typeof salesOrders.$inferSelect,by:string) {
   const now=nowIso();
   await tx.update(salesContracts).set({status:'cancelled',updatedAt:now,revision:sql`${salesContracts.revision}+1`}).where(and(eq(salesContracts.orderId,order.id),ne(salesContracts.status,'cancelled')));
@@ -316,6 +318,7 @@ async function cancelDocumentChildren(tx:Tx,order:typeof salesOrders.$inferSelec
   for(const slip of slips)await reverseRef(tx,by,'packing_slip',slip.id,`Huỷ ${order.orderNo}: hàng chưa giao của phiếu ${slip.no} về lại kho`,now);
   await tx.update(deliveries).set({status:'cancelled',updatedAt:now}).where(and(eq(deliveries.orderId,order.id),inArray(deliveries.status,['planned','in_transit','failed'])));
   await releaseOrderHolds(tx,order.id,by,now);
+  await orderSourceHooks.release?.(tx,order.id,by,'Huỷ '+order.orderNo);
 }
 export async function contractNosOf(db: StaffEnv['db'] | Tx, orderIds: string[]) {
   const ids = [...new Set(orderIds)];
@@ -440,8 +443,11 @@ export async function syncDraftOrderFromQuote(tx: Tx, quote: QuoteRow, member: {
       .where(and(inArray(packingSlipLines.orderLineId, oldLines.map(l => l.id)), ne(packingSlips.status, 'cancelled'))).groupBy(packingSlipLines.orderLineId);
     for (const x of slipQty) if (x.id) reserved.set(x.id, Math.max(reserved.get(x.id) || 0, x.qty));
   }
+  // Dòng đã phân bổ nguồn: không giảm dưới lượng đã giao + phân bổ đang mở, không xoá / đổi mã (huỷ phân bổ trước).
+  const allocated = oldLines.length && orderSourceHooks.openByLine ? await orderSourceHooks.openByLine(tx, oldLines.map(l => l.id)) : new Map<string, number>();
+  for (const [id, qty] of allocated) { const old = oldLines.find(l => l.id === id); reserved.set(id, Math.max(reserved.get(id) || 0, (old?.deliveredQty || 0) + qty)); }
   let plan: ReturnType<typeof amendmentLines>;
-  try { plan = amendmentLines(oldLines, lines, reserved, new Set([...links, ...packed].map(l => l.id))); }
+  try { plan = amendmentLines(oldLines, lines, reserved, new Set([...links, ...packed, ...[...allocated.keys()].map(id => ({ id }))].map(l => l.id))); }
   catch (e) { throw new AppError(409, (e as Error).message, 'ORDER_LINE_IN_USE'); }
   // Legacy approval debits must not silently follow edits to quantities or SKUs.
   const quantities = (rows: readonly { sku: string; qty: number }[]) => {
