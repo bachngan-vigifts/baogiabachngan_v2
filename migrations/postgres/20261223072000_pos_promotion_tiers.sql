@@ -10,6 +10,17 @@ SET programs=jsonb_build_array(jsonb_build_object(
 ))
 WHERE programs IS NULL;
 
-ALTER TABLE public.pos_promotion_programs
-  ADD CONSTRAINT chk_pos_promotion_programs_json
-  CHECK (programs IS NULL OR jsonb_typeof(programs)='array');
+DO $$
+BEGIN
+  IF NOT EXISTS (
+    SELECT 1
+    FROM pg_constraint
+    WHERE conname = 'chk_pos_promotion_programs_json'
+      AND conrelid = 'public.pos_promotion_programs'::regclass
+  ) THEN
+    ALTER TABLE public.pos_promotion_programs
+      ADD CONSTRAINT chk_pos_promotion_programs_json
+      CHECK (programs IS NULL OR jsonb_typeof(programs)='array');
+  END IF;
+END
+$$;
