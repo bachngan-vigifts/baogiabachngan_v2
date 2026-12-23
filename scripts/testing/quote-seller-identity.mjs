@@ -74,6 +74,16 @@ try{for(const width of [390,1280])for(const [type,template] of (matrix?[['VIGIFT
   if(await page.locator('[data-quote-step=review]').isVisible())await page.locator('[data-quote-step=review]').click();
   const reset=page.locator('#quote-bank-reset'),area=page.locator('#quote-form [name=notes]');
   const original=await area.inputValue();
+  if(type==='VIGIFTS'){
+   const before=writes;
+   await page.evaluate(()=>window.scrollTo(0,0));
+   await clickExport('#excel-quote');
+   await page.locator('#quote-bank-reset:visible').waitFor();
+   assert.ok(await reset.evaluate(b=>b.getBoundingClientRect().top<innerHeight && b.getBoundingClientRect().bottom>0));
+   assert.equal(await page.getByText('Đang tạo file Excel…').count(),0);
+   assert.equal(writes,before);
+   assert.equal(await area.inputValue(),original);
+  }
   await reset.click();await page.locator('#quote-bank-keep').click();
   assert.equal(await area.inputValue(),original);
   await reset.click();await page.locator('#quote-bank-apply').click();
@@ -85,6 +95,19 @@ try{for(const width of [390,1280])for(const [type,template] of (matrix?[['VIGIFT
   assert.equal(fresh.data.defaultBankSource,key);
   await page.reload();await page.locator('#line-list tr').first().waitFor();
   assert.equal(await area.inputValue(),corrected);
+  if(type==='VIGIFTS'){
+   if(fresh.approvalStatus!=='approved'){
+    assert.equal((await f.call('/quotes/'+q.data.id+'/approve',f.mgr,'POST',{revision:fresh.revision})).status,200);
+    await page.reload();await page.locator('#line-list tr').first().waitFor();
+   }
+   const pending=page.waitForEvent('download');await clickExport('#excel-quote');
+   const bytes=await readFile(await (await pending).path());
+   const text=await page.evaluate(async b=>{
+    const wb=new ExcelJS.Workbook();await wb.xlsx.load(new Uint8Array(b));
+    return JSON.stringify(wb.worksheets[0].getSheetValues());
+   },Array.from(bytes));
+   assert.match(text,/159063909/);assert.doesNotMatch(text,/579268/);
+  }
   await page.locator('#type-seg [data-value='+(key==='VG'?'B2B':'VIGIFTS')+']').click();
   assert.ok((await area.inputValue()).includes(key==='VG'?'579268':'159063909'));
   await page.reload();

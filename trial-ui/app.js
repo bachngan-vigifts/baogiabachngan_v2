@@ -1342,23 +1342,45 @@ function updateBankWarning() {
   try { bankPolicy.assertPaymentOwner({type,notes}); } catch (e) { message = e.message; }
   $('#quote-bank-warning').hidden = !message;
   $('#quote-bank-message').textContent = message;
-  $('#quote-bank-reset').hidden = !source || bankPolicy.sellers[source.key] === bankPolicy.sellerFor(type);
+  $('#quote-bank-reset').hidden = !message || !bankPolicy.bankCorrection(notes,type);
+}
+function checkExportBank(data) {
+  try { bankPolicy.assertPaymentOwner(data); return true; }
+  catch (error) {
+    setMobileQuoteStep('review', false);
+    updateBankWarning();
+    const warning = $('#quote-bank-warning');
+    const notes = field('notes');
+    const reset = $('#quote-bank-reset');
+    if (notes.disabled) {
+      reset.hidden = true;
+      $('#quote-bank-message').textContent += ' Liên hệ Manager hoặc yêu cầu quyền sửa báo giá đã duyệt.';
+    } else if (!reset.hidden) {
+      reset.focus({preventScroll:true});
+    } else {
+      $('#quote-bank-message').textContent += ' Kiểm tra từng dòng thanh toán trong Ghi chú báo giá rồi lưu lại.';
+    }
+    warning.scrollIntoView({block:'center',behavior:'instant'});
+    toast(error.message, 'err');
+    return false;
+  }
 }
 $('#quote-bank-keep').addEventListener('click', updateBankWarning);
 $('#quote-bank-reset').addEventListener('click', () => {
   const notes = field('notes'), before = notes.value, type = editor.type, base = editor.base;
-  const source = bankPolicy.templateBankLine(before);
+  const source = bankPolicy.bankCorrection(before,type);
   if (!source || notes.disabled) return;
   const target = bankPolicy.sellerFor(type);
-  $('#quote-bank-prompt').textContent = 'Chỉ thay dòng số tài khoản bằng tài khoản của ' + target.name + ' — ' + target.bank + '? Các ghi chú khác sẽ được giữ nguyên.';
+  $('#quote-bank-prompt').textContent = 'Thay dòng “' + source.line + '” bằng tài khoản của ' + target.name + ' — ' + target.bank + '? Các ghi chú khác sẽ được giữ nguyên.';
   $('#quote-bank-reset').hidden = true;
   $('#quote-bank-confirm').hidden = false;
   $('#quote-bank-apply').onclick = () => {
     if (notes.disabled || base !== editor.base || type !== editor.type || before !== notes.value) return updateBankWarning();
-    notes.value = bankPolicy.switchBank(before,source.key,type);
+    notes.value = source.after;
     base.defaultBankSource = bankPolicy.templateBankLine(notes.value)?.key;
     updateBankWarning();
     markDirty();
+    toast('Đã sửa trên màn hình. Lưu báo giá và kiểm tra trạng thái duyệt trước khi tải lại.');
   };
 });
 $('#reset-notes').addEventListener('click', async () => {
@@ -2691,12 +2713,12 @@ async function downloadQuotePdf(hideDiscount) {
   const block = approvalBlock(); if (block) return toast(block, 'err');
   if (pdfBusy) return;
   const d = collectQuote(); if (!d.rows.length) return toast('Chưa có sản phẩm để xuất PDF.', 'err');
+  if (!checkExportBank(d)) return;
   // iPhone chặn mở tab sau khi chờ: mở tab trống ngay lúc bấm rồi đổ PDF vào sau (như web cũ).
   const tab = isIos() ? window.open('about:blank', '_blank') : null;
   if (tab) tab.document.body.innerHTML = '<p style="font:16px Arial;padding:24px">Đang tạo file PDF, vui lòng chờ…</p>';
   pdfBusy = true; toast('Đang tạo file PDF…');
   try {
-    globalThis.QuoteSellerIdentity.assertPaymentOwner(d);
     await loadPdfTools();
     const state = { ...d, ...(d.type === 'HRC' ? { hideHrcDiscountColumn: !!hideDiscount } : {}), ...(d.type === 'B2B' ? { hideB2bDiscountColumn: !!hideDiscount } : {}) };
     const images = await loadQuoteImages(d.rows);
@@ -2745,7 +2767,7 @@ $('#print-quote').addEventListener('click', () => {
   const block = approvalBlock(); if (block) return toast(block, 'err');
   const d = collectQuote();
   if (!d.rows.length) { toast('Chưa có sản phẩm để in.', 'err'); return; }
-  try { globalThis.QuoteSellerIdentity.assertPaymentOwner(d); } catch(error) { return toast(error.message, 'err'); }
+  if (!checkExportBank(d)) return;
   const doc = { type: d.type, vat: d.vat, rows: d.rows }, t = totals(doc);
   const showPrint = d.type !== 'HRC' && d.rows.some(r => Number(r.printFee) > 0);
   const showDisc = d.rows.some(r => Number(r.discount) > 0);
@@ -6575,9 +6597,9 @@ $('#excel-quote').addEventListener('click', async () => {
   if (excelBusy) return;
   const d = collectQuote(); if (!d.rows.length) return toast('Chưa có sản phẩm để xuất Excel.', 'err');
   if (!globalThis.QuoteExcel) return toast('Chưa tải được bộ tạo Excel. Vui lòng tải lại trang.', 'err');
+  if (!checkExportBank(d)) return;
   excelBusy = true; toast('Đang tạo file Excel…');
   try {
-    globalThis.QuoteSellerIdentity.assertPaymentOwner(d);
     const images = await loadQuoteImages(d.rows);
     const banner = await loadCanvasImage(d.type === 'VIGIFTS' ? 'vigifts-letterhead.png' : 'hrc-letterhead.jpg');
     await QuoteExcel.download(d, { images, banner });
@@ -6590,6 +6612,7 @@ async function downloadSaleQuote(format) {
   const block=approvalBlock();if(block)return toast(block,'err');
   if(format==='pdf'?pdfBusy:excelBusy)return;
   let data=collectQuote();if(!data.rows.length)return toast('Chưa có sản phẩm để xuất báo giá Sale.','err');
+  if (!checkExportBank(data)) return;
   const tab=format==='pdf'&&isIos()?window.open('about:blank','_blank'):null;
   if(tab)tab.document.body.textContent='Đang tạo PDF cho Sale…';
   if(format==='pdf')pdfBusy=true;else excelBusy=true;

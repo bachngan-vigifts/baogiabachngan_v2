@@ -78,3 +78,14 @@ test('switch only the unique marked template account, leave arbitrary and ambigu
  for(const custom of [original+'\nSTK: 123456',original+'\nChủ tài khoản: Công ty riêng',original+' (đã xác nhận)',original.replace('579268','456789')])
   assert.equal(policy.switchBank(custom,'BN','VIGIFTS'),custom);
 });
+
+test('legacy corrections require one recognized account and leave other notes intact',()=>{
+ const policy=context.QuoteSellerIdentity;
+ for(const label of ['STK','Tài khoản','Số tài khoản']){
+  const original='Gói riêng\n'+label+': 579268\nCọc 50%';
+  assert.equal(policy.switchBank(original,'BN','VIGIFTS'),original);
+  assert.equal(policy.bankCorrection(original,'VIGIFTS').after,'Gói riêng\n- Số tài khoản: '+policy.sellers.VG.bank+'\nCọc 50%');
+ }
+ for(const note of ['STK: 579268\nSTK: 123456','STK: 579268, Chủ tài khoản: Khác','STK: 579268\nChủ tài khoản: Khác','STK: 123456','STK: 579268 (riêng)'])
+  assert.equal(policy.bankCorrection(note,'VIGIFTS'),undefined);
+});
