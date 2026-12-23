@@ -1849,6 +1849,12 @@ export function initPos({ api, root, toast, user, confirmBox, go, onCloseShift, 
     }
     try {
       const body = payload();
+      const savedDeposit=(nodes.counterEditor?.draft()||workspace.counterDepositDraft)?.depositQr ||
+        (nodes.deliveryEditor?.draft()||workspace.deliveryDraft)?.depositQr;
+      if(savedDeposit?.id && body.giftInvoice){
+        body.depositQrId=savedDeposit.id;
+        body.depositQrAmount=savedDeposit.amount;
+      }
       st.preview = null;
       updateTotals();
       const d = await api('/pos/preview', 'POST', body);
@@ -2902,6 +2908,8 @@ export function initPos({ api, root, toast, user, confirmBox, go, onCloseShift, 
         const identity=JSON.stringify({cart:payload(),amount:input.value,method:method.value});
         const m=formModal('Kiểm tra tiền cọc tại quầy'),save=el('button','btn primary','Xác nhận lưu đơn cọc');save.type='submit';
         const rejection=el('div','error pos-checkout-error');rejection.setAttribute('role','alert');
+        if(qr.requestId() && st.preview?.giftConsent)
+          m.form.append(el('p','pos-note','Quà theo QR cọc gốc: '+st.preview.promotion.gifts.map(g=>g.sku+' × '+g.qty).join(', ')));
         m.form.append(rejection,el('p','',`Tổng đơn: ${money(total())} · Đã nhận: ${money(Number(input.value))} · Còn lại: ${money(total()-Number(input.value))}`),el('p','pos-note','Đơn giữ hàng để nhận sau. Mở “Đơn cọc đang xử lý” để thu nốt và giao hàng.'),save);
         m.form.addEventListener('submit',async event=>{
           event.preventDefault();if(st.busy||st.pending||!active()||!st.preview||!requireCustomer())return;
@@ -3106,6 +3114,7 @@ export function initPos({ api, root, toast, user, confirmBox, go, onCloseShift, 
         ['Địa chỉ', fullAddress()],
         ['Ngày giao', date.input.value.split('-').reverse().join('/')],
         ['Tổng đơn', money(total)],
+        ...(depositQr.requestId() && st.preview?.giftConsent ? [['Quà theo QR cọc gốc',st.preview.promotion.gifts.map(g=>g.sku+' × '+g.qty).join(', ')]] : []),
         ...(n > 0 ? [['Đã thu trước', money(n) + (chosenSepay() ? ' · SePay '+bankTime(chosenSepay().transactionAt) : method.value === 'transfer' ? ' · chuyển khoản' : ' · tiền mặt')]] : []),
         ...(autoGhn() && !ghnOrderCode.input.value.trim() ? [['Vận đơn GHN', `Tự tạo · ${Number(weight.input.value).toLocaleString('vi-VN')} g · ${requiredLabels[requiredNote.value] || ''}` + (shipNote.input.value.trim() ? ' · ' + shipNote.input.value.trim() : '')],
           ['Phí ship thu khách', shipFee ? money(shipFee) : 'Free ship']] : !manual()&&ghnOrderCode.input.value.trim() ? [['Mã vận đơn GHN', ghnOrderCode.input.value.trim()]] : []),
@@ -3210,9 +3219,9 @@ export function initPos({ api, root, toast, user, confirmBox, go, onCloseShift, 
     if (st.qr?.paid) return toast('QR đã nhận tiền, bấm Thu tiền & in để hoàn tất.', 'err');
     if (st.qr?.id && Date.now() < Date.parse(st.qr.expiresAt)) return toast('Giỏ đang có mã QR chờ khách chuyển. Chờ QR hết hạn rồi mới chọn giao dịch SePay, tránh thu hai lần.', 'err');
     return pickBankCredit(Number(st.preview.payable ?? st.preview.total), counterSepayIdentity, (picked, reason, identity) => {
-      st.sepayPick = {id:picked.id, reason, identity, providerId:picked.providerId, qrOrderNo:picked.qrOrderNo};
+      st.sepayPick = {id:picked.id, reason, identity, providerId:picked.providerId, qrOrderNo:picked.qrOrderNo,giftReview:picked.giftReview};
       nodes.confirm.checked = true;
-      nodes.transferLabel.textContent = 'Đã chọn giao dịch SePay ' + (picked.qrOrderNo ? picked.qrOrderNo+' · ' : '') + money(picked.amount) + ' · ' + new Date(picked.transactionAt).toLocaleString('vi-VN', { timeZone: 'Asia/Ho_Chi_Minh' });
+      nodes.transferLabel.textContent = 'Đã chọn giao dịch SePay ' + (picked.qrOrderNo ? picked.qrOrderNo+' · '+(picked.confirmedGifts?'Quà gốc '+picked.confirmedGifts.map(g=>g.sku+' × '+g.qty).join(', ')+' · ':'') : '') + money(picked.amount) + ' · ' + new Date(picked.transactionAt).toLocaleString('vi-VN', { timeZone: 'Asia/Ho_Chi_Minh' });
       refreshPay();
     });
   }
@@ -3261,7 +3270,9 @@ export function initPos({ api, root, toast, user, confirmBox, go, onCloseShift, 
                 throw Error('Chưa xác minh được giao dịch. Mở lại danh sách.');
               const verify = el('input'); verify.type = 'checkbox';
               const label = el('label');
-              label.append(verify,document.createTextNode(' Tôi đã kiểm tra đúng khách, đã giao hàng, chưa lập đơn, ghi thu hoặc xuất kho cho lần bán này.'));
+              const giftText=data.confirmedGifts?.map(g=>g.sku+' × '+g.qty).join(', ');
+              if(giftText)label.append(el('strong','','Xuất đúng quà gốc trên QR thay cho quà giỏ hiện tại: '+giftText+'. '));
+              label.append(verify,document.createTextNode((giftText?' Tôi xác nhận đã giao đúng quà gốc.':'')+' Tôi đã kiểm tra đúng khách, đã giao hàng, chưa lập đơn, ghi thu hoặc xuất kho cho lần bán này.'));
               const reason = field('Lý do đối soát QR (ít nhất 10 ký tự)','text');
               reason.input.maxLength = 500;
               const use = button('Chọn khoản QR này','btn primary',()=>{
@@ -3372,7 +3383,7 @@ export function initPos({ api, root, toast, user, confirmBox, go, onCloseShift, 
       method: st.method,
       tendered: Number(nodes.tender.value || 0),
       confirmed: st.method === 'transfer',
-      ...(sepayPick ? { sepayDeposit: { id: sepayPick.id, reason: sepayPick.reason, confirmed: true, ...(sepayPick.qrOrderNo ? {qrOrderNo:sepayPick.qrOrderNo,providerId:sepayPick.providerId,handoverChecked:true} : {}) } } : {}),
+      ...(sepayPick ? { sepayDeposit: { id: sepayPick.id, reason: sepayPick.reason, confirmed: true, ...(sepayPick.qrOrderNo ? {qrOrderNo:sepayPick.qrOrderNo,providerId:sepayPick.providerId,giftReview:sepayPick.giftReview,handoverChecked:true} : {}) } } : {}),
       // QR đang hiện (chưa hết hạn) luôn đi kèm, kể cả khi thu ngân tự xác nhận trước SePay: đơn giữ đúng số trên nội dung chuyển khoản.
       ...(st.method === 'transfer' && !sepayPick && (qrId || st.qr?.paid || (st.qr?.id && Date.now() < Date.parse(st.qr.expiresAt))) ? { paymentRequestId: qrId || st.qr.id } : {}),
     });

@@ -7,7 +7,7 @@ import { linkPosSepayDeposit, lockPosSepayDeposit, posSepayDepositSelection, req
 import { canReconcileSepay } from '../domain/sepay-page.ts';
 import {posDeliveryMethod} from '../domain/pos-delivery-method.ts';
 import { ensureLineCosts } from './line-costs.ts';
-import {cartPromotion} from './pos-promotions.ts';
+import {cartPromotion,issuedGiftOffer} from './pos-promotions.ts';
 import { orderNoForCheckout, posOrderPrefixFor } from './pos-number.ts';
 import { posCustomerIssue } from '../domain/pos-customer.ts';
 import { posOrderReservations, posPaymentIntents } from '../pos-order-flow-schema.ts';
@@ -128,7 +128,7 @@ const giftConflict = () => new AppError(409, 'Giỏ hoặc quà đã thay đổi
 function giftQrBinding(qr: IssuedQr) {
   const cart = JSON.parse(qr.cart);
   return JSON.stringify({digest:sha256Hex(JSON.stringify([qr.id, qr.shiftId, qr.fingerprint, qr.amount, cart.reservedOrderNo,
-    cart.registerId, cart.giftInvoice, cart.giftConsent, cart.promotionRevision, cart.promotionOptOutReason]))});
+    cart.registerId, cart.giftInvoice, cart.giftConsent, cart.promotionRevision, cart.promotionOptOutReason, cart.giftSnapshot, cart.codDepositAmount, cart.note]))});
 }
 
 export async function bindGiftQr(db: PosDb, qr: IssuedQr, actorId: string) {
@@ -154,7 +154,7 @@ async function checkGift(db: PosDb, b: Record<string, unknown>, check: GiftCheck
   fingerprint: string, promotion: NonNullable<Awaited<ReturnType<typeof cartPromotion>>['promotion']>) {
   if (!check) throw giftConflict();
   const invoice = typeof b.giftInvoice === 'string' && /^[a-zA-Z0-9-]{8,80}$/.test(b.giftInvoice) ? b.giftInvoice : '';
-  const issuer = check.recoveryQr ? await giftQrIssuer(db,check.recoveryQr,b.giftConsent) : check.actor;
+  const issuer = check.actor;
   if (!issuer) throw giftConflict();
   const digest = sha256Hex(JSON.stringify([issuer, invoice, fingerprint, promotion]));
   const entityType = 'pos-gift-consent';
@@ -234,7 +234,12 @@ export async function calculateCart(db: PosDb, b: Record<string, unknown>, check
   // Voucher của đơn: chia vào các dòng theo tiền hàng sau chiết khấu dòng, trừ thẳng vào giá đã gồm VAT, VAT tách lại (pos-money.ts › allocatePosVoucher).
   const base = lineOf([]), voucherSplit = allocatePosVoucher(base.map((l) => l.listAmount - l.discountAmount), input.voucher ?? null);
   const lines = voucherSplit.amount ? lineOf(voucherSplit.shares) : [...base];
-  const offer=await cartPromotion(db,r.id,lines.reduce((n,l)=>n+l.total,0),b.promotionOptOutReason,withVat?r.taxRate:0);
+  const goods=lines.reduce((n,l)=>n+l.total,0), rate=withVat?r.taxRate:0;
+  const issued=check?.recoveryQr;
+  const issuer=issued && await giftQrIssuer(db,issued,b.giftConsent);
+  const snapshot=issuer && issued && JSON.parse(issued.cart).giftSnapshot;
+  if(issuer && typeof snapshot!=='string')throw giftConflict();
+  const offer=issuer ? await issuedGiftOffer(db,snapshot,goods,rate) : await cartPromotion(db,r.id,goods,b.promotionOptOutReason,rate);
   if(offer.gifts.length)lines.push(...offer.gifts);
   const voucher = input.voucher ? { ...input.voucher, amount: voucherSplit.amount } : null;
   const [customer] = input.customerId
@@ -265,11 +270,14 @@ export async function calculateCart(db: PosDb, b: Record<string, unknown>, check
   };
   // Gifts change fulfillment, not the amount already collected by the bank. Keep paid QR detection stable when a free offer changes.
   const financialCanonical={...canonical};delete financialCanonical.promotionRevision;delete financialCanonical.promotionOptOutReason;
-  const fingerprint = sha256Hex(JSON.stringify({ canonical:financialCanonical, lines:offer.gifts.length?lines.slice(0,-offer.gifts.length):lines, total }));
+  const fingerprintFor = (shiftId:string) => sha256Hex(JSON.stringify({ canonical:{...financialCanonical,shiftId}, lines:offer.gifts.length?lines.slice(0,-offer.gifts.length):lines, total }));
+  const fingerprint=fingerprintFor(input.shiftId);
+  const proofFingerprint=issued?fingerprintFor(issued.shiftId):fingerprint;
+  if(issued && proofFingerprint!==issued.fingerprint)throw giftConflict();
   const combined = offer.promotion?.applied && (base.some(l => l.discountValue > 0) || voucherSplit.amount > 0);
-  if (!combined && check?.recoveryQr) await giftQrIssuer(db,check.recoveryQr,undefined);
+  if (issued && !!combined!==!!issuer) throw giftConflict();
   if (!combined && check?.mode === 'confirm') throw giftConflict();
-  const decision = combined ? await checkGift(db,b,check,fingerprint,offer.promotion!) : null;
+  const decision = combined ? await checkGift(db,b,check && issuer?{...check,actor:issuer}:check,proofFingerprint,offer.promotion!) : null;
   const pending = decision?.giftChallenge;
   if (pending) lines.splice(raw.length);
   return {
@@ -468,13 +476,43 @@ export async function shiftReport(db: PosDb, s: typeof posShifts.$inferSelect, c
   };
 }
 // Compare the submitted basket with the issued QR, changing only the shift for comparison.
-export async function selectedQrEvidence(db:Parameters<typeof qrEvidence>[0], b:Record<string,unknown>, orderNo:string) {
+export async function selectedQrEvidence(db:Parameters<typeof qrEvidence>[0], b:Record<string,unknown>, orderNo:string, checkoutActor?:string) {
   const original=await qrEvidence(db,posText(b.shiftId),orderNo,{registerId:posText(b.registerId)});
-  if(b.exchangeAllocationId || b.promotionRevision!==original.cart.promotionRevision)throw new AppError(409,'Giỏ khác QR gốc.');
-  const check=await calculateCart(db,{...b,shiftId:original.qr.shiftId});
-  if(check.fingerprint!==original.qr.fingerprint || check.payable!==original.qr.amount || check.promotion || check.note!==(original.cart.note??''))
+  const {giftConsent,giftInvoice,promotionRevision,promotionOptOutReason}=original.cart;
+  if(b.exchangeAllocationId || (!giftConsent && b.promotionRevision!==promotionRevision))throw new AppError(409,'Giỏ khác QR gốc.');
+  const check=await calculateCart(db,{...b,giftConsent,giftInvoice,promotionRevision,promotionOptOutReason},
+    {actor:checkoutActor||'',mode:checkoutActor?'checkout':'recover-preview',recoveryQr:original.qr});
+  if(check.payable!==original.qr.amount || (check.promotion && !check.giftConsent) || check.note!==(original.cart.note??''))
     throw new AppError(409,'Khách, giá, hàng hoặc khuyến mãi khác QR gốc. Chưa ghi thu.');
-  return original;
+  return {...original,calc:check,giftReview:giftConsent?sha256Hex(giftQrBinding(original.qr)):undefined};
+}
+
+// Only a paid, still unclaimed deposit may use the cashier's original offer.
+// Preview and checkout run this inside a transaction. Checkout rechecks credit under the provider lock.
+export async function paidGiftDeposit(db:PosDb, b:Record<string,unknown>, actor:string, id:string, amount:number, preview=false){
+  if(!id)return;
+  const [qr]=await db.select().from(posPaymentRequests).where(and(eq(posPaymentRequests.id,id),
+    eq(posPaymentRequests.shiftId,posText(b.shiftId)))).for('update');
+  if(!qr?.confirmedAt)return;
+  const cart=JSON.parse(qr.cart);
+  if(cart.codDepositAmount===undefined)return;
+  if(!cart.giftConsent){
+    await giftQrIssuer(db,qr,undefined);
+    return;
+  }
+  const reject=()=>new AppError(409,'Giao dịch cọc đã nhận tiền. Kiểm tra đúng giỏ, ca và quà gốc với quản lý. Không thu lại.','POS_DEPOSIT_GIFT_REVIEW');
+  if(cart.registerId!==b.registerId || cart.shiftId!==b.shiftId || amount!==qr.amount || amount!==cart.codDepositAmount ||
+     cart.giftInvoice!==b.giftInvoice || b.promotionOptOutReason || cart.depositDestinationVerified!==true ||
+     (!preview && b.giftConsent!==cart.giftConsent) || await giftQrIssuer(db,qr,cart.giftConsent)!==actor)throw reject();
+  const [used]=await db.select({id:salesOrders.id}).from(salesOrders).where(eq(salesOrders.posPaymentRequestId,id)).limit(1);
+  if(used)throw reject();
+  const register=await registerOf(db,cart.registerId);
+  if(!await depositDestination(db,register,qr.cart,qr.shiftId))throw reject();
+  await checkConfirmedQr(db,qr);
+  const calc=await calculateCart(db,{...b,giftConsent:cart.giftConsent},
+    {actor,mode:preview?'recover-preview':'checkout',recoveryQr:qr});
+  if(calc.note!==(cart.note??'') || calc.exchange.amount || !calc.giftConsent)throw reject();
+  return calc;
 }
 
 export async function checkout(env: StaffEnv, m: PosMember, b: Record<string, unknown>, recovery?:Recovery) {
@@ -499,7 +537,7 @@ export async function checkout(env: StaffEnv, m: PosMember, b: Record<string, un
   const counterSepay = mode === 'counter' && (!flow || counterDeposit) && method === 'transfer' && !b.paymentRequestId;
   const sepay = posSepayDepositSelection(b.sepayDeposit, (mode === 'cod' && method === 'transfer' && depositAmount > 0 && !b.paymentRequestId && b.confirmed !== true) || counterSepay);
   if (sepay && !canReconcileSepay(m)) throw new AppError(403, 'Bạn chưa được cấp quyền đối soát khoản thu SePay.');
-  const pick=(b.sepayDeposit as {qrOrderNo?:unknown;handoverChecked?:boolean;providerId?:string}|undefined);
+  const pick=(b.sepayDeposit as {qrOrderNo?:unknown;giftReview?:unknown;handoverChecked?:boolean;providerId?:string}|undefined);
   const reference=pick?.qrOrderNo;
   if(reference!==undefined && (!sepay || !counterSepay || flow || recovery || m.role!=='manager' ||
     pick?.handoverChecked!==true || typeof pick.providerId!=='string' || !pick.providerId.trim() || typeof reference!=='string' ||
@@ -534,8 +572,12 @@ export async function checkout(env: StaffEnv, m: PosMember, b: Record<string, un
     if (recovery && (!evidence || m.role!=='manager' || !canReconcileSepay(m) ||
         evidence.qr.id!==recovery.qrId || evidence.credit.providerId!==recovery.providerId))
       throw new AppError(409,'Thông tin đối soát QR đã thay đổi.');
-    const c = await calculateCart(tx, b, {actor:m.id,mode:'checkout',recoveryQr:evidence?.qr});
-    if(c.promotion&&b.promotionRevision!==c.promotion.revision)throw new AppError(409,'Chương trình khuyến mãi vừa thay đổi. Tính lại giỏ trước khi thanh toán.','POS_PROMOTION_CHANGED');
+    const selected=typeof reference==='string' ? await selectedQrEvidence(tx,b,reference,m.id) : null;
+    const depositGift=method==='transfer' && (counterDeposit || mode==='cod') && !sepay && !recovery
+      ? await paidGiftDeposit(tx,b,m.id,posText(b.paymentRequestId),counterDeposit?posMoney(b.initialAmount,'Tiền cọc'):depositAmount)
+      : undefined;
+    const c = depositGift ?? selected?.calc ?? await calculateCart(tx, b, {actor:m.id,mode:'checkout',recoveryQr:evidence?.qr});
+    if(!selected && !depositGift && c.promotion&&b.promotionRevision!==c.promotion.revision)throw new AppError(409,'Chương trình khuyến mãi vừa thay đổi. Tính lại giỏ trước khi thanh toán.','POS_PROMOTION_CHANGED');
     const customerIssue = posCustomerIssue(c.customer);
     if (customerIssue) throw new AppError(400, customerIssue, 'POS_CUSTOMER_REQUIRED');
     const initialAmount = flow ? flowInitialAmount(flow, c.total, b.initialAmount) : 0;
@@ -598,6 +640,7 @@ export async function checkout(env: StaffEnv, m: PosMember, b: Record<string, un
       const [used]=await tx.select({id:salesOrders.id}).from(salesOrders).where(eq(salesOrders.posPaymentRequestId,qr.id)).limit(1);
       if(used)throw new AppError(409,'QR đã được ghi nhận vào đơn khác. Không thu lại.');
       if(qrDeposit){
+        if(c.giftConsent && !depositGift)throw new AppError(409,'Cần xác minh đúng QR cọc và quà gốc trước khi lưu. Không thu lại.');
         if (qr.confirmedAt && (JSON.parse(qr.cart).depositDestinationVerified !== true ||
             !await depositDestination(tx,c.register,qr.cart,s.id)))
           throw new AppError(409,'Chưa xác minh được ngân hàng nhận cọc của quầy. Cần đối soát, không thu lại.');
@@ -612,10 +655,11 @@ export async function checkout(env: StaffEnv, m: PosMember, b: Record<string, un
     if (sepay && paymentRequestId && !reference) throw new AppError(409, 'Giỏ này có QR đang xử lý. Kiểm tra QR trước, không gắn thêm khoản SePay.');
     if (sepay && mode === 'counter' && c.payable <= 0) throw new AppError(400, 'Đơn không còn số phải thu chuyển khoản; không gắn khoản SePay.');
     // Enforce the actual order lifecycle under lock, regardless of the picker used.
-    const selected=typeof reference==='string' ? await selectedQrEvidence(tx,b,reference) : null;
+
     if(selected){
+      if(selected.giftReview!==pick?.giftReview)throw new AppError(409,'Kiểm tra và xác nhận đúng quà gốc trên QR trước khi ghi thu.');
       if((paymentRequestId && paymentRequestId!==selected.qr.id) || selected.credit.providerId!==pick?.providerId || selected.credit.id!==sepay?.id || selected.qr.amount!==c.payable || s.businessDate!==vietnamDate().iso ||
-          c.exchange.amount || c.promotion)throw new AppError(409,'Kiểm tra lại giao dịch, ca và giỏ hàng.');
+          c.exchange.amount || (c.promotion && !c.giftConsent))throw new AppError(409,'Kiểm tra lại giao dịch, ca và giỏ hàng.');
       const [locked]=await tx.select().from(posPaymentRequests).where(eq(posPaymentRequests.id,selected.qr.id)).for('update');
       if(!locked || locked.confirmedAt!==selected.qr.confirmedAt || locked.cart!==selected.qr.cart || locked.fingerprint!==selected.qr.fingerprint)
         throw new AppError(409,'QR vừa thay đổi. Chưa ghi thu.');
@@ -647,7 +691,7 @@ export async function checkout(env: StaffEnv, m: PosMember, b: Record<string, un
       const l=c.lines.find(l=>l.sku===sku)!;
       const available = (balances.find((x) => x.sku === l.sku)?.qty ?? 0) - (reserved.get(l.sku) ?? 0);
       if (qty > available + 1e-9)
-        throw new AppError(409, `${l.name}: chỉ còn khả dụng ${Math.max(0, available)}.`, 'POS_STOCK_SHORT');
+        throw new AppError(409, `${l.name}: chỉ còn khả dụng ${Math.max(0, available)}.${(selected||evidence||depositGift)&&c.giftConsent?' Giữ khoản chờ, báo quản lý và kế toán. Không thu lại.':''}`, 'POS_STOCK_SHORT');
     }
     const tendered = flow ? receivedInitial : mode === 'cod' ? depositAmount : method === 'cash' ? posMoney(b.tendered, 'Tiền khách đưa') : c.payable;
     if (!flow && mode === 'counter' && tendered < c.payable) throw new AppError(400, 'Tiền khách đưa chưa đủ.');

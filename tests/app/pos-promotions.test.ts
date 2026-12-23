@@ -10,7 +10,7 @@ import {posPromotionPrograms} from '../../src/modules/sales/promotion-schema.ts'
 import {salesOrders,salesOrderLines,customerPayments,deliveries} from '../../src/modules/sales/schema.ts';
 import {stockBalances,stockMoves} from '../../src/modules/inventory/schema.ts';
 import {cashDrawers} from '../../src/modules/sales/cash-schema.ts';
-import {posRegisters,posPaymentRequests} from '../../src/modules/sales/pos-schema.ts';
+import {posShifts,posRegisters,posPaymentRequests} from '../../src/modules/sales/pos-schema.ts';
 const ok=(r:any,status=200)=>{assert.equal(r.status,status,JSON.stringify(r.data));return r.data;};
 
 test('gift eligibility uses strictly greater post-discount/VAT goods; fees cannot qualify; register scoping and manager versioned configuration',async()=>{
@@ -225,7 +225,7 @@ test('Manager recovers the exact paid QR with staff gift consent once, never a m
  const [paid]=await f.db.select().from(posPaymentRequests).where(eq(posPaymentRequests.id,qr.id));
  const original=JSON.parse(paid!.cart);
  assert.equal(original.giftConsent,giftConsent);
- for(const change of [{giftConsent:undefined},{giftInvoice:crypto.randomUUID()},{giftConsent:crypto.randomUUID()},{promotionOptOutReason:'Thay đổi lựa chọn'}]){
+ for(const change of [{giftSnapshot:undefined},{giftSnapshot:'{}'},{giftConsent:undefined},{giftInvoice:crypto.randomUUID()},{giftConsent:crypto.randomUUID()},{promotionOptOutReason:'Thay đổi lựa chọn'}]){
   await f.db.update(posPaymentRequests).set({cart:JSON.stringify({...original,...change})}).where(eq(posPaymentRequests.id,qr.id));
   ok(await f.call(path,f.mgr),409);ok(await submit(),409);
  }
@@ -241,4 +241,146 @@ test('Manager recovers the exact paid QR with staff gift consent once, never a m
  assert.equal((await f.db.select().from(salesOrders)).length,1);
  assert.equal((await f.db.select().from(customerPayments)).length,1);
  assert.equal((await f.db.select().from(stockMoves).where(eq(stockMoves.refId,sale.id))).length,2);
+});
+
+for(const closed of [false,true])for(const change of [{},{giftQty:2},{enabled:false}]){
+ test('paid gift snapshot '+(closed?'new':'original')+' shift '+JSON.stringify(change),async()=>{
+  const f=await promotionFixture();
+  const post=(path:string,b:object,actor=f.mgr)=>f.call('/pos/'+path,actor,'POST',b);
+  const b=f.body({giftInvoice:crypto.randomUUID(),rows:[{sku:'00123',qty:10,discountType:'percent',discountValue:5}]});
+  const {giftChallenge}=ok(await post('preview',b,f.emp));
+  const {giftConsent}=ok(await post('confirm-discount-gift',{...b,giftChallenge,acceptGift:true},f.emp));
+  const qr=ok(await post('qr',{...b,giftConsent},f.emp));
+  await f.sepayPay(qr);
+  ok(await f.call('/pos/promotions/'+f.registerId,f.mgr,'PUT',{...PROGRAM,revision:1,...change}));
+  const [row]=await f.db.select().from(posPaymentRequests).where(eq(posPaymentRequests.id,qr.id));
+  const qrOrderNo=JSON.parse(row!.cart).reservedOrderNo;
+  let payload;
+  if(closed){
+   await f.db.update(posShifts).set({closedAt:new Date().toISOString(),countedCash:0,cashDifference:0,reportSnapshot:'{}'}).where(eq(posShifts.id,f.shift.id));
+   const shiftId=(await f.open(f.mgr)).id;
+   const list=ok(await f.call('/pos/sepay-deposit-candidates?'+new URLSearchParams({shiftId,registerId:f.registerId,amount:String(qr.amount),qrReview:'1'}),f.mgr));
+   assert.equal(list.candidates.length,0);
+   assert.equal(list.qrHints[0].orderNo,qrOrderNo);
+   const body={...b,shiftId,method:'transfer',confirmed:true,promotionRevision:2};
+   ok(await post('qr-selection-preview',{...body,qrOrderNo,rows:[{sku:'00123',qty:9}]}),409);
+   const p=ok(await post('qr-selection-preview',{...body,qrOrderNo}));
+   assert.equal(p.confirmedGifts[0].qty,1);
+   const pick={id:p.id,providerId:p.providerId,confirmed:true,reason:'Confirmed handover and no prior receipt'};
+   ok(await post('checkout',{...body,sepayDeposit:pick}),409);
+   ok(await post('checkout',{...body,sepayDeposit:{...pick,qrOrderNo,handoverChecked:true}}),409);
+   payload={...body,sepayDeposit:{...pick,qrOrderNo,handoverChecked:true,giftReview:p.giftReview}};
+  }else{
+   const qrRecovery=ok(await f.call('/pos/qr-recovery?'+new URLSearchParams({reference:qrOrderNo,shiftId:f.shift.id}),f.mgr));
+   assert.equal(qrRecovery.confirmedGifts[0].qty,1);
+   payload={qrRecovery,confirmed:true};
+  }
+  const submit=()=>post('checkout',payload);
+  await f.db.update(stockBalances).set({qty:0}).where(eq(stockBalances.sku,GIFT));
+  assert.match(ok(await submit(),409).error,/Không thu lại/);
+  await f.db.update(stockBalances).set({qty:10}).where(eq(stockBalances.sku,GIFT));
+  await f.db.update(products).set({active:false}).where(eq(products.sku,GIFT));
+  assert.match(ok(await submit(),409).error,/Không thu lại/);
+  assert.equal((await f.db.select().from(customerPayments)).length,0);
+  assert.equal((await f.db.select().from(salesOrders)).length,0);
+  await f.db.update(products).set({active:true}).where(eq(products.sku,GIFT));
+  const results=await Promise.all([submit(),submit()]);
+  assert.equal(results.filter(r=>ok(r,201).replayed).length,1);
+  const sale=results[0]!.data;
+  assert.equal(sale.total,1026000);
+  assert.equal(sale.orderNo,qrOrderNo);
+  assert.deepEqual(sale.lines.filter((l:any)=>l.isPromotionGift).map((l:any)=>[l.sku,l.qty]),[[GIFT,1]]);
+  assert.equal(ok(await submit(),201).replayed,true);
+  assert.equal((await f.db.select().from(salesOrders)).length,1);
+  assert.equal((await f.db.select().from(customerPayments)).length,1);
+  assert.equal((await f.db.select().from(stockMoves).where(eq(stockMoves.refId,sale.id))).length,2);
+ });
+}
+
+for(const cod of [false,true])for(const change of [{},{giftQty:2},{enabled:false}]){
+ test('paid deposit gift '+(cod?'COD':'counter')+' '+JSON.stringify(change),async()=>{
+  const f=await promotionFixture();
+  const post=(path:string,b:object,actor=f.emp)=>f.call('/pos/'+path,actor,'POST',b);
+  const b=f.body({note:'Giữ hàng tại quầy',giftInvoice:crypto.randomUUID(),rows:[{sku:'00123',qty:10,discountType:'percent',discountValue:5}]});
+  const {giftChallenge}=ok(await post('preview',b));
+  const {giftConsent}=ok(await post('confirm-discount-gift',{...b,giftChallenge,acceptGift:true}));
+  const amount=change.giftQty?1026000:50000;
+  const qr=ok(await post('qr',{...b,giftConsent,depositAmount:amount}));
+  const delivery={address:'123 Test',receiverName:'Khách',receiverPhone:'0901234567',plannedDate:'2026-11-25',deliveryMethod:'nhat_tin'};
+  const body={...b,giftConsent,key:crypto.randomUUID(),method:'transfer',confirmed:true,paymentRequestId:qr.id,
+    ...(cod?{fulfillmentMode:'cod',delivery,depositAmount:amount}:{counterDeposit:true,initialAmount:amount})};
+  const submit=(extra={})=>post('checkout',{...body,...extra});
+  assert.ok((await submit()).status>=400);
+  await f.sepayPay({...qr,amount:amount+1},409);
+  assert.ok((await submit()).status>=400);
+  await f.sepayPay(qr);
+  ok(await f.call('/pos/promotions/'+f.registerId,f.mgr,'PUT',{...PROGRAM,revision:1,...change}));
+  const retry=ok(await post('qr',{...b,giftConsent,depositAmount:amount}));
+  assert.equal(retry.id,qr.id);
+  assert.equal((await f.db.select().from(posPaymentRequests)).length,1);
+  const review={...b,depositQrId:qr.id,depositQrAmount:amount,promotionRevision:2};
+  const pinned=ok(await post('preview',review));
+  assert.equal(pinned.giftConsent,giftConsent);
+  assert.equal(pinned.promotion.revision,1);
+  assert.equal(pinned.promotion.gifts[0].qty,1);
+  for(const extra of [{giftConsent:crypto.randomUUID()},{giftInvoice:crypto.randomUUID()},
+    {rows:[{sku:'00123',qty:9,discountValue:5}]},{note:'Khác'},{customerId:''},
+    {registerId:'other'}, {shiftId:'other'}, {paymentRequestId:crypto.randomUUID()},
+    cod?{depositAmount:amount-1}:{initialAmount:amount-1}]){
+    assert.ok((await submit(extra)).status>=400,JSON.stringify(extra));
+  }
+  assert.ok((await post('checkout',body,f.other)).status>=400);
+  const [event]=await f.db.select().from(bank);
+  await f.db.update(bank).set({amount:amount-1}).where(eq(bank.id,event!.id));
+  ok(await submit(),409);
+  await f.db.update(bank).set({amount}).where(eq(bank.id,event!.id));
+  await f.db.update(stockBalances).set({qty:0}).where(eq(stockBalances.sku,GIFT));
+  assert.match(ok(await submit(),409).error,/Không thu lại/);
+  assert.equal((await f.db.select().from(customerPayments)).length,0);
+  assert.equal((await f.db.select().from(salesOrders)).length,0);
+  await f.db.update(stockBalances).set({qty:10}).where(eq(stockBalances.sku,GIFT));
+  const results=await Promise.all([submit(),submit()]);
+  assert.equal(results.filter(r=>ok(r,201).replayed).length,1);
+  const sale=results[0]!.data;
+  assert.equal(sale.total,1026000);
+  assert.equal(sale.orderNo,qr.orderNo);
+  assert.deepEqual(sale.lines.filter((l:any)=>l.isPromotionGift).map((l:any)=>[l.sku,l.qty]),[[GIFT,1]]);
+  assert.equal(ok(await submit(),201).replayed,true);
+  ok(await submit({key:crypto.randomUUID()}),409);
+  await f.sepayPay(qr);
+  const orders=await f.db.select().from(salesOrders);
+  assert.equal(orders.length,1);
+  assert.equal(orders[0]!.posPaymentRequestId,qr.id);
+  if(cod)assert.equal((await f.db.select().from(deliveries))[0]!.codAmount,1026000-amount);
+  else assert.equal(sale.remaining,1026000-amount);
+  assert.deepEqual((await f.db.select().from(customerPayments)).map(p=>p.amount),[amount]);
+ });
+}
+
+test('pending deposit cannot pin a gift after disabling the program; hidden display and closed shift cannot authorize collection',async()=>{
+ const f=await promotionFixture();
+ const post=(path:string,b:object)=>f.call('/pos/'+path,f.emp,'POST',b);
+ const b=f.body({giftInvoice:crypto.randomUUID(),rows:[{sku:'00123',qty:10,discountType:'percent',discountValue:5}]});
+ const {giftChallenge}=ok(await post('preview',b));
+ const {giftConsent}=ok(await post('confirm-discount-gift',{...b,giftChallenge,acceptGift:true}));
+ const qr=ok(await post('qr',{...b,giftConsent,depositAmount:50000}));
+ ok(await post('qr/'+qr.id+'/hide-display',{}));
+ ok(await f.call('/pos/promotions/'+f.registerId,f.mgr,'PUT',{...PROGRAM,revision:1,enabled:false}));
+ const review={...b,giftConsent,depositQrId:qr.id,depositQrAmount:50000};
+ const checkout={...b,giftConsent,key:crypto.randomUUID(),method:'transfer',confirmed:true,paymentRequestId:qr.id,counterDeposit:true,initialAmount:50000};
+ assert.equal(ok(await post('preview',review)).promotion.applied,false);
+ ok(await post('checkout',checkout),409);
+ await f.sepayPay(qr);
+ assert.equal(ok(await post('preview',review)).promotion.applied,true);
+ const [request]=await f.db.select().from(posPaymentRequests);
+ const original=JSON.parse(request!.cart);
+ for(const change of [{giftSnapshot:'{}'},{giftConsent:null},{depositDestinationVerified:false},{sepayCredit:null}]){
+  await f.db.update(posPaymentRequests).set({cart:JSON.stringify({...original,...change})}).where(eq(posPaymentRequests.id,qr.id));
+  ok(await post('checkout',checkout),409);
+ }
+ await f.db.update(posPaymentRequests).set({cart:request!.cart}).where(eq(posPaymentRequests.id,qr.id));
+ await f.db.update(posShifts).set({closedAt:new Date().toISOString(),countedCash:0,cashDifference:0,reportSnapshot:'{}'}).where(eq(posShifts.id,f.shift.id));
+ ok(await post('checkout',checkout),409);
+ assert.equal((await f.db.select().from(customerPayments)).length,0);
+ assert.equal((await f.db.select().from(salesOrders)).length,0);
 });

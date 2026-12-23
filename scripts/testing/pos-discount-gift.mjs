@@ -1,7 +1,9 @@
 // Chromium POS with a synthetic catalog and local promotion calculator. No real checkout.
+import {eq} from 'drizzle-orm';
+import {posShifts} from '../../src/modules/sales/pos-schema.ts';
 import assert from 'node:assert/strict';
 import {readFile} from 'node:fs/promises';
-import {promotionFixture} from '../../tests/helpers/pos-promotion-fixture.ts';
+import {promotionFixture,PROGRAM} from '../../tests/helpers/pos-promotion-fixture.ts';
 import {postMoves} from '../../src/modules/inventory/api/ledger.ts';
 const {chromium}=await import(process.env.PLAYWRIGHT_MODULE||'playwright');
 const f=await promotionFixture(), browser=await chromium.launch({executablePath:process.env.CHROMIUM_PATH||'/usr/bin/chromium',args:['--no-sandbox']});
@@ -30,14 +32,22 @@ try {
    assert.equal(r.status,200,JSON.stringify(r.data));
    return r.data;
   });
+  let managerApi;
+  await page.exposeFunction('managerCall',(...args)=>managerApi(...args));
   const boot=async(manager=null)=>{
   await page.goto('https://fixture.test/#/pos');
-  await page.evaluate(async({id,shift,isManager})=>{
+  await page.evaluate(async({id,shift,isManager,customerId})=>{
    const {initMoneyInputs}=await import('/money-input.js');initMoneyInputs();
    const {initPos}=await import('/pos.js');
    window.writes=[];window.views=[];
    const api=async(path,method='GET',body)=>{
-    if(isManager&&(path.startsWith('/pos/qr-recovery?')||path==='/pos/checkout'))return window.managerCall(path,method,body);
+    if(isManager&&path.startsWith('/pos/customers'))return {canListRetail:true,customers:[{id:customerId,name:'Khách thử nghiệm',phone:'0900000000'}]};
+    if(isManager&&(/^\/pos\/(qr-|sepay-)/.test(path)||path==='/pos/checkout'||path==='/pos/preview')){
+     const result=await window.managerCall(path,method,body);
+     if(path==='/pos/preview')views.push(result);
+     if(path==='/pos/checkout')window.saved=result;
+     return result;
+    }
     if(path==='/pos/confirm-discount-gift')return window.accept(body);
     if(path==='/pos/preview'){
      const d=await window.preview(body);
@@ -45,7 +55,7 @@ try {
      views.push(d);return d;
     }
     if(method!=='GET')writes.push(path);
-    if(path.startsWith('/pos/options'))return {registers:[{id,name:'Showroom Gốm',pricePolicyId:'retail-vat'}],current:shift,policies:[],shifts:[],templates:[]};
+    if(path.startsWith('/pos/options'))return {canSelectSepayDeposit:true,registers:[{id,name:'Showroom Gốm',pricePolicyId:'retail-vat'}],current:shift,policies:[],shifts:[],templates:[]};
     if(path.startsWith('/pos/catalog'))return {products:[{sku:'00123',name:'Ly sứ',price:108000,available:20},{sku:'031059000B2',name:'Chén sứ',price:108000,available:10}],nextOffset:null};
     if(path.startsWith('/pos/orders'))return {orders:[],counts:{all:0}};
     if(path.startsWith('/pos/promotions'))return {};
@@ -53,7 +63,7 @@ try {
    };
    const pos=initPos({root:document.querySelector('main'),api,user:()=>isManager?{id:'mgr',role:'manager'}:{id:'emp',role:'employee'},toast:()=>{},confirmBox:async()=>false,go(){}});
    await pos.load();
-  },{id:(manager||f).registerId,shift:(manager||f).shift,isManager:!!manager});
+  },{id:(manager||f).registerId,shift:(manager||f).shift,isManager:!!manager,customerId:manager?.customerId});
   };
   await boot();
   const reload=async()=>{await page.reload();await boot();};
@@ -179,6 +189,7 @@ try {
   console.log(width,'second line 10% OK');
   assert.deepEqual(await page.evaluate(()=>writes),[]);assert.deepEqual(errors,[]);
   assert.equal(await page.getByText('Kiểm tra QR đã chuyển tiền',{exact:true}).count(),0);
+  for(const closed of [false,true]){
   const manager=await promotionFixture();
   try{
    const body=manager.body({...withGift,customerId:manager.customerId,promotionRevision:1,giftInvoice:crypto.randomUUID(),
@@ -191,12 +202,45 @@ try {
    const proof=await call('/pos/confirm-discount-gift','POST',{...body,giftChallenge:challenge.giftChallenge,acceptGift:true});
    const qr=await call('/pos/qr','POST',{...body,...proof});
    await manager.sepayPay(qr);
+   await call('/pos/promotions/'+manager.registerId,'PUT',{...PROGRAM,revision:1,enabled:false},manager.mgr);
    const results=[];
-   await page.exposeFunction('managerCall',async(path,method,b)=>{
+   managerApi=async(path,method,b)=>{
     const result=await call(path,method,b,manager.mgr);
-    if(method==='POST')results.push(result);
+    if(path==='/pos/checkout')results.push(result);
     return result;
-   });
+   };
+   if(closed){
+    await manager.db.update(posShifts).set({closedAt:new Date().toISOString(),countedCash:0,cashDifference:0,reportSnapshot:'{}'}).where(eq(posShifts.id,manager.shift.id));
+    const shift=await manager.open(manager.mgr);
+    await page.reload();await boot({...manager,shift});
+    await page.getByRole('searchbox',{name:'Tìm hoặc quét sản phẩm'}).fill('00123');
+    await page.locator('.pos-product:visible').first().click();
+    await page.getByLabel('Số lượng Ly sứ',{exact:true}).fill('10');
+    await ck.fill('5');
+    await page.waitForFunction(()=>views.at(-1)?.total===1026000);
+    await page.locator('.pos-customer-trigger').click();
+    await page.getByRole('combobox',{name:'Tìm khách hàng',exact:true}).fill('Khách');
+    await page.locator('.pos-customer-option').first().click();
+    await page.waitForFunction(()=>views.at(-1)?.canonical.customerId);
+    if(width===390)await page.getByRole('button',{name:'Thanh toán',exact:true}).click();
+    await page.locator('[data-method="transfer"]:visible').first().click();
+    await page.locator('.pos-counter-sepay:visible').click();
+    await page.getByText('Kiểm tra để chọn khoản này',{exact:true}).click();
+    const picker=page.locator('dialog[open]').last();
+    await picker.getByText(/031059000B2 × 1/).waitFor();
+    await picker.locator('input[type=checkbox]').check();
+    await picker.locator('input[type=text]').fill('Đã kiểm tra đủ chứng từ');
+    await page.getByRole('button',{name:'Chọn khoản QR này',exact:true}).click();
+    assert.equal(results.length,0);
+    await page.locator('.pos-payment-footer .btn.primary:visible').last().click();
+    await page.waitForFunction(()=>window.saved);
+    assert.equal(results.length,1);
+    assert.equal(results[0].orderNo,qr.orderNo);
+    assert.equal(results[0].total,1026000);
+    assert.equal(results[0].lines.filter(l=>l.isPromotionGift).length,1);
+    console.log(width,'Manager new shift picker OK');
+    continue;
+   }
    await page.reload();await boot(manager);
    await page.getByLabel(width>850?'Menu bán hàng':'Thao tác bán hàng',{exact:true}).click();
    await page.getByText('Kiểm tra QR đã chuyển tiền',{exact:true}).first().click();
@@ -210,6 +254,7 @@ try {
    assert.equal(results[0].lines.filter(l=>l.isPromotionGift).length,1);
    console.log(width,'Manager recovery OK');
   }finally{await manager.client.close();}
+  }
   await page.close();
   // Replay the selected pricing inputs against the isolated checkout fixture.
   const chosen = width===390 ? withGift : discountOnly;

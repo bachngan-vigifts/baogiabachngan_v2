@@ -130,6 +130,21 @@ test('QR gốc chưa thành đơn: khoản đã chuyển hiện trong danh sách
  assert.equal((await f.db.select().from(customerPayments)).length,0);
 });
 
+test('QR đã xác nhận tiền nhưng ca đã đóng trước khi ra đơn: khoản đó chọn được ở ca mới; ca còn mở hoặc khác giao dịch thì không',async t=>{
+ t.mock.timers.enable({apis:['Date'],now:Date.parse('2026-12-18T10:10:00Z')});
+ const f=await fixture();
+ let shiftId=f.shift.id;
+ const picked=async()=>{const r=await f.call('/pos/sepay-deposit-candidates?'+new URLSearchParams({shiftId,registerId:f.registerId,amount:String(f.credit.amount)}),f.mgr);assert.equal(r.status,200,JSON.stringify(r.data));return r.data.candidates.map((c:any)=>[c.id,c.sourceQrOrderNo]);};
+ const [row]=await f.db.select().from(qr).where(eq(qr.id,f.recovery.qrId));
+ const bind=(id:string)=>f.db.update(qr).set({confirmedAt:f.stamp(-3500),cart:JSON.stringify({...JSON.parse(row!.cart),sepayCredit:{id,providerId:f.credit.providerId}})}).where(eq(qr.id,f.recovery.qrId));
+ await bind(f.credit.id);
+ assert.deepEqual(await picked(),[],'ca còn mở: để luồng ra đơn tự gắn QR đã trả');
+ await f.db.update(posShifts).set({closedAt:f.stamp(-60),reportSnapshot:'{}',countedCash:0,cashDifference:0}).where(eq(posShifts.id,f.shift.id));
+ shiftId=(await f.open()).id;
+ assert.deepEqual(await picked(),[[f.credit.id,f.reference]],'ca đã đóng: khoản đã xác nhận vào QR chọn được');
+ await bind(crypto.randomUUID());
+ assert.deepEqual(await picked(),[],'QR gắn giao dịch khác: không nhận khoản này');
+});
 test('manager explicitly selects a still-unmatched QR from a closed shift only for its original basket',async t=>{
  t.mock.timers.enable({apis:['Date'],now:Date.parse('2026-12-18T12:10:00Z')});
  const f=await fixture();
