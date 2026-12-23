@@ -9,6 +9,10 @@ import { crmStockFulfilment } from '../../sales/api/crm-stock-lifecycle.ts';
 import { autoHoldExpiry, lockHolds, manualHoldExpiry } from '../../sales/api/order-hold-store.ts';
 import { stockTransfers, stockTransferLines } from '../../inventory/schema.ts';
 import { incomingShipments, incomingShipmentLines } from '../schema.ts';
+import { warehouses } from '../../catalog/schema.ts';
+import { readCatalogStock } from '../../catalog/api/stock-source.ts';
+import { hiddenWarehouseIds } from '../../inventory/api/warehouse-access.ts';
+import { canPurchaseProjection } from './purchase-projection.ts';
 import { orderLineSources } from '../source-allocation-schema.ts';
 import { lineCoverage, purchaseState, transferState, validQty, type CoverageAllocation } from '../domain/source-coverage.ts';
 
@@ -170,6 +174,59 @@ export async function prepareTransfer(tx: Tx, transferId: string) {
   await prepareSourceReceipt(tx, 'transfer', lines.map(l => l.id));
 }
 
+/** Một lệnh phân bổ (route riêng, hoặc kèm lúc lập đơn mua / phiếu điều chuyển từ hồ sơ – cùng transaction với chứng từ nguồn). */
+export async function allocateInTx(tx: Tx, m: Parameters<typeof orderScopeFor>[0],
+  input: { orderId: string; orderLineId: unknown; kind: unknown; sourceLineId: unknown; qty: unknown; clientKey: unknown; expectedRevision?: unknown }) {
+  const clientKey = typeof input.clientKey === 'string' ? input.clientKey.trim() : '', kind = input.kind as Kind;
+  const sourceLineId = typeof input.sourceLineId === 'string' ? input.sourceLineId : '', orderLineId = typeof input.orderLineId === 'string' ? input.orderLineId : '', qty = input.qty;
+  if (clientKey.length < 8 || clientKey.length > 200) throw new AppError(400, 'Thiếu mã chống gửi lặp.');
+  if (!['purchase', 'transfer'].includes(kind) || !sourceLineId || !orderLineId || !validQty(qty)) throw new AppError(400, 'Nguồn, dòng đơn hoặc số lượng không hợp lệ.');
+  const [o] = await tx.select().from(salesOrders).where(and(eq(salesOrders.id, input.orderId), orderScopeFor(m))).for('update');
+  if (!o) throw new AppError(404, 'Không tìm thấy đơn hàng / HĐKT.');
+  const [prior] = await tx.select().from(orderLineSources).where(and(eq(orderLineSources.createdBy, m.id), eq(orderLineSources.clientKey, clientKey)));
+  if (prior) {
+    if (prior.orderId !== o.id || prior.orderLineId !== orderLineId || prior.sourceLineId !== sourceLineId || prior.kind !== kind || prior.qty !== qty) throw new AppError(409, 'Mã yêu cầu đã dùng cho nội dung khác.');
+    return prior.id;
+  }
+  if (o.stockMode === 'untracked') throw new AppError(409, 'Đơn Sale không quản lý tồn, không phân bổ nguồn.', 'SOURCE_UNTRACKED_ORDER');
+  if (o.channel !== 'crm' || !['draft', 'confirmed', 'delivering'].includes(o.status)) throw new AppError(409, 'Chỉ phân bổ nguồn cho đơn / HĐKT đang hiệu lực, chưa giao xong.', 'SOURCE_ORDER_STATUS');
+  if (input.expectedRevision !== undefined && input.expectedRevision !== o.revision) throw new AppError(409, 'Đơn hàng / HĐKT vừa thay đổi. Tải lại trang.', 'ORDER_CHANGED');
+  const [line] = await tx.select().from(salesOrderLines).where(and(eq(salesOrderLines.id, orderLineId), eq(salesOrderLines.orderId, o.id)));
+  if (!line || !line.sku.trim()) throw new AppError(400, 'Dòng hàng không thuộc đơn này.');
+  await sourceLock(tx, kind, sourceLineId);
+  const src = (await sourceLines(tx, kind, [sourceLineId])).get(sourceLineId);
+  if (!src) throw new AppError(404, 'Không tìm thấy dòng nguồn.');
+  if (src.sku.trim().toLowerCase() !== line.sku.trim().toLowerCase()) throw new AppError(409, `Nguồn là mã ${src.sku}, không khớp dòng đơn ${line.sku}.`, 'SOURCE_SKU_MISMATCH');
+  if (kind === 'transfer') {
+    if (!o.warehouseId || src.toWarehouseId !== o.warehouseId) throw new AppError(409, 'Điều chuyển phải về đúng kho bán của đơn.', 'SOURCE_WAREHOUSE_MISMATCH');
+    if (!['pending', 'approved', 'shipped'].includes(src.transferStatus ?? '')) throw new AppError(409, 'Phiếu điều chuyển đã xong hoặc đã huỷ.', 'SOURCE_CLOSED');
+  } else {
+    if (src.purchase!.cancelled) throw new AppError(409, 'Đơn mua NCC đã huỷ.', 'SOURCE_CLOSED');
+    if (src.toWarehouseId && o.warehouseId && src.toWarehouseId !== o.warehouseId) throw new AppError(409, 'Đơn mua nhận về kho khác kho bán của đơn.', 'SOURCE_WAREHOUSE_MISMATCH');
+  }
+  const used = (await allocatedBySource(tx, kind, [sourceLineId])).get(sourceLineId) ?? 0;
+  if (used + qty > src.capacity + 0.0005) throw new AppError(409, `Nguồn chỉ còn ${r3(Math.max(0, src.capacity - used))} ${line.unit}.`, 'SOURCE_OVER_CAPACITY');
+  const { issued, held, open } = await committedByLine(tx, o.id, nowIso());
+  const remaining = Math.max(0, line.qty - line.deliveredQty);
+  const committed = Math.min(remaining, Math.max(0, (issued.get(line.id) ?? 0) - line.deliveredQty)) + (held.get(line.id) ?? 0)
+    + open.filter(a => a.orderLineId === line.id).reduce((n, a) => n + a.qty - a.fulfilledQty, 0);
+  if (committed + qty > remaining + 0.0005) throw new AppError(409, `"${line.name}" chỉ còn thiếu ${r3(Math.max(0, remaining - committed))} ${line.unit} chưa có nguồn.`, 'SOURCE_OVER_NEED');
+  const newId = crypto.randomUUID();
+  await tx.insert(orderLineSources).values({ id: newId, orderId: o.id, orderLineId: line.id, sku: line.sku, kind, sourceLineId, qty, clientKey, createdBy: m.id, createdAt: nowIso() });
+  await audit(tx, m.id, 'source-allocate', newId, { orderId: o.id, orderLineId: line.id, kind, sourceLineId, qty });
+  return newId;
+}
+
+/** Hook inventory: phiếu điều chuyển lập từ hồ sơ đơn – phân bổ ngay các dòng (cùng transaction). */
+export async function allocateTransferLines(tx: Tx, m: Parameters<typeof orderScopeFor>[0], transferId: string, items: readonly { orderId: string; orderLineId: string; sku: string; qty: number }[]) {
+  const lines = await tx.select().from(stockTransferLines).where(eq(stockTransferLines.transferId, transferId));
+  for (const [i, it] of items.entries()) {
+    const line = lines.find(l => l.sku.toLowerCase() === String(it.sku).toLowerCase());
+    if (!line) throw new AppError(400, `Mã ${it.sku} không có trên phiếu điều chuyển.`);
+    await allocateInTx(tx, m, { orderId: it.orderId, orderLineId: it.orderLineId, kind: 'transfer', sourceLineId: line.id, qty: it.qty, clientKey: `transfer:${transferId}:${i}` });
+  }
+}
+
 // ───────────────────────── API ─────────────────────────
 
 async function loadOrder(c: Ctx, db: AnyDb, id: string) {
@@ -211,7 +268,14 @@ export function registerSourceAllocationRoutes(router: Router<StaffEnv>) {
       .map(({ s, used }) => ({ kind: s.kind, sourceLineId: s.id, sku: s.sku, label: s.label, free: r3(Math.max(0, s.capacity - used)), arrivalDate: s.purchase?.arrivalDate ?? null,
         state: s.kind === 'purchase' ? purchaseState({ exists: true, cancelled: false, approved: !!s.purchase?.approved, submitted: !!s.purchase?.submitted, supplierConfirmed: !!s.purchase?.supplierConfirmed, arrivalDate: s.purchase?.arrivalDate ?? null, overAllocated: false }, o.expectedDeliveryDate) : transferState({ exists: true, status: s.transferStatus ?? '', overAllocated: false }) }))
       .filter(x => x.free > 0);
-    return json({ orderId: o.id, untracked: false, warehouseId: o.warehouseId, expectedDeliveryDate: o.expectedDeliveryDate,
+    // Kho khác còn hàng (xin điều chuyển về kho bán) và quyền lập nháp đơn mua – để giao diện chỉ hiện thao tác người xem làm được.
+    const hidden = await hiddenWarehouseIds(db, who(c));
+    const stock = skus.length && o.warehouseId ? (await readCatalogStock(db, skus, who(c))).filter(r => r.warehouseId !== o.warehouseId && !hidden.has(r.warehouseId) && r.quantity > 0) : [];
+    const whNames = new Map((stock.length ? await db.select({ id: warehouses.id, name: warehouses.name, kind: warehouses.kind, active: warehouses.active }).from(warehouses).where(inArray(warehouses.id, [...new Set(stock.map(r => r.warehouseId))])) : [])
+      .filter(w => w.kind === 'stock' && w.active).map(w => [w.id, w.name]));
+    const [own] = o.warehouseId ? await db.select({ name: warehouses.name }).from(warehouses).where(eq(warehouses.id, o.warehouseId)) : [];
+    const transferFrom = [...whNames].map(([id, name]) => ({ warehouseId: id, name, stock: Object.fromEntries(stock.filter(r => r.warehouseId === id).map(r => [r.sku, r.quantity])) }));
+    return json({ orderId: o.id, untracked: false, warehouseId: o.warehouseId, expectedDeliveryDate: o.expectedDeliveryDate, warehouseName: own?.name ?? '', orderNo: o.orderNo, canPurchase: canPurchaseProjection(who(c)), transferFrom,
       lines: lines.map(l => ({ name: l.name, sku: l.sku, unit: l.unit, qty: l.qty, ...lineCoverage({ lineId: l.id, qty: l.qty, deliveredQty: l.deliveredQty, issued: issued.get(l.id) ?? 0, held: held.get(l.id) ?? 0 }, coverageInput) })),
       allocations: all.map(a => ({ id: a.id, orderLineId: a.orderLineId, kind: a.kind, sourceLineId: a.sourceLineId, qty: a.qty, fulfilledQty: a.fulfilledQty, status: a.status,
         label: (a.kind === 'purchase' ? purchases : transfers).get(a.sourceLineId)?.label ?? '', state: a.status === 'active' ? state(a) : null, releasedReason: a.releasedReason,
@@ -221,46 +285,8 @@ export function registerSourceAllocationRoutes(router: Router<StaffEnv>) {
 
   router.post('/orders/:id/sourcing/allocations', async c => {
     const m = who(c), body = await readJson(c.req, 4000);
-    const clientKey = typeof body.clientKey === 'string' ? body.clientKey.trim() : '', kind = body.kind as Kind, sourceLineId = typeof body.sourceLineId === 'string' ? body.sourceLineId : '';
-    const orderLineId = typeof body.orderLineId === 'string' ? body.orderLineId : '', qty = body.qty;
-    if (clientKey.length < 8 || clientKey.length > 200) throw new AppError(400, 'Thiếu mã chống gửi lặp.');
-    if (!['purchase', 'transfer'].includes(kind) || !sourceLineId || !orderLineId || !validQty(qty)) throw new AppError(400, 'Nguồn, dòng đơn hoặc số lượng không hợp lệ.');
     const order = await loadOrder(c, c.env.db, c.params.id!);
-    const id = await c.env.db.transaction(async tx => {
-      const [o] = await tx.select().from(salesOrders).where(eq(salesOrders.id, order.id)).for('update');
-      const [prior] = await tx.select().from(orderLineSources).where(and(eq(orderLineSources.createdBy, m.id), eq(orderLineSources.clientKey, clientKey)));
-      if (prior) {
-        if (prior.orderId !== o!.id || prior.orderLineId !== orderLineId || prior.sourceLineId !== sourceLineId || prior.kind !== kind || prior.qty !== qty) throw new AppError(409, 'Mã yêu cầu đã dùng cho nội dung khác.');
-        return prior.id;
-      }
-      if (o!.stockMode === 'untracked') throw new AppError(409, 'Đơn Sale không quản lý tồn, không phân bổ nguồn.', 'SOURCE_UNTRACKED_ORDER');
-      if (o!.channel !== 'crm' || !['draft', 'confirmed', 'delivering'].includes(o!.status)) throw new AppError(409, 'Chỉ phân bổ nguồn cho đơn / HĐKT đang hiệu lực, chưa giao xong.', 'SOURCE_ORDER_STATUS');
-      if (body.expectedRevision !== undefined && body.expectedRevision !== o!.revision) throw new AppError(409, 'Đơn hàng / HĐKT vừa thay đổi. Tải lại trang.', 'ORDER_CHANGED');
-      const [line] = await tx.select().from(salesOrderLines).where(and(eq(salesOrderLines.id, orderLineId), eq(salesOrderLines.orderId, o!.id)));
-      if (!line || !line.sku.trim()) throw new AppError(400, 'Dòng hàng không thuộc đơn này.');
-      await sourceLock(tx, kind, sourceLineId);
-      const src = (await sourceLines(tx, kind, [sourceLineId])).get(sourceLineId);
-      if (!src) throw new AppError(404, 'Không tìm thấy dòng nguồn.');
-      if (src.sku.trim().toLowerCase() !== line.sku.trim().toLowerCase()) throw new AppError(409, `Nguồn là mã ${src.sku}, không khớp dòng đơn ${line.sku}.`, 'SOURCE_SKU_MISMATCH');
-      if (kind === 'transfer') {
-        if (!o!.warehouseId || src.toWarehouseId !== o!.warehouseId) throw new AppError(409, 'Điều chuyển phải về đúng kho bán của đơn.', 'SOURCE_WAREHOUSE_MISMATCH');
-        if (!['pending', 'approved', 'shipped'].includes(src.transferStatus ?? '')) throw new AppError(409, 'Phiếu điều chuyển đã xong hoặc đã huỷ.', 'SOURCE_CLOSED');
-      } else {
-        if (src.purchase!.cancelled) throw new AppError(409, 'Đơn mua NCC đã huỷ.', 'SOURCE_CLOSED');
-        if (src.toWarehouseId && o!.warehouseId && src.toWarehouseId !== o!.warehouseId) throw new AppError(409, 'Đơn mua nhận về kho khác kho bán của đơn.', 'SOURCE_WAREHOUSE_MISMATCH');
-      }
-      const used = (await allocatedBySource(tx, kind, [sourceLineId])).get(sourceLineId) ?? 0;
-      if (used + qty > src.capacity + 0.0005) throw new AppError(409, `Nguồn chỉ còn ${r3(Math.max(0, src.capacity - used))} ${line.unit}.`, 'SOURCE_OVER_CAPACITY');
-      const { issued, held, open } = await committedByLine(tx, o!.id, nowIso());
-      const remaining = Math.max(0, line.qty - line.deliveredQty);
-      const committed = Math.min(remaining, Math.max(0, (issued.get(line.id) ?? 0) - line.deliveredQty)) + (held.get(line.id) ?? 0)
-        + open.filter(a => a.orderLineId === line.id).reduce((n, a) => n + a.qty - a.fulfilledQty, 0);
-      if (committed + qty > remaining + 0.0005) throw new AppError(409, `"${line.name}" chỉ còn thiếu ${r3(Math.max(0, remaining - committed))} ${line.unit} chưa có nguồn.`, 'SOURCE_OVER_NEED');
-      const newId = crypto.randomUUID();
-      await tx.insert(orderLineSources).values({ id: newId, orderId: o!.id, orderLineId: line.id, sku: line.sku, kind, sourceLineId, qty, clientKey, createdBy: m.id, createdAt: nowIso() });
-      await audit(tx, m.id, 'source-allocate', newId, { orderId: o!.id, orderLineId: line.id, kind, sourceLineId, qty });
-      return newId;
-    });
+    const id = await c.env.db.transaction(tx => allocateInTx(tx, m, { orderId: order.id, orderLineId: body.orderLineId, kind: body.kind, sourceLineId: body.sourceLineId, qty: body.qty, clientKey: body.clientKey, expectedRevision: body.expectedRevision }));
     return json({ ok: true, id }, 201);
   }, 'business');
 

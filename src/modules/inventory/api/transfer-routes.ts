@@ -242,6 +242,8 @@ export function registerTransferRoutes(router: Router<StaffEnv>) {
     const mode = body.mode === 'approve' || body.mode === 'ship' ? body.mode : 'request';
     if (mode !== 'request' && m.role !== 'manager') fail(403, 'Chỉ Manager được tạo phiếu đã duyệt / xuất kho ngay.');
     const clientKey=body.clientKey;
+    const allocations = (Array.isArray(body.allocations) ? body.allocations as Record<string, unknown>[] : []).slice(0, 200).map(x => ({ orderId: str(x?.orderId, 80), orderLineId: str(x?.orderLineId, 80), sku: str(x?.sku, 200), qty: num(x?.qty) }));
+    if (allocations.some(a => !a.orderId || !a.orderLineId || !a.sku || !(a.qty > 0))) fail(400, 'Phân bổ cho đơn không hợp lệ.');
     if(clientKey!==undefined&&(typeof clientKey!=='string'||!/^[0-9a-f]{8}-[0-9a-f]{4}-4[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/i.test(clientKey)))fail(400,'Khóa tạo phiếu không hợp lệ.');
     const id = typeof clientKey==='string'?clientKey:crypto.randomUUID(), now = nowIso(), day = now.slice(0, 10).replaceAll('-', '');
     let transferNo = '',replayed=false;
@@ -258,6 +260,12 @@ export function registerTransferRoutes(router: Router<StaffEnv>) {
       transferNo = `PCK${day}-${String((n?.n ?? 0) + 1).padStart(3, '0')}`;
       await tx.insert(stockTransfers).values({ id, transferNo, createMode:mode, fromWarehouseId: from, toWarehouseId: to, status: 'pending', reason, requestedBy: m.id, createdAt: now, updatedAt: now });
       await tx.insert(stockTransferLines).values(found.map(p => ({ id: crypto.randomUUID(), transferId: id, sku: p.sku, name: p.name, unit: p.unit, qty: want.get(p.sku)! })));
+      // Xin hàng từ hồ sơ đơn: phân bổ ngay cho dòng đơn, cùng transaction (docs/PHAN-BO-NGUON-THEO-DONG.md). Không vượt số trên phiếu.
+      if (allocations.length) {
+        if (!transferSourceHooks.allocate) fail(503, 'Chưa bật phân bổ nguồn.');
+        for (const [sku, qty] of allocations.reduce((m, a) => m.set(a.sku, (m.get(a.sku) ?? 0) + a.qty), new Map<string, number>())) if (qty > (want.get(sku) ?? 0) + 0.0005) fail(400, `Phân bổ ${sku} vượt số trên phiếu.`);
+        await transferSourceHooks.allocate!(tx, m, id, allocations);
+      }
       // Manager lập phiếu: duyệt luôn, hoặc duyệt + xuất kho đi trong cùng giao dịch (lỗi xuất thì không tạo phiếu).
       if (mode !== 'request') { await approveIn(tx, m, id, undefined); if (mode === 'ship') await shipIn(tx, m, id, { overrideHolds: body.overrideHolds, note: body.note }); }
     });

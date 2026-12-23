@@ -122,6 +122,7 @@ import { initStocktake } from './stocktake-workspace.js';
 import { initTransfers, initStockMoves, initSellerConfig } from './stock-ops.js';
 import { showOrderHolds } from './order-holds.js';
 import { showOrderStockMode } from './order-stock-mode.js';
+import { showOrderSourcing } from './order-sourcing.js';
 import { initPermissions } from './permissions.js';
 import { initKhoHome, initStockLookup } from './kho.js';
 import { initCustomerDetail } from './customer-detail.js';
@@ -4912,6 +4913,13 @@ async function openOrder(id, confirmed = null, previewTrip = '') {
     showOrderStockMode({ api, toast, root: modeBox, order: o, isManager,
       isCurrent: () => run === orderLoadRun && session === token && sales.order?.id === o.id,
       onChanged: () => openOrder(o.id) });
+  }
+  // Nguồn hàng theo dòng (order-sourcing.js): độ phủ nguồn, gắn nguồn, xin điều chuyển, lập nháp đơn mua NCC. Đơn Sale không quản lý tồn thì ẩn.
+  if ((o.channel || 'crm') === 'crm' && o.stockMode !== 'untracked' && ['draft', 'confirmed', 'delivering'].includes(o.status)) {
+    const sourceBox = document.createElement('div'); $('#order-deliveries').append(sourceBox);
+    showOrderSourcing({ api, toast, root: sourceBox, orderId: o.id,
+      isCurrent: () => run === orderLoadRun && session === token && sales.order?.id === o.id,
+      onChanged: () => loadHolds(true) });
   }
   if ((o.channel || 'crm') === 'crm' && o.stockMode !== 'untracked' && (isK || ['confirmed', 'delivering'].includes(o.status))) {
     const holdBox = isK ? $('#order-holds-card') : document.createElement('div');

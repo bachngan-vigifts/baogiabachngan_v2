@@ -1,4 +1,4 @@
-import { fulfilSourceReceipt, prepareSourceReceipt, releaseSourceLines, revertSourceReceipt } from './source-allocation.ts';
+import { allocateInTx, fulfilSourceReceipt, prepareSourceReceipt, releaseSourceLines, revertSourceReceipt } from './source-allocation.ts';
 import {purchasePriceBases,recordPriceBases} from './purchase-price-basis.ts';
 import { purchasePriceFallbacks } from './purchase-price-fallback.ts';
 import {assertPurchaseProducts} from './purchase-product-scope.ts';
@@ -140,7 +140,7 @@ function cleanLines(raw: unknown, prices: boolean): LineIn[] {
     seen.add(sku.toLowerCase());
     if (!(Number.isInteger(quantity) && quantity > 0 && quantity <= 1e7)) fail(400, `Số lượng của ${sku} không hợp lệ.`);
     const num = (v: unknown, max: number) => v === undefined || v === null || v === '' ? null : (Number(v) >= 0 && Number(v) <= max ? Number(v) : fail(400, `Giá / thuế của ${sku} không hợp lệ.`));
-    const sources = (Array.isArray(r.sources) ? r.sources as Record<string, unknown>[] : []).map(s => ({ type: str(s?.type, 20), id: str(s?.id, 80), quantity: Number(s?.quantity) }));
+    const sources = (Array.isArray(r.sources) ? r.sources as Record<string, unknown>[] : []).map(s => ({ type: str(s?.type, 20), id: str(s?.id, 80), quantity: Number(s?.quantity), ...(s?.type === 'order' && typeof s?.orderLineId === 'string' && s.orderLineId ? { orderLineId: str(s.orderLineId, 80) } : {}) }));
     for (const s of sources) if (!['quote', 'order', 'stock_request'].includes(s.type) || !s.id || !(s.quantity > 0)) fail(400, `Nguồn của ${sku} không hợp lệ.`);
     if (sources.reduce((t, s) => t + s.quantity, 0) > quantity) fail(400, `${sku}: tổng số lấy từ các chứng từ vượt số đặt.`);
     // Nhân viên không thấy / không nhập giá mua (giá vốn): Manager / kế toán nhập khi duyệt.
@@ -325,7 +325,10 @@ export function registerPurchaseRoutes(router: Router<StaffEnv>) {
           supplierId: p.supplier.id, supplierName: p.supplier.name, supplierInternalOrderNumber: p.internalNo, note: p.note, createdAt: now, createdBy: m.id, updatedAt: now, updatedBy: m.id });
         // Giá mua lấy từ giá nhập trên báo giá đã duyệt (kể cả khi nhân viên lập đơn – nhân viên không thấy giá).
         const fromQuote = await fillPricesFromQuotes(tx, p.lines);
-        await insertLines(tx, id, p.lines, needs);
+        const createdLineIds = await insertLines(tx, id, p.lines, needs);
+        // Lập từ hồ sơ đơn (nguồn có orderLineId): phân bổ ngay dòng mua cho đúng dòng đơn, cùng transaction (docs/PHAN-BO-NGUON-THEO-DONG.md).
+        for (const [i, l] of p.lines.entries()) for (const [j, s] of l.sources.entries()) if (s.orderLineId)
+          await allocateInTx(tx, m, { orderId: s.id, orderLineId: s.orderLineId, kind: 'purchase', sourceLineId: createdLineIds[i]!, qty: s.quantity, clientKey: `purchase:${id}:${i}:${j}` });
         await event(tx, id, m.id, 'create', `Tạo đơn mua ${m.role === 'manager' ? '' : 'nháp '}${ticket} (${p.lines.length} mã)${fromQuote.length ? ` · giá mua lấy từ báo giá ${fromQuote.length} mã` : ''}`, { receivingWarehouseId, sources: [...new Set(p.lines.flatMap(l => l.sources.map(s => needs.get(s.type + ':' + s.id)!.no)))] });
         ids.push(id);
       }
