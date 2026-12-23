@@ -16,6 +16,7 @@ import { PACKING_SOURCE_LABEL } from '../../sales/domain/packing.ts';
 import { docRef } from '../../sales/domain/doc-ref.ts';
 import { progressOf } from '../../sales/api/progress.ts';
 import { debtCounts, vietnamDate } from '../../sales/domain/sales.ts';
+import { isLate, stepDue } from '../../sales/domain/production-schedule.ts';
 import { sapoInventoryDocs } from '../../integrations/schema.ts';
 import { tasks } from '../schema.ts';
 import { posOrderReservations, posPaymentIntents } from '../../sales/pos-order-flow-schema.ts';
@@ -288,17 +289,23 @@ export const RULES: Record<string, Rule> = {
    * hoàn thành "In mẫu" → việc "Sản xuất". Hoàn thành việc = bước trên thanh tiến trình xong (xem tasks/api/routes.ts);
    * Manager bấm xong nhanh trên thanh tiến trình thì việc tự đóng.
    */
-  async productionSteps(db) {
+  async productionSteps(db, today) {
     const orders = await db.select().from(salesOrders).where(inArray(salesOrders.status, ['confirmed', 'delivering'])).limit(500);
     if (!orders.length) return [];
     const ids = orders.map(o => o.id), [progress, kNo] = await Promise.all([progressOf(db, ids), contractNoMap(db, ids)]);
     return orders.flatMap(o => {
       const p = progress.get(o.id); if (!p?.printing) return [];
-      const ref = docRef(o.id, o.orderNo, kNo.get(o.id)), base = { sourceId: o.id, link: ref.link, assigneeId: o.ownerId, priority: 'high' as const, dueDate: o.expectedDeliveryDate };
-      if (p.current === 'sample') return [{ ...base, autoKey: `print-sample:${o.id}`, source: 'order' as const, title: `In mẫu ${ref.label} – ${o.customerName}`,
-        description: 'Kho đã xuất hàng. In mẫu, gửi khách duyệt mẫu rồi bấm hoàn thành để chuyển sang sản xuất.' }];
-      if (p.current === 'production') return [{ ...base, autoKey: `production:${o.id}`, source: 'order' as const, title: `Sản xuất ${ref.label} – ${o.customerName}`,
-        description: 'Mẫu đã xong. Theo dõi in / sản xuất hàng loạt, xong thì bấm hoàn thành để chuyển sang giao hàng.' }];
+      const ref = docRef(o.id, o.orderNo, kNo.get(o.id));
+      // Hạn riêng từng bước trước ngày giao (production-schedule.ts); quá hạn thì ưu tiên khẩn và ghi rõ trễ.
+      const step = p.current === 'sample' ? 'sample' as const : p.current === 'production' ? 'production' as const : null;
+      if (!step) return [];
+      const due = stepDue(step, o.expectedDeliveryDate) ?? o.expectedDeliveryDate, late = isLate(due, today);
+      const base = { sourceId: o.id, link: ref.link, assigneeId: o.ownerId, priority: late ? 'urgent' as const : 'high' as const, dueDate: due };
+      const lateNote = late ? ` Đã trễ hạn ${step === 'sample' ? 'duyệt mẫu' : 'sản xuất'} (${due!.split('-').reverse().join('/')}), báo khách / Manager nếu ảnh hưởng ngày giao.` : '';
+      if (step === 'sample') return [{ ...base, autoKey: `print-sample:${o.id}`, source: 'order' as const, title: `In mẫu ${ref.label} – ${o.customerName}`,
+        description: 'Kho đã xuất hàng. In mẫu, gửi khách duyệt mẫu rồi bấm hoàn thành để chuyển sang sản xuất. Cần duyệt mẫu xong trước ngày giao 6 ngày.' + lateNote }];
+      return [{ ...base, autoKey: `production:${o.id}`, source: 'order' as const, title: `Sản xuất ${ref.label} – ${o.customerName}`,
+        description: 'Mẫu đã xong. Theo dõi in / sản xuất hàng loạt, xong thì bấm hoàn thành để chuyển sang giao hàng. Cần xong trước ngày giao 3 ngày.' + lateNote }];
       return [];
     });
   },

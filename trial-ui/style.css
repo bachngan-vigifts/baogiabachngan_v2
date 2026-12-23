@@ -3574,3 +3574,4 @@ body.chat-fab-tucked .reminder-launcher { transform:translateY(calc(100% + 120px
 .assigned-meta { color:#33506f }
 .assigned-due.late { color:var(--red); font-weight:600 }
 .assigned-next-link { display:inline-block; margin:0 10px 12px; font-size:13px; font-weight:600; color:var(--blue) }
+.progress-due.late { color: var(--red); font-weight: 600; }
