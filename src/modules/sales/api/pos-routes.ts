@@ -80,7 +80,7 @@ import {
   assertOpen,
   registerOf,
   assertOpening,
-  calculateCart,
+  calculateCart, bindGiftQr, assertQrGiftChoice,
   checkout,
   reservedBySku,
   shiftReport,
@@ -1225,6 +1225,19 @@ export function registerPosRoutes(router: Router<StaffEnv>) {
     },
     'business',
   );
+  router.post('/pos/confirm-discount-gift', async c => {
+    const m = member(c);
+    posPermission(m);
+    const b = await readJson(c.req, 64000);
+    return c.env.db.transaction(async tx => {
+      await cashLock(tx);
+      const shift = await saleShiftOf(tx, m, posText(b.shiftId), true);
+      assertOpen(shift,m);
+      if (shift.registerId !== posText(b.registerId)) throw new AppError(400,'Quầy không khớp ca.');
+      const calc = await calculateCart(tx,b,{actor:m.id,mode:'confirm'});
+      return json({giftConsent:calc.giftConsent});
+    });
+  }, 'business');
   router.post(
     '/pos/preview',
     async (c) => {
@@ -1233,7 +1246,7 @@ export function registerPosRoutes(router: Router<StaffEnv>) {
         s = await saleShiftOf(c.env.db, member(c), posText(b.shiftId));
       assertOpen(s, member(c));
       if (s.registerId !== posText(b.registerId)) throw new AppError(400, 'Quầy không khớp ca.');
-      const calc = await calculateCart(c.env.db, b);
+      const calc = await calculateCart(c.env.db, b, {actor:member(c).id,mode:'preview'});
       return json({
         ...calc,
         temporary: true,
@@ -1267,8 +1280,9 @@ export function registerPosRoutes(router: Router<StaffEnv>) {
     assertOpen(s,m);
     if(s.registerId!==b.registerId || s.businessDate!==vietnamDate().iso)throw new AppError(409,'Kiểm tra ca hiện tại.');
     const orderNo=posText(b.qrOrderNo,80);
-    const {credit,qr}=await selectedQrEvidence(c.env.db,b,orderNo);
-    return json({orderNo,id:credit.id,providerId:credit.providerId,transactionAt:credit.transactionAt,amount:qr.amount});
+    const {credit,qr,calc,giftReview}=await selectedQrEvidence(c.env.db,b,orderNo);
+    return json({orderNo,giftReview,id:credit.id,providerId:credit.providerId,transactionAt:credit.transactionAt,amount:qr.amount,
+      ...(calc.giftConsent && calc.promotion && 'gifts' in calc.promotion ? {confirmedGifts:calc.promotion.gifts} : {})});
   },'business');
   router.get('/pos/qr-recovery',async c=>{
     const actor=member(c);
@@ -1279,10 +1293,11 @@ export function registerPosRoutes(router: Router<StaffEnv>) {
     const [orderNo]=posQrOrderNumbers(reference);
     if(!orderNo || normalizePosReference(orderNo)!==reference)throw new AppError(400,'Nhập mã POS đầy đủ trên giao dịch.');
     const {qr,cart,credit,register,account}=await qrEvidence(c.env.db,shiftId,orderNo);
-    const calc=await calculateCart(c.env.db,cart);
+    const calc=await calculateCart(c.env.db,cart,{actor:actor.id,mode:'recover-preview',recoveryQr:qr});
     if(calc.fingerprint!==qr.fingerprint || calc.payable!==qr.amount)throw new AppError(409,'Giá hoặc giỏ đã thay đổi.');
     return json({orderNo,shiftId,qrId:qr.id,id:credit.id,providerId:credit.providerId,transactionAt:credit.transactionAt,
-      register:register.name,account:account.slice(-4),amount:qr.amount,rows:cart.rows});
+      register:register.name,account:account.slice(-4),amount:qr.amount,rows:cart.rows,
+      ...(calc.giftConsent && calc.promotion && 'gifts' in calc.promotion ? {confirmedGifts:calc.promotion.gifts} : {})});
   },'business');
   router.post(
     '/pos/checkout',
@@ -1348,7 +1363,7 @@ export function registerPosRoutes(router: Router<StaffEnv>) {
         const s = await saleShiftOf(tx, m, posText(b.shiftId), true);
         assertOpen(s, m);
         if (s.registerId !== posText(b.registerId)) throw new AppError(400, 'Quầy không khớp ca.');
-        const calc = await calculateCart(tx, b);
+        const calc = await calculateCart(tx, b, {actor:m.id,mode:'qr'});
         const customerIssue = posCustomerIssue(calc.customer);
         if (customerIssue) throw new AppError(400, customerIssue, 'POS_CUSTOMER_REQUIRED');
         const prefix=await qrDestination(tx,calc.register,existing);
@@ -1362,12 +1377,14 @@ export function registerPosRoutes(router: Router<StaffEnv>) {
           if (existing.shiftId !== s.id || existing.fingerprint !== calc.fingerprint || existing.amount!==qrAmount || (JSON.parse(existing.cart).codDepositAmount??null)!==codDepositAmount)
             throw new AppError(409, 'Yêu cầu đã gắn giỏ hàng khác.');
           if (codDepositAmount===null&&(existing.expiresAt < posNow() || existing.confirmedAt)) throw new AppError(409, 'QR hết hạn hoặc đã thu.');
+          assertQrGiftChoice(existing,calc.giftConsent);
           return { request: existing, register: calc.register };
         }
         // Giỏ đã có QR được SePay xác nhận nhận tiền mà chưa thành đơn (vd. nháp mất mã QR):
         // đúng số tiền và đúng loại (cọc/thanh toán) thì trả lại chính QR đó để quầy hoàn tất, không tạo mã mới.
         const [paid]=await tx.select().from(posPaymentRequests).where(and(eq(posPaymentRequests.shiftId,s.id),eq(posPaymentRequests.fingerprint,calc.fingerprint),sql`${posPaymentRequests.confirmedAt} is not null`,sql`not exists(select 1 from ${salesOrders} where ${salesOrders.posPaymentRequestId}=${posPaymentRequests.id})`)).orderBy(desc(posPaymentRequests.confirmedAt)).limit(1);
         if(paid){
+          assertQrGiftChoice(paid,calc.giftConsent);
           if(paid.amount===qrAmount&&(JSON.parse(paid.cart).codDepositAmount??null)===codDepositAmount)return { request: paid, register: calc.register };
           if(codDepositAmount!==null)throw new AppError(409,'Giỏ đã có QR nhận tiền. Hoàn tất hoặc đối soát khoản đó trước khi tạo mã mới.');
         }
@@ -1379,13 +1396,17 @@ export function registerPosRoutes(router: Router<StaffEnv>) {
               id: crypto.randomUUID(),
               shiftId: s.id,
               requestKey: key,
-              cart: JSON.stringify({ ...calc.canonical, ...(codDepositAmount!==null?{codDepositAmount}:{}), reservedOrderNo, qrBank:{bankCode:calc.register.bankCode,bankAccount:calc.register.bankAccount,bankAccountName:calc.register.bankAccountName} }),
+              cart: JSON.stringify({ ...calc.canonical,
+                ...(calc.giftConsent ? {giftConsent:calc.giftConsent,giftInvoice:b.giftInvoice,giftSnapshot:JSON.stringify(calc.promotion),
+                  rows:calc.canonical.rows.map((row,i)=>({...row,note:calc.lines[i]?.note}))} : {}),
+                ...(codDepositAmount!==null?{codDepositAmount}:{}), reservedOrderNo, qrBank:{bankCode:calc.register.bankCode,bankAccount:calc.register.bankAccount,bankAccountName:calc.register.bankAccountName} }),
               fingerprint: calc.fingerprint,
               amount: qrAmount,
               createdAt: now,
               expiresAt: new Date(Date.now() + 15 * 60000).toISOString(),
             })
             .returning();
+        if (calc.giftConsent) await bindGiftQr(tx,request!,m.id);
         return { request: request!, register: calc.register };
         } catch(error) {
           // The transaction rolls back. Only an absent key plus a definitive business
@@ -1410,7 +1431,8 @@ export function registerPosRoutes(router: Router<StaffEnv>) {
       if(!request)throw new AppError(404,'Không tìm thấy QR.');
       const shift=await saleShiftOf(tx,m,request.shiftId,true);assertOpen(shift,m);
       if(shift.id!==posText(b.shiftId)||shift.registerId!==posText(b.registerId))throw new AppError(409,'QR không thuộc ca/quầy này.');
-      const cart=JSON.parse(request.cart),calc=await calculateCart(tx,b);
+      const cart=JSON.parse(request.cart),calc=await calculateCart(tx,b,{actor:m.id,mode:'qr'});
+      assertQrGiftChoice(request,calc.giftConsent);
       await qrDestination(tx,calc.register,request);
       if(!cart.codDepositAmount||cart.codDepositAmount!==posMoney(b.depositAmount,'Tiền cọc')||request.amount!==cart.codDepositAmount||request.fingerprint!==calc.fingerprint||cart.qrDisplayRevokedAt)throw new AppError(409,'Giỏ hoặc QR đã đổi; cần kiểm tra khoản cũ.');
       const [used]=await tx.select({id:salesOrders.id}).from(salesOrders).where(eq(salesOrders.posPaymentRequestId,request.id)).limit(1);
