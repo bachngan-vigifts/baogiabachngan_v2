@@ -4,7 +4,7 @@ import {and,eq} from 'drizzle-orm';
 import {readFileSync} from 'node:fs';
 import {promotionFixture,PROGRAM,GIFT} from '../helpers/pos-promotion-fixture.ts';
 import {calculateCart,reservedBySku} from '../../src/modules/sales/api/pos-store.ts';
-import {productPrices} from '../../src/modules/catalog/schema.ts';
+import {products,productPrices} from '../../src/modules/catalog/schema.ts';
 import {posPromotionPrograms} from '../../src/modules/sales/promotion-schema.ts';
 import {salesOrders,salesOrderLines,customerPayments,deliveries} from '../../src/modules/sales/schema.ts';
 import {stockBalances,stockMoves} from '../../src/modules/inventory/schema.ts';
@@ -115,4 +115,15 @@ test('a paid QR remains detectable after changing the free program; cash checkou
  const refused=await f.call('/pos/checkout',f.emp,'POST',{...body,promotionRevision:2});assert.equal(refused.data.code,'POS_QR_ALREADY_PAID');assert.equal((await f.db.select().from(salesOrders)).length,0);
  const paid=ok(await f.call('/pos/checkout',f.emp,'POST',{...body,promotionRevision:2,method:'transfer',confirmed:true}),201);assert.equal(paid.promotion.giftQty,2);
  assert.equal((await f.db.select().from(customerPayments))[0]!.amount,1080000);assert.equal((await f.db.select().from(stockBalances)).find(b=>b.sku===GIFT)!.qty,8);
+});
+
+test('highest eligible tier wins and one tier can issue several distinct gifts',async()=>{
+ const f=await promotionFixture(),giftSkus=['GT23482009000','GT23482309000','GT23482709000'];
+ await f.db.insert(products).values(giftSkus.map((sku,i)=>({sku,name:'Dĩa Camellia '+i,unit:'cái',updatedAt:new Date().toISOString()})));
+ const current=ok(await f.call('/pos/promotions?registerId='+f.registerId,f.mgr)).program;
+ const programs=[...current.programs,{id:'camellia-2500000',title:'Minh Long · Tặng bộ 3 dĩa Camellia',enabled:true,threshold:2500000,gifts:giftSkus.map(sku=>({sku,qty:1}))}];
+ const saved=ok(await f.call('/pos/promotions/'+f.registerId,f.mgr,'PUT',{revision:current.revision,programs})).program;
+ assert.equal(saved.programs.length,2);assert.equal(saved.revision,2);
+ const low=ok(await f.call('/pos/preview',f.emp,'POST',f.body({rows:[{sku:'00123',qty:20}],promotionRevision:2})));assert.equal(low.promotion.title,PROGRAM.title);assert.equal(low.lines.filter((l:any)=>l.isPromotionGift).length,1);
+ const high=ok(await f.call('/pos/preview',f.emp,'POST',f.body({rows:[{sku:'00123',qty:24}],promotionRevision:2})));assert.equal(high.promotion.title,'Minh Long · Tặng bộ 3 dĩa Camellia');assert.deepEqual(high.lines.filter((l:any)=>l.isPromotionGift).map((l:any)=>l.sku),giftSkus);
 });
