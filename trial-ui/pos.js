@@ -1849,6 +1849,12 @@ export function initPos({ api, root, toast, user, confirmBox, go, onCloseShift, 
     }
     try {
       const body = payload();
+      const savedDeposit=(nodes.counterEditor?.draft()||workspace.counterDepositDraft)?.depositQr ||
+        (nodes.deliveryEditor?.draft()||workspace.deliveryDraft)?.depositQr;
+      if(savedDeposit?.id && body.giftInvoice){
+        body.depositQrId=savedDeposit.id;
+        body.depositQrAmount=savedDeposit.amount;
+      }
       st.preview = null;
       updateTotals();
       const d = await api('/pos/preview', 'POST', body);
@@ -2902,6 +2908,8 @@ export function initPos({ api, root, toast, user, confirmBox, go, onCloseShift, 
         const identity=JSON.stringify({cart:payload(),amount:input.value,method:method.value});
         const m=formModal('Kiểm tra tiền cọc tại quầy'),save=el('button','btn primary','Xác nhận lưu đơn cọc');save.type='submit';
         const rejection=el('div','error pos-checkout-error');rejection.setAttribute('role','alert');
+        if(qr.requestId() && st.preview?.giftConsent)
+          m.form.append(el('p','pos-note','Quà theo QR cọc gốc: '+st.preview.promotion.gifts.map(g=>g.sku+' × '+g.qty).join(', ')));
         m.form.append(rejection,el('p','',`Tổng đơn: ${money(total())} · Đã nhận: ${money(Number(input.value))} · Còn lại: ${money(total()-Number(input.value))}`),el('p','pos-note','Đơn giữ hàng để nhận sau. Mở “Đơn cọc đang xử lý” để thu nốt và giao hàng.'),save);
         m.form.addEventListener('submit',async event=>{
           event.preventDefault();if(st.busy||st.pending||!active()||!st.preview||!requireCustomer())return;
@@ -3106,6 +3114,7 @@ export function initPos({ api, root, toast, user, confirmBox, go, onCloseShift, 
         ['Địa chỉ', fullAddress()],
         ['Ngày giao', date.input.value.split('-').reverse().join('/')],
         ['Tổng đơn', money(total)],
+        ...(depositQr.requestId() && st.preview?.giftConsent ? [['Quà theo QR cọc gốc',st.preview.promotion.gifts.map(g=>g.sku+' × '+g.qty).join(', ')]] : []),
         ...(n > 0 ? [['Đã thu trước', money(n) + (chosenSepay() ? ' · SePay '+bankTime(chosenSepay().transactionAt) : method.value === 'transfer' ? ' · chuyển khoản' : ' · tiền mặt')]] : []),
         ...(autoGhn() && !ghnOrderCode.input.value.trim() ? [['Vận đơn GHN', `Tự tạo · ${Number(weight.input.value).toLocaleString('vi-VN')} g · ${requiredLabels[requiredNote.value] || ''}` + (shipNote.input.value.trim() ? ' · ' + shipNote.input.value.trim() : '')],
           ['Phí ship thu khách', shipFee ? money(shipFee) : 'Free ship']] : !manual()&&ghnOrderCode.input.value.trim() ? [['Mã vận đơn GHN', ghnOrderCode.input.value.trim()]] : []),

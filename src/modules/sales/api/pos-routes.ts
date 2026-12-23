@@ -80,7 +80,7 @@ import {
   assertOpen,
   registerOf,
   assertOpening,
-  calculateCart, bindGiftQr, assertQrGiftChoice,
+  calculateCart, bindGiftQr, assertQrGiftChoice, paidGiftDeposit,
   checkout,
   reservedBySku,
   shiftReport,
@@ -1246,7 +1246,9 @@ export function registerPosRoutes(router: Router<StaffEnv>) {
         s = await saleShiftOf(c.env.db, member(c), posText(b.shiftId));
       assertOpen(s, member(c));
       if (s.registerId !== posText(b.registerId)) throw new AppError(400, 'Quầy không khớp ca.');
-      const calc = await calculateCart(c.env.db, b, {actor:member(c).id,mode:'preview'});
+      const original=b.depositQrId ? await c.env.db.transaction(tx=>paidGiftDeposit(tx,b,member(c).id,
+        posText(b.depositQrId),posMoney(b.depositQrAmount,'Tiền cọc'),true)) : undefined;
+      const calc = original ?? await calculateCart(c.env.db, b, {actor:member(c).id,mode:'preview'});
       return json({
         ...calc,
         temporary: true,
@@ -1363,7 +1365,10 @@ export function registerPosRoutes(router: Router<StaffEnv>) {
         const s = await saleShiftOf(tx, m, posText(b.shiftId), true);
         assertOpen(s, m);
         if (s.registerId !== posText(b.registerId)) throw new AppError(400, 'Quầy không khớp ca.');
-        const calc = await calculateCart(tx, b, {actor:m.id,mode:'qr'});
+        const retry=existing?.confirmedAt && b.depositAmount!==undefined && b.giftConsent
+          ? await paidGiftDeposit(tx,b,m.id,existing.id,posMoney(b.depositAmount,'Tiền cọc'),true) : undefined;
+        if(retry && b.giftConsent!==retry.giftConsent)throw new AppError(409,'Kiểm tra lại quà gốc trên QR cọc.');
+        const calc = retry ?? await calculateCart(tx, b, {actor:m.id,mode:'qr'});
         const customerIssue = posCustomerIssue(calc.customer);
         if (customerIssue) throw new AppError(400, customerIssue, 'POS_CUSTOMER_REQUIRED');
         const prefix=await qrDestination(tx,calc.register,existing);
@@ -1397,7 +1402,7 @@ export function registerPosRoutes(router: Router<StaffEnv>) {
               shiftId: s.id,
               requestKey: key,
               cart: JSON.stringify({ ...calc.canonical,
-                ...(calc.giftConsent ? {giftConsent:calc.giftConsent,giftInvoice:b.giftInvoice,giftSnapshot:JSON.stringify(calc.promotion),
+                ...(calc.giftConsent ? {giftConsent:calc.giftConsent,giftInvoice:b.giftInvoice,giftSnapshot:JSON.stringify(calc.promotion),note:calc.note,
                   rows:calc.canonical.rows.map((row,i)=>({...row,note:calc.lines[i]?.note}))} : {}),
                 ...(codDepositAmount!==null?{codDepositAmount}:{}), reservedOrderNo, qrBank:{bankCode:calc.register.bankCode,bankAccount:calc.register.bankAccount,bankAccountName:calc.register.bankAccountName} }),
               fingerprint: calc.fingerprint,

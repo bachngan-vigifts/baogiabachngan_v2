@@ -128,7 +128,7 @@ const giftConflict = () => new AppError(409, 'Giỏ hoặc quà đã thay đổi
 function giftQrBinding(qr: IssuedQr) {
   const cart = JSON.parse(qr.cart);
   return JSON.stringify({digest:sha256Hex(JSON.stringify([qr.id, qr.shiftId, qr.fingerprint, qr.amount, cart.reservedOrderNo,
-    cart.registerId, cart.giftInvoice, cart.giftConsent, cart.promotionRevision, cart.promotionOptOutReason, cart.giftSnapshot]))});
+    cart.registerId, cart.giftInvoice, cart.giftConsent, cart.promotionRevision, cart.promotionOptOutReason, cart.giftSnapshot, cart.codDepositAmount, cart.note]))});
 }
 
 export async function bindGiftQr(db: PosDb, qr: IssuedQr, actorId: string) {
@@ -487,6 +487,34 @@ export async function selectedQrEvidence(db:Parameters<typeof qrEvidence>[0], b:
   return {...original,calc:check,giftReview:giftConsent?sha256Hex(giftQrBinding(original.qr)):undefined};
 }
 
+// Only a paid, still unclaimed deposit may use the cashier's original offer.
+// Preview and checkout run this inside a transaction. Checkout rechecks credit under the provider lock.
+export async function paidGiftDeposit(db:PosDb, b:Record<string,unknown>, actor:string, id:string, amount:number, preview=false){
+  if(!id)return;
+  const [qr]=await db.select().from(posPaymentRequests).where(and(eq(posPaymentRequests.id,id),
+    eq(posPaymentRequests.shiftId,posText(b.shiftId)))).for('update');
+  if(!qr?.confirmedAt)return;
+  const cart=JSON.parse(qr.cart);
+  if(cart.codDepositAmount===undefined)return;
+  if(!cart.giftConsent){
+    await giftQrIssuer(db,qr,undefined);
+    return;
+  }
+  const reject=()=>new AppError(409,'Giao dịch cọc đã nhận tiền. Kiểm tra đúng giỏ, ca và quà gốc với quản lý. Không thu lại.','POS_DEPOSIT_GIFT_REVIEW');
+  if(cart.registerId!==b.registerId || cart.shiftId!==b.shiftId || amount!==qr.amount || amount!==cart.codDepositAmount ||
+     cart.giftInvoice!==b.giftInvoice || b.promotionOptOutReason || cart.depositDestinationVerified!==true ||
+     (!preview && b.giftConsent!==cart.giftConsent) || await giftQrIssuer(db,qr,cart.giftConsent)!==actor)throw reject();
+  const [used]=await db.select({id:salesOrders.id}).from(salesOrders).where(eq(salesOrders.posPaymentRequestId,id)).limit(1);
+  if(used)throw reject();
+  const register=await registerOf(db,cart.registerId);
+  if(!await depositDestination(db,register,qr.cart,qr.shiftId))throw reject();
+  await checkConfirmedQr(db,qr);
+  const calc=await calculateCart(db,{...b,giftConsent:cart.giftConsent},
+    {actor,mode:preview?'recover-preview':'checkout',recoveryQr:qr});
+  if(calc.note!==(cart.note??'') || calc.exchange.amount || !calc.giftConsent)throw reject();
+  return calc;
+}
+
 export async function checkout(env: StaffEnv, m: PosMember, b: Record<string, unknown>, recovery?:Recovery) {
   posPermission(m);
   const counterDeposit = b.counterDeposit === true;
@@ -545,8 +573,11 @@ export async function checkout(env: StaffEnv, m: PosMember, b: Record<string, un
         evidence.qr.id!==recovery.qrId || evidence.credit.providerId!==recovery.providerId))
       throw new AppError(409,'Thông tin đối soát QR đã thay đổi.');
     const selected=typeof reference==='string' ? await selectedQrEvidence(tx,b,reference,m.id) : null;
-    const c = selected?.calc ?? await calculateCart(tx, b, {actor:m.id,mode:'checkout',recoveryQr:evidence?.qr});
-    if(!selected && c.promotion&&b.promotionRevision!==c.promotion.revision)throw new AppError(409,'Chương trình khuyến mãi vừa thay đổi. Tính lại giỏ trước khi thanh toán.','POS_PROMOTION_CHANGED');
+    const depositGift=method==='transfer' && (counterDeposit || mode==='cod') && !sepay && !recovery
+      ? await paidGiftDeposit(tx,b,m.id,posText(b.paymentRequestId),counterDeposit?posMoney(b.initialAmount,'Tiền cọc'):depositAmount)
+      : undefined;
+    const c = depositGift ?? selected?.calc ?? await calculateCart(tx, b, {actor:m.id,mode:'checkout',recoveryQr:evidence?.qr});
+    if(!selected && !depositGift && c.promotion&&b.promotionRevision!==c.promotion.revision)throw new AppError(409,'Chương trình khuyến mãi vừa thay đổi. Tính lại giỏ trước khi thanh toán.','POS_PROMOTION_CHANGED');
     const customerIssue = posCustomerIssue(c.customer);
     if (customerIssue) throw new AppError(400, customerIssue, 'POS_CUSTOMER_REQUIRED');
     const initialAmount = flow ? flowInitialAmount(flow, c.total, b.initialAmount) : 0;
@@ -609,6 +640,7 @@ export async function checkout(env: StaffEnv, m: PosMember, b: Record<string, un
       const [used]=await tx.select({id:salesOrders.id}).from(salesOrders).where(eq(salesOrders.posPaymentRequestId,qr.id)).limit(1);
       if(used)throw new AppError(409,'QR đã được ghi nhận vào đơn khác. Không thu lại.');
       if(qrDeposit){
+        if(c.giftConsent && !depositGift)throw new AppError(409,'Cần xác minh đúng QR cọc và quà gốc trước khi lưu. Không thu lại.');
         if (qr.confirmedAt && (JSON.parse(qr.cart).depositDestinationVerified !== true ||
             !await depositDestination(tx,c.register,qr.cart,s.id)))
           throw new AppError(409,'Chưa xác minh được ngân hàng nhận cọc của quầy. Cần đối soát, không thu lại.');
@@ -659,7 +691,7 @@ export async function checkout(env: StaffEnv, m: PosMember, b: Record<string, un
       const l=c.lines.find(l=>l.sku===sku)!;
       const available = (balances.find((x) => x.sku === l.sku)?.qty ?? 0) - (reserved.get(l.sku) ?? 0);
       if (qty > available + 1e-9)
-        throw new AppError(409, `${l.name}: chỉ còn khả dụng ${Math.max(0, available)}.${(selected||evidence)&&c.giftConsent?' Giữ khoản chờ, báo quản lý và kế toán. Không thu lại.':''}`, 'POS_STOCK_SHORT');
+        throw new AppError(409, `${l.name}: chỉ còn khả dụng ${Math.max(0, available)}.${(selected||evidence||depositGift)&&c.giftConsent?' Giữ khoản chờ, báo quản lý và kế toán. Không thu lại.':''}`, 'POS_STOCK_SHORT');
     }
     const tendered = flow ? receivedInitial : mode === 'cod' ? depositAmount : method === 'cash' ? posMoney(b.tendered, 'Tiền khách đưa') : c.payable;
     if (!flow && mode === 'counter' && tendered < c.payable) throw new AppError(400, 'Tiền khách đưa chưa đủ.');
