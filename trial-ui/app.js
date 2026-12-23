@@ -122,6 +122,7 @@ import { initStocktake } from './stocktake-workspace.js';
 import { initTransfers, initStockMoves, initSellerConfig } from './stock-ops.js';
 import { showOrderHolds } from './order-holds.js';
 import { showOrderStockMode } from './order-stock-mode.js';
+import { showOrderSourcing } from './order-sourcing.js';
 import { initPermissions } from './permissions.js';
 import { initKhoHome, initStockLookup } from './kho.js';
 import { initCustomerDetail } from './customer-detail.js';
@@ -4046,7 +4047,7 @@ function clearAssigned() {
   ++assignedReq;
   assignedForm.elements.q.value = '';
   assignedForm.elements.kind.value = '';
-  assignedForm.elements.status.value = 'active';
+  assignedForm.elements.status.value = 'noncancelled';
   $('#assigned-admin').replaceChildren();
   $('#assigned-list').replaceChildren();
   $('#assigned-count').textContent = '';
@@ -4061,6 +4062,7 @@ async function loadAssigned(reset = false) {
   $('#assigned-hint').textContent = (manager ? 'Hồ sơ từ báo giá, theo Sale Admin hiện tại.' : 'Hồ sơ được giao cho bạn qua báo giá.') + ' Xếp theo ngày giao dự kiến, ngày sớm nhất trước.';
   $('#assigned-admin').parentElement.hidden = !manager;
   $('#assigned-admin').disabled = !manager;
+  $('#assigned-pager').hidden = true;
   $('#assigned-list').textContent = 'Đang tải…';
   $('#assigned-count').textContent = '';
   $('#assigned-empty').hidden = true;
@@ -4071,19 +4073,31 @@ async function loadAssigned(reset = false) {
     const d = await api('/orders/assigned-to-me?' + p, 'GET', undefined, {fresh:true, isCurrent:() => req === assignedReq});
     if (req !== assignedReq) return;
     if (!d.rows.length && assignedPager.offset) return loadAssigned(true);
+    // Show a distinguishing identifier only when two visible assignees share a name.
+    const admins = d.admins.map(a => {
+      const peers = d.admins.filter(b => b.id !== a.id && b.name === a.name);
+      if (!peers.length) return a;
+      const suffix = a.id.slice(-6);
+      const code = peers.some(b => b.id.endsWith(suffix)) ? a.id : suffix;
+      return { ...a, name: a.name + ' · ' + code };
+    });
     if (manager) {
-      const options = [{id:'unassigned',name:'Chưa giao'}, ...d.admins];
+      const options = [{id:'unassigned',name:'Chưa giao'}, ...admins];
       const selected = $('#assigned-admin');
       if (selected.value && !options.some(a => a.id === selected.value))
         options.push({id:selected.value, name:selected.selectedOptions[0].textContent});
       fillOrderFilter('#assigned-admin', 'Tất cả Sale Admin', options);
     }
-    const names = new Map(d.admins.map(a => [a.id,a.name]));
-    $('#assigned-count').textContent = d.total + ' hồ sơ';
+    const names = new Map(admins.map(a => [a.id,a.name]));
+    const assignedName = r => r.adminId ? names.get(r.adminId) || r.adminName ||
+      (r.adminId === state.user.id ? state.user.name : '') || 'Chưa rõ tên' : '';
+    const showHistory = ['all','cancelled'].includes(p.get('status'));
+    $('#assigned-count').textContent = d.total + ' hồ sơ' + (showHistory
+      ? ' · Hồ sơ đã huỷ hiển thị người đang phụ trách báo giá, kể cả khi đã lập đơn thay thế.' : '');
     assignedPager.render(d.total);
     fillList('assigned', d.rows.map(r => `<a class="assigned-row" href="${esc(docHref(r.id,r.contractNo))}">
       <span><b>${r.contractNo?'HĐKT':'Đơn hàng'} · ${esc(r.contractNo||r.orderNo)}</b><small>${esc(r.quoteNo)}</small></span>
-      <span>${esc(r.customerName)}<small>NV bán hàng: ${esc(r.ownerName||'—')}</small>${manager?adminLabel(names.get(r.adminId)):''}</span>
+      <span>${esc(r.customerName)}<small>NV bán hàng: ${esc(r.ownerName||'—')}</small>${adminLabel(assignedName(r))}</span>
       <span>Ngày giao dự kiến<br><b>${fmtDate(r.expectedDeliveryDate)||'Chưa hẹn'}</b></span>
       <span>${pill(ORDER_STATUS,r.status==='draft'&&!r.submittedAt?'unsubmitted':r.status)}</span>
       ${r.next?`<span class="assigned-next"><span>Việc tiếp theo · ${esc(r.next.stage)}</span>
@@ -4094,11 +4108,21 @@ async function loadAssigned(reset = false) {
   }
 }
 assignedForm.addEventListener('submit', e => { e.preventDefault(); loadAssigned(true); });
-assignedForm.addEventListener('input', e => { if(e.target.name==='q') searchAssigned(); });
-const searchAssigned = debounce(() => loadAssigned(true));
+assignedForm.addEventListener('input', e => {
+  if (e.target.name !== 'q') return;
+  // Retire the old results immediately, including responses arriving during debounce.
+  $('#assigned-list').textContent = 'Đang tìm…';
+  $('#assigned-count').textContent = '';
+  $('#assigned-pager').hidden = $('#assigned-empty').hidden = true;
+  searchAssigned(++assignedReq);
+});
+const searchAssigned = debounce(req => { if (req === assignedReq) loadAssigned(true); });
 assignedForm.addEventListener('change', e => { if(e.target.tagName==='SELECT') loadAssigned(true); });
 assignedForm.addEventListener('reset', () => setTimeout(() => loadAssigned(true), 0));
 $('#assigned-refresh').onclick = () => loadAssigned(true);
+document.addEventListener('visibilitychange', () => {
+  if (document.visibilityState === 'visible' && !$('#view-assigned').hidden) loadAssigned();
+});
 
 let ordersPager, ordersReq = 0;
 const ORDER_SOURCE = { crm: 'CRM', pos: 'POS tại quầy', ghn: 'COD / GHN',web:'Đơn website' };
@@ -4955,6 +4979,13 @@ async function openOrder(id, confirmed = null, previewTrip = '') {
     showOrderStockMode({ api, toast, root: modeBox, order: o, isManager,
       isCurrent: () => run === orderLoadRun && session === token && sales.order?.id === o.id,
       onChanged: () => openOrder(o.id) });
+  }
+  // Nguồn hàng theo dòng (order-sourcing.js): độ phủ nguồn, gắn nguồn, xin điều chuyển, lập nháp đơn mua NCC. Đơn Sale không quản lý tồn thì ẩn.
+  if ((o.channel || 'crm') === 'crm' && o.stockMode !== 'untracked' && ['draft', 'confirmed', 'delivering'].includes(o.status)) {
+    const sourceBox = document.createElement('div'); $('#order-deliveries').append(sourceBox);
+    showOrderSourcing({ api, toast, root: sourceBox, orderId: o.id,
+      isCurrent: () => run === orderLoadRun && session === token && sales.order?.id === o.id,
+      onChanged: () => loadHolds(true) });
   }
   if ((o.channel || 'crm') === 'crm' && o.stockMode !== 'untracked' && (isK || ['confirmed', 'delivering'].includes(o.status))) {
     const holdBox = isK ? $('#order-holds-card') : document.createElement('div');

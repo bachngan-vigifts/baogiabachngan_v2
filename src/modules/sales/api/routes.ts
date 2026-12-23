@@ -308,6 +308,8 @@ async function assertCanCancelDocument(tx:Tx,orderId:string) {
   if(Number(paid?.n)>0||shipped.length)throw new AppError(409,'Đơn đã giao hoặc đã thu tiền, không huỷ được.');
   await assertNotDispatched(tx,orderId);
 }
+/** Phân bổ nguồn theo dòng (module suppliers, nối ở app/router – sales không import suppliers). docs/PHAN-BO-NGUON-THEO-DONG.md. */
+export const orderSourceHooks: { release?: (tx: Tx, orderId: string, by: string, reason: string) => Promise<unknown>; openByLine?: (tx: Tx, lineIds: readonly string[]) => Promise<Map<string, number>> } = {};
 async function cancelDocumentChildren(tx:Tx,order:typeof salesOrders.$inferSelect,by:string) {
   const now=nowIso();
   await tx.update(salesContracts).set({status:'cancelled',updatedAt:now,revision:sql`${salesContracts.revision}+1`}).where(and(eq(salesContracts.orderId,order.id),ne(salesContracts.status,'cancelled')));
@@ -316,6 +318,7 @@ async function cancelDocumentChildren(tx:Tx,order:typeof salesOrders.$inferSelec
   for(const slip of slips)await reverseRef(tx,by,'packing_slip',slip.id,`Huỷ ${order.orderNo}: hàng chưa giao của phiếu ${slip.no} về lại kho`,now);
   await tx.update(deliveries).set({status:'cancelled',updatedAt:now}).where(and(eq(deliveries.orderId,order.id),inArray(deliveries.status,['planned','in_transit','failed'])));
   await releaseOrderHolds(tx,order.id,by,now);
+  await orderSourceHooks.release?.(tx,order.id,by,'Huỷ '+order.orderNo);
 }
 export async function contractNosOf(db: StaffEnv['db'] | Tx, orderIds: string[]) {
   const ids = [...new Set(orderIds)];
@@ -440,8 +443,11 @@ export async function syncDraftOrderFromQuote(tx: Tx, quote: QuoteRow, member: {
       .where(and(inArray(packingSlipLines.orderLineId, oldLines.map(l => l.id)), ne(packingSlips.status, 'cancelled'))).groupBy(packingSlipLines.orderLineId);
     for (const x of slipQty) if (x.id) reserved.set(x.id, Math.max(reserved.get(x.id) || 0, x.qty));
   }
+  // Dòng đã phân bổ nguồn: không giảm dưới lượng đã giao + phân bổ đang mở, không xoá / đổi mã (huỷ phân bổ trước).
+  const allocated = oldLines.length && orderSourceHooks.openByLine ? await orderSourceHooks.openByLine(tx, oldLines.map(l => l.id)) : new Map<string, number>();
+  for (const [id, qty] of allocated) { const old = oldLines.find(l => l.id === id); reserved.set(id, Math.max(reserved.get(id) || 0, (old?.deliveredQty || 0) + qty)); }
   let plan: ReturnType<typeof amendmentLines>;
-  try { plan = amendmentLines(oldLines, lines, reserved, new Set([...links, ...packed].map(l => l.id))); }
+  try { plan = amendmentLines(oldLines, lines, reserved, new Set([...links, ...packed, ...[...allocated.keys()].map(id => ({ id }))].map(l => l.id))); }
   catch (e) { throw new AppError(409, (e as Error).message, 'ORDER_LINE_IN_USE'); }
   // Legacy approval debits must not silently follow edits to quantities or SKUs.
   const quantities = (rows: readonly { sku: string; qty: number }[]) => {
@@ -569,21 +575,25 @@ export function registerSalesRoutes(router: Router<StaffEnv>, options: { purchas
     const p = c.url.searchParams, kind = p.get('kind'), status = p.get('status') || 'active';
     const admin = manager ? p.get('admin') : null;
     const {limit, offset} = paging(c.url, 50, 200);
-    const scope = and(orderScope(c), mine);
+    // Match the exact quotation joined to this row, even when general sales access is broader.
+    const scope = and(orderScope(c), manager ? undefined : eq(quotations.supportAssigneeId, m.id));
     const where = and(scope,
       admin === 'unassigned' ? isNull(quotations.supportAssigneeId) : admin ? eq(quotations.supportAssigneeId, admin) : undefined,
       kind === 'contract' ? isNotNull(salesContracts.id) : kind === 'order' ? isNull(salesContracts.id) : undefined,
-      status === 'active' ? and(ne(salesOrders.status, 'cancelled'), ne(salesOrders.status, 'delivered'))
+      status === 'noncancelled' ? ne(salesOrders.status, 'cancelled')
+        : status === 'active' ? and(ne(salesOrders.status, 'cancelled'), ne(salesOrders.status, 'delivered'))
         : status === 'draft' || status === 'unsubmitted' ? and(eq(salesOrders.status, 'draft'),
           status === 'draft' ? isNotNull(salesOrders.submittedAt) : isNull(salesOrders.submittedAt))
         : status === 'all' ? undefined : eq(salesOrders.status, status as OrderStatus),
       matchAllWords(foldSql(salesOrders.orderNo, salesContracts.contractNo, salesOrders.quoteNo, salesOrders.customerName), p.get('q')));
     const db = c.env.db;
-    const [rows, [total], admins] = await Promise.all([
+    const [rows, admins] = await Promise.all([
       db.select({id:salesOrders.id, orderNo:salesOrders.orderNo, contractNo:salesContracts.contractNo,
         quoteNo:salesOrders.quoteNo, customerName:salesOrders.customerName, status:salesOrders.status,
         submittedAt:salesOrders.submittedAt, expectedDeliveryDate:salesOrders.expectedDeliveryDate,
         ownerName:employees.name, adminId:quotations.supportAssigneeId,
+        adminName:sql<string|null>`(select a.name from ${employees} a where a.id=${quotations.supportAssigneeId})`,
+        resultCount:sql<number>`count(*) over ()`,
         terms:{total:salesOrders.total,contractStatus:salesContracts.status,value:salesContracts.value,
           rate:salesContracts.depositRate,amount:salesContracts.depositAmount,signedDate:salesContracts.signedDate},
         invoiceStatus:salesOrders.invoiceStatus,
@@ -601,12 +611,14 @@ export function registerSalesRoutes(router: Router<StaffEnv>, options: { purchas
         .leftJoin(employees, eq(employees.id, salesOrders.ownerId)).where(where)
         .orderBy(sql`nullif(${salesOrders.expectedDeliveryDate}, '') asc nulls last`, desc(salesOrders.createdAt), desc(salesOrders.id))
         .limit(limit).offset(offset),
-      db.select({n:count()}).from(salesOrders).innerJoin(quotations, eq(quotations.id, salesOrders.quoteId))
-        .leftJoin(salesContracts, eq(salesContracts.orderId, salesOrders.id)).where(where),
       manager ? db.selectDistinct({id:employees.id, name:employees.name}).from(salesOrders)
         .innerJoin(quotations, eq(quotations.id, salesOrders.quoteId))
         .innerJoin(employees, eq(employees.id, quotations.supportAssigneeId)).where(scope).orderBy(asc(employees.name)) : [],
     ]);
+    // Count in the same snapshot as the rows. An out-of-range page has no window value.
+    const total = rows.length ? Number(rows[0]!.resultCount) : offset ? Number((await db.select({n:count()})
+      .from(salesOrders).innerJoin(quotations, eq(quotations.id, salesOrders.quoteId))
+      .leftJoin(salesContracts, eq(salesContracts.orderId, salesOrders.id)).where(where))[0]?.n ?? 0) : 0;
     // Only the authorised page. Do not send balances, warehouse or payment records to the list.
     const ids=rows.filter(r=>r.status!=='draft' && r.status!=='cancelled').map(r=>r.id);
     const finished=rows.filter(r=>r.status==='delivered').map(r=>r.id);
@@ -626,7 +638,7 @@ export function registerSalesRoutes(router: Router<StaffEnv>, options: { purchas
       redeliveryByLine(db,finished),
     ]);
     const today=vietnamDate().iso;
-    const items=rows.map(({terms,invoiceStatus,invalidInvoice,held,liquidation,...r})=>{
+    const items=rows.map(({resultCount,terms,invoiceStatus,invalidInvoice,held,liquidation,...r})=>{
       const schedules=inputs?.sch.filter(x=>x.orderId===r.id)??[];
       const payments=inputs?.pay.filter(x=>x.orderId===r.id)??[];
       const adjustments=inputs?.adjustments.get(r.id);
@@ -645,7 +657,7 @@ export function registerSalesRoutes(router: Router<StaffEnv>, options: { purchas
         debt:validSchedule(terms,gross,debt,ledger.balance,adjustments)?debt:undefined,
         trips:trips.filter(t=>t.orderId===r.id).map(t=>t.status),slips:slips.filter(s=>s.orderId===r.id)})};
     });
-    return json({rows:items, total: Number(total?.n ?? 0), admins});
+    return json({rows:items, total, admins});
   }, 'business');
 
   const supportName = () => sql<string | null>`(select a.name from ${quotations} q
