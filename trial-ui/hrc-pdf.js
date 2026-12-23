@@ -111,6 +111,10 @@ globalThis.HrcPdf = (() => {
       }
       const bannerWidth = W - 2 * M - 120;
       c.drawImage(banner, M + 60, 0, bannerWidth, bannerWidth * banner.height / banner.width);
+      if (state.type === 'HRC') {
+        const seller = globalThis.QuoteSellerIdentity.sellerFor(state.type);
+        text(seller.name + ' · MST ' + seller.tax, W / 2, 175, { size: 16, align: 'center' });
+      }
       text(isB2b ? 'BẢNG CHÀO GIÁ' : 'BẢNG BÁO GIÁ', W / 2, 216, { size: 35, bold: true, align: 'center' });
       y = 240;
       customerSummary();

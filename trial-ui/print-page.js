@@ -9,8 +9,10 @@
  * `page` = { size: 'A4' | 'A4 landscape', margin: '14mm 12mm' }; `cls` = lớp thêm cho #print-sheet trong lúc in; `title` = tên file PDF gợi ý.
  */
 let cleanup = null;
+let pendingQuote = null;
+export function clearQuotePrint() { pendingQuote?.(); }
 export function resetPrintSheet(){ cleanup?.(); }
-export function printSheet({ page = {}, cls = '', title = '', clear = false } = {}) {
+export function printSheet({ page = {}, cls = '', title = '', clear = false, quote = false } = {}) {
   cleanup?.(); // lần in trước chưa dọn (vd. Safari không báo afterprint)
   const out = document.getElementById('print-sheet'), oldTitle = document.title;
   const style = document.createElement('style'); style.dataset.printPage = '';
@@ -18,17 +20,46 @@ export function printSheet({ page = {}, cls = '', title = '', clear = false } = 
   document.head.append(style);
   if (cls) out.classList.add(...cls.split(' ').filter(Boolean));
   if (title) document.title = title;
-  let done = false;
+  // Other documents may replace #print-sheet before an old afterprint arrives.
+  const owned = quote ? [...out.childNodes] : [];
+  let done = false, started = false, expiry;
   cleanup = () => {
     if (done) return; done = true; cleanup = null;
     window.removeEventListener('afterprint', onAfter);
+    if (quote) {
+      pendingQuote = null;
+      clearTimeout(expiry);
+      window.removeEventListener('beforeprint', onBefore);
+      window.removeEventListener('pagehide', finishThisPrint);
+      window.removeEventListener('hashchange', finishThisPrint);
+      for (const node of owned) if (node.parentNode === out) node.remove();
+    }
     style.remove(); if (cls) out.classList.remove(...cls.split(' ').filter(Boolean));
     if (clear) out.innerHTML = '';
     document.title = oldTitle;
   };
   // Chờ một nhịp sau afterprint: Safari có thể còn đọc bản in ngay lúc hộp in đóng.
   const finishThisPrint = cleanup;
-  const onAfter = () => setTimeout(finishThisPrint, 500);
+  // The verified invocation owns exactly one print cycle. A second native
+  // print must not reuse its contents, even during Safari's cleanup delay.
+  const onBefore = () => {
+    if (started) finishThisPrint();
+    started = true;
+  };
+  const onAfter = () => {
+    started = true;
+    setTimeout(finishThisPrint, 500);
+  };
+  if (quote) {
+    pendingQuote = finishThisPrint;
+    window.addEventListener('beforeprint', onBefore);
+    window.addEventListener('pagehide', finishThisPrint);
+    window.addEventListener('hashchange', finishThisPrint);
+    expiry = setTimeout(finishThisPrint, 120000);
+  }
   window.addEventListener('afterprint', onAfter);
-  window.print();
+  try { window.print(); }
+  catch (error) { finishThisPrint(); throw error; }
+  // Blocked print / no print events. A started system dialog may still be open.
+  if (quote && !started) finishThisPrint();
 }
