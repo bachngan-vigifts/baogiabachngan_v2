@@ -190,6 +190,11 @@ const saveBlob = (bytes, name, type) => {
 const cleanDetails = d => representativeDetails({ ...d, documentQualityVersion:Number(d.documentQualityVersion)===1?1:0, depositRate: Number(d.depositRate), paymentDays: Number(d.paymentDays) });
 
 // Đọc lại giá trị thật khi thao tác: select/autofill có thể chỉ phát change, không phát input.
+export function validContractDate(value) {
+  if (typeof value !== 'string' || !/^(?!0000)\d{4}-\d{2}-\d{2}$/.test(value)) return false;
+  const time = Date.parse(value+'T00:00:00Z');
+  return Number.isFinite(time) && new Date(time).toISOString().slice(0,10) === value;
+}
 function readContractForm(form, details) {
   for (const el of form.querySelectorAll('[data-d]')) {
     if (!el.disabled && !el.readOnly) details[el.dataset.d] = el.value;
@@ -257,6 +262,12 @@ export async function openContractDocs({ detail, api, toast, onSaved, signing=fa
     if (!canEdit || (['depositRate', 'paymentDays'].includes(el.dataset.d) && !canEditFinancial) || (el.dataset.d==='documentQualityVersion'&&k.canChangeDocumentVersion!==true)) { el.readOnly = true; if (el.tagName === 'SELECT') el.disabled = true; el.title = el.dataset.d==='documentQualityVersion'?'Chỉ Manager được đổi phiên bản trình bày hồ sơ.':'Theo HĐKT đã lập (khớp kỳ công nợ)'; continue; }
     const changed = () => {
       details[el.dataset.d] = el.value;
+      if (el.type === 'date') {
+        previewReady = false;
+        $d('[data-print]').disabled = true;
+        status(el.validity.badInput || (el.dataset.d === 'signedDate' && !validContractDate(el.value))
+          ? 'Ngày không hợp lệ. Vui lòng kiểm tra lại.' : 'Cập nhật bản xem để in theo ngày mới.');
+      }
       if(el.dataset.d==='documentQualityVersion')toggleRequestDate();
       if (el.dataset.d === 'representativeTitle') automaticTitle = false;
       if (el.dataset.d === 'representativeName' && automaticTitle) {
@@ -285,7 +296,17 @@ export async function openContractDocs({ detail, api, toast, onSaved, signing=fa
     automaticTitle = true;
     markDirty();
   });
-  const currentDetails = () => {const d=canEdit?readContractForm(dlg,details):cleanDetails(details);return {...d,deliveryProvince:customerProvince(/^theo th[oỏ][aả] thu[aậ]n/i.test(d.deliveryAddress||'')?detail.order.address:d.deliveryAddress||detail.order.address)?.name||''};};
+  const currentDetails = () => {
+    // Date inputs turn an invalid saved value into an empty string. Check before reading the form.
+    for (const key of ['signedDate','advanceRequestDate']) {
+      const input = $d('[data-d="'+key+'"]');
+      const value = canEdit ? input.value : details[key];
+      if (input.validity.badInput || (!!details[key] && !value) ||
+          ((key === 'signedDate' || value) && !validContractDate(value)))
+        throw Error((key === 'signedDate' ? 'Ngày ký' : 'Ngày lập đề nghị tạm ứng')+' không hợp lệ. Vui lòng kiểm tra lại hồ sơ.');
+    }
+    const d=canEdit?readContractForm(dlg,details):cleanDetails(details);
+    return {...d,deliveryProvince:customerProvince(/^theo th[oỏ][aả] thu[aậ]n/i.test(d.deliveryAddress||'')?detail.order.address:d.deliveryAddress||detail.order.address)?.name||''};};
   // Old orders carry no stable source row ID. Bind choices to the objects in this
   // loaded snapshot only. Reopening must not reuse a mapping from a different revision.
   const choices = new Map();

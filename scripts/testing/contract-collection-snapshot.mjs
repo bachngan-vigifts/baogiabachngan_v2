@@ -54,5 +54,26 @@ try{for(const width of [1440,390])for(const brand of ['BN','VG']){
  assert.equal(await page.locator('[data-d="depositRate"]').inputValue(),'30');
  assert.equal(await page.locator('[data-d="paymentDays"]').inputValue(),'5');
  assert.deepEqual(await signedFiles(),issued);
+ await page.locator('[data-x]').last().click();
+ await page.evaluate(()=>{
+   Object.assign(fixture.detail.contract,{status:'draft',signedDate:null,data:{plannedSigningDate:'2027-02-31',details:{documentQualityVersion:1}}});
+   globalThis.warnings=[]; fixture.toast=msg=>warnings.push(msg);
+   return reopen();
+ });
+ await page.waitForFunction(()=>document.querySelector('[data-status]')?.textContent.includes('không hợp lệ'));
+ assert.ok(await page.locator('[data-print]').isDisabled());
+ for(const button of ['data-save','data-one','data-zip']){
+   const count=await page.evaluate(()=>warnings.length);
+   await page.locator('['+button+']').click();
+   await page.waitForFunction(n=>warnings.length>n && warnings.at(-1).includes('không hợp lệ'),count);
+ }
+ assert.equal(await page.evaluate(()=>globalThis.saved),undefined);
+ await page.locator('[data-d="signedDate"]').fill('2028-02-29');
+ await page.locator('[data-refresh]').click();await ready();
+ const leap=await page.frameLocator('.cd-frame').locator('body').innerText();
+ assert.match(leap,/29 tháng 02 năm 2028/);
+ await page.locator('[data-save]').click();
+ await page.waitForFunction(()=>globalThis.saved?.plannedSigningDate==='2028-02-29');
+ assert.equal(await page.evaluate(()=>fixture.detail.contract.signedDate),null);
  assert.deepEqual(errors,[]);await page.close();console.log(`PASS ${brand} ${width}px signed collection amendment and Word/ZIP parity`);
 }}finally{await browser.close();await new Promise(r=>server.close(r));}

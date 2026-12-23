@@ -111,7 +111,7 @@ import { watchCsp } from './csp-report.js';
 import { verifyBox, duePill, allocatePayments, installmentStatus } from './verify.js';
 import { scanPickCode, openPickScanCamera } from './pick-scan.js';
 import { orderReference, orderPrintData, orderSheetHtml, readEdits, downloadOrderExcel, sellerOf, SELLERS, SLIP_KINDS, packingPrintData, deliveryPrintData, transferPrintData, slipSheetHtml } from './order-print.js';
-import { openContractDocs } from './contract-ui.js';
+import { openContractDocs, validContractDate } from './contract-ui.js';
 import { initTasks } from './tasks.js';
 import { initCare } from './care.js';
 import {initQuoteCarePrompt} from './quote-care-prompt.js';
@@ -6065,13 +6065,18 @@ $('#contract-form').deliveryAddress.addEventListener('input',()=>{if(contractTar
 $('#contract-form').legalEntity.addEventListener('change', previewContractNo);
 $('#contract-form').addEventListener('submit', async e => {
   e.preventDefault(); const f = e.target, err = $('#contract-error'); err.textContent = '';
+  if (!validContractDate(f.signedDate.value)) {
+    err.textContent = 'Ngày dự kiến ký không hợp lệ. Vui lòng chọn lại ngày.';
+    f.signedDate.focus();
+    return;
+  }
   const target = contractTarget; if (!target?.sourcing || target.busy) return;
   // Ô trống = theo báo giá (máy chủ tự lấy); nhập sai thì báo, không tự thành 0.
   const rateText = f.depositRate.value.trim(), daysText = f.paymentDays.value.trim(), rate = rateText ? parseNum(rateText) : undefined;
   if (rateText && !(rate >= 0 && rate <= 100)) { err.textContent = 'Tỷ lệ đặt cọc phải từ 0 đến 100%.'; return; }
   if (daysText && (!/^\d+$/.test(daysText) || +daysText > 3650)) { err.textContent = 'Hạn thanh toán còn lại phải là số ngày (0–3650).'; return; }
   const body = { quoteId: target.quoteId, debtWarningAccepted: target.debtWarningAccepted === true, legalEntity: f.legalEntity.value, depositRate: rate, paymentDays: daysText ? +daysText : undefined,
-    plannedSigningDate: f.signedDate.value || undefined, paymentMethod: f.paymentMethod.value.trim() || undefined, deliveryAddress: target.deliveryAddressEdited || f.deliveryAddress.value ? f.deliveryAddress.value : undefined };
+    plannedSigningDate: f.signedDate.value, paymentMethod: f.paymentMethod.value.trim() || undefined, deliveryAddress: target.deliveryAddressEdited || f.deliveryAddress.value ? f.deliveryAddress.value : undefined };
   // Giữ số tự sinh → máy chủ cấp số kế tiếp lúc lập (tránh trùng nếu người khác vừa lấy số); đã sửa → gửi số đã sửa.
   const no = f.contractNo.value.trim();
   if (no && no !== f.contractNo.dataset.auto) body.contractNo = no;

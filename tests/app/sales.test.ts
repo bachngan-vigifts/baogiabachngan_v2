@@ -638,3 +638,35 @@ test('điều khoản xác nhận lúc sinh HĐKT đi cùng đơn, hồ sơ, Wor
     assert.deepEqual(historicalAfter.schedules,historical.schedules);
   }
 });
+
+test('Lịch HĐKT BN/VG không cuộn ngày sai sang tháng sau',async()=>{
+  const {call,mgr,db}=await setup();
+  for(const entity of ['BN','VG']){
+    const quote=await call('/quotes',mgr,'POST',{type:'B2B',quoteNo:'B2B_DATE_'+entity,customer:'Buyer TEST',customerCode:'TEST',customerTaxCode:'1234567890',customerAddress:'Trụ sở A',vat:8,rows:[{name:'Ly',sku:'TEST',qty:4,price:20000}]});
+    const create=(plannedSigningDate:string)=>call('/contracts',mgr,'POST',{quoteId:quote.data.id,legalEntity:entity,plannedSigningDate,depositRate:30});
+    const invalid=['2027-02-31','2027-02-29','2027-00-10','2027-13-10','2027-04-31','2027-02-00','0000-01-01','2100-02-29'];
+    for(const date of invalid) assert.equal((await create(date)).status,400,entity+date);
+    const k=await create('2028-02-29');
+    assert.equal(k.status,201,JSON.stringify(k.data));
+    const read=async()=>(await call('/orders/'+k.data.orderId,mgr)).data;
+    const d=await read();
+    const edit=(payload:object)=>call('/contracts/'+k.data.id,mgr,'PUT',{revision:d.contract.revision,...payload});
+    assert.equal(d.contract.signedDate,null);
+    assert.equal(d.schedules.find((s:any)=>s.kind==='deposit').dueDate,'2028-03-03');
+    for(const date of invalid){
+      assert.equal((await edit({plannedSigningDate:date})).status,400);
+      assert.equal((await edit({details:{details:{signedDate:date}}})).status,400);
+      assert.equal((await edit({status:'signed',signedDate:date})).status,409);
+    }
+    assert.deepEqual((await read()).contract,d.contract);
+    assert.deepEqual((await read()).schedules,d.schedules);
+    const legacy={...d.contract.data,plannedSigningDate:'2027-02-31'};
+    await db.update(salesContracts).set({data:JSON.stringify(legacy)}).where(eq(salesContracts.id,k.data.id));
+    for(const payload of [{markPackageIssued:true},{status:'signed',signedDate:'2028-03-01'},{depositRate:20}])
+      assert.equal((await edit(payload)).status,409,JSON.stringify(payload));
+    assert.deepEqual((await read()).contract,{...d.contract,data:legacy});
+    assert.deepEqual((await read()).schedules,d.schedules);
+    assert.equal((await edit({plannedSigningDate:'2028-04-30'})).status,200);
+    assert.equal((await read()).schedules.find((s:any)=>s.kind==='deposit').dueDate,'2028-05-03');
+  }
+});

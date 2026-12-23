@@ -398,6 +398,14 @@ globalThis.ContractDocument = (() => {
     }
     if (!files[path]) throw new Error('Mẫu HĐKT không hợp lệ.');
     const printedDate=documentType==='TAM_UNG' ? quote.actualSignedDate || quote.archivedSigningLabel || details?.signedDate : details?.signedDate;
+    // This builder also runs standalone, outside the form (single DOCX and ZIP).
+    for (const value of [printedDate || quote.quote_date, details?.advanceRequestDate]) {
+      if (!value) continue;
+      const time = Date.parse(value+'T00:00:00Z');
+      if (!/^(?!0000)\d{4}-\d{2}-\d{2}$/.test(value) || !Number.isFinite(time) ||
+          new Date(time).toISOString().slice(0,10) !== value)
+        throw Error('Ngày trong hồ sơ không hợp lệ. Kiểm tra trước khi xuất Word.');
+    }
     const filledQuote = {...quote,...(printedDate?{quote_date:printedDate}:{}), contractDetails: details || {}, customer: {...(quote.customer || {}), contact_name: details?.representativeName ?? quote.customer?.contact_name ?? quote.customer?.contact ?? ''}, contractTitle: details?.representativeTitle || ''};
     files[path] = strToU8(buildXml(strFromU8(files[path]), filledQuote, contractNumber, documentType));
     addWebSourceFooter(files, quote, documentType);

@@ -110,12 +110,19 @@ type Tx = Parameters<Parameters<StaffEnv['db']['transaction']>[0]>[0];
 const viewer = (c: Ctx) => (c.state.session as SessionState).member;
 const nowIso = () => new Date().toISOString();
 const isDate = (v: unknown) => typeof v === 'string' && /^\d{4}-\d{2}-\d{2}$/.test(v) && !Number.isNaN(Date.parse(v + 'T00:00:00Z'));
-function checkRequestDate(data: unknown) {
-  const date = (data as {details?: {advanceRequestDate?: unknown}} | null)?.details?.advanceRequestDate;
-  if (date !== undefined && date !== '' && (!isDate(date) || new Date(String(date)+'T00:00:00Z').toISOString().slice(0,10)!==date))
-    throw new AppError(400,'Ngày lập đề nghị tạm ứng không hợp lệ.');
+// Date.parse accepts e.g. 31 February and silently moves the deposit deadline.
+function isContractDate(value: unknown): value is string {
+  return typeof value === 'string' && !value.startsWith('0000-') && isDate(value)
+    && new Date(value+'T00:00:00Z').toISOString().slice(0,10) === value;
 }
-
+function checkDocumentDates(data: unknown, status=400) {
+  const fields = (data as {details?: {advanceRequestDate?: unknown; signedDate?: unknown}} | null)?.details;
+  const request = fields?.advanceRequestDate;
+  if (request !== undefined && request !== '' && !isContractDate(request))
+    throw new AppError(status,'Ngày lập đề nghị tạm ứng không hợp lệ.');
+  if (fields?.signedDate !== undefined && !isContractDate(fields.signedDate))
+    throw new AppError(status,'Ngày ký trong hồ sơ không hợp lệ.');
+}
 
 const text = (v: unknown, max = 500) => { if (v !== undefined && v !== null && typeof v !== 'string') throw new AppError(400, 'Dữ liệu không hợp lệ.'); return String(v ?? '').trim().slice(0, max); };
 const money = (v: unknown, what: string) => { const n = Number(v); if (!Number.isFinite(n) || n < 0 || n > 1e13) throw new AppError(400, `${what} không hợp lệ.`); return Math.round(n); };
@@ -514,7 +521,10 @@ export async function syncDraftOrderFromQuote(tx: Tx, quote: QuoteRow, member: {
 async function syncPaymentSchedules(tx: Tx, order: typeof salesOrders.$inferSelect, contract?: typeof salesContracts.$inferSelect) {
   const schedules = await tx.select().from(paymentSchedules).where(eq(paymentSchedules.orderId, order.id));
   const payments = await tx.select({ id: customerPayments.scheduleId }).from(customerPayments).where(and(eq(customerPayments.orderId, order.id), isNull(customerPayments.voidedAt)));
-  const plans = contract ? contractSchedules(order.total, contract.depositRate, contract.signedDate || JSON.parse(contract.data).plannedSigningDate || vietnamDate().iso)
+  const scheduleDate = contract ? contract.signedDate ?? JSON.parse(contract.data).plannedSigningDate : undefined;
+  if (scheduleDate !== undefined && !isContractDate(scheduleDate))
+    throw new AppError(409,'Ngày ký không hợp lệ. Kiểm tra hồ sơ trước khi tính lịch thu.');
+  const plans = contract ? contractSchedules(order.total, contract.depositRate, scheduleDate ?? vietnamDate().iso)
     : [{ kind: 'balance' as const, amount: order.total, dueDate: null as string | null, note: 'Thanh toán khi giao hàng' }];
   const [latest] = await tx.select({ date: deliveries.deliveredAt }).from(deliveries)
     .where(and(eq(deliveries.orderId, order.id), eq(deliveries.status, 'delivered'))).orderBy(desc(deliveries.deliveredAt)).limit(1);
@@ -1367,9 +1377,9 @@ export function registerSalesRoutes(router: Router<StaffEnv>, options: { purchas
     if (!(depositRate >= 0 && depositRate <= 100)) throw new AppError(400, 'Tỷ lệ đặt cọc phải từ 0 đến 100%.');
     if (!Number.isInteger(paymentDays) || paymentDays < 0 || paymentDays > 3650) throw new AppError(400, 'Số ngày thanh toán không hợp lệ.');
     // Older creation forms called the proposed date signedDate. Signing is a separate action.
-    const plannedSigningDate = body.plannedSigningDate ?? body.signedDate ?? sourceTerms.signedDate ?? vietnamDate().iso;
-    checkRequestDate(body.details);
-    if (typeof plannedSigningDate !== 'string' || !isDate(plannedSigningDate)) throw new AppError(400,'Ngày dự kiến ký không hợp lệ.');
+    const plannedSigningDate = body.plannedSigningDate !== undefined ? body.plannedSigningDate : body.signedDate ?? sourceTerms.signedDate ?? vietnamDate().iso;
+    checkDocumentDates(body.details);
+    if (typeof plannedSigningDate !== 'string' || !isContractDate(plannedSigningDate)) throw new AppError(400,'Ngày dự kiến ký không hợp lệ.');
     const data = JSON.parse(quote.data);
     const customerCode = await contractCustomerCode(c.env.db, quote);
     if (!customerCode) throw new AppError(400, 'Báo giá chưa có mã khách hàng hoặc MST để cấp số HĐKT.');
@@ -1445,8 +1455,7 @@ export function registerSalesRoutes(router: Router<StaffEnv>, options: { purchas
       if (!contract) throw new AppError(404, 'Không tìm thấy HĐKT.');
       if (contract.status !== 'draft' && me.role !== 'manager') throw new AppError(403, 'HĐKT đã ký / hoàn tất. Chỉ Manager được chỉnh sửa hoặc huỷ.', 'CONTRACT_APPROVED');
       const originalDocument = JSON.parse(contract.data);
-      const signing = contract.status==='draft' && body.status==='signed' && (!contract.signedDate || contract.signedDate===body.signedDate) && isDate(body.signedDate)
-        && new Date(String(body.signedDate)+'T00:00:00Z').toISOString().slice(0,10)===body.signedDate
+      const signing = contract.status==='draft' && body.status==='signed' && (!contract.signedDate || contract.signedDate===body.signedDate) && isContractDate(body.signedDate)
         && Object.keys(body).every(key=>['revision','status','signedDate','returnDetail','quoteRevision','sourceChoices'].includes(key));
       // Signed documents are immutable. Only the separate operational schedule may change.
       const collectionOnly = contract.status === 'signed' && me.role === 'manager'
@@ -1504,6 +1513,12 @@ export function registerSalesRoutes(router: Router<StaffEnv>, options: { purchas
         if(selected.size)throw ambiguous();
         return {sourceId,revision:source.revision,actorId:me.id,at:nowIso(),mapped};
       };
+      if (signing || body.markPackageIssued === true) {
+        const planned = originalDocument.plannedSigningDate;
+        if (planned !== undefined && !isContractDate(planned))
+          throw new AppError(409,'Ngày dự kiến ký không hợp lệ. Kiểm tra lại hồ sơ trước khi phát hành.');
+        checkDocumentDates(originalDocument,409);
+      }
       if(body.markPackageIssued!==undefined){
         if(me.role!=='manager')throw new AppError(403,'Chỉ Manager được ghi nhận phát hành.');
         if(body.markPackageIssued!==true || contract.revision!==body.revision || Object.keys(body).some(k=>!['revision','markPackageIssued'].includes(k)))
@@ -1527,7 +1542,7 @@ export function registerSalesRoutes(router: Router<StaffEnv>, options: { purchas
       const set: Partial<typeof salesContracts.$inferInsert> = { updatedAt: nowIso() };
       if (body.status !== undefined) { if (!CONTRACT_STATUSES.includes(body.status as never)) throw new AppError(400, 'Trạng thái HĐKT không hợp lệ.'); set.status = body.status as never; }
       if ((body.status === 'signed' || body.status === 'completed') && found.order.status === 'draft') throw new AppError(409, 'HĐKT chưa được Manager duyệt (đơn đang chờ duyệt), chưa đánh dấu ký được.', 'ORDER_NOT_APPROVED');
-      if (body.status === 'signed' && contract.status !== 'signed' && (!isDate(body.signedDate) || new Date(String(body.signedDate) + 'T00:00:00Z').toISOString().slice(0,10) !== body.signedDate))
+      if (body.status === 'signed' && contract.status !== 'signed' && !isContractDate(body.signedDate))
         throw new AppError(400, 'Cần nhập ngày ký hợp lệ để xác nhận ký HĐKT.');
       if(body.status==='completed')await assertCrmOrderCompletion(tx,found.order.id);
       if ((body.signedDate!==undefined || body.status==='signed') && !signing)
@@ -1564,7 +1579,7 @@ export function registerSalesRoutes(router: Router<StaffEnv>, options: { purchas
       if (body.deliveryAddress !== undefined) set.deliveryAddress = text(body.deliveryAddress, 2000);
       if (body.details !== undefined) {
         const data=body.details&&typeof body.details==='object'&&!Array.isArray(body.details)?{...body.details as Record<string,unknown>}:{};
-        checkRequestDate(data);
+        checkDocumentDates(data);
         delete data.collectionChanges;
         delete data.packageIssue;
         delete data.versionApproval; delete data.signedSource;
@@ -1615,7 +1630,7 @@ export function registerSalesRoutes(router: Router<StaffEnv>, options: { purchas
       if (body.plannedSigningDate !== undefined || (set.deliveryAddress !== undefined && set.deliveryAddress !== contract.deliveryAddress) || (set.paymentMethod !== undefined && set.paymentMethod !== contract.paymentMethod)) {
         if(contract.status !== 'draft' || contract.signedDate) throw new AppError(409,'Hồ sơ đã ký, không thể đổi điều khoản.');
         if(body.plannedSigningDate !== undefined){
-          if(!isDate(body.plannedSigningDate))throw new AppError(400,'Ngày dự kiến ký không hợp lệ.');
+          if(!isContractDate(body.plannedSigningDate))throw new AppError(400,'Ngày dự kiến ký không hợp lệ.');
           const doc=JSON.parse(set.data ?? contract.data);
           doc.plannedSigningDate=body.plannedSigningDate; set.data=JSON.stringify(doc);
         }
