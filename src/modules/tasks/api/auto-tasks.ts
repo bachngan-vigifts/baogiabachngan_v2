@@ -211,6 +211,28 @@ export const RULES: Record<string, Rule> = {
         assigneeId: null, assigneePosition: 'accounting', priority: 'high' as const, dueDate: oldest }];
     });
   },
+  /**
+   * Sau trả hàng giảm công nợ, khách đã trả nhiều hơn phần còn phải thu (số dư âm) → việc cho nhóm Kế toán đối chiếu hoàn tiền / bù trừ.
+   * Ứng viên: đơn CRM có phiếu trả đã ghi giảm công nợ. Tự đóng khi đã hoàn / bù trừ hết (số dư ≥ 0). Không chi tiền tự động.
+   */
+  async returnCreditRefund(db, today) {
+    const ids = (await db.selectDistinct({ id: posReturns.orderId }).from(posReturns)
+      .where(and(eq(posReturns.source, 'crm'), isNotNull(posReturns.creditEffectiveAt), notInArray(posReturns.status, ['rejected', 'cancelled'])))).map(r => r.id).filter((id): id is string => !!id);
+    if (!ids.length) return [];
+    const [orders, ks, net] = await Promise.all([
+      db.select().from(salesOrders).where(and(inArray(salesOrders.id, ids), ne(salesOrders.status, 'cancelled'))),
+      db.select({ orderId: salesContracts.orderId, status: salesContracts.status, no: salesContracts.contractNo }).from(salesContracts).where(inArray(salesContracts.orderId, ids)),
+      netReceivables(db, ids, addDaysIso(today, 1)),
+    ]);
+    return orders.flatMap(o => {
+      const r = net.get(o.id);
+      if (!r || r.balance >= -0.5) return [];
+      const ref = docRef(o.id, o.orderNo, ks.find(k => k.orderId === o.id)?.no);
+      return [{ autoKey: `return-credit:${o.id}`, source: 'receivable' as const, sourceId: o.id, title: `Đối chiếu tiền hoàn sau trả hàng ${ref.label} – ${o.customerName}`,
+        description: `Khách đã trả dư ${vnd(-r.balance)} sau khi trả hàng giảm công nợ. Đối chiếu với người phụ trách rồi hoàn tiền hoặc bù trừ theo phiếu trả.`,
+        link: `#/orders/${encodeURIComponent(o.id)}?returns=1`, assigneeId: null, assigneePosition: 'accounting', priority: 'high' as const, dueDate: today }];
+    });
+  },
   /** Đơn nhập hàng Sapo (60 ngày gần đây) chưa hoàn tất → theo dõi nhận hàng (chưa giao người). */
   async purchaseReceive(db, today, _now, sourceId) {
     const rows = await db.select().from(sapoInventoryDocs).where(and(sourceId ? eq(sapoInventoryDocs.id,sourceId) : undefined, eq(sapoInventoryDocs.kind, 'purchase_order'), gte(sapoInventoryDocs.createdOn, addDaysIso(today, -PURCHASE_RECEIVE_DAYS)))).limit(500);

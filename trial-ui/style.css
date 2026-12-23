@@ -3567,3 +3567,10 @@ body.chat-fab-tucked .reminder-launcher { transform:translateY(calc(100% + 120px
 .sourcing-field { display: grid; gap: 4px; }
 .sourcing-field select, .sourcing-field input, .sourcing-field textarea { width: 100%; min-width: 0; }
 .order-sourcing .warn { color: var(--amber); }
+
+/* Việc tiếp theo: người phụ trách, hạn, liên kết phiếu (giai đoạn 3) */
+.assigned-item { border-top:1px solid #dce4ed }
+.assigned-item > .assigned-row { border-top:0 }
+.assigned-meta { color:#33506f }
+.assigned-due.late { color:var(--red); font-weight:600 }
+.assigned-next-link { display:inline-block; margin:0 10px 12px; font-size:13px; font-weight:600; color:var(--blue) }

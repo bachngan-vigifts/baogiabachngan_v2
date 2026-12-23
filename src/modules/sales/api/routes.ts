@@ -538,6 +538,11 @@ quoteSaveHooks.beforeSave.push(async (tx, old, member, incoming, deliveryConfirm
 });
 quoteSaveHooks.afterSave.push(syncDraftOrderFromQuote);
 
+/** Hạn thanh toán: đã quá hạn → kỳ quá hạn sớm nhất; chưa → kỳ có hạn gần nhất. Không có hạn thì null. */
+function nextDue(schedules: readonly { dueDate: string | null }[], overdue: boolean, today: string) {
+  const dates = schedules.map(s => s.dueDate).filter((d): d is string => !!d).sort();
+  return (overdue ? dates.find(d => d <= today) : dates.find(d => d >= today)) ?? null;
+}
 export function registerSalesRoutes(router: Router<StaffEnv>, options: { purchaseLinks?: (db: StaffEnv['db'], member: SessionState['member'], order: { id: string; quoteId: string | null }) => Promise<{ id: string; number: string; internalNo?: string; supplierName?: string }[]> } = {}) {
   registerWebOrderEdits(router);
   registerOrderProductsRoutes(router, orderScopeFor);
@@ -624,9 +629,9 @@ export function registerSalesRoutes(router: Router<StaffEnv>, options: { purchas
     const finished=rows.filter(r=>r.status==='delivered').map(r=>r.id);
     const [inputs,progress,trips,slips,deliveryCounts,proof,redeliveries]=await Promise.all([
       ids.length ? paymentInputs(db,ids) : null, progressOf(db,ids),
-      ids.length ? db.select({orderId:deliveries.orderId,status:deliveries.status}).from(deliveries)
+      ids.length ? db.select({orderId:deliveries.orderId,id:deliveries.id,status:deliveries.status,plannedDate:deliveries.plannedDate}).from(deliveries)
         .where(and(inArray(deliveries.orderId,ids),ne(deliveries.status,'cancelled'))) : [],
-      ids.length ? db.select({orderId:packingSlips.orderId,status:packingSlips.status,source:packingSlips.source,planSource:packingSlips.planSource})
+      ids.length ? db.select({id:packingSlips.id,orderId:packingSlips.orderId,status:packingSlips.status,source:packingSlips.source,planSource:packingSlips.planSource})
         .from(packingSlips).where(and(inArray(packingSlips.orderId,ids),ne(packingSlips.status,'cancelled'))) : [],
       // Keep the cumulative order lines independent from the documents used to verify them.
       finished.length ? db.select({id:salesOrderLines.id,orderId:salesOrderLines.orderId,qty:salesOrderLines.qty,deliveredQty:salesOrderLines.deliveredQty})
@@ -655,7 +660,10 @@ export function registerSalesRoutes(router: Router<StaffEnv>, options: { purchas
         held,liquidation,progress:progress.get(r.id),
         credited:(adjustments?.credit??0)>0,
         debt:validSchedule(terms,gross,debt,ledger.balance,adjustments)?debt:undefined,
-        trips:trips.filter(t=>t.orderId===r.id).map(t=>t.status),slips:slips.filter(s=>s.orderId===r.id)})};
+        trips:trips.filter(t=>t.orderId===r.id).map(t=>t.status),slips:slips.filter(s=>s.orderId===r.id),
+        // Giai đoạn 3: người phụ trách / hạn / liên kết phiếu (docs/PHAN-BO-NGUON-THEO-DONG.md › lộ trình).
+        orderId:r.id,expectedDeliveryDate:r.expectedDeliveryDate,nextDueDate:nextDue(net.schedules,debt.overdue>0,today),
+        tripDetails:trips.filter(t=>t.orderId===r.id).map(t=>({id:t.id,status:t.status,plannedDate:t.plannedDate}))})};
     });
     return json({rows:items, total, admins});
   }, 'business');

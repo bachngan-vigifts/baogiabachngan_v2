@@ -4052,14 +4052,17 @@ async function loadAssigned(reset = false) {
     $('#assigned-count').textContent = d.total + ' hồ sơ' + (showHistory
       ? ' · Hồ sơ đã huỷ hiển thị người đang phụ trách báo giá, kể cả khi đã lập đơn thay thế.' : '');
     assignedPager.render(d.total);
-    fillList('assigned', d.rows.map(r => `<a class="assigned-row" href="${esc(docHref(r.id,r.contractNo))}">
+    const today = new Date(Date.now() + 7 * 3600_000).toISOString().slice(0, 10);
+    // Việc tiếp theo: người phụ trách + hạn (quá hạn tô đỏ); liên kết phiếu nằm ngoài dòng để không lồng thẻ <a>.
+    const nextMeta = n => [n.owner ? 'Phụ trách: ' + esc(n.owner) : '', n.due ? `<span class="${n.due < today ? 'assigned-due late' : 'assigned-due'}">Hạn ${esc(fmtDate(n.due))}${n.due < today ? ' · quá hạn' : ''}</span>` : ''].filter(Boolean).join(' · ');
+    fillList('assigned', d.rows.map(r => `<div class="assigned-item"><a class="assigned-row" href="${esc(docHref(r.id,r.contractNo))}">
       <span><b>${r.contractNo?'HĐKT':'Đơn hàng'} · ${esc(r.contractNo||r.orderNo)}</b><small>${esc(r.quoteNo)}</small></span>
       <span>${esc(r.customerName)}<small>NV bán hàng: ${esc(r.ownerName||'—')}</small>${adminLabel(assignedName(r))}</span>
       <span>Ngày giao dự kiến<br><b>${fmtDate(r.expectedDeliveryDate)||'Chưa hẹn'}</b></span>
       <span>${pill(ORDER_STATUS,r.status==='draft'&&!r.submittedAt?'unsubmitted':r.status)}</span>
       ${r.next?`<span class="assigned-next"><span>Việc tiếp theo · ${esc(r.next.stage)}</span>
-        <strong>${esc(r.next.action)}</strong>${r.next.detail?`<small>${esc(r.next.detail)}</small>`:''}</span>`:''}
-    </a>`), 'Không có hồ sơ phù hợp với bộ lọc.');
+        <strong>${esc(r.next.action)}</strong>${r.next.detail?`<small>${esc(r.next.detail)}</small>`:''}${nextMeta(r.next)?`<small class="assigned-meta">${nextMeta(r.next)}</small>`:''}</span>`:''}
+    </a>${r.next?.href?`<a class="assigned-next-link" href="${esc(r.next.href)}">Mở phiếu cần xử lý →</a>`:''}</div>`), 'Không có hồ sơ phù hợp với bộ lọc.');
   } catch (e) {
     if (req === assignedReq) { listError('assigned',e); assignedPager.render(0); }
   }
