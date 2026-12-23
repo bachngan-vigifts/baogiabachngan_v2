@@ -49,6 +49,8 @@ try {
   const rows=page.locator('.assigned-row');
   await rows.nth(1).waitFor();
   assert.equal(await rows.count(),2);
+  assert.equal(await rows.getByText('Sale Admin: Sale Admin kiểm thử',{exact:true}).count(),2);
+  assert.equal(await page.inputValue('#assigned-filters [name=status]'),'noncancelled');
   assert.equal(await rows.locator(".assigned-next strong").count(),2);
   assert.ok(await rows.evaluateAll(rs=>rs.every(r=>r.scrollWidth<=r.clientWidth+1)));
   assert.equal(await page.locator('[data-nav=assigned]').evaluate(a=>a.hidden),false);
@@ -115,6 +117,12 @@ try {
     await captured.promise;
     await change('admin-b');
     await mine(a,1); await mine(b,1);
+    await a.goto(origin+'/#/assigned');
+    const mineRows=a.locator('.assigned-row');
+    await mineRows.first().waitFor();
+    assert.equal(await mineRows.count(),1);
+    assert.match(await mineRows.first().innerText(),/Sale Admin: Sale Admin kiểm thử/);
+    await a.goto(origin+'/#/'+key);
     await manager.goto(origin+'/#/assigned');
     await manager.goto(route);
     await label('Admin B');
@@ -135,6 +143,30 @@ try {
   }
   await Promise.all([a,b,manager].map(page=>page.context().close()));
  }
+ // Distinct accounts with identical names must stay separately selectable.
+ await f.db.update(employees).set({name:'Sale Admin kiểm thử'}).where(eq(employees.id,'admin-b'));
+ const splitPath='/orders/'+docs.get('orders')+'/sale-admin-assignment';
+ const assignOrder=async assigneeId=>{
+   const {revision}=(await f.call(splitPath,f.mgr)).data;
+   assert.equal((await f.call(splitPath,f.mgr,'POST',{assigneeId,revision})).status,200);
+ };
+ await assignOrder('admin-b');
+ for (const width of [1280,390]) {
+   const page=await openSession(f.mgr,width);
+   await page.goto(origin+'/#/assigned');
+   await page.locator('.assigned-row').nth(1).waitFor();
+   const names=await page.locator('#assigned-admin option').allTextContents();
+   assert.equal(new Set(names).size,names.length);
+   for(const [admin,key] of [['admin-b','orders'],['ops-admin','contracts']]){
+     await page.selectOption('#assigned-admin',admin);
+     await page.locator('#assigned-count').getByText('1 hồ sơ',{exact:true}).waitFor();
+     assert.equal(await page.locator('.assigned-row').count(),1);
+     assert.equal(await page.locator('.assigned-row').getAttribute('href'),'#/'+key+'/'+docs.get(key));
+   }
+   await page.context().close();
+   console.log('PASS same-name Admin filter',width);
+ }
+ await assignOrder('ops-admin');
  // Same rows and live app routes, with only the local fixture advanced between refreshes.
  const orderId=docs.get('orders'), contractId=docs.get('contracts'), createdAt=new Date().toISOString();
  const [order]=await f.db.update(salesOrders).set({status:'confirmed'}).where(eq(salesOrders.id,orderId)).returning();
@@ -175,6 +207,11 @@ try {
  await f.db.insert(customerPayments).values({id:'paid',amount:order.total,method:'cash',orderId,createdBy,createdAt,paidAt:createdAt});
  await f.db.insert(paymentSchedules).values({id:'extra',kind:'balance',amount:100,orderId,createdAt});
  for (const {page,action,width} of views) {
+   await page.click('#assigned-refresh');
+   await action('orders').getByText('Cần kiểm tra dữ liệu',{exact:true}).waitFor();
+   await page.selectOption('#assigned-filters [name=status]','active');
+   await action('orders').waitFor({state:'detached'});
+   await action('contracts').waitFor();
    await page.selectOption('#assigned-filters [name=status]','delivered');
    await action('orders').getByText('Cần kiểm tra dữ liệu',{exact:true}).waitFor();
    assert.ok(await page.locator('.assigned-row').evaluate(r=>r.scrollWidth<=r.clientWidth+1));

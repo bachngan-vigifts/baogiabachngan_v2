@@ -261,3 +261,41 @@ for (const contract of [false,true]) test('Phân công sau chuyển giao lại s
   await f.db.update(paymentSchedules).set({amount:o!.total+100}).where(eq(paymentSchedules.orderId,orderId));
   await check(100,0,/kiểm tra dữ liệu/);
 });
+
+test('Phân công · cùng khách, trùng tên Admin, đã giao, huỷ và tạo lại, phân trang theo ID', async()=>{
+ const f=await fixture(true);
+ const [q]=await f.db.select().from(quotations).where(eq(quotations.id,f.qid));
+ const [o]=await f.db.select().from(salesOrders).where(eq(salesOrders.id,f.oid));
+ const name='Sale Admin kiểm thử';
+ await f.db.insert(employees).values({id:'second',name,email:'second@example.test',role:'employee',positionId:'sale-admin',createdAt:new Date().toISOString()});
+ await f.db.update(quotations).set({supportAssigneeId:'ops-admin'}).where(eq(quotations.id,f.qid));
+ await f.db.update(salesOrders).set({customerName:'Cát An Sa',status:'delivered'}).where(eq(salesOrders.id,f.oid));
+ for(const [id,admin] of [['one','ops-admin'],['two','ops-admin'],['other','second'],['none',null]] as const){
+   await f.db.insert(quotations).values({...q!,id,quoteNo:'BG_'+id,supportAssigneeId:admin});
+   await f.db.insert(salesOrders).values({...o!,id,quoteId:id,quoteNo:'BG_'+id,orderNo:'DH_'+id,customerName:'Cát An Sa',status:'draft',submittedAt:id==='two'?o!.createdAt:null});
+ }
+ await f.db.insert(salesOrders).values({...o!,id:'old',quoteId:'one',quoteNo:'BG_one',orderNo:'DH_old',customerName:'Cát An Sa',status:'cancelled'});
+ const read=async(cookie:string,filters:string)=>{
+   const r=await f.call('/orders/assigned-to-me?q=cat+an+sa&'+filters,cookie);
+   assert.equal(r.status,200,JSON.stringify(r.data));
+   return r.data;
+ };
+ const ids=(d:any)=>d.rows.map((r:any)=>r.id).sort();
+ const mine=await read(f.sa,'status=noncancelled&admin=second');
+ assert.deepEqual(ids(mine),[f.oid,'one','two'].sort());
+ assert.deepEqual(mine.admins,[]);
+ assert.ok(mine.rows.every((r:any)=>r.adminId==='ops-admin'&&r.adminName===name&&!('resultCount' in r)));
+ const base='status=noncancelled&admin=ops-admin';
+ assert.deepEqual(ids(await read(f.mgr,base)),ids(mine));
+ const pages=await Promise.all([0,1,2,3].map(n=>read(f.mgr,base+'&limit=1&offset='+n)));
+ assert.ok(pages.every(p=>p.total===3));
+ assert.deepEqual(pages.flatMap(ids).sort(),ids(mine));
+ assert.deepEqual(ids(await read(f.mgr,'status=noncancelled&admin=second')),['other']);
+ assert.deepEqual(ids(await read(f.mgr,'status=noncancelled&admin=unassigned')),['none']);
+ assert.deepEqual(ids(await read(f.sa,'status=all')),['old',...ids(mine)].sort());
+ assert.deepEqual(ids(await read(f.sa,'status=active')),['one','two']);
+ assert.deepEqual(ids(await read(f.sa,'status=unsubmitted')),['one']);
+ assert.deepEqual(ids(await read(f.sa,'status=draft')),['two']);
+ assert.deepEqual(ids(await read(f.sa,'status=noncancelled&kind=contract')),[f.oid]);
+ assert.deepEqual(ids(await read(f.sa,'status=noncancelled&kind=order')),['one','two']);
+});

@@ -575,21 +575,25 @@ export function registerSalesRoutes(router: Router<StaffEnv>, options: { purchas
     const p = c.url.searchParams, kind = p.get('kind'), status = p.get('status') || 'active';
     const admin = manager ? p.get('admin') : null;
     const {limit, offset} = paging(c.url, 50, 200);
-    const scope = and(orderScope(c), mine);
+    // Match the exact quotation joined to this row, even when general sales access is broader.
+    const scope = and(orderScope(c), manager ? undefined : eq(quotations.supportAssigneeId, m.id));
     const where = and(scope,
       admin === 'unassigned' ? isNull(quotations.supportAssigneeId) : admin ? eq(quotations.supportAssigneeId, admin) : undefined,
       kind === 'contract' ? isNotNull(salesContracts.id) : kind === 'order' ? isNull(salesContracts.id) : undefined,
-      status === 'active' ? and(ne(salesOrders.status, 'cancelled'), ne(salesOrders.status, 'delivered'))
+      status === 'noncancelled' ? ne(salesOrders.status, 'cancelled')
+        : status === 'active' ? and(ne(salesOrders.status, 'cancelled'), ne(salesOrders.status, 'delivered'))
         : status === 'draft' || status === 'unsubmitted' ? and(eq(salesOrders.status, 'draft'),
           status === 'draft' ? isNotNull(salesOrders.submittedAt) : isNull(salesOrders.submittedAt))
         : status === 'all' ? undefined : eq(salesOrders.status, status as OrderStatus),
       matchAllWords(foldSql(salesOrders.orderNo, salesContracts.contractNo, salesOrders.quoteNo, salesOrders.customerName), p.get('q')));
     const db = c.env.db;
-    const [rows, [total], admins] = await Promise.all([
+    const [rows, admins] = await Promise.all([
       db.select({id:salesOrders.id, orderNo:salesOrders.orderNo, contractNo:salesContracts.contractNo,
         quoteNo:salesOrders.quoteNo, customerName:salesOrders.customerName, status:salesOrders.status,
         submittedAt:salesOrders.submittedAt, expectedDeliveryDate:salesOrders.expectedDeliveryDate,
         ownerName:employees.name, adminId:quotations.supportAssigneeId,
+        adminName:sql<string|null>`(select a.name from ${employees} a where a.id=${quotations.supportAssigneeId})`,
+        resultCount:sql<number>`count(*) over ()`,
         terms:{total:salesOrders.total,contractStatus:salesContracts.status,value:salesContracts.value,
           rate:salesContracts.depositRate,amount:salesContracts.depositAmount,signedDate:salesContracts.signedDate},
         invoiceStatus:salesOrders.invoiceStatus,
@@ -607,12 +611,14 @@ export function registerSalesRoutes(router: Router<StaffEnv>, options: { purchas
         .leftJoin(employees, eq(employees.id, salesOrders.ownerId)).where(where)
         .orderBy(sql`nullif(${salesOrders.expectedDeliveryDate}, '') asc nulls last`, desc(salesOrders.createdAt), desc(salesOrders.id))
         .limit(limit).offset(offset),
-      db.select({n:count()}).from(salesOrders).innerJoin(quotations, eq(quotations.id, salesOrders.quoteId))
-        .leftJoin(salesContracts, eq(salesContracts.orderId, salesOrders.id)).where(where),
       manager ? db.selectDistinct({id:employees.id, name:employees.name}).from(salesOrders)
         .innerJoin(quotations, eq(quotations.id, salesOrders.quoteId))
         .innerJoin(employees, eq(employees.id, quotations.supportAssigneeId)).where(scope).orderBy(asc(employees.name)) : [],
     ]);
+    // Count in the same snapshot as the rows. An out-of-range page has no window value.
+    const total = rows.length ? Number(rows[0]!.resultCount) : offset ? Number((await db.select({n:count()})
+      .from(salesOrders).innerJoin(quotations, eq(quotations.id, salesOrders.quoteId))
+      .leftJoin(salesContracts, eq(salesContracts.orderId, salesOrders.id)).where(where))[0]?.n ?? 0) : 0;
     // Only the authorised page. Do not send balances, warehouse or payment records to the list.
     const ids=rows.filter(r=>r.status!=='draft' && r.status!=='cancelled').map(r=>r.id);
     const finished=rows.filter(r=>r.status==='delivered').map(r=>r.id);
@@ -632,7 +638,7 @@ export function registerSalesRoutes(router: Router<StaffEnv>, options: { purchas
       redeliveryByLine(db,finished),
     ]);
     const today=vietnamDate().iso;
-    const items=rows.map(({terms,invoiceStatus,invalidInvoice,held,liquidation,...r})=>{
+    const items=rows.map(({resultCount,terms,invoiceStatus,invalidInvoice,held,liquidation,...r})=>{
       const schedules=inputs?.sch.filter(x=>x.orderId===r.id)??[];
       const payments=inputs?.pay.filter(x=>x.orderId===r.id)??[];
       const adjustments=inputs?.adjustments.get(r.id);
@@ -651,7 +657,7 @@ export function registerSalesRoutes(router: Router<StaffEnv>, options: { purchas
         debt:validSchedule(terms,gross,debt,ledger.balance,adjustments)?debt:undefined,
         trips:trips.filter(t=>t.orderId===r.id).map(t=>t.status),slips:slips.filter(s=>s.orderId===r.id)})};
     });
-    return json({rows:items, total: Number(total?.n ?? 0), admins});
+    return json({rows:items, total, admins});
   }, 'business');
 
   const supportName = () => sql<string | null>`(select a.name from ${quotations} q
