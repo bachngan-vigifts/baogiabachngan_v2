@@ -1,8 +1,8 @@
-import { posPaymentRequests } from '../../src/modules/sales/pos-schema.ts';
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { eq, sql } from 'drizzle-orm';
 import { setup } from '../helpers/pos-fixture.ts';
+import { sepayReceipt } from '../helpers/sepay-receipt.ts';
 import {
   customerPayments,
   deliveries,
@@ -39,6 +39,14 @@ const delivery = {
 const ok = (r: any, status = 200) =>
   assert.equal(r.status, status, JSON.stringify(r.data));
 const key = () => crypto.randomUUID();
+/**
+ * Khoản chờ chuyển khoản không còn xác nhận tay: huỷ khoản chờ rồi ghi phiếu thu như phân bổ ở trang đối soát SePay.
+ */
+async function settleViaSepay(f: Awaited<ReturnType<typeof setup>>, intent: { id: string; orderId: string; amount: number }, shiftId: string, cookie = f.emp) {
+  ok(await f.call('/pos/order-flow-intents/' + intent.id + '/confirm', cookie, 'POST', { shiftId, confirmed: true, reference: 'MANUAL' }), 409);
+  ok(await f.call('/pos/order-flow-intents/' + intent.id + '/cancel', cookie, 'POST', { shiftId, reason: 'Ghép giao dịch SePay' }));
+  await sepayReceipt(f.db, intent.orderId, intent.amount);
+}
 test('cọc 30% giữ đúng một lần; thu nốt ca khác và xuất đúng một lần; ca đã kết bất biến', async () => {
   const f = await setup({ viaClaw: true }),
     s = await f.open(),
@@ -133,7 +141,7 @@ test('cọc 30% giữ đúng một lần; thu nốt ca khác và xuất đúng m
     409,
   );
 });
-test('chuyển khoản cọc pending không vào két; xác nhận ca sau, đồng thời chỉ một phiếu; huỷ không mở lại intent', async () => {
+test('chuyển khoản cọc pending không vào két; không xác nhận tay (chỉ qua SePay); huỷ được khoản chờ', async () => {
   const f = await setup(),
     s = await f.open(),
     a = await f.call(
@@ -156,49 +164,21 @@ test('chuyển khoản cọc pending không vào két; xác nhận ca sau, đồ
     }),
   );
   const next = await f.open(f.other);
+  // Khoản chờ chuyển khoản không còn xác nhận tay (kể cả hai lần bấm cùng lúc): chỉ vào sổ qua đối soát SePay.
   const body = { shiftId: next.id, confirmed: true, reference: 'BANK-REF-1' };
   const [x, y] = await Promise.all([
-    f.call(
-      '/pos/order-flow-intents/' + i.id + '/confirm',
-      f.other,
-      'POST',
-      body,
-    ),
-    f.call(
-      '/pos/order-flow-intents/' + i.id + '/confirm',
-      f.other,
-      'POST',
-      body,
-    ),
+    f.call('/pos/order-flow-intents/' + i.id + '/confirm', f.other, 'POST', body),
+    f.call('/pos/order-flow-intents/' + i.id + '/confirm', f.other, 'POST', body),
   ]);
-  ok(x);
-  ok(y);
-  assert.equal(x.data.paid, 58320);
-  const ps = await f.db.select().from(customerPayments);
-  assert.equal(ps.length, 1);
-  assert.equal(ps[0]!.shiftId, next.id);
-  assert.equal(
-    (await f.call('/pos/shifts/' + next.id, f.other)).data.transfer,
-    58320,
-  );
-  ok(
-    await f.call(
-      '/pos/order-flow-intents/' + i.id + '/cancel',
-      f.other,
-      'POST',
-      { shiftId: next.id, reason: 'Nhầm' },
-    ),
-    409,
-  );
-  ok(
-    await f.call(
-      '/pos/order-flow-intents/' + i.id + '/confirm',
-      f.other,
-      'POST',
-      { ...body, reference: 'OTHER' },
-    ),
-    409,
-  );
+  ok(x, 409);
+  ok(y, 409);
+  assert.equal(x.data.code, 'TRANSFER_SEPAY_ONLY');
+  assert.equal((await f.db.select().from(customerPayments)).length, 0);
+  assert.equal((await f.call('/pos/shifts/' + next.id, f.other)).data.transfer, 0);
+  ok(await f.call('/pos/order-flow-intents/' + i.id + '/cancel', f.other, 'POST', { shiftId: next.id, reason: 'Ghép SePay ở trang đối soát' }));
+  const [cancelled] = await f.db.select().from(posPaymentIntents).where(eq(posPaymentIntents.id, i.id));
+  assert.equal(cancelled!.status, 'cancelled');
+  ok(await f.call('/pos/order-flow-intents/' + i.id + '/confirm', f.other, 'POST', body), 409);
 });
 test('hết hạn nhả giữ; không thu nốt khi hàng đã bán; giữ lại sau nhập và nhận đủ mới xuất', async () => {
   const f = await setup(),
@@ -293,14 +273,7 @@ test('ship pending chặn đóng gói/giao; nhận đủ COD0, packing rồi gia
     409,
   );
   const [i] = await f.db.select().from(posPaymentIntents);
-  ok(
-    await f.call(
-      '/pos/order-flow-intents/' + i!.id + '/confirm',
-      f.emp,
-      'POST',
-      { shiftId: s.id, confirmed: true, reference: 'PREPAID' },
-    ),
-  );
+  await settleViaSepay(f, i!, s.id);
   const made = await f.call(
     '/orders/' + a.data.id + '/packing',
     f.mgr,
@@ -551,12 +524,8 @@ test('bank thực nhận sau hết hạn thiếu hàng vẫn ghi đúng tiền, 
     .set({ expiresAt: '2020-01-01T00:00:00.000Z' });
   await f.db.update(stockBalances).set({ qty: 0 });
   const [i] = await f.db.select().from(posPaymentIntents);
-  const paid = await f.call(
-    '/pos/order-flow-intents/' + i!.id + '/confirm',
-    f.emp,
-    'POST',
-    { shiftId: s.id, confirmed: true, reference: 'REAL-DELAYED' },
-  );
+  await settleViaSepay(f, i!, s.id);
+  const paid = await f.call('/pos/order-flows/' + a.data.id, f.emp);
   ok(paid);
   assert.equal(paid.data.paid, 194400);
   assert.equal(paid.data.held, false);
@@ -901,7 +870,7 @@ test('NVBH Lock và Minh Long không đọc/thu/xác nhận/huỷ chéo đơn, k
         'POST',
         { shiftId: ownShift, confirmed: true, reference: 'FORBIDDEN' },
       ),
-      403,
+      409,
     );
     const list = await f.call('/pos/order-flows?shiftId=' + ownShift, cookie);
     ok(list);
@@ -1037,18 +1006,17 @@ test('danh sách mặc định không để đơn nhận sau cũ bị chìm bở
 
 test('QR đã nhận chưa gắn bill không được bỏ qua để tạo cọc; QR đã hoàn tất không chặn lần mua sau',async()=>{
  const f=await setup(),s=await f.open(),body=f.cart(s.id),qr=await f.call('/pos/qr',f.emp,'POST',body);ok(qr);
- await f.db.update(posPaymentRequests).set({confirmedAt:new Date().toISOString()}).where(eq(posPaymentRequests.id,qr.data.id));
+ await f.sepayPay(qr.data);
  const flow={...body,key:key(),saleFlow:'deposit'};
  ok(await f.call('/pos/order-flows/checkout',f.emp,'POST',flow),409);assert.equal((await f.db.select().from(customerPayments)).length,0);assert.equal((await f.db.select().from(stockBalances))[0]!.qty,10);
  ok(await f.call('/pos/checkout',f.emp,'POST',{...body,method:'transfer',confirmed:true,paymentRequestId:qr.data.id}),201);
  ok(await f.call('/pos/order-flows/checkout',f.emp,'POST',flow),201);assert.equal((await f.db.select().from(customerPayments)).length,2);
 });
 
-test('yêu cầu lại chuyển khoản ship trả trước vẫn vào nhóm trả trước, không thành tiền thu nốt đơn cọc',async()=>{
+test('không tạo lại yêu cầu chuyển khoản ship trả trước tại POS: chuyển khoản chỉ ghép qua đối soát SePay',async()=>{
  const f=await setup(),s=await f.open(),a=await f.call('/pos/order-flows/checkout',f.emp,'POST',f.cart(s.id,{saleFlow:'prepaid',method:'transfer',delivery}));ok(a,201);
  const [first]=await f.db.select().from(posPaymentIntents);ok(await f.call('/pos/order-flow-intents/'+first!.id+'/cancel',f.emp,'POST',{shiftId:s.id,reason:'Khách đổi lần chuyển'}));
- ok(await f.call('/pos/order-flows/'+a.data.id+'/collect',f.emp,'POST',{key:key(),shiftId:s.id,amount:194400,method:'transfer'}),201);
- const pending=(await f.db.select().from(posPaymentIntents)).find(i=>i.status==='pending')!;assert.equal(pending.kind,'prepaid');
- ok(await f.call('/pos/order-flow-intents/'+pending.id+'/confirm',f.emp,'POST',{shiftId:s.id,confirmed:true,reference:'PREPAID-RETRY'}));
- const report=(await f.call('/pos/shifts/'+s.id,f.emp)).data;assert.equal(report.orderFlows.prepaid,194400);assert.equal(report.orderFlows.balance,0);
+ const again=await f.call('/pos/order-flows/'+a.data.id+'/collect',f.emp,'POST',{key:key(),shiftId:s.id,amount:194400,method:'transfer'});ok(again,409);assert.equal(again.data.code,'TRANSFER_SEPAY_ONLY');
+ assert.equal((await f.db.select().from(posPaymentIntents)).filter(i=>i.status==='pending').length,0,'không có khoản chờ mới');
+ assert.equal((await f.db.select().from(customerPayments)).length,0);
 });

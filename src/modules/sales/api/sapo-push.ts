@@ -4,6 +4,7 @@ import { AppError } from '../../../core/errors.ts';
 import type { StaffEnv } from '../../staff/api/auth-routes.ts';
 import { employees } from '../../staff/schema.ts';
 import { customers } from '../../customers/schema.ts';
+import { warehouses } from '../../catalog/schema.ts';
 import { sapoPushProblems, type SapoPushInput, type SapoPushLine } from '../../integrations/domain/sapo-order.ts';
 import { salesContracts, salesOrderLines, salesOrders } from '../schema.ts';
 
@@ -52,26 +53,34 @@ async function ownerOf(db: Db | Tx, memberId: string) {
 async function inputFromOrder(db: Db | Tx, orderId: string) {
   const [o] = await db.select().from(salesOrders).where(eq(salesOrders.id, orderId)).limit(1);
   if (!o) throw new AppError(404, 'Không tìm thấy đơn hàng / HĐKT.');
-  const [lines, [contract], [cust], owner] = await Promise.all([
+  if (o.stockMode === 'untracked') throw new AppError(409, SALE_NO_SAPO, 'SAPO_SALE_UNTRACKED');
+  const [lines, [contract], [cust], [warehouse], owner] = await Promise.all([
     db.select().from(salesOrderLines).where(eq(salesOrderLines.orderId, o.id)).orderBy(asc(salesOrderLines.lineNo)),
     db.select({ no: salesContracts.contractNo }).from(salesContracts).where(eq(salesContracts.orderId, o.id)).limit(1),
     o.customerId ? db.select({ code: customers.customerCode }).from(customers).where(eq(customers.id, o.customerId)).limit(1) : Promise.resolve([]),
+    o.warehouseId
+      ? db.select({ id: warehouses.id, name: warehouses.name, sapoLocation: warehouses.sapoLocation }).from(warehouses).where(eq(warehouses.id, o.warehouseId)).limit(1)
+      : Promise.resolve([]),
     ownerOf(db, o.ownerId),
   ]);
+  if (!warehouse) throw new AppError(400, 'Đơn chưa có kho bán hợp lệ nên chưa thể tạo đơn Sapo.', 'SAPO_WAREHOUSE_MISSING');
   const input: SapoPushInput = {
     code: contract?.no || o.orderNo, orderNo: o.orderNo, quoteNo: o.quoteNo, quoteType: o.quoteType, contractNo: contract?.no ?? '',
     customer: { sapoId: /^\d+$/.test(o.customerId ?? '') ? Number(o.customerId) : null, name: o.customerName, customerCode: cust?.code ?? '', taxCode: o.taxCode, phone: o.phone, email: o.email, contact: o.contact, address: o.address },
     lines: lines.map(l => ({ sku: l.sku.trim(), name: l.name, unit: l.unit, qty: l.qty, unitPrice: l.unitPrice, taxRate: l.taxRate })),
     ownerName: owner.name, ownerPhone: owner.phone, expectedDeliveryDate: o.expectedDeliveryDate, subtotal: o.subtotal, tax: o.tax, total: o.total,
   };
-  return { order: o, input, owner };
+  return { order: o, input, owner, warehouse };
 }
 
 /** Giao n8n/Claw tạo đơn Sapo. Chỉ nhận HTTP 2xx là đã xếp hàng; idempotency key chống gửi trùng. */
+/** Đơn / HĐKT Sale không quản lý tồn: không tạo đơn Sapo để Sapo không tự trừ tồn. */
+export const SALE_NO_SAPO = 'Đơn / HĐKT Sale không quản lý tồn, không đẩy sang Sapo (Sapo sẽ tự trừ tồn).';
+
 export async function sendOrderToClaw(c: Ctx, orderId: string, source: 'order' | 'hdkt') {
   const target = clawTarget(c, source);
   if (!target) throw new AppError(503, 'Chưa cấu hình webhook n8n tạo đơn Sapo.', 'SAPO_WEBHOOK_MISSING');
-  const { input } = await inputFromOrder(c.env.db, orderId);
+  const { input, warehouse } = await inputFromOrder(c.env.db, orderId);
   const problems = sapoPushProblems(input);
   if (problems.length) throw new AppError(400, 'Chưa giao được Claw tạo đơn Sapo: ' + problems.join(' '), 'SAPO_PUSH_INVALID');
   const payload = {
@@ -85,6 +94,11 @@ export async function sendOrderToClaw(c: Ctx, orderId: string, source: 'order' |
     quote_type: input.quoteType,
     responsible: input.ownerName,
     responsible_phone: input.ownerPhone,
+    branch: {
+      warehouse_id: warehouse.id,
+      warehouse_name: warehouse.name,
+      sapo_location_name: warehouse.sapoLocation || warehouse.name,
+    },
     customer: {
       sapo_id: input.customer.sapoId,
       customer_code: input.customer.customerCode,

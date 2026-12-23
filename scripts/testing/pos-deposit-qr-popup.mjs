@@ -15,7 +15,7 @@ window.paid=false;window.shareWait=new Promise(r=>window.releaseShare=r);const m
  if(path.startsWith('/pos/orders'))return {orders:[],counts:{all:0}};
  if(path==='/pos/preview')return sample;
  if(path==='/pos/qr')return {id:'qr1',amount:body.depositAmount,content:'Thanh toán đơn POS_TEST',url:'https://qr.example.test/payment.svg',expiresAt:new Date(Date.now()+600000).toISOString()};
- if(path==='/pos/qr/qr1/status')return {paid:window.paid,consumed:false};
+ if(path==='/pos/qr/qr1/status')return {paid:window.paid,consumed:false,requiresReconciliation:!!window.review};
  if(path.endsWith('/share-options'))return await window.shareWait;
  if(path.includes('/ghn/'))return {provinces:[],districts:[],wards:[]};
  throw Error('Unexpected API '+path);
@@ -25,15 +25,23 @@ new MutationObserver(records=>{for(const record of records)for(const frame of re
 </script>`;
 const server=createServer(async(req,res)=>{try{const path=new URL(req.url,'http://local').pathname;if(path.includes('..'))throw Error('path');res.setHeader('content-type',path.endsWith('.js')?'text/javascript':path.endsWith('.css')?'text/css':'text/html');res.end(path==='/'?html:await readFile(root+path.slice(1)));}catch{res.writeHead(404).end();}}).listen(0,'127.0.0.1');await new Promise(r=>server.once('listening',r));
 const base='http://127.0.0.1:'+server.address().port,browser=await chromium.launch({executablePath:'/usr/bin/chromium',args:['--no-sandbox']}),results=[];
-try{for(const width of [1280,1366]){
- const context=await browser.newContext({viewport:{width,height:900}});
+try{for(const width of [1280,390,1366]){
+ const context=await browser.newContext({viewport:{width,height:900},isMobile:width===390,hasTouch:width===390});
+ await context.route('**/*',r=>r.request().url().startsWith(base+'/')?r.continue():r.abort());
  await context.route('https://qr.example.test/**',r=>r.fulfill({contentType:'image/svg+xml',body:'<svg xmlns="http://www.w3.org/2000/svg" width="200" height="200"><rect width="200" height="200" fill="black"/></svg>'}));
- const page=await context.newPage(),errors=[];page.setDefaultTimeout(5000);page.on('pageerror',e=>errors.push(e.message));
- await page.goto(base);await page.waitForFunction(()=>window.ready);
- await page.getByRole('button',{name:'Bán thường',exact:true}).click();await page.locator('.pos-product').click();
+ const page=await context.newPage(),errors=[];page.setDefaultTimeout(12000);page.on('pageerror',e=>errors.push(e.message));
+ await page.goto(base+'/#/pos');await page.waitForFunction(()=>window.ready);
+ if(width>850)await page.getByRole('button',{name:'Bán thường',exact:true}).click();
+ else await page.getByRole('searchbox',{name:'Tìm hoặc quét sản phẩm'}).fill('SP1');
+ await page.locator('.pos-product:visible').first().click();
  await page.locator('.pos-customer-trigger').click();await page.getByRole('combobox',{name:'Tìm khách hàng',exact:true}).fill('Khách');await page.locator('.pos-customer-option').first().click();
  await page.waitForFunction(()=>window.calls.some(c=>c.path==='/pos/preview'));
- await page.getByRole('button',{name:'Bán giao hàng',exact:true}).click();
+ if(width>850)await page.getByRole('button',{name:'Bán giao hàng',exact:true}).click();
+ else {
+   await page.locator('.pos-open-payment').click();
+   await page.locator('.pos-payment-method[data-method=cod]').click();
+   await page.getByRole('button',{name:/tiếp tục tạo đơn cod/i}).click();
+ }
  await page.getByRole('button',{name:'30%',exact:true}).click();
  await page.getByRole('button',{name:'Tạo / gửi mã thanh toán',exact:true}).click();
  const qr=page.getByRole('dialog',{name:'QR thanh toán tiền cọc',exact:true});await qr.waitFor();
@@ -41,6 +49,14 @@ try{for(const width of [1280,1366]){
  assert.equal(await qr.getByRole('button',{name:'Gửi QR sang điện thoại NVBH'}).isDisabled(),true);
  assert.equal(await page.evaluate(()=>calls.filter(c=>c.path==='/pos/qr').length),1);
  await page.screenshot({path:out+'/'+width+'-pending-destinations.png'});
+ assert.match(await page.locator('.pos-deposit-controls').first().innerText(),/Đang chờ/);
+ if(width!==1366){
+   await page.evaluate(()=>window.review=true);
+   await qr.waitFor({state:'hidden'});
+   await page.getByText(/Cần đối soát tiền cọc/).first().waitFor();
+   assert.equal(await page.evaluate(()=>calls.some(c=>c.path==='/pos/checkout')),false);
+   assert.deepEqual(errors,[]);results.push({width,review:true});await context.close();continue;
+ }
  // Payment polling must continue even when the optional destinations request has not returned.
  await page.evaluate(()=>window.paid=true);await qr.waitFor({state:'hidden'});
  assert.equal(await page.getByRole('button',{name:'Đã nhận tiền cọc',exact:true}).isDisabled(),true);

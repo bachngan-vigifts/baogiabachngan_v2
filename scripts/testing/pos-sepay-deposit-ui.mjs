@@ -55,6 +55,9 @@ try{for(const width of [1366,390])for(const qrState of ['expired','paid','unknow
  }
  const select=page.getByRole('button',{name:'Chọn khoản thu SePay',exact:true});
  await page.getByRole('button',{name:'50%',exact:true}).click();
+ const reviewButton=page.getByRole('button',{name:'Kiểm tra lại',exact:true});
+ assert.equal(await reviewButton.isDisabled(),true);
+ assert.equal(await page.locator('.pos-cod-confirm:visible').count(),0);
  if(qrState!=='none'){
   await page.evaluate(state=>window.qrState=state,qrState);
   await page.getByRole('button',{name:'Tạo / gửi mã thanh toán',exact:true}).click();
@@ -62,6 +65,7 @@ try{for(const width of [1366,390])for(const qrState of ['expired','paid','unknow
   const stateText={expired:'QR hết hạn.',paid:'SePay đã xác nhận tiền cọc.',unknown:'Không kiểm tra được trạng thái QR.'};
   await page.getByText(stateText[qrState],{exact:false}).first().waitFor();
   assert.equal(await select.isDisabled(),true);
+  assert.equal(await reviewButton.isDisabled(),qrState!=='paid');
   assert.equal(await page.evaluate(()=>calls.some(c=>c.path.includes('sepay-deposit-candidates')||c.path==='/pos/checkout'||c.path.endsWith('/renew'))),false);
   assert.match(await select.getAttribute('aria-describedby'),/-sepay-status$/);
   assert.match(await page.locator('.pos-sepay-deposit-picker:visible [role=status]').innerText(),/Giữ nháp/);
@@ -88,7 +92,7 @@ try{for(const width of [1366,390])for(const qrState of ['expired','paid','unknow
  await page.screenshot({path:out+'/'+width+'-picker.png'});
  await accept.click();
  assert.equal(await page.getByRole('button',{name:'Tạo / gửi mã thanh toán'}).count(),0);
- assert.match(await page.locator('.pos-sepay-deposit-picker').innerText(),/SePay đã chọn/);
+ assert.match(await page.locator('.pos-sepay-deposit-picker:visible').innerText(),/SePay đã chọn/);
  await page.getByRole('button',{name:'30%',exact:true}).click();
  assert.equal(await page.getByRole('button',{name:'Bỏ chọn khoản SePay'}).count(),0);
  assert.equal(await page.getByRole('button',{name:'Tạo / gửi mã thanh toán'}).count(),1);

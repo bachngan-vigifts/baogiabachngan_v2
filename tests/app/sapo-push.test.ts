@@ -10,6 +10,8 @@ import { cleanOrderInput } from '../../src/modules/sales/domain/order-input.ts';
 import { credentials, employees } from '../../src/modules/staff/schema.ts';
 import { salesContracts, salesOrders } from '../../src/modules/sales/schema.ts';
 import { sapoPushProblems, type SapoPushInput } from '../../src/modules/integrations/domain/sapo-order.ts';
+import { warehouses } from '../../src/modules/catalog/schema.ts';
+import { warehouseSellers } from '../../src/modules/inventory/schema.ts';
 
 /**
  * ĐẨY ĐƠN SANG SAPO – CHỈ qua n8n → OpenClaw: CRM lưu đơn / HĐKT rồi giao hook n8n (idempotency key theo số chứng từ);
@@ -37,6 +39,8 @@ async function setup(opts: { claw?: boolean } = {}) {
   const login = async (email: string) => (await call('/login', '', 'POST', { email, password: PASSWORD })).cookie;
   const mgr = await login('mgr@x.vn'), emp = await login('emp@x.vn');
   await db.insert(customers).values({ id: '501', name: 'Công ty Hoàng Long', contact: 'Chị Lan', phone: '0901', email: '', address: '1 Lê Lợi', search: '', taxCode: '0101234567', customerCode: 'HL01', sourceVersion: 0, syncedAt: '' });
+  await db.insert(warehouses).values({ id: 'test-sales-wh', name: 'Kho bán thử', sapoLocation: 'KHO VIGIFTS' });
+  await db.insert(warehouseSellers).values({ warehouseId: 'test-sales-wh', positionId: 'sale' });
   const ROWS = [{ name: 'Bình giữ nhiệt', sku: 'LHC', unit: 'cái', qty: 10, price: 200000, taxRate: 8 }, { name: 'Hộp quà mới', sku: 'HQ-NEW', unit: 'hộp', qty: 5, price: 100000, taxRate: 8 }];
   /** Báo giá đã duyệt của emp (người phụ trách = emp). */
   const makeQuote = async (quoteNo: string, rows: object[] = ROWS) => {
@@ -51,12 +55,14 @@ async function setup(opts: { claw?: boolean } = {}) {
 
 test('production: Sinh đơn và Sinh HĐKT giao đúng hai hook n8n/Claw, không gọi ghi Sapo trực tiếp', async () => {
   const s = await setup();
-  const order = await s.call('/orders', s.emp, 'POST', { quoteId: await s.makeQuote('B2B_N8N_001') });
+  const order = await s.call('/orders', s.emp, 'POST', { quoteId: await s.makeQuote('B2B_N8N_001'), warehouseId: 'test-sales-wh' });
   assert.equal(order.status, 201, JSON.stringify(order.data));
   assert.deepEqual([order.data.sapo.status, order.data.sapo.runId], ['updating', 'run-1']);
   assert.match(s.hooks[0]!.url, /crm-order-from-web-to-claw$/);
   assert.deepEqual([s.hooks[0]!.body.event, s.hooks[0]!.body.trigger_source], ['crm_create_sapo_order', 'order']);
   assert.equal(s.hooks[0]!.body.idempotency_key, `order:${order.data.sapo.code}`);
+  assert.ok(s.hooks[0]!.body.branch?.warehouse_id, 'payload n8n phải có mã kho bán CRM');
+  assert.ok(s.hooks[0]!.body.branch?.sapo_location_name, 'payload n8n phải có tên chi nhánh Sapo');
   assert.equal(s.hooks[0]!.body.items.length, 2);
   const callback = await s.router.handle(new Request(origin + '/api/staff/integrations/sapo/order-status', { method: 'POST', headers: { 'content-type': 'application/json', authorization: `Bearer ${SECRET}` }, body: JSON.stringify({ quote_number: order.data.sapo.code, status: 'created', sapo_order_id: 4321, sapo_order_code: order.data.sapo.code }) }), s.env);
   assert.equal(callback.status, 200, await callback.text());
@@ -69,7 +75,7 @@ test('production: Sinh đơn và Sinh HĐKT giao đúng hai hook n8n/Claw, khôn
   assert.deepEqual([s.hooks[1]!.body.event, s.hooks[1]!.body.action, s.hooks[1]!.body.sapo_order_id], ['crm_cancel_sapo_order', 'cancel', '4321']);
   assert.equal(s.hooks[1]!.body.idempotency_key, `cancel:order:${order.data.sapo.code}:4321`);
 
-  const contract = await s.call('/contracts', s.emp, 'POST', { quoteId: await s.makeQuote('B2B_N8N_002'), legalEntity: 'BN', depositRate: 30, paymentDays: 15 });
+  const contract = await s.call('/contracts', s.emp, 'POST', { quoteId: await s.makeQuote('B2B_N8N_002'), warehouseId: 'test-sales-wh', legalEntity: 'BN', depositRate: 30, paymentDays: 15 });
   assert.equal(contract.status, 201, JSON.stringify(contract.data));
   assert.deepEqual([contract.data.sapo.status, contract.data.sapo.code], ['updating', contract.data.contractNo]);
   assert.match(s.hooks[2]!.url, /crm-hdkt-sapo-order-from-web-to-claw$/);

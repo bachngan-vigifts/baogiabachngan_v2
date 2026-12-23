@@ -8,10 +8,10 @@ type ReadDb=StaffEnv['db']|Parameters<Parameters<StaffEnv['db']['transaction']>[
 const key=(...parts:(string|null)[])=>JSON.stringify(parts);
 /** Physical proof, independent of approval, manual progress and delivery labels. Batched, never writes stock. */
 export async function crmStockFulfilment(db:ReadDb,ids:readonly string[],options:{gross?:boolean}={}){
- const result=new Map<string,{orderId:string;orderNo:string;warehouseId:string|null;status:string;lines:{lineId:string;sku:string;needed:number;issued:number;missing:number}[];complete:boolean}>();
+ const result=new Map<string,{orderId:string;orderNo:string;warehouseId:string|null;status:string;untracked:boolean;lines:{lineId:string;sku:string;needed:number;issued:number;missing:number}[];complete:boolean}>();
  if(!ids.length)return result;
  const [orders,lines,packed,plans,returned]=await Promise.all([
-  db.select({id:salesOrders.id,no:salesOrders.orderNo,warehouseId:salesOrders.warehouseId,status:salesOrders.status})
+  db.select({id:salesOrders.id,no:salesOrders.orderNo,warehouseId:salesOrders.warehouseId,status:salesOrders.status,stockMode:salesOrders.stockMode})
    .from(salesOrders).where(and(inArray(salesOrders.id,[...ids]),eq(salesOrders.channel,'crm'))),
   db.select({id:salesOrderLines.id,orderId:salesOrderLines.orderId,sku:salesOrderLines.sku,qty:salesOrderLines.qty}).from(salesOrderLines).where(inArray(salesOrderLines.orderId,[...ids])),
   db.select({orderId:packingSlips.orderId,slipId:packingSlips.id,source:packingSlips.source,warehouseId:packingSlips.stockWarehouseId,by:packingSlips.packedBy,at:packingSlips.packedAt,
@@ -51,7 +51,9 @@ export async function crmStockFulfilment(db:ReadDb,ids:readonly string[],options
    legacyLeft.set(k,(legacyLeft.get(k)??0)-take);line.issued+=take;line.missing=Math.max(0,line.needed-line.issued);
   }
   for(const line of expected){const retired=returned.get(line.lineId)?.issued??0;line.needed-=retired;if(!options.gross)line.issued=Math.max(0,line.issued-retired);line.missing=Math.max(0,line.needed-line.issued);}
-  result.set(o.id,{orderId:o.id,orderNo:o.no,warehouseId:o.warehouseId,status:o.status,lines:expected,complete:expected.length>0&&expected.every(l=>l.missing<=0.0005)});
+  // Đơn Sale không quản lý tồn: không cần bút toán xuất; `issued` vẫn chỉ phản ánh sổ kho thật (trả hàng không nhập lại kho).
+  const untracked=o.stockMode==='untracked';
+  result.set(o.id,{orderId:o.id,orderNo:o.no,warehouseId:o.warehouseId,status:o.status,untracked,lines:expected,complete:untracked||(expected.length>0&&expected.every(l=>l.missing<=0.0005))});
  }
  return result;
 }
@@ -63,12 +65,13 @@ export async function assertCrmOrderCompletion(db:ReadDb,orderId:string){
  const state=(await crmStockFulfilment(db,[orderId])).get(orderId);
  if(!state?.lines.length)return;
  if(['draft','cancelled'].includes(state.status))throw new AppError(409,'Duyệt đơn / HĐKT trước khi hoàn thành giao hàng.','ORDER_NOT_APPROVED');
- if(!state.complete)throw new AppError(409,'Chưa xác nhận xuất đủ hàng đúng kho/nguồn. Xác nhận phiếu xuất trước khi hoàn thành giao hàng.','STOCK_NOT_PACKED');
+ if(!state.untracked&&!state.complete)throw new AppError(409,'Chưa xác nhận xuất đủ hàng đúng kho/nguồn. Xác nhận phiếu xuất trước khi hoàn thành giao hàng.','STOCK_NOT_PACKED');
 }
 /** Caller locks the order. Every CRM delivery must have enough real, confirmed source coverage. */
 export async function assertCrmDispatch(db:ReadDb,orderId:string,deliveryId:string){
  const state=(await crmStockFulfilment(db,[orderId])).get(orderId);if(!state)return;
  if(['draft','cancelled'].includes(state.status))throw new AppError(409,'Duyệt đơn / HĐKT trước khi giao hàng.','ORDER_NOT_APPROVED');
+ if(state.untracked)return;
  const needed=await db.select({lineId:deliveryLines.orderLineId,qty:sql<number>`sum(${deliveryLines.qty})`.mapWith(Number),completed:sql<number>`coalesce(sum(${deliveryLines.qty}) filter (where ${deliveries.status}='delivered'),0)`.mapWith(Number)})
   .from(deliveryLines).innerJoin(deliveries,eq(deliveries.id,deliveryLines.deliveryId))
   .where(and(eq(deliveries.orderId,orderId),sql`(${deliveries.id}=${deliveryId} or ${deliveries.status} in ('in_transit','delivered','failed'))`)).groupBy(deliveryLines.orderLineId);

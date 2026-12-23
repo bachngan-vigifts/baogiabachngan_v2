@@ -1,6 +1,7 @@
 import {test} from 'node:test';
 import assert from 'node:assert/strict';
 import {eq,sql} from 'drizzle-orm';
+import {auditLogs} from '../../src/core/db/schema.ts';
 import {createTestDb} from '../helpers/postgres.ts';
 import {seedStaff} from '../helpers/staff-fixture.ts';
 import {warehouses} from '../../src/modules/catalog/schema.ts';
@@ -34,7 +35,8 @@ test('repair exact receipt-backed packed slip atomically, ledger agrees, replay 
  assert.equal((await f.db.select().from(stockMoves).where(eq(stockMoves.refId,'slip'))).length,2);
  assert.equal((await f.db.select().from(packingSlips))[0]!.stockWarehouseId,'vig');
  await f.run();assert.deepEqual(await f.balances(),first);
- const audit=await f.db.execute(sql`select count(*)::int n from audit_logs where action='repair_packing_stock'`);assert.equal((audit as any).rows[0].n,1);
+ const [audit]=await f.db.select({n:sql<number>`count(*)::int`}).from(auditLogs).where(eq(auditLogs.action,'repair_packing_stock'));
+ assert.equal(audit?.n,1);
 });
 test('repair fails closed for shortage, stale revision, pre-opening slip, cancelled receipt; no partial posting',async()=>{
  for(const scenario of ['short','stale','before-opening','cancelled-receipt']){

@@ -1,5 +1,8 @@
 import { AppError } from '../../../core/errors.ts';
 
+/** Đơn / HĐKT sinh từ báo giá Sale không quản lý tồn kho (docs/SALE-KHONG-QUAN-LY-TON.md). */
+export const isSaleTemplate = (doc: { template?: unknown } | null | undefined): boolean => doc?.template === 'sale';
+
 /** Sale is a presentation profile of fee-capable B2B quotes; downstream document types stay unchanged. */
 export function missingSaleDesign(doc: {template?: unknown; rows?: Record<string, any>[]}): boolean {
   return doc.template === 'sale' && (doc.rows || []).some(row => (!String(row.image || '').trim() && !row.designImageKey) || row.designImage !== true);

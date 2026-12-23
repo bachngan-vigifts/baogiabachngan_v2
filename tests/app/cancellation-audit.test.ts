@@ -30,7 +30,7 @@ test('huỷ đơn gốc của HĐKT phải đồng bộ trạng thái hợp đ�
  assert.equal((await f.db.select().from(salesContracts))[0]!.status,'cancelled');assert.equal(await balance(f),10);
 });
 test('HĐKT đã thu tiền không được lách kiểm tra bằng PUT hợp đồng',async()=>{
- const f=await contract();ok(await f.call('/payments',f.mgr,'POST',{orderId:f.k.orderId,amount:1000,method:'transfer'}),201);
+ const f=await contract();ok(await f.call('/payments',f.mgr,'POST',{orderId:f.k.orderId,amount:1000,method:'other'}),201);
  const before=await f.db.select().from(stockMoves);
  ok(await f.call('/contracts/'+f.k.id,f.mgr,'PUT',{status:'cancelled'}),409);
  assert.equal((await f.db.select().from(salesContracts))[0]!.status,'draft');assert.equal((await f.db.select().from(salesOrders))[0]!.status,'confirmed');assert.deepEqual(await f.db.select().from(stockMoves),before);
@@ -111,7 +111,7 @@ test('huỷ đóng gói đọc trạng thái cũ: kho vừa xác nhận trước
 });
 test('ghi thu đọc trạng thái cũ: đơn vừa huỷ trước transaction thì không tạo phiếu thu mới',async()=>{
  const f=await contract();beforeTransaction(f,async()=>{ok(await f.call('/orders/'+f.k.orderId+'/status',f.mgr,'PUT',{status:'cancelled'}));});
- ok(await f.call('/payments',f.mgr,'POST',{orderId:f.k.orderId,amount:1000,method:'transfer'}),409);
+ ok(await f.call('/payments',f.mgr,'POST',{orderId:f.k.orderId,amount:1000,method:'other'}),409);
  const {customerPayments}=await import('../../src/modules/sales/schema.ts');assert.equal((await f.db.select().from(customerPayments)).length,0);assert.equal(await balance(f),10);
 });
 

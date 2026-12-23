@@ -52,7 +52,7 @@ export async function progressOf(db: Db | Tx, orderIds: string[]): Promise<Map<s
     for (const x of marks) if (x.orderId === o.id) m[x.stage] = { source: x.source, at: x.at, byName: x.byName };
     const physical = fulfilment.get(o.id);
     const required = !!physical?.lines.length && !historical.has(o.id);
-    return [o.id, orderProgress({ status: o.status, physicalExportRequired: required, packed: historical.has(o.id) ? false : required ? physical!.complete : packedSet.has(o.id), directExported: directExports.has(o.id), printing: printing.has(o.id), marks: m })];
+    return [o.id, orderProgress({ status: o.status, physicalExportRequired: required, untracked: !!physical?.untracked, packed: historical.has(o.id) ? false : required ? physical!.complete : packedSet.has(o.id), directExported: directExports.has(o.id), printing: printing.has(o.id), marks: m })];
   }));
 }
 

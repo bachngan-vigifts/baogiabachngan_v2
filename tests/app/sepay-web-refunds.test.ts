@@ -15,10 +15,12 @@ test('manual web refunds reconcile immutable bank legs once, including after web
   await f.db.insert(webStoreOrders).values({id:webOrderId,source:'minhlong',externalId:'fixture',orderNo:'FIXTURE',registerId:f.registerId,
     status:'cancelled',total:100000,orderedAt:f.stamp,updatedAt:f.stamp});
   const row = (id:string, amount:number) => ({id,providerId:id,transferType:'out',amount,accountNumber:account,
-    transactionAt:f.stamp,receivedAt:f.stamp,status:'review' as const,content:'Hoàn tiền đơn FIXTURE',payload:'{}'});
+    transactionAt:f.stamp,receivedAt:f.stamp,status:'review' as const,content:'Hoàn tiền đơn FIXTURE',payload:JSON.stringify({gateway:'VCB',accountNumber:account})});
   await f.db.insert(bank).values([{...row('receipt',100000),status:'matched',transferType:'in',webOrderId},
     {...row('supplier',40000),content:'Thanh toán nhà cung cấp FIXTURE'},
     {...row('wrong-code',40000),content:'Hoàn tiền đơn FIXTURE-2'},row('partial',40000),row('balance',60000),row('excess',60001),{...row('salary',10),content:'Trả lương'},
+    {...row('wrong-bank',10),payload:JSON.stringify({gateway:'ACB',accountNumber:account})},
+    {...row('missing-bank',10),payload:'{}'},
     {...row('blank',10),content:' '},{...row('other',10),accountNumber:'159063909'}]);
   const bankBefore = await f.db.select().from(bank);
   const webBefore = await f.db.select().from(webStoreOrders);
@@ -27,7 +29,7 @@ test('manual web refunds reconcile immutable bank legs once, including after web
   const post = (providerId:string,amount:number,overrides={}) => f.call(path,f.mgr,'POST',{
     linkId:providerId === 'partial' ? partialKey : crypto.randomUUID(),webOrderId,providerId,amount,confirmed:true,reason:'Đã kiểm tra chứng từ giả',...overrides});
   assert.equal((await f.call(path,f.emp)).status,403);
-  for (const id of ['salary','blank','other','receipt']) {
+  for (const id of ['salary','blank','other','receipt','wrong-bank','missing-bank']) {
     assert.equal((await f.call(path+'?provider='+id,f.mgr)).status,409);
     assert.equal((await post(id,10)).status,409);
   }

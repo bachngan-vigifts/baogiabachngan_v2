@@ -1,16 +1,34 @@
+import {creditUnclaimed,priorReceipt,matchesStore} from './sepay-credit-guard.ts';
+import {hasDetailedSepay} from './sepay-allocation-store.ts';
+import {posRegisters,webStoreOrders} from '../pos-schema.ts';
 import {notifySepayBankMovements} from './sepay-bank-notifications.ts';
-import { inArray, sql } from 'drizzle-orm';
+import { and, eq, gte, inArray, isNull, sql } from 'drizzle-orm';
+import { confirmPulledQrCredit, compareQrEvidence } from './pos-qr-credit.ts';
 import { AppError } from '../../../core/errors.ts';
 import { json, readJson, type Router } from '../../../core/http/router.ts';
 import type { StaffEnv, SessionState } from '../../staff/api/auth-routes.ts';
 import { sepayTransactions as bank } from '../../integrations/schema.ts';
 import { readSepayDay } from '../../integrations/api/sepay-read.ts';
-import { canViewSepay,canViewSepayDebits } from '../domain/sepay-page.ts';
+import { sepayPosIntent,canViewSepay,canViewSepayDebits } from '../domain/sepay-page.ts';
 import { vietnamDate } from '../domain/sales.ts';
 import { cashAudit } from './cash-store.ts';
 
-import {decideWebSepay,saveWebSepay} from './sepay-web-store.ts';
+import {webQrReferences,decideWebSepay,saveWebSepay} from './sepay-web-store.ts';
 import {retryNearbySepay} from './sepay-nearby-retry.ts';
+
+/**
+ * SePay không gọi webhook QR POS: giao dịch tải về (2 ngày gần nhất) có mã QR POS được xác nhận như webhook,
+ * để quầy tự mở thanh toán trong vòng một chu kỳ tải. Khoản không đủ điều kiện để quản lý đối soát.
+ */
+async function confirmPulledPosQrs(env: StaffEnv) {
+  const since = new Date(Date.now() - 2 * 86_400_000).toISOString();
+  const rows = await env.db.select({ id: bank.id }).from(bank).where(and(eq(bank.transferType, 'in'),
+    inArray(bank.status, ['unmatched', 'review']), isNull(bank.orderId), isNull(bank.paymentId), isNull(bank.webOrderId),
+    gte(bank.receivedAt, since), sql`regexp_replace(upper(${bank.content}),'[^A-Z0-9]','','g') like '%POS%'`)).limit(50);
+  let confirmed = 0;
+  for (const r of rows) if (await confirmPulledQrCredit(env.db, r.id)) confirmed++;
+  return confirmed;
+}
 
 export async function pullSepayToday(env: StaffEnv, actorId: string) {
   const day = vietnamDate(new Date((env.nowSec?.() ?? Date.now()/1000)*1000)).iso;
@@ -20,19 +38,33 @@ export async function pullSepayToday(env: StaffEnv, actorId: string) {
     // All writers use the same provider-ID locks. Sort batch locks before any row read.
     const ids = [...new Set([...result.payments,...debits].map(p => p.providerId))].sort();
     if (ids.length) await tx.execute(sql`select pg_advisory_xact_lock(hashtext('sepay:' || id)) from (select jsonb_array_elements_text(${JSON.stringify(ids)}::jsonb) as id order by id) keys`);
-    const existing = ids.length ? await tx.select().from(bank).where(inArray(bank.providerId, ids)) : [];
+    const existing = ids.length ? await tx.select().from(bank).where(inArray(bank.providerId, ids)).for("update") : [];
     const known = new Map(existing.map(p => [p.providerId, p]));
     const at = new Date().toISOString(), additions: (typeof bank.$inferInsert)[] = [];
     let duplicate = 0;
     for (const p of result.payments) {
       const old = known.get(p.providerId);
       if (old) {
+        if(old.transferType==='in' && sepayPosIntent(old.content) && !webQrReferences(old.content).length &&
+           await compareQrEvidence(tx,old,p,'pull')){
+          duplicate++;
+          continue;
+        }
         if (old.transferType !== p.transferType || old.amount !== p.amount || old.accountNumber !== p.accountNumber || old.content !== p.content || old.transactionAt !== p.transactionAt)
           throw new AppError(409, 'ID SePay đã có nhưng số tiền, tài khoản, nội dung hoặc thời điểm khác. Chưa nhập đợt này; cần đối soát.');
         duplicate++;
         if (!old.paymentId && !old.orderId && old.status !== 'matched') {
+          if(await hasDetailedSepay(tx,old.id))continue;
           const decision=await decideWebSepay(tx,p);
-          if(decision)await saveWebSepay(tx,p,decision,old,actorId);
+          if(!decision || (old.webOrderId && old.webOrderId!==decision.webOrderId))continue;
+          const [free]=await tx.select({id:bank.id}).from(bank).where(and(eq(bank.id,old.id),creditUnclaimed()));
+          if(!free)continue;
+          if(decision.webOrderId){
+            const [target]=await tx.select({reg:posRegisters}).from(webStoreOrders)
+              .innerJoin(posRegisters,eq(webStoreOrders.registerId,posRegisters.id)).where(eq(webStoreOrders.id,decision.webOrderId));
+            if(!target || !await matchesStore(tx,target.reg,old))continue;
+          }
+          await saveWebSepay(tx,p,decision,old,actorId);
         }
         continue;
       }
@@ -41,7 +73,7 @@ export async function pullSepayToday(env: StaffEnv, actorId: string) {
         payload: p.payload, status: 'review' as const, reason: 'Đã tải từ API SePay; chờ đối soát, chưa ghi thu.',
         orderId: null, paymentId: null, webOrderId:null,matchMethod:'reference' as const,matchedOrderAt:null, receivedAt: at };
       const decision=await decideWebSepay(tx,p);
-      if(decision){
+      if(decision && !await priorReceipt(tx,p.providerId)){
         // Flush this special target immediately so another provider ID in this batch sees the proof.
         await saveWebSepay(tx,p,decision,undefined,actorId);
         known.set(p.providerId,{...row,...decision,webOrderId:decision.webOrderId});
@@ -61,7 +93,8 @@ export async function pullSepayToday(env: StaffEnv, actorId: string) {
   });
   await notifySepayBankMovements(env,notificationProviders);
   const nearby=await retryNearbySepay(env);
-  return { day, read: result.read, outgoing: result.outgoing, ...totals, receiptsCreated: 0, ...(nearby.matched?{nearbyMatched:nearby.matched}:{}) };
+  const qrConfirmed=await confirmPulledPosQrs(env);
+  return { day, read: result.read, outgoing: result.outgoing, ...totals, receiptsCreated: 0, ...(nearby.matched?{nearbyMatched:nearby.matched}:{}), ...(qrConfirmed?{qrConfirmed}:{}) };
 }
 
 export function registerSepayReadRoutes(router: Router<StaffEnv>) {

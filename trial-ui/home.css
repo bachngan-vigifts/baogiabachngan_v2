@@ -117,3 +117,7 @@
  #view-home :is(.home-actions button,.home-tabs button),#view-home .home-head .home-head-actions > a { font-size:14px; }
  #view-home :is(.home-meta,.home-section-head,.home-stock-value) .link-btn,#view-home .home-section-head>a { box-sizing:border-box;display:inline-flex;align-items:center;min-height:44px;min-width:44px;font-size:14px; }
 }
+#view-home [data-home-scan] {display:none}
+@media(max-width:900px), (pointer:coarse) {
+  #view-home [data-home-scan] {display:flex;width:100%;justify-content:center;min-height:44px;margin-bottom:16px}
+}

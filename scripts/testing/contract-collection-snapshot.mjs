@@ -14,7 +14,7 @@ try{for(const width of [1440,390])for(const brand of ['BN','VG']){
  for(const f of ['style.css','typography.css','mobile-design.css'])await page.addStyleTag({url:'/'+f});await page.addScriptTag({url:'/hrc-pdf.js'});
  await page.evaluate(async brand=>{
   const {openContractDocs}=await import('/contract-ui.js');
-  const detail={order:{id:'o',quoteId:'q',quoteType:brand==='VG'?'VIGIFTS':'B2B',quoteNo:'BG_TEST',customerName:'CÔNG TY THỬ',contact:'Nguyễn An',address:'123 Đường thử, Đồng Tháp',subtotal:2775000,tax:222000,total:2997000},contract:{id:'k',contractNo:'LOCAL/2026',legalEntity:brand,canEdit:true,canEditFinancial:true,canManageTemplates:false,revision:1,status:'signed',signedDate:'2026-12-11',depositRate:30,paymentDays:5,data:{confirmedTermsVersion:1,details:{advanceRequestDate:'2026-12-13'},plannedSigningDate:'2026-12-09'}},lines:[{sku:'A',name:'Sản phẩm thử',unit:'Bộ',qty:2.5,unitPrice:1110000,amount:2775000,taxRate:8}]};
+  const detail={order:{id:'o',quoteId:'q',quoteType:brand==='VG'?'VIGIFTS':'B2B',quoteNo:'BG_TEST',customerName:'CÔNG TY THỬ',contact:'Nguyễn An',address:'123 Đường thử, Đồng Tháp',subtotal:2775000,tax:222000,total:2997000},contract:{id:'k',contractNo:'LOCAL/2026',legalEntity:brand,canEdit:true,canEditFinancial:true,canManageTemplates:false,revision:1,status:'signed',signedDate:'2026-12-11',depositRate:30,paymentDays:5,data:{confirmedTermsVersion:1,details:{documentQualityVersion:1,advanceRequestDate:'2026-12-13'},plannedSigningDate:'2026-12-09'}},lines:[{sku:'A',name:'Sản phẩm thử',unit:'Bộ',qty:2.5,unitPrice:1110000,amount:2775000,taxRate:8}]};
   const api=async(path,method,body)=>{if(path==='/quotes/q')return {data:{rows:[{sku:'A',name:'Sản phẩm thử',unit:'Bộ',qty:2.5,bundleContents:'Tô 20 cm 01 Cái',printDescription:'In logo A & B',packagingDescription:'Hộp giấy'}]}};if(method==='PUT'&&detail.contract.status==='signed'){
     const k=detail.contract;
     globalThis.scheduleRequest=structuredClone(body);
@@ -30,7 +30,7 @@ try{for(const width of [1440,390])for(const brand of ['BN','VG']){
    assert.equal(await page.locator('[data-save]').isVisible(),false);
    await page.locator('[data-doc="TAM_UNG"]').click();await ready();
    const preview=await page.frameLocator('.cd-frame').locator('body').innerText();
-   assert.match(preview,/13\/12\/2026/);
+   assert.match(preview,/Cần Thơ, ngày 13 tháng 12 năm 2026/);
    assert.match(preview,/ký ngày\s+11(?:\/12\/| tháng 12 năm )2026/);
    const one=page.waitForEvent('download');await page.locator('[data-one]').click();
    const xml=bytes=>strFromU8(unzipSync(bytes)['word/document.xml']);

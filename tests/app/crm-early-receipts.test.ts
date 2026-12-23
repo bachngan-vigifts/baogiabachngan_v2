@@ -16,7 +16,7 @@ async function draft(contract=false) {
 for(const contract of [false,true])test(`${contract?'HĐKT':'đơn hàng'} nháp: nhân viên ghi thu ngay, không tự duyệt, replay không thu hai lần; duyệt sau vẫn giữ phiếu`,async()=>{
   const f=await draft(contract),key=crypto.randomUUID();
   const before=ok(await f.call('/orders/'+f.id,f.emp));assert.equal(before.order.status,'draft');
-  const body={orderId:f.id,key,amount:1000,method:'transfer',reference:'Ngân hàng đã báo có'};
+  const body={orderId:f.id,key,amount:1000,method:'other',reference:'Ngân hàng đã báo có'};
   const r=ok(await f.call('/payments',f.emp,'POST',body),201);
   assert.equal(ok(await f.call('/payments',f.emp,'POST',body),201).id,r.id);
   const d=ok(await f.call('/orders/'+f.id,f.emp));assert.equal(d.order.status,'draft');assert.equal(d.payments.length,1);assert.equal(d.receivable.paid,1000);assert.equal(d.receivable.balance,d.receivable.due-1000);
@@ -25,7 +25,7 @@ for(const contract of [false,true])test(`${contract?'HĐKT':'đơn hàng'} nháp
   const approved=ok(await f.call('/orders/'+f.id,f.emp));assert.equal(approved.order.status,'confirmed');assert.equal(approved.payments[0].id,r.id);assert.equal(approved.receivable.paid,1000);
 });
 test('thu trước duyệt: chặn vượt dư nợ, ngoài phạm vi và đơn đã huỷ; không tạo phiếu',async()=>{
-  const f=await draft(),body={orderId:f.id,key:crypto.randomUUID(),amount:99999999,method:'transfer'};
+  const f=await draft(),body={orderId:f.id,key:crypto.randomUUID(),amount:99999999,method:'other'};
   ok(await f.call('/payments',f.emp,'POST',body),400);
   // NCC không được gọi API nghiệp vụ; endpoint phải chặn trước handler.
   const login=await f.call('/login','','POST',{email:'ncc@x.vn',password:'mat-khau-12345'});
@@ -35,7 +35,7 @@ test('thu trước duyệt: chặn vượt dư nợ, ngoài phạm vi và đơn 
   assert.equal((await f.db.select().from(customerPayments)).length,0);
 });
 test('HĐKT đã nhận tiền trước duyệt: không huỷ đơn hoặc hợp đồng để bỏ khoản thu; void đúng quyền trả lại số phải thu',async()=>{
-  const f=await draft(true),p=ok(await f.call('/payments',f.emp,'POST',{orderId:f.id,key:crypto.randomUUID(),amount:1000,method:'transfer'}),201);
+  const f=await draft(true),p=ok(await f.call('/payments',f.emp,'POST',{orderId:f.id,key:crypto.randomUUID(),amount:1000,method:'other'}),201);
   ok(await f.call('/orders/'+f.id+'/status',f.emp,'PUT',{status:'cancelled'}),409);
   ok(await f.call('/contracts/'+f.contractId,f.mgr,'PUT',{status:'cancelled'}),409);
   const d=ok(await f.call('/orders/'+f.id,f.emp));assert.equal(d.contract.status,'draft');assert.equal(d.receivable.paid,1000);

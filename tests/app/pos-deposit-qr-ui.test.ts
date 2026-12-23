@@ -4,7 +4,7 @@ import assert from 'node:assert/strict';
 import {depositQrControls} from '../../trial-ui/pos-deposit-qr.js';
 class E{children=[];listeners={};value='';checked=false;disabled=false;isConnected=true;open=false;textContent='';append(...n){this.children.push(...n)}setAttribute(){}prepend(n){this.children.unshift(n)}addEventListener(k,f){this.listeners[k]=f}async click(){if(!this.disabled)await this.listeners.click?.()} }
 function setupUi(t,{restore=null,lost=false,expired=false,rejection=null,shareOptions=null}={}){
- let tick; t.mock.method(globalThis,'setInterval',f=>{tick=f;return 1});t.mock.method(globalThis,'clearInterval',()=>{});
+ let tick; t.mock.method(globalThis,'setInterval',f=>{tick=f;return 1});t.mock.method(globalThis,'clearInterval',()=>{tick=undefined;});
  const old=globalThis.document;globalThis.document={createTextNode:s=>s};t.after(()=>globalThis.document=old);
  const input=new E();input.value='300';const method=new E(),confirmed=new E(),dialogs=[],calls=[];
  method.value='transfer';
@@ -57,6 +57,20 @@ test('deposit QR opens before optional phone destinations resolve, and a late re
  assert.equal(f.dialogs.at(-1).body.children.some(n=>n.tag==='img'),true);
  assert.equal(f.confirmed.checked,false);
  f.dialogs.at(-1).close();resolve({options:[{id:'store',name:'Store'}]});await pending;
+ assert.equal(f.dialogs.at(-1).dlg.open,false);
+ assert.equal(f.calls.filter(c=>c.path==='/pos/qr').length,1);
+});
+
+test('remounting delivery resumes checks for the original deposit QR without creating another',async t=>{
+ const f=setupUi(t);
+ await f.click();
+ f.input.isConnected=false;
+ await f.tick();
+ f.input.isConnected=true;
+ f.ui.refresh();
+ f.setResult({paid:true,consumed:false});
+ await f.tick();
+ assert.equal(f.ui.requestId(),'same-qr');
  assert.equal(f.dialogs.at(-1).dlg.open,false);
  assert.equal(f.calls.filter(c=>c.path==='/pos/qr').length,1);
 });

@@ -1,19 +1,51 @@
-import { and, desc, eq, gte, inArray, isNull, lte, sql } from 'drizzle-orm';
+import {bankTimeValid,requireCreditTime,proofInstant} from './pos-credit-time.ts';
+import {creditUnclaimed,providerMatches} from './sepay-credit-guard.ts';
+import { qrReviewHints } from './pos-qr-recovery.ts';
+import { bankDestination, matchesAccount, posAccount } from './pos-bank-destination.ts';
+import type { posRegisters } from '../pos-schema.ts';
+import { and, desc, eq, gte, inArray, isNull, sql } from 'drizzle-orm';
 import { AppError } from '../../../core/errors.ts';
 import { sepayTransactions as bank } from '../../integrations/schema.ts';
 import { sepayPaidDate } from '../../integrations/domain/sepay-payment.ts';
-import { normalizePosReference } from '../domain/pos-qr-reference.ts';
+import { normalizePosReference, posQrOrderNumbers, matchesPosQrReference } from '../domain/pos-qr-reference.ts';
 import { sepayPosIntent } from '../domain/sepay-page.ts';
 import { sepayPosReceiptSources } from '../domain/sepay-pos-receipt.ts';
-import { posShifts } from '../pos-schema.ts';
-import { customerPayments } from '../schema.ts';
+import { posShifts, posPaymentRequests } from '../pos-schema.ts';
+import { customerPayments, salesOrders } from '../schema.ts';
 import { sepayPaymentAllocations, sepayReconciliationStates as states } from '../sepay-allocation-schema.ts';
 import { cashAudit, type CashDb } from './cash-store.ts';
 import { webQrReferences } from './sepay-web-store.ts';
 
 type Selection = { id: string; reason: string };
-const normalizeAccount = (s: string) => s.replace(/\s+/g, '');
-const validAccount = (s: string) => /^[A-Za-z0-9]{4,100}$/.test(s);
+
+/**
+ * Khoản khách đã chuyển theo mã QR POS của quầy nhưng QR chưa bao giờ thành đơn
+ * (QR chưa xác nhận, không đơn nào gắn QR/mang số đó, cùng quầy, đúng số tiền QR,
+ * và không có đơn khác cùng khách + cùng tổng tiền lập sau QR): cho chọn khi lập đơn mới.
+ * Trả về số đơn in trên QR, hoặc null.
+ */
+export async function orphanQrCredit(db: CashDb, registerId: string, content: string, amount: number): Promise<string | null> {
+  if (webQrReferences(content).length || /GIAOHANGNHANH|\bGHN\b/i.test(content.normalize('NFD').replace(/\p{M}/gu,'').replace(/[^A-Z0-9]+/gi,' '))) return null;
+  const normalized = normalizePosReference(content), numbers = posQrOrderNumbers(normalized);
+  if (numbers.length !== 1 || /(?:DH|HDKT|HKT|BG|CRM|WEB)\d/.test(normalized.replace(normalizePosReference(numbers[0]!), ''))) return null;
+  const rows = await db.select({ request: posPaymentRequests, registerId: posShifts.registerId }).from(posPaymentRequests)
+    .innerJoin(posShifts, eq(posShifts.id, posPaymentRequests.shiftId))
+    .where(sql`${posPaymentRequests.cart}::jsonb->>'reservedOrderNo' = ${numbers[0]!}`);
+  const hits = rows.filter(r => matchesPosQrReference(r.request, normalized));
+  const hit = hits[0];
+  if (hits.length !== 1 || !hit || hit.registerId !== registerId || hit.request.confirmedAt || hit.request.amount !== amount) return null;
+  const [used] = await db.select({ id: salesOrders.id }).from(salesOrders)
+    .where(sql`${salesOrders.posPaymentRequestId}=${hit.request.id} or ${salesOrders.orderNo}=${numbers[0]!}`).limit(1);
+  if (used) return null;
+  // Nhân viên đã lập lại đơn cho cùng khách, cùng tổng tiền sau QR: tiền này thuộc đơn đó, không lập đơn mới.
+  const customerId = JSON.parse(hit.request.cart).customerId;
+  if (typeof customerId === 'string' && customerId) {
+    const [again] = await db.select({ id: salesOrders.id }).from(salesOrders).where(and(eq(salesOrders.customerId, customerId),
+      eq(salesOrders.total, amount), gte(salesOrders.createdAt, hit.request.createdAt), sql`${salesOrders.status}<>'cancelled'`)).limit(1);
+    if (again) return null;
+  }
+  return numbers[0]!;
+}
 const windowDays = 14;
 
 /** Manual bank evidence only. Never divert a POS/web QR, an order reference or GHN remittance. */
@@ -24,7 +56,7 @@ export function posDepositMemoAllowed(content: string) {
 }
 export function posSepayDepositSelection(raw: unknown, enabled: boolean): Selection | null {
   if (raw === undefined) return null;
-  if (!enabled || !raw || typeof raw !== 'object') throw new AppError(400, 'Chỉ chọn tiền SePay cho thu trước bằng chuyển khoản, không dùng cùng QR.');
+  if (!enabled || !raw || typeof raw !== 'object') throw new AppError(400, 'Chỉ chọn tiền SePay cho thu trước COD hoặc bán tại quầy bằng chuyển khoản, không dùng cùng QR.');
   const x = raw as Record<string, unknown>;
   const id = typeof x.id === 'string' ? x.id.trim() : '';
   const reason = typeof x.reason === 'string' ? x.reason.trim() : '';
@@ -34,41 +66,55 @@ export function posSepayDepositSelection(raw: unknown, enabled: boolean): Select
 }
 function eligible(account: string, amount: number, now: string) {
   const since = new Date(Date.parse(now) - windowDays * 86400000).toISOString();
-  return and(eq(bank.transferType,'in'), eq(bank.amount,amount),
-    sql`regexp_replace(${bank.accountNumber}, '[[:space:]]', '', 'g') = ${account}`,
+  return and(creditUnclaimed(),eq(bank.transferType,'in'), eq(bank.amount,amount),
+    matchesAccount(bank.accountNumber,account),
     inArray(bank.status,['unmatched','review']), isNull(bank.orderId), isNull(bank.webOrderId), isNull(bank.paymentId),
-    gte(bank.transactionAt,since), lte(bank.transactionAt,now),
+    sql`case when ${bank.transactionAt} ~ '(Z|[+-][0-9]{2}:[0-9]{2})$' and pg_input_is_valid(${bank.transactionAt},'timestamptz')
+      then ${bank.transactionAt}::timestamptz between ${since}::timestamptz and ${now}::timestamptz else false end`,
     sql`not exists(select 1 from ${states} where ${states.transactionId}=${bank.id})`);
 }
-const timestampOk = (s: string) => /^\d{4}-\d{2}-\d{2}T.*Z$/.test(s) && Number.isFinite(Date.parse(s));
-export async function posSepayDepositCandidates(db: CashDb, bankAccount: string, amount: number, now: string) {
-  const account = normalizeAccount(bankAccount);
-  if (!validAccount(account) || !Number.isSafeInteger(amount) || amount < 1) return [];
-  const rows = await db.select({id:bank.id, amount:bank.amount, transactionAt:bank.transactionAt, content:bank.content})
+export async function posSepayDepositCandidates(db: CashDb, counter: typeof posRegisters.$inferSelect, amount: number, now: string, reviewShift?:string) {
+  const account = posAccount(counter.bankAccount);
+  if (!account || !Number.isSafeInteger(amount) || amount < 1) return {candidates:[]};
+  const rows = await db.select({id:bank.id, amount:bank.amount, transactionAt:bank.transactionAt, content:bank.content, providerId:bank.providerId,accountNumber:bank.accountNumber,payload:bank.payload})
     .from(bank).where(eligible(account,amount,now)).orderBy(desc(bank.transactionAt),desc(bank.id)).limit(100);
-  return rows.filter(r => timestampOk(r.transactionAt) && posDepositMemoAllowed(r.content)).slice(0,20)
-    .map(r => ({...r, content:r.content.slice(0,240), accountLast4:account.slice(-4)}));
+  const destination=await bankDestination(db,counter);
+  // sourceQrOrderNo chỉ để hiển thị mã QR gốc; không dùng tên qrOrderNo (luồng QR cần Manager xác minh).
+  const candidates:{id:string;amount:number;transactionAt:string;content:string;accountLast4:string;sourceQrOrderNo?:string}[]=[];
+  for(const r of rows){
+    if(candidates.length>=20)break;
+    if(!(providerMatches(r) && destination?.(r.payload)) || !bankTimeValid(r))continue;
+    const qrOrderNo=posDepositMemoAllowed(r.content)?undefined:await orphanQrCredit(db,counter.id,r.content,r.amount);
+    if(!posDepositMemoAllowed(r.content) && !qrOrderNo)continue;
+    candidates.push({id:r.id,amount:r.amount,transactionAt:r.transactionAt, content:r.content.slice(0,240), accountLast4:account.slice(-4),...(qrOrderNo?{sourceQrOrderNo:qrOrderNo}:{})});
+  }
+  const orphaned=new Set(candidates.map(c=>c.sourceQrOrderNo).filter(Boolean));
+  const qrHints=reviewShift ? (await qrReviewHints(db,counter,reviewShift,rows.filter(r=>Number.isFinite(proofInstant(r.transactionAt))))).filter(h=>!orphaned.has(h.orderNo)) : [];
+  return qrHints.length ? {candidates,qrHints} : {candidates};
 }
 
 /** Same provider → row → cash lock order as detailed SePay allocations. */
-export async function lockPosSepayDeposit(db: CashDb, id: string) {
+export async function lockPosSepayDeposit(db: CashDb, id: string, expected?:string) {
   const [hint] = await db.select({providerId:bank.providerId}).from(bank).where(eq(bank.id,id)).limit(1);
-  if (!hint) throw new AppError(409, 'Không tìm thấy khoản thu SePay đã chọn.');
+  if (!hint || !hint.providerId.trim() || (expected!==undefined && expected!==hint.providerId)) throw new AppError(409, 'Không tìm thấy khoản thu SePay đã chọn.');
   await db.execute(sql`select pg_advisory_xact_lock(hashtext(${'sepay:'+hint.providerId}))`);
-  await db.select({id:bank.id}).from(bank).where(eq(bank.id,id)).for('update');
+  const [locked]=await db.select({providerId:bank.providerId}).from(bank).where(eq(bank.id,id)).for('update');
+  if(locked?.providerId!==hint.providerId)throw new AppError(409,'Mã SePay vừa đổi. Kiểm tra lại giao dịch.');
 }
 
-export async function requirePosSepayDeposit(db: CashDb, id: string, bankAccount: string, registerId: string, amount: number, now: string) {
-  const account = normalizeAccount(bankAccount);
-  const [r] = validAccount(account) ? await db.select({id:bank.id, transactionAt:bank.transactionAt, content:bank.content})
+export async function requirePosSepayDeposit(db: CashDb, id: string, counter: typeof posRegisters.$inferSelect, amount: number, now: string) {
+  const account = posAccount(counter.bankAccount);
+  const [r] = account ? await db.select({id:bank.id, amount:bank.amount, transferType:bank.transferType, transactionAt:bank.transactionAt, content:bank.content, providerId:bank.providerId,accountNumber:bank.accountNumber,payload:bank.payload})
     .from(bank).where(and(eq(bank.id,id),eligible(account,amount,now))).limit(1) : [];
-  if (!r || !timestampOk(r.transactionAt) || !posDepositMemoAllowed(r.content))
+  const destination=await bankDestination(db,counter);
+  if(r)requireCreditTime(r);
+  if (!r || (!providerMatches(r) || !destination?.(r.payload)) || (!posDepositMemoAllowed(r.content) && !await orphanQrCredit(db,counter.id,r.content,r.amount)))
     throw new AppError(409, 'Khoản SePay không còn đủ điều kiện: kiểm tra số tiền, tài khoản quầy hoặc giao dịch đã gắn. Chưa ghi thu.');
   // A manually recorded receipt may have no bank link yet. Prefer linking it in SePay
   // over writing another receipt, even though matching amount alone is not proof of identity.
   const [possibleReceipt]=await db.select({id:customerPayments.id}).from(customerPayments)
     .innerJoin(posShifts,eq(posShifts.id,customerPayments.shiftId))
-    .where(and(eq(posShifts.registerId,registerId),eq(customerPayments.amount,amount),eq(customerPayments.method,'transfer'),
+    .where(and(eq(posShifts.registerId,counter.id),eq(customerPayments.amount,amount),eq(customerPayments.method,'transfer'),
       isNull(customerPayments.voidedAt),gte(customerPayments.paidAt,sepayPaidDate(r.transactionAt)),
       inArray(customerPayments.paymentSource,sepayPosReceiptSources),
       sql`not exists(select 1 from ${bank} where ${bank.paymentId}=${customerPayments.id})`,
@@ -77,8 +123,12 @@ export async function requirePosSepayDeposit(db: CashDb, id: string, bankAccount
   return r;
 }
 
-export async function linkPosSepayDeposit(db: CashDb, actorId: string, event: {id: string; transactionAt: string}, orderId: string, paymentId: string, date: string, now: string, reason: string) {
-  await db.update(bank).set({status:'matched',orderId,paymentId,matchMethod:'manual',matchedOrderAt:now,reason}).where(eq(bank.id,event.id));
+export async function linkPosSepayDeposit(db: CashDb, actorId: string, event: {id: string; transactionAt: string}, orderId: string, paymentId: string, date: string, now: string, reason: string, source: 'pos-qr' | 'pos-cod-checkout' | 'pos-counter-checkout' | 'pos-counter-deposit' = 'pos-cod-checkout') {
+  const [linked]=await db.update(bank).set({status:'matched',orderId,paymentId,matchMethod:source==='pos-qr'?'reference':'manual',matchedOrderAt:now,reason}).where(and(
+    eq(bank.id,event.id),eq(bank.transferType,'in'),inArray(bank.status,['unmatched','review']),
+    isNull(bank.orderId),isNull(bank.webOrderId),isNull(bank.paymentId),creditUnclaimed(),
+    sql`not exists(select 1 from ${states} where ${states.transactionId}=${bank.id})`)).returning({id:bank.id});
+  if(!linked)throw new AppError(409,'Khoản SePay đã có chứng từ. Chưa ghi thu.');
   await cashAudit(db,actorId,'sepay.confirm','sepay_transaction',event.id,
-    {orderId,paymentId,receiptLinked:true,method:'manual',source:'pos-cod-checkout',reason,receiptDate:date,bankDate:sepayPaidDate(event.transactionAt)});
+    {orderId,paymentId,receiptLinked:true,method:source==='pos-qr'?'reference':'manual',source,reason,receiptDate:date,bankAt:event.transactionAt,recordedAt:now,bankDate:sepayPaidDate(event.transactionAt)});
 }

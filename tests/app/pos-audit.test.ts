@@ -16,7 +16,7 @@ const daysAgo = (n: number) => new Date(Date.now() - n * 86_400_000).toISOString
 test('giỏ đã nhận chuyển khoản QR không thu lại bằng tiền mặt / COD; chọn Chuyển khoản thì tự gắn đúng khoản QR', async () => {
   const f = await setup(), s = await f.open(), body = f.cart(s.id), qr = await f.call('/pos/qr', f.emp, 'POST', body);
   ok(qr);
-  await f.db.update(posPaymentRequests).set({ confirmedAt: new Date().toISOString() }).where(eq(posPaymentRequests.id, qr.data.id));
+  await f.sepayPay(qr.data);
   const cash = await f.call('/pos/checkout', f.emp, 'POST', { ...body, key: crypto.randomUUID(), method: 'cash', tendered: 500000 });
   ok(cash, 409); assert.equal(cash.data.code, 'POS_QR_ALREADY_PAID');
   const cod = await f.call('/pos/checkout', f.emp, 'POST', { ...body, key: crypto.randomUUID(), fulfillmentMode: 'cod', delivery });
@@ -106,4 +106,14 @@ test('đơn POS đã huỷ sau xuất kho hiện nút nhận hoàn; nhận cộn
   const again = await f.call('/pos/orders/' + made.data.id + '/receive-cancelled-stock', f.emp, 'POST', {}); ok(again);
   assert.equal(again.data.replayed, true); assert.equal((await f.db.select().from(stockBalances))[0]!.qty, 10, 'không cộng hai lần');
   assert.equal((await f.db.select().from(stockMoves)).filter(x => x.kind === 'reverse').length, 1);
+});
+
+test('Legacy confirmedAt alone cannot turn an unverified QR into a receipt',async()=>{
+  const f=await setup(),shift=await f.open(),body=f.cart(shift.id);
+  const qr=await f.call('/pos/qr',f.emp,'POST',body);
+  ok(qr);
+  await f.db.update(posPaymentRequests).set({confirmedAt:new Date().toISOString()}).where(eq(posPaymentRequests.id,qr.data.id));
+  ok(await f.call('/pos/checkout',f.emp,'POST',{...body,method:'transfer',confirmed:true,paymentRequestId:qr.data.id}),409);
+  assert.equal((await f.db.select().from(customerPayments)).length,0);
+  assert.equal((await f.db.select().from(salesOrders)).length,0);
 });

@@ -120,6 +120,8 @@ function quickDialog(title, note, fields, submit) {
   return dlg;
 }
 const METHODS = [['transfer', 'Chuyển khoản'], ['cash', 'Tiền mặt'], ['other', 'Khác']];
+/** Thu tiền khách: chuyển khoản chỉ ghi qua đối soát SePay, không tạo phiếu thu CK thủ công. */
+const RECEIPT_METHODS = METHODS.filter(([id]) => id !== 'transfer');
 /** Kiểm tra trước khi xuất hoá đơn (gợi ý, không chặn): MST, đơn đã giao xong chưa, khách muốn xem bản nháp. */
 export function invoiceChecks(s) {
   const out = [], mst = String(s.taxCode || '').replace(/\s/g, '');
@@ -182,7 +184,7 @@ export function initAccountingTasks({ root, api, toast, userId, back, sendOnce =
       async v => { await api(`/orders/${id}/invoice`, 'PUT', { invoiceNo: v.invoiceNo.trim(), invoiceDate: v.invoiceDate }); await done('Đã ghi số hoá đơn.'); });
     if (s.kind === 'debt') return quickDialog(`Ghi thu · ${s.docNo}`, `Quá hạn ${money(s.overdue)} · còn phải thu ${money(s.balance)}`,
       [{ name: 'amount', label: 'Số tiền', type: 'number', min: 1, max: s.balance, value: s.overdue || s.balance, required: true }, { name: 'paidAt', label: 'Ngày thu', type: 'date', value: todayIso(), max: todayIso(), required: true },
-       { name: 'method', label: 'Hình thức', options: METHODS }, { name: 'reference', label: 'Số chứng từ / nội dung CK' }],
+       { name: 'method', label: 'Hình thức', options: RECEIPT_METHODS }, { name: 'reference', label: 'Số chứng từ / ghi chú' }],
       async v => { const content = { orderId: s.targetId, amount: Number(v.amount), paidAt: v.paidAt, method: v.method, reference: v.reference };
         await sendOnce('payment', content, key => api('/payments', 'POST', { key, ...content })); await done('Đã ghi nhận thanh toán.'); });
     if (s.kind === 'purchase') return quickDialog(`Ghi trả NCC · ${s.docNo}`, `Kỳ hạn ${date(s.dueDate)}: ${money(s.periodAmount)} · còn nợ ${money(s.balance)}. Cần đính kèm chứng từ: mở đơn mua.`,

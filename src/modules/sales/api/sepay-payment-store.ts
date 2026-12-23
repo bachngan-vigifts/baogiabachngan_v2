@@ -1,3 +1,6 @@
+import {proofInstant,requireCreditTime} from './pos-credit-time.ts';
+import {checkPriorDeposit, confirmPulledQrCredit, destinationReview, compareQrEvidence} from './pos-qr-credit.ts';
+import {creditUnclaimed,assertUnclaimed,sharedSource,priorReceipt} from './sepay-credit-guard.ts';
 import {assertSepayReconcileTarget,type SepayReconcileMember} from './sepay-reconcile-access.ts';
 import {orderScopeFor} from './routes.ts';
 import {hasDetailedSepay} from './sepay-allocation-store.ts';
@@ -34,7 +37,7 @@ import {
   sepayPosIntent,
   type SepayManualChoice,
 } from "../domain/sepay-page.ts";
-import {decideWebSepay,saveWebSepay,isLockWebQrPayment} from './sepay-web-store.ts';
+import {webQrReferences,decideWebSepay,saveWebSepay,isLockWebQrPayment} from './sepay-web-store.ts';
 import { applyNearbySepay } from './sepay-proximity-store.ts';
 
 export async function assertSepayCrmSource(
@@ -67,9 +70,11 @@ export async function ingestPayment(
   payment: SepayPayment,
   actorId?: string,
   manual?: SepayManualChoice,
-  mode: 'all' | 'web' | 'nearby' = 'all',
+  mode: 'webhook' | 'all' | 'web' | 'nearby' = 'all',
   manualViewer?:SepayReconcileMember,
+  expectedId?:string,
 ) {
+  let webhookEventId: string | undefined;
   let firstSeen=false;
   const result=await env.db.transaction(async (tx) => {
     await tx.execute(
@@ -80,15 +85,25 @@ export async function ingestPayment(
       .select()
       .from(sepayTransactions)
       .where(eq(sepayTransactions.providerId, payment.providerId))
-      .limit(1);
+      .limit(1).for("update");
+    if(expectedId!==undefined && old?.id!==expectedId)
+      throw new AppError(409,'Chứng từ và mã SePay không khớp giao dịch đã chọn.');
     firstSeen=!old;
     if (old) {
+      // A non-POS receipt keeps the SePay parser's historical ICT convention.
+      // Check QR evidence under the provider lock, independent of the requested target.
+      if(manual && sepayPosIntent(old.content))requireCreditTime(old);
+      if(mode==='webhook' && old.transferType==='in' && sepayPosIntent(old.content) && !webQrReferences(old.content).length){
+        const result=await compareQrEvidence(tx,old,payment,'webhook');
+        if(result==='conflict')return {duplicate:true,status:'review' as const,reason:destinationReview,orderId:null,paymentId:null};
+        if(result==='waiting')return {duplicate:true,status:old.status,reason:old.reason,orderId:null,paymentId:null};
+      }
       if (
         old.transferType !== payment.transferType ||
         old.amount !== payment.amount ||
         old.accountNumber !== payment.accountNumber ||
         old.content !== payment.content ||
-        old.transactionAt !== payment.transactionAt
+        proofInstant(old.transactionAt) !== proofInstant(payment.transactionAt)
       )
         throw new AppError(
           409,
@@ -138,10 +153,48 @@ export async function ingestPayment(
         "Không thể xác nhận giao dịch chưa có trong sổ SePay.",
       );
     const now = new Date((env.nowSec?.() ?? Date.now()/1000)*1000).toISOString();
+    // A POS reference belongs to the original QR. Never match by proximity
+    // or attach it to another document, including on a delayed sync.
+    if(sepayPosIntent(payment.content)){
+      if(manual){
+        await cashLock(tx);
+        await checkPriorDeposit(tx,old!,manual.orderId,manual.existingPaymentId);
+        return applyNearbySepay(tx,payment,old,now,actorId,manual,undefined,manualViewer);
+      }
+      const mixed=webQrReferences(payment.content).length>0;
+      const pending={status:mixed?'review' as const:'unmatched' as const,orderId:null,paymentId:null,webOrderId:null,reason:mixed?'Có cả mã POS và Web. Cần kiểm tra chứng từ.':'Chờ đối chiếu QR POS và phiếu thu gốc.'};
+      const id = old?.id ?? crypto.randomUUID();
+      if(!old)await tx.insert(sepayTransactions).values({...payment,...pending,id,receivedAt:now});
+      if(mode==='webhook' && !mixed && !old) {
+        const raw=JSON.parse(payment.payload);
+        if(raw.source || raw.sepayApi)throw new AppError(400,'Sai nguồn thông báo QR POS.');
+      }
+      if(mode==='webhook' && !mixed) webhookEventId = id;
+      return {duplicate:!!old,...pending,...(old?{orderId:old.orderId,webOrderId:old.webOrderId,status:old.status,reason:old.reason}:{})};
+    }
+    await cashLock(tx);
+    if(!old){
+      if(await priorReceipt(tx,payment.providerId)){
+        const review={status:'review' as const,orderId:null,paymentId:null,webOrderId:null,reason:'Đã có chứng từ theo mã SePay, cần kiểm tra trước khi gắn.'};
+        await tx.insert(sepayTransactions).values({...payment,...review,id:crypto.randomUUID(),receivedAt:now});
+        return {duplicate:false,...review};
+      }
+    }
+    if(old){
+      if(manual)await assertUnclaimed(tx,old.id,old.providerId);
+      else {
+        const [free]=await tx.select({id:sepayTransactions.id}).from(sepayTransactions)
+          .where(and(eq(sepayTransactions.id,old.id),creditUnclaimed()));
+        if(!free)return {duplicate:true,status:old.status,orderId:old.orderId,paymentId:old.paymentId,
+          webOrderId:old.webOrderId,reason:old.reason};
+      }
+      payment={...payment,payload:old.payload};
+    }
     if (manual) {
       const [originalSource]=old?.orderId?await tx.select({channel:salesOrders.channel}).from(salesOrders).where(eq(salesOrders.id,old.orderId)).limit(1):[];
       if(originalSource?.channel==='pos'&&manual.orderId.startsWith('web:') || old?.webOrderId&&!manual.orderId.startsWith('web:'))throw new AppError(409,'Giao dịch đã xác định nguồn POS/web; không gắn sang luồng khác.');
       const [selected] = manual.orderId.startsWith('web:') ? [] : await tx.select({channel:salesOrders.channel}).from(salesOrders).where(eq(salesOrders.id,manual.orderId)).limit(1);
+      if(selected?.channel==='pos')requireCreditTime(old!);
       if (manual.orderId.startsWith('web:') || selected?.channel === 'pos') return applyNearbySepay(tx,payment,old,now,actorId,manual,undefined,manualViewer);
       await assertSepayCrmSource(tx, old!);
     }
@@ -218,6 +271,7 @@ export async function ingestPayment(
         let accountAllowed = manual
           ? await sepayManualAccountApproved(tx,env,payment.accountNumber,contract?.contractNo)
           : (env.sepayReceiptAccounts || []).includes(payment.accountNumber);
+        if(target.channel==='crm' && accountAllowed)accountAllowed=await sharedSource(tx,payment);
         approvedAccount = accountAllowed && target.channel === "crm";
         if(target.channel==='crm'&&sepayPosIntent(payment.content)) blockedReason='Giao dịch có mã QR POS; không tự gắn sang chứng từ CRM.';
         if (target.channel === "pos") {
@@ -425,6 +479,12 @@ export async function ingestPayment(
     // A manual first confirmation consumes an existing inbox row; it is not a receipt retry.
     return { duplicate: manual ? false : !!old, ...row };
   });
-  if(firstSeen)await notifySepayBankMovements(env,[payment.providerId]);
+  // Re-read committed evidence under the same locks as the scheduled fallback.
+  // Retries can resume after a crash between ingestion and QR confirmation.
+  try {
+    if (webhookEventId) await confirmPulledQrCredit(env.db, webhookEventId, payment);
+  } finally {
+    if(firstSeen)await notifySepayBankMovements(env,[payment.providerId]);
+  }
   return result;
 }

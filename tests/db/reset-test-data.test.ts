@@ -48,7 +48,7 @@ test('file SQL xoá dữ liệu chạy thử: xoá đúng bảng, giữ dữ li�
   assert.equal(approved.status, 200, JSON.stringify(approved.data));
   const line = (await call(`/orders/${o.data.id}`, emp)).data.lines[0];
   assert.equal((await call('/deliveries', emp, 'POST', { orderId: o.data.id, plannedDate: '2026-10-10', lines: [{ orderLineId: line.id, qty: 50 }] })).status, 201);
-  assert.equal((await call('/payments', emp, 'POST', { orderId: o.data.id, amount: 1_000_000, paidAt: '2026-10-06', method: 'transfer' })).status, 201);
+  assert.equal((await call('/payments', emp, 'POST', { orderId: o.data.id, amount: 1_000_000, paidAt: '2026-10-06', method: 'other' })).status, 201);
   const pk = await call(`/orders/${o.data.id}/packing`, emp, 'POST', { allocations: [{ orderLineId: line.id, qty: 50, source: 'warehouse' }] }); assert.equal(pk.status, 201);
   assert.equal((await call('/tasks', emp, 'POST', { title: 'Việc thử', assigneeId: 'mgr' })).status, 201);
   await reconcileAutoTasks(db);

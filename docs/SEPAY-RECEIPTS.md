@@ -9,6 +9,22 @@ API `POST /api/staff/integrations/sepay/payment` nhận webhook bằng `Authoriz
 3. Giữ nguyên webhook `/integrations/sepay/pos-payment` đang dùng cho QR tại quầy. Không thay URL đó bằng endpoint CRM này. Endpoint CRM không tự ghi thu vào ca POS: tiền POS cần đi qua luồng POS để có đúng ca, yêu cầu QR và chứng từ.
 4. Kiểm thử trên dữ liệu giả và xem CI xanh trước khi merge. Tài liệu này không cho phép tự chạy migration, đổi webhook hay deploy production.
 
+## Chuyển khoản chỉ ghi qua SePay
+
+**QR tại quầy và QR cọc.** Khi webhook chung `POST /api/staff/integrations/sepay/payment` nhận tiền vào có mã POS, CRM lưu giao dịch rồi kiểm tra QR ngay, trước bước gửi thông báo nội bộ. Chỉ xác nhận khi mã duy nhất, đúng số tiền, tài khoản và ngân hàng quầy, chuyển trong hạn QR, ca còn mở, chưa gắn chứng từ và không có giao dịch trùng mã. Nội dung lẫn mã Web cần đối soát. Việc xác nhận QR chưa tạo phiếu thu. Thu ngân chốt đơn mới gắn giao dịch và ghi thu một lần. Tác vụ tải mỗi 5 phút vẫn là dự phòng.
+
+Với cùng mã giao dịch QR POS, cả thông báo và dữ liệu đã lưu phải khớp ngân hàng, số tài khoản trên QR và quầy. Nếu chỉ thiếu tên ngân hàng, giữ trạng thái chờ đến khi webhook hoặc lần tải cung cấp chứng từ đầy đủ cùng mã giao dịch, số tiền, thời điểm, tài khoản và nội dung. Giữ bản gốc trong dữ liệu chứng từ bổ sung. Khi phát hiện số tiền, nội dung chuyển khoản hoặc nguồn nhận mâu thuẫn trước khi chốt, CRM giữ giao dịch để đối soát. Gửi lại thông báo hoặc tải lại không tự bỏ chặn. Nếu quầy đã thấy xác nhận trước khi phát hiện mâu thuẫn, cần kiểm tra lại trạng thái và liên hệ quản lý, không yêu cầu khách trả lần nữa. Đơn đã chốt không bị tự động đảo.
+
+Trong SePay, kiểm tra lịch sử gửi của đúng tài khoản nhận tiền và URL trước khi bật thêm webhook. Dùng JSON POST, chỉ tiền vào, xác thực API Key như trên. Bộ lọc phải cho qua nội dung QR quầy và cọc kể cả khi ngân hàng bỏ dấu gạch dưới. Không mở rộng phạm vi tài khoản của webhook chung chỉ để nhận QR vì endpoint này còn đối soát đơn CRM/Web. Giữ webhook POS riêng nếu đã có. HTTP 200 xác nhận tiếp nhận, cần kiểm tra trạng thái QR tại quầy để biết đã khớp tiền. Nếu chậm, so thời điểm ngân hàng báo có, lịch sử gửi SePay, thời điểm CRM tiếp nhận và xác nhận QR. Không yêu cầu khách chuyển lại.
+
+Từ 12/2026 không còn ghi nhận chuyển khoản thủ công ở bất kỳ đâu: phiếu thu CK nhập tay khiến giao dịch SePay về sau không ghép được (ví dụ đơn POS_ML_003_17122026). Server trả `409 TRANSFER_SEPAY_ONLY` cho:
+
+- `POST /payments` (phiếu thu trên đơn hàng / HĐKT, Việc kế toán, ghi thu từ sao kê) với hình thức chuyển khoản, kể cả khi không gửi hình thức (mặc định CK). Tiền mặt / Khác giữ nguyên.
+- `POST /pos/checkout` chuyển khoản tại quầy, thu trước COD, cọc tại quầy, ship trả trước đã xác nhận: chỉ hoàn tất khi QR đã được webhook SePay xác nhận hoặc chọn đúng giao dịch SePay (thu trước COD). Thu ngân không còn ô "Tôi xác nhận đã thực nhận chuyển khoản".
+- `POST /pos/cod/:id/collect`, `POST /pos/order-flows/:id/collect` với chuyển khoản, và `POST /pos/order-flow-intents/:id/confirm`. Khoản chờ cũ: huỷ khoản chờ rồi ghép giao dịch ở trang **Thanh toán SePay**.
+
+Giao dịch không đi qua QR (khách tự gõ số tài khoản…): khi bán tại quầy, người có quyền đối soát SePay bấm **Chọn giao dịch SePay đã về** (đúng số phải thu, tài khoản quầy, 14 ngày gần nhất, ghi lý do) để chốt đơn; giao dịch được gắn ngay với phiếu thu. Giỏ đang có QR chờ thì phải chờ QR hết hạn. Đơn đã có thì ghép ở trang **Thanh toán SePay**. Hoàn tiền, chi NCC không thuộc phạm vi khoá này.
+
 ## Quy tắc ghi thu
 
 - Chỉ nhận giao dịch tiền vào, số tiền nguyên VNĐ lớn hơn 0 và tối đa 1.000 tỷ; phải có ID, tài khoản, nội dung và thời điểm giao dịch hợp lệ. Không có thời điểm thì từ chối, không tự gán hôm nay.

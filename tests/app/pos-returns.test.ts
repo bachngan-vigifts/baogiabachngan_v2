@@ -402,6 +402,7 @@ test('Đổi hàng: tín dụng dùng đúng một lần, chỉ ghi thu chênh l
     ).status,
     409,
   );
+  await f.sepayPay(qr);
   const replacement = ok(
     await f.call('/pos/checkout', f.emp, 'POST', {
       ...body,
@@ -679,7 +680,7 @@ test('QR đổi hàng hết giữ chỗ: ngân hàng đến muộn không dùng 
   );
   await f.db
     .update(posPaymentRequests)
-    .set({ expiresAt: '2000-01-01T00:00:00Z' })
+    .set({ createdAt:new Date(Date.now()-10000).toISOString(),expiresAt:new Date(Date.now()-1000).toISOString() })
     .where(eq(posPaymentRequests.id, qr.id));
   await f.db
     .update(posExchangeAllocations)
@@ -695,6 +696,7 @@ test('QR đổi hàng hết giữ chỗ: ngân hàng đến muộn không dùng 
     }),
     201,
   );
+  const bankTime=new Date(Date.now()-5000).toISOString();
   for (let i = 0; i < 2; i++) {
     const response = await f.router.handle(
       new Request(
@@ -707,7 +709,7 @@ test('QR đổi hàng hết giữ chỗ: ngân hàng đến muộn không dùng 
             authorization: 'Apikey test-sepay-key',
           },
           body: JSON.stringify({
-            transferType: 'in',
+            id:'qr-test',gateway:'VCB',transactionDate:bankTime,transferType: 'in',
             transferAmount: qr.amount,
             accountNumber: '123456',
             content: qr.content,
@@ -800,7 +802,7 @@ test('POS transfer claims the selected bank debit and web cannot reuse it',async
   const {sepayTransactions}=await import('../../src/modules/integrations/schema.ts');
   await f.db.insert(webStoreOrders).values({id:'web-pos',source:'minhlong',externalId:'wp',orderNo:o.orderNo,registerId:f.registerId,
     status:'cancelled',total:o.total,orderedAt:at,updatedAt:at});
-  const base={amount:o.total,accountNumber:'123456',transactionAt:at,receivedAt:at,payload:'{}',content:'Hoàn khách đơn '+o.orderNo};
+  const base={amount:o.total,accountNumber:'123456',transactionAt:at,receivedAt:at,payload:JSON.stringify({gateway:'VCB',accountNumber:'123456'}),content:'Hoàn khách đơn '+o.orderNo};
   await f.db.insert(sepayTransactions).values([{...base,id:'receipt-pos',providerId:'receipt-pos',transferType:'in',status:'matched',webOrderId:'web-pos'},
     {...base,id:'wrong-bill',providerId:'wrong-bill',transferType:'out',status:'review',content:'Hoàn khách đơn '+o.orderNo+'-1'},
     {...base,id:'debit-pos',providerId:'debit-pos',transferType:'out',status:'review'}]);

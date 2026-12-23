@@ -74,6 +74,8 @@ export const salesOrders = pgTable('sales_orders', {
   holdsStock: boolean('holds_stock').notNull().default(true),
   /** 'capped': giữ theo order_stock_holds (≤ có thể bán); 'legacy': đơn trước 28/10/2026 giữ toàn bộ phần chưa giao tới khi áp dụng kế hoạch chuyển đổi. */
   holdMode: text('hold_mode', { enum: ['legacy', 'capped'] }).notNull().default('capped'),
+  /** 'untracked': đơn / HĐKT sinh từ báo giá Sale – không rà nguồn, không giữ hàng, không ghi sổ kho khi xuất / trả (docs/SALE-KHONG-QUAN-LY-TON.md). */
+  stockMode: text('stock_mode', { enum: ['managed', 'untracked'] }).notNull().default('managed'),
   /** Xuất hoá đơn: yêu cầu (tự động khi giao xong / nhân viên bấm) → việc cho nhóm Kế toán → kế toán nhập số hoá đơn. */
   invoiceStatus: text('invoice_status', { enum: INVOICE_STATUSES }).notNull().default('none'),
   invoiceRequestedAt: text('invoice_requested_at'),
@@ -108,6 +110,7 @@ export const salesOrders = pgTable('sales_orders', {
   enumCheck('chk_sales_orders_invoice_mode', t.invoiceMode, INVOICE_MODES),
   index('idx_sales_orders_invoice').on(t.invoiceStatus).where(sql`${t.invoiceStatus} = 'requested'`),
   enumCheck('chk_sales_orders_type', t.quoteType, ['HRC', 'B2B', 'VIGIFTS']),
+  enumCheck('chk_sales_orders_stock_mode', t.stockMode, ['managed', 'untracked']),
   check('chk_sales_orders_total', sql`${t.total} >= 0`),
 ]).enableRLS();
 

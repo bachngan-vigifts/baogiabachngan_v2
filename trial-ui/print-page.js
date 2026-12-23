@@ -27,7 +27,8 @@ export function printSheet({ page = {}, cls = '', title = '', clear = false } = 
     document.title = oldTitle;
   };
   // Chờ một nhịp sau afterprint: Safari có thể còn đọc bản in ngay lúc hộp in đóng.
-  const onAfter = () => setTimeout(() => cleanup?.(), 500);
+  const finishThisPrint = cleanup;
+  const onAfter = () => setTimeout(finishThisPrint, 500);
   window.addEventListener('afterprint', onAfter);
   window.print();
 }

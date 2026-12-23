@@ -27,8 +27,10 @@ test('normal counter QR deposit keeps QR reference, waits for receipt, replay an
  const f=await setup();f.env.posOrderFlowCreate=false;const shift=await f.open(),base=f.cart(shift.id);
  const q=await f.call('/pos/qr',f.emp,'POST',{...base,depositAmount:50000});ok(q,200);
  const body={...base,key:crypto.randomUUID(),counterDeposit:true,initialAmount:50000,method:'transfer',paymentRequestId:q.data.id};
- ok(await f.call('/pos/checkout',f.emp,'POST',body),400);
- const hook=()=>f.router.handle(new Request('https://trial.test/api/staff/integrations/sepay/pos-payment',{method:'POST',headers:{authorization:'Apikey test-sepay-key','content-type':'application/json'},body:JSON.stringify({transferType:'in',transferAmount:50000,accountNumber:'123456',content:q.data.content})}),f.env);
+ ok(await f.call('/pos/checkout',f.emp,'POST',body),409);
+ ok(await f.call('/pos/checkout',f.emp,'POST',{...body,confirmed:true}),409);
+  const bankTime=new Date().toISOString();
+ const hook=()=>f.router.handle(new Request('https://trial.test/api/staff/integrations/sepay/pos-payment',{method:'POST',headers:{authorization:'Apikey test-sepay-key','content-type':'application/json'},body:JSON.stringify({id:'qr-test',gateway:'VCB',transactionDate:bankTime,transferType:'in',transferAmount:50000,accountNumber:'123456',content:q.data.content})}),f.env);
  assert.equal((await hook()).status,200);
  ok(await f.call('/pos/checkout',f.emp,'POST',{...body,initialAmount:60000}),409);
  ok(await f.call('/pos/checkout',f.emp,'POST',{...body,method:'cash',confirmed:true}),409);

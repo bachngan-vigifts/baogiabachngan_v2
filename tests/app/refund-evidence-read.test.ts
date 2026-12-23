@@ -16,7 +16,7 @@ test('CRM options bind return, warehouse, drawer, amount and current permissions
   f.env.nowSec=()=>clock/1000;
   const at=new Date(clock).toISOString();
   const row=(id:string)=>({id,providerId:id,amount,transferType:'out',accountNumber:'123456',transactionAt:at,receivedAt:at,
-    status:'review' as const,content:'Hoàn khách DH-picker',payload:'{}'});
+    status:'review' as const,content:'Hoàn khách DH-picker',payload:JSON.stringify({gateway:'VCB',accountNumber:'123456'})});
   await f.db.insert(bank).values([row('good'),{...row('old'),transactionAt:'2001-01-01T00:00:00Z'},
     {...row('other-entity'),accountNumber:'579268'},{...row('wrong'),amount:amount+1},{...row('blank'),content:' \t'},
     {...row('prefix'),content:'Hoàn đơn DH-picker-1'},{...row('other-order'),content:'Hoàn đơn DH-other'},

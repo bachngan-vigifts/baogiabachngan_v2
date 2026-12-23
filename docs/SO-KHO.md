@@ -155,9 +155,9 @@ Tài khoản kho chỉ thấy các trang cần dùng, chữ to, nút to.
 - **Thanh dưới trên điện thoại:** Trang chủ · Đóng gói · Nhận hàng · Giao hàng · Tra tồn.
 - **Ẩn với kho:** Sơ đồ quy trình, Tổng quan doanh số, Sổ kho (cùng các trang bán hàng như trước).
 - **Phiếu đóng gói:** làm theo các bước có đánh số:
-  1. tick từng món khi lấy hàng (máy nhớ các món đã tick);
+  1. nhập SL thực lấy từng dòng, kiểm tra chênh lệch thiếu/dư và chỉ xác nhận khi khớp toàn bộ phiếu (mở lại phiếu cần nhập lại);
   2. chụp ảnh hàng đã đóng;
-  3. chọn kho xuất;
+  3. kiểm tra kho xuất đã chọn trên đơn hàng/HĐKT, chọn kho nếu đơn chưa có kho;
   4. bấm "Đã đóng xong". Nút chỉ bấm được khi đủ cả ba bước trên.
 - **Nhận hàng NCC:** trang Đơn mua chỉ hiện các đơn chờ nhận, dạng thẻ. Bấm vào thẻ là mở thẳng form nhận hàng.
   - Mỗi mã một thẻ: "Cần nhận N", ô "Số đạt" / "Số hỏng", nút "Đủ N".

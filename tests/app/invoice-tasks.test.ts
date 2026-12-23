@@ -4,6 +4,7 @@ import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { and, eq } from 'drizzle-orm';
 import { setup } from '../helpers/pos-fixture.ts';
+import { sepayReceipt } from '../helpers/sepay-receipt.ts';
 import { PASSWORD } from '../helpers/staff-fixture.ts';
 import { employees, credentials } from '../../src/modules/staff/schema.ts';
 import { hashPassword } from '../../src/core/auth/password.ts';
@@ -77,7 +78,8 @@ test('Kế toán: POS chuyển khoản hoàn tất có phiếu thực thu tạo 
   const f = await setup(), s = await f.open();
   const cash = ok(await f.call('/pos/checkout', f.emp, 'POST', f.cart(s.id)), 201);
   assert.equal((await invoiceRows(f, cash.id)).length, 0);
-  const cart = f.cart(s.id, { method: 'transfer', confirmed: true });
+  assert.equal((await f.call('/pos/checkout', f.emp, 'POST', f.cart(s.id, { method: 'transfer', confirmed: true }))).status, 409, 'chuyển khoản tự xác nhận bị chặn');
+  const cart = await f.paidQr(s.id);
   const transfer = ok(await f.call('/pos/checkout', f.emp, 'POST', cart), 201);
   assert.equal((await invoiceRows(f, transfer.id)).length, 1);
   ok(await f.call('/pos/checkout', f.emp, 'POST', cart), 201);
@@ -86,9 +88,13 @@ test('Kế toán: POS chuyển khoản hoàn tất có phiếu thực thu tạo 
   const deposit = ok(await f.call('/pos/order-flows/checkout', f.emp, 'POST', f.cart(s.id, { saleFlow: 'deposit', method: 'transfer', confirmed: false, initialAmount: 50000 })), 201);
   assert.equal((await invoiceRows(f, deposit.id)).length, 0);
   const [intent] = await f.db.select().from(posPaymentIntents).where(eq(posPaymentIntents.orderId, deposit.id));
-  ok(await f.call(`/pos/order-flow-intents/${intent!.id}/confirm`, f.emp, 'POST', { shiftId: s.id, confirmed: true, reference: 'TEST-DEPOSIT' }));
+  // Khoản chờ chuyển khoản không xác nhận tay; cọc vào sổ qua SePay (phân bổ), phần còn lại thu tiền mặt.
+  ok(await f.call(`/pos/order-flow-intents/${intent!.id}/confirm`, f.emp, 'POST', { shiftId: s.id, confirmed: true, reference: 'TEST-DEPOSIT' }), 409);
+  ok(await f.call(`/pos/order-flow-intents/${intent!.id}/cancel`, f.emp, 'POST', { shiftId: s.id, reason: 'Ghép SePay thay cho khoản chờ' }));
+  await sepayReceipt(f.db, deposit.id, 50000);
   assert.equal((await invoiceRows(f, deposit.id)).length, 0, 'đã nhận cọc nhưng chưa giao hàng');
-  const balance = ok(await f.call(`/pos/order-flows/${deposit.id}/collect`, f.emp, 'POST', { key: crypto.randomUUID(), shiftId: s.id, amount: deposit.total - 50000, method: 'transfer', confirmed: true, pickup: true }), 201);
+  ok(await f.call(`/pos/order-flows/${deposit.id}/collect`, f.emp, 'POST', { key: crypto.randomUUID(), shiftId: s.id, amount: deposit.total - 50000, method: 'transfer', confirmed: true, pickup: true }), 409);
+  const balance = ok(await f.call(`/pos/order-flows/${deposit.id}/collect`, f.emp, 'POST', { key: crypto.randomUUID(), shiftId: s.id, amount: deposit.total - 50000, method: 'cash', pickup: true }), 201);
   assert.equal(balance.order.status, 'delivered');
   assert.equal((await invoiceRows(f, deposit.id)).length, 1, 'thu đủ và nhận hàng mới đẩy kế toán');
   ok(await f.call(`/orders/${cash.id}/invoice-request`, f.emp, 'POST', {}));
@@ -143,7 +149,7 @@ test('Kế toán: lỗi tạo nhiệm vụ không làm thất bại POS đã thu
   let bill: any;
   try {
     invoiceTaskHooks.afterCommit = async () => { throw new Error('Simulated task outage'); };
-    bill = ok(await f.call('/pos/checkout', f.emp, 'POST', f.cart(s.id, { method: 'transfer', confirmed: true })), 201);
+    bill = ok(await f.call('/pos/checkout', f.emp, 'POST', await f.paidQr(s.id)), 201);
   } finally { invoiceTaskHooks.afterCommit = hook; }
   assert.equal((await f.db.select().from(customerPayments).where(eq(customerPayments.orderId, bill.id))).length, 1);
   assert.equal((await invoiceRows(f, bill.id)).length, 0);

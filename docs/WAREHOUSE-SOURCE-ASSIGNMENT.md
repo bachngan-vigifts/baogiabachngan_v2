@@ -28,7 +28,7 @@ Thứ tự triển khai:
 
 1. Kiểm tra migration trên Preview, chạy `scripts/sql/assert-warehouse-workspace.sql`.
 2. Áp migration rồi deploy API và UI cùng phiên bản. API truy vấn các bảng mới nên không deploy API trước migration.
-3. Sau khi API hoạt động, cài `supabase/warehouse-work-assignment-cron.sql` để sửa các sự kiện bỏ lỡ mỗi 5 phút, không phụ thuộc trình duyệt mở. Script tái sử dụng token máy chủ trong Vault; không đưa token vào UI/chat.
+3. Sau khi API hoạt động, cài `supabase/warehouse-work-assignment-cron.sql` để sửa các sự kiện bỏ lỡ mỗi 30 phút, không phụ thuộc trình duyệt mở. Script tái sử dụng token máy chủ trong Vault; không đưa token vào UI/chat.
 4. Kiểm tra một phiếu thử đúng kho: người rảnh, tất cả bận, team, xác nhận nguồn, hủy nguồn. Không bật cron trước khi endpoint được deploy.
 
 Nhánh phát triển không tự chạy migration/cron của tính năng này trên production. Script lịch sử migration đã được cho phép riêng cho Preview #613 là thao tác độc lập.

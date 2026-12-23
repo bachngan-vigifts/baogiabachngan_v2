@@ -67,7 +67,7 @@ test('huỷ đơn: phiếu đóng gói / chuyến giao còn mở huỷ theo, hà
   assert.deepEqual(reversed.map(x => x.qty), [4], 'hàng đã đóng về lại kho');
   assert.deepEqual((await s.db.select({ qty: stockBalances.qty }).from(stockBalances).where(eq(stockBalances.sku, 'LY1'))).map(x => x.qty), [100], 'huỷ xuất trả về đúng tồn đầu kỳ');
   assert.equal((await s.call('/deliveries/dl1/status', s.mgr, 'PUT', { status: 'in_transit' })).status, 409);
-  assert.equal((await s.call('/payments', s.mgr, 'POST', { orderId, amount: 1000 })).status, 409);
+  assert.equal((await s.call('/payments', s.mgr, 'POST', { orderId, amount: 1000, method: 'other' })).status, 409);
 });
 
 test('Kế toán: thu tiền không ghi ngày tương lai, không thu vượt; hoá đơn chỉ nhập cho đơn đã duyệt; công nợ lọc còn nợ / đã thu đủ', async () => {
@@ -76,8 +76,8 @@ test('Kế toán: thu tiền không ghi ngày tương lai, không thu vượt; h
   assert.equal((await approveFixtureOrder(s,`/orders/${orderId}/status`,s.mgr,'PUT',{ status: 'confirmed', verified: true, costWarningsReviewed: true })).status, 200);
   const due = (await s.db.select({ amount: paymentSchedules.amount }).from(paymentSchedules).where(eq(paymentSchedules.orderId, orderId))).reduce((t, x) => t + x.amount, 0);
   assert.ok(due > 0);
-  assert.equal((await s.call('/payments', s.kt, 'POST', { orderId, amount: 1, paidAt: '2099-01-01' })).status, 400, 'ngày thu tương lai');
-  const [a, b] = await Promise.all([s.call('/payments', s.kt, 'POST', { orderId, amount: due }), s.call('/payments', s.kt, 'POST', { orderId, amount: due })]);
+  assert.equal((await s.call('/payments', s.kt, 'POST', { orderId, amount: 1, paidAt: '2099-01-01', method: 'other' })).status, 400, 'ngày thu tương lai');
+  const [a, b] = await Promise.all([s.call('/payments', s.kt, 'POST', { orderId, amount: due, method: 'other' }), s.call('/payments', s.kt, 'POST', { orderId, amount: due, method: 'other' })]);
   assert.deepEqual([a.status, b.status].sort(), [201, 400], 'bấm hai lần cùng lúc: chỉ một phiếu thu');
   const list = async (status = '') => (await s.call('/receivables' + (status ? '?status=' + status : ''), s.kt)).data.receivables.map((r: any) => r.orderNo);
   assert.deepEqual(await list(), [], 'đã thu đủ không còn trong "Còn phải thu"');

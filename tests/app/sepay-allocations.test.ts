@@ -103,8 +103,9 @@ test('partial allocation locks legacy matching; new keys with stale revision and
 
 test('GHN allocation filter finds shipped orders across channels without duplicating split deliveries',async()=>{
  const f=await setupSepay(),event=await f.incoming('GHN_FILTER');
- const crm=await f.order('CRM_GHN'),pos=await f.order('POS_GHN',{channel:'pos'}),other=await f.order('OTHER');
- for(const [i,order] of [crm,crm,pos,other].entries()){
+ const crm=await f.order('CRM_GHN'),pos=await f.order('POS_GHN',{channel:'pos',shiftId:(await f.open()).id}),
+  unknown=await f.order('POS_NO_SHIFT',{channel:'pos'}),other=await f.order('OTHER');
+ for(const [i,order] of [crm,crm,pos,unknown,other].entries()){
   await f.db.insert(deliveries).values({id:'ship'+i,deliveryNo:'ship'+i,orderId:order.id,plannedDate:'2026-11-08',carrier:order===other?'Khác':'GHN',createdBy:'emp',createdAt:f.stamp,updatedAt:f.stamp});
  }
  for(const id of ['with-code','without-code']){
@@ -114,3 +115,24 @@ test('GHN allocation filter finds shipped orders across channels without duplica
  assert.equal(r.status,200,JSON.stringify(r.data));
  assert.deepEqual(r.data.candidates.map((row:{targetId:string})=>row.targetId).sort(),[crm.id,pos.id,'web:with-code'].sort());
 });
+
+for(const channel of ['crm','web'])for(const route of ['confirm','allocate']){
+ test('Non-POS '+channel+' '+route+' accepts historical SePay local time and explicit offsets',async()=>{
+  const f=await setupSepay();
+  await f.db.update(posRegisters).set({name:'Cửa hàng LocknLock'}).where(eq(posRegisters.id,f.registerId));
+  for(const [i,transactionDate] of ['2026-11-08T10:00:00','2026-11-08 10:00:00','2026-11-01T01:30:00-04:00','2026-11-01T01:30:00-05:00'].entries()){
+   const id='historic'+i;
+   let targetId='web:'+id;
+   if(channel==='web')await f.db.insert(web).values({id,source:'lock',externalId:id,orderNo:'WEB_'+id,registerId:f.registerId,status:'on-hold',total:100000,currency:'VND',paymentMethod:'SePay QR',orderedAt:'2026-10-01T00:00:00Z',orderedAtVerified:true,updatedAt:f.stamp});
+   else targetId=(await f.order('HIST_'+i)).id;
+   const e=await f.incoming('BANK HISTORICAL '+i,100000,{transactionDate});
+   assert.equal(e.transactionAt,['2026-11-08T03:00:00.000Z','2026-11-08T03:00:00.000Z','2026-11-01T05:30:00.000Z','2026-11-01T06:30:00.000Z'][i]);
+   const post=()=>f.call(endpoint(e.id),f.mgr,'POST',{clientKey:crypto.randomUUID(),expectedRevision:0,lines:[{targetId,amount:e.amount,paymentReviewed:true}]});
+   const preview=await f.call('/sepay/orders/'+targetId+'?transactionId='+e.id,f.mgr);
+   assert.equal(preview.status,200,JSON.stringify(preview.data));
+   const result=route==='confirm'?await f.confirm(e.id,f.choice(targetId)):await post();
+   assert.equal(result.status,200,transactionDate+JSON.stringify(result.data));
+   assert.equal((await post()).status,409);
+  }
+ });
+}

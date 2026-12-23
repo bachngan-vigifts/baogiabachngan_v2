@@ -1,9 +1,12 @@
+import {voidedSepayLink} from './sepay-unlink.ts';
+import {requireCreditTime} from './pos-credit-time.ts';
+import {checkPriorDeposit} from './pos-qr-credit.ts';
 import { registerSepayWebRefunds, webRefundSchemaReady } from './sepay-web-refunds.ts';
 import {sepayPosReceiptSources} from '../domain/sepay-pos-receipt.ts';
 import {sepayReferenceCandidates,sepayInvoiceCandidates} from '../../integrations/domain/sepay-payment.ts';
 import {assertSepayReconcileAccess,assertSepayReconcileTarget,sepayWebOrderScope,sepayWebOrderScopeInfo} from './sepay-reconcile-access.ts';
 import {posStoreScopeFor} from './pos-access.ts';
-import {orderScopeFor} from './routes.ts';
+import {canVoidPayment,orderScopeFor} from './routes.ts';
 import {detailedSepay,allocationAmount,hasDetailedSepay,allocationNeedsReview} from './sepay-allocation-store.ts';
 import {sepayPaymentAllocations as allocationLines,sepayAllocationBatches as allocationBatches} from '../sepay-allocation-schema.ts';
 import {sepayEntityMap} from '../domain/sepay-entities.ts';
@@ -288,6 +291,9 @@ export function registerSepayPageRoutes(router: Router<StaffEnv>): void {
           };
         }),
         capabilities: {
+          canUnlinkVoided: row.status==='receipt_issue' && !!row.paymentVoidedAt && !webPayment &&
+            !sepayPosIntent(row.content) && member(c).role==='manager' && canVoidPayment(member(c)) &&
+            canReconcileSepay(member(c)) && !!await voidedSepayLink(c.env.db,c.env,row.id),
           webRefundSchemaReady: !!row.webOrderId && canViewSepayDebits(member(c)) && canReconcileSepay(member(c)) && await webRefundSchemaReady(c.env.db),
           canConfirm:
             canReconcileSepay(member(c)) &&row.transferType==='in'&&!row.detailed&&
@@ -464,7 +470,15 @@ export function registerSepayPageRoutes(router: Router<StaffEnv>): void {
           if(event && (event.status==='matched'||event.paymentId))throw new AppError(409,'Giao dịch đã được xử lý. Tải lại để kiểm tra.');
           if(event) {
             const [selected]=c.params.id!.startsWith('web:')?[]:await tx.select({channel:orders.channel}).from(orders).where(eq(orders.id,c.params.id!)).limit(1);
-            if(c.params.id!.startsWith('web:')||selected?.channel==='pos')return previewNearbySepay(tx,parseSepayPayment(JSON.parse(event.payload)),c.params.id!);
+            if(c.params.id!.startsWith('web:')||selected?.channel==='pos'){
+              if(selected?.channel==='pos' || sepayPosIntent(event.content))requireCreditTime(event);
+              const preview=await previewNearbySepay(tx,parseSepayPayment(JSON.parse(event.payload)),c.params.id!);
+              if(sepayPosIntent(event.content)){
+                const [receipt]=preview.existingReceipts;
+                await checkPriorDeposit(tx,event,c.params.id!,receipt?.id);
+              }
+              return preview;
+            }
           }
           const [row] = await tx
             .select({
@@ -599,6 +613,7 @@ export function registerSepayPageRoutes(router: Router<StaffEnv>): void {
         .limit(1);
       if (!event) throw new AppError(404, "Không tìm thấy giao dịch SePay.");
       if(event.transferType!=='in')throw new AppError(409,'Tiền ra không được xác nhận ghi thu.');
+      if(sepayPosIntent(event.content))requireCreditTime(event);
       let payment;
       try {
         payment = parseSepayPayment(JSON.parse(event.payload));
@@ -611,7 +626,7 @@ export function registerSepayPageRoutes(router: Router<StaffEnv>): void {
       }
       return json({
         success: true,
-        ...(await ingestPayment(c.env, payment, member(c).id, choice,'all',member(c))),
+        ...(await ingestPayment(c.env, payment, member(c).id, choice,'all',member(c),event.id)),
       });
     },
     "business",

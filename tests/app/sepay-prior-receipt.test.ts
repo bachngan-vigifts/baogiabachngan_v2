@@ -63,17 +63,14 @@ test('competing cross-day quick links bind once; automatic matching stays restri
  ok(await f.confirm(p.id,f.choice(unpaid.id,{existingPaymentId:unpaid.receiptId,receiptDateConfirmed:true,expectedReceiptDate:'2026-11-09'})));
  const detail=await f.call('/sepay/orders/'+unpaid.id+'?transactionId='+e.id,f.mgr);assert.equal(detail.data.debt.balance,100000);
 });
-test('real POS checkout: full and partial prepaid delivery keep COD, receipt dates and a closed shift unchanged after prior-bank linking',async()=>{
+test('POS checkout không tạo phiếu thu chuyển khoản tự xác nhận; ghép bank với phiếu thu cũ không đổi ca đã kết',async()=>{
  const f=await fixture();
+ // POS không còn tạo phiếu thu chuyển khoản tự xác nhận (chỉ qua SePay): phiếu thu tay cũ chỉ còn ở dữ liệu trước đây (f.pos).
  for(const deposit of [50000,194400]){
-  const r=await f.call('/pos/checkout',f.emp,'POST',{...f.cart(f.shift.id),fulfillmentMode:'cod',depositAmount:deposit,method:'transfer',confirmed:true,delivery:{deliveryMethod:'other',carrierName:'Giao thử nghiệm',address:'Địa chỉ fixture',receiverName:'Khách thử',receiverPhone:'0900000000',plannedDate:'2026-12-05'}});ok(r,201);
-  const [receipt]=await f.db.select().from(customerPayments).where(eq(customerPayments.orderId,r.data.id));assert.ok(receipt);
-  const shipments=await f.db.select().from(deliveries).where(eq(deliveries.orderId,r.data.id));assert.equal(shipments[0]!.codAmount,194400-deposit);
-  const e=await f.incoming('Bank before order '+deposit,deposit);
-  ok(await f.confirm(e.id,f.choice(r.data.id,{existingPaymentId:receipt.id,receiptDateConfirmed:true,expectedReceiptDate:receipt.paidAt})));
-  assert.deepEqual(await f.db.select().from(deliveries).where(eq(deliveries.orderId,r.data.id)),shipments);
-  assert.deepEqual((await f.db.select().from(customerPayments).where(eq(customerPayments.id,receipt.id)))[0],receipt);
+  const r=await f.call('/pos/checkout',f.emp,'POST',{...f.cart(f.shift.id),fulfillmentMode:'cod',depositAmount:deposit,method:'transfer',confirmed:true,delivery:{deliveryMethod:'other',carrierName:'Giao thử nghiệm',address:'Địa chỉ fixture',receiverName:'Khách thử',receiverPhone:'0900000000',plannedDate:'2026-12-05'}});ok(r,409);
+  assert.equal(r.data.code,'TRANSFER_SEPAY_ONLY');
  }
+ assert.equal((await f.db.select().from(deliveries)).length,0);
  ok(await f.call('/pos/shifts/'+f.shift.id+'/close',f.emp,'POST',{countedCash:500000}));
  const o=await f.pos('CLOSED_SHIFT_PRIOR'),e=await f.incoming('Prior payment closed shift');
  const shifts=await f.db.select().from(posShifts);

@@ -55,6 +55,77 @@ const shot = process.env.POS_SCREENSHOT_DIR || "/workspace/artifacts/pos-fees";
 await mkdir(shot, { recursive: true });
 
 try {
+ for(const width of [1440,390]){
+  const context=await browser.newContext({viewport:{width,height:900},locale:'vi-VN'});
+  await context.route('**/*',r=>r.request().url().startsWith(origin+'/')?r.continue():r.abort());
+  const page=await context.newPage(),errors=[];
+  page.on('pageerror',e=>errors.push(e.message));
+  page.setDefaultTimeout(10000);
+  await page.goto(origin);await page.waitForFunction(()=>window.ready);
+  await page.evaluate(async()=>{(await import('/money-input.js')).initMoneyInputs();});
+  await page.getByRole('searchbox',{name:'Tìm hoặc quét sản phẩm'}).fill('00123');
+  const isPreview=r=>r.url().endsWith('/pos/preview')&&r.status()===200;
+  const initial=page.waitForResponse(isPreview);
+  await page.locator('.pos-product[data-sku="00123"]').click();
+  const base=(await (await initial).json()).total;
+  if(width===390)await page.locator('.pos-mobile-cart-open').click();
+  else await page.getByRole('button',{name:'Bán giao hàng',exact:true}).click();
+  const field=page.locator('.pos-totals .pos-field').filter({hasText:'Phí ship'});
+  const ship=field.locator('.money-input:visible');
+  await ship.click();
+  const requests=[];
+  page.on('request',r=>{if(r.url().endsWith('/pos/preview'))requests.push(r.postDataJSON().shippingFee);});
+  const priced=amount=>page.waitForResponse(r=>isPreview(r)&&Number(r.request().postDataJSON().shippingFee||0)===amount);
+  const result=priced(35000);
+  await page.keyboard.type('35000',{delay:220});
+  assert.deepEqual(requests,[],'no partial fee requests during continuous typing');
+  assert.equal(await ship.inputValue(),'35.000');
+  assert.equal(await field.locator('input[type=number]').inputValue(),'35000');
+  assert.equal((await (await result).json()).total,base+35000);
+  assert.deepEqual(requests,['35000']);
+  assert.ok(await ship.evaluate(n=>document.activeElement===n));
+  const due=width===390?'.pos-totals .pos-total strong':'.pos-cod-remaining';
+  await page.waitForFunction(([selector,total])=>Number(document.querySelector(selector)?.textContent.replace(/\D/g,''))===total,[due,base+35000]);
+  await page.keyboard.press('Control+a');
+  const changed=priced(42000);
+  await page.keyboard.type('42000');
+  await page.keyboard.press('F9');
+  await page.keyboard.press('Enter');
+  assert.equal((await (await changed).json()).total,base+42000);
+  await ship.fill('');
+  const cleared=priced(0);
+  await page.keyboard.press('Tab');
+  assert.equal((await (await cleared).json()).total,base);
+  await page.waitForTimeout(650);
+  assert.deepEqual(requests,['35000','42000',undefined]);
+  // A late response for a short fee must not replace the completed fee.
+  let release;
+  const gate=new Promise(resolve=>{release=resolve;});
+  await page.route('**/pos/preview',async r=>{
+    if(r.request().postDataJSON().shippingFee==='12')await gate;
+    await r.continue();
+  });
+  const stale=priced(12);
+  const started=page.waitForRequest(r=>r.url().endsWith('/pos/preview')&&r.postDataJSON().shippingFee==='12');
+  await ship.fill('12');
+  await started;
+  const final=priced(12000);
+  await page.keyboard.type('000');
+  await page.keyboard.press('F9');
+  assert.equal(await page.locator('.pos-payment-modal[open]').count(),0);
+  if(width===1440)assert.equal(await page.locator(due).textContent(),'—');
+  await page.keyboard.press('Enter');
+  assert.equal((await (await final).json()).total,base+12000);
+  release();await stale;
+  await page.waitForTimeout(650);
+  assert.equal(await ship.inputValue(),'12.000');
+  assert.ok(await ship.evaluate(n=>document.activeElement===n));
+  assert.equal(Number((await page.locator(due).textContent()).replace(/\D/g,'')),base+12000);
+  assert.deepEqual(requests.slice(3),['12','12000']);
+  assert.deepEqual(errors,[]);
+  console.log('PASS ship',width,base,requests);
+  await context.close();
+ }
  for(const [width,height] of [[1366,768],[1024,768],[1280,600]]) {
   const context=await browser.newContext({viewport:{width,height},locale:'vi-VN'});
   await context.route('**/*',r=>r.request().url().startsWith(origin+'/')?r.continue():r.abort());

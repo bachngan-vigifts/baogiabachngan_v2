@@ -15,6 +15,6 @@ export async function retrySepayWebOrder(env:StaffEnv,id:string){
  for(const row of rows){
   if(!(await resolveWebQrReferences(env.db,row)).some(ref=>refs.includes(ref)))continue;
   let payment;try{payment=parseSepayPayment(JSON.parse(row.payload));}catch{continue;}
-  await ingestPayment(env,payment,undefined,undefined,'web');
+  if(payment.providerId===row.providerId)await ingestPayment(env,payment,undefined,undefined,'web',undefined,row.id);
  }
 }

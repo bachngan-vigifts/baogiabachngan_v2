@@ -37,7 +37,8 @@ test('COD chuyển khoản thu trước cần xác nhận, không vào két; đ�
   const f = await setup(), shift = await f.open();
   const body = f.cart(shift.id, { fulfillmentMode: 'cod', delivery, depositAmount: 194400, method: 'transfer' });
   assert.equal((await f.call('/pos/checkout', f.emp, 'POST', body)).status, 400);
-  const made = await f.call('/pos/checkout', f.emp, 'POST', { ...body, confirmed: true });
+  assert.equal((await f.call('/pos/checkout', f.emp, 'POST', { ...body, confirmed: true })).status, 409, 'không tự xác nhận chuyển khoản thu trước');
+  const made = await f.call('/pos/checkout', f.emp, 'POST', await f.paidQr(shift.id, { fulfillmentMode: 'cod', delivery, depositAmount: 194400 }));
   assert.equal(made.status, 201, JSON.stringify(made.data)); assert.equal(made.data.codAmount, 0);
   const report = (await f.call('/pos/shifts/' + shift.id, f.emp)).data;
   assert.equal(report.cash, 0); assert.equal(report.transfer, 194400); assert.equal(report.expectedCash, 500000);

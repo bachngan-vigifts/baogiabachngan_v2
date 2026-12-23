@@ -1,3 +1,4 @@
+import {matchesStore} from './sepay-credit-guard.ts';
 import {LOCK_WEB_REGISTER_NAME} from '../domain/pos-register.ts';
 import {sepayPaymentAllocations} from '../sepay-allocation-schema.ts';
 import {sepayPosIntent} from '../domain/sepay-page.ts';
@@ -95,8 +96,8 @@ export async function decideWebSepay(db:CashDb,p:SepayPayment):Promise<WebSepayD
  if(edit.sourceConflict||Number(edit.revision||0)>0)return review('Đơn web có thay đổi cần đối chiếu nguồn trước khi khớp tiền.',id);
  const qrMethod=/\bqr\b/i.test(order.paymentMethod)||source==='minhlong'&&/(chuy[eể]n khoản|bank transfer|bacs)/i.test(order.paymentMethod);
  if(!qrMethod)return review('Đơn web không dùng thanh toán QR; cần kiểm tra phương thức thanh toán.',id);
- const [register]=await db.select({account:posRegisters.bankAccount,active:posRegisters.active}).from(posRegisters).where(eq(posRegisters.id,order.registerId));
- if(!register?.active||!register.account||register.account.replace(/\s+/g,'')!==p.accountNumber)return review(`Tài khoản nhận không khớp quầy của đơn web ${source==='lock'?'Lock':'Minh Long'}.`,id);
+ const [register]=await db.select().from(posRegisters).where(eq(posRegisters.id,order.registerId));
+ if(!register||!await matchesStore(db,register,p))return review(`Tài khoản nhận không khớp quầy của đơn web ${source==='lock'?'Lock':'Minh Long'}.`,id);
  if(!Number.isSafeInteger(order.total)||order.total<=0||p.amount!==order.total)return review('Số tiền khác tổng đơn web; không tự gắn khoản thiếu/thừa.',id);
  
  const [other]=await db.select({id:bank.id}).from(bank).where(and(eq(bank.webOrderId,id),eq(bank.status,'matched'),ne(bank.providerId,p.providerId))).limit(1);

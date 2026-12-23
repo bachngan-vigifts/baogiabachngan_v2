@@ -414,6 +414,7 @@ test('POS: tìm/quét và giỏ hàng dùng server preview, mặc định giá V
     assert.equal(pay.textContent, 'Thu tiền & in bill');
     assert.equal(pay.disabled, false);
     assert.equal(payment.dataset.busy, undefined);
+    assert.match(payment.textContent,/Hết hàng/);
   } finally {
     Object.assign(globalThis, { document: prevDoc, window: prevWin });
   }
@@ -604,7 +605,7 @@ test('POS: bảng đơn nằm cuối, thêm/xoá nhiều dòng phí và phí shi
     amount!.value = '10800'; await amount!.fire('input');
     assert.equal(feeTotal!.value, '21.600 đ');
     const shipping = root.querySelectorAll('label').find(e => e.textContent === 'Phí ship')!.querySelectorAll('input')[0]!;
-    shipping.value = '20000'; await shipping.fire('input');
+    shipping.value = '20000'; await shipping.fire('input'); await shipping.fire('blur');
     await new Promise(r => setTimeout(r, 230));
     const request = calls.filter(c => c.path === '/pos/preview').at(-1)!;
     assert.deepEqual(request.body.serviceFees, [{ name: 'Phí in', quantity: '2', unitPrice: '10800' }]); assert.equal(request.body.shippingFee, '20000');
@@ -687,14 +688,15 @@ test('SePay chỉ tự tích sau server xác nhận đúng QR, tiếp tục khi 
     assert.equal(sent.body.method, 'transfer');
     await product.fire('click');
     assert.equal(check.checked, false, 'Giỏ thay đổi phải bỏ xác nhận cũ');
-    assert.equal(check.disabled, false);
+    assert.equal(check.disabled, true, 'ô xác nhận chuyển khoản chỉ do SePay tích, thu ngân không tự tích');
+    assert.equal(pay.disabled, true);
     await poll!();
     assert.equal(check.checked, false, 'QR cũ không xác nhận cho giỏ mới');
     await new Promise(r => setTimeout(r, 230));
   } finally { Object.assign(globalThis, { document: prevDoc, window: prevWin, setInterval: prevInterval, clearInterval: prevClear }); }
 });
 
-test('Ô ghi chú dưới phần phí, không huỷ xác nhận chuyển khoản, gửi cùng đơn và in dạng chữ', async () => {
+test('Ô ghi chú dưới phần phí, gửi cùng đơn và in dạng chữ; chuyển khoản không tự xác nhận tay', async () => {
   const prevDoc = globalThis.document, prevWin = globalThis.window;
   Object.assign(globalThis, { document: doc, window: { addEventListener() {} } });
   try {
@@ -716,13 +718,17 @@ test('Ô ghi chú dưới phần phí, không huỷ xác nhận chuyển khoản
     const payment = doc.body.children.at(-1)!;
     await payment.querySelectorAll('button').find(b => b.textContent.includes('Chuyển khoản'))!.fire('click');
     const check = payment.querySelectorAll('input').find(i => i.type === 'checkbox')!;
-    check.checked = true; await check.fire('change');
+    assert.equal(check.disabled, true, 'không có ô tự xác nhận đã nhận chuyển khoản');
+    await payment.querySelectorAll('button').find(b => b.textContent === 'Thu tiền & in bill')!.fire('click');
+    assert.ok(!calls.some(c => c.path === '/pos/checkout'), 'chưa có SePay thì không gửi đơn chuyển khoản');
+    await payment.querySelectorAll('button').find(b => b.textContent.includes('Tiền mặt'))!.fire('click');
+    const tender = payment.querySelectorAll('input').find(i => i.type === 'number')!;
+    tender.value = '10000000'; await tender.fire('input');
     const area = root.querySelectorAll('section').find(e => e.className === 'pos-extra-fees')!;
     assert.equal(area.children.at(-2)!.textContent, '+ Thêm khoản phí', 'không còn dòng diễn giải dưới phần phí');
     const note = area.querySelectorAll('textarea')[0]!;
     const text = '<img src=x onerror=alert(1)>\nGiao chiều';
     note.value = text; await note.fire('input');
-    assert.equal(check.checked, true);
     await payment.querySelectorAll('button').find(b => b.textContent === 'Thu tiền & in bill')!.fire('click');
     assert.equal(calls.find(c => c.path === '/pos/checkout').body.note, text);
     const print = buildPosPrint(doc, { ...sample, note: text });
@@ -774,6 +780,13 @@ test('form COD hiển thị thu trước và còn lại, chuyển khoản cần 
     deposit.value = '50000'; await deposit.fire('input'); method.value = 'transfer'; await method.fire('change');
     assert.match(modal.textContent, /Còn thu khi giao58\.000 đ/); assert.equal(save.disabled, true);
     await form.fire('submit'); assert.equal(calls.some(c => c.path === '/pos/checkout'), false);
+    assert.equal(confirmed.disabled, true);
+    confirmed.checked = true; await confirmed.fire('change');
+    assert.equal(save.disabled, true, 'không tự xác nhận chuyển khoản thay SePay');
+    await form.fire('submit');
+    assert.equal(calls.some(c=>c.path==='/pos/checkout'),false);
+    method.value='cash';await method.fire('change');
+    assert.equal(confirmed.disabled,false);
     confirmed.checked = true; await confirmed.fire('change'); assert.equal(save.disabled, false);
     deposit.value = '108001'; await deposit.fire('input'); assert.equal(save.disabled, true);
     deposit.value = '50000'; await deposit.fire('input'); confirmed.checked = true; await confirmed.fire('change');
@@ -791,9 +804,9 @@ test('form COD hiển thị thu trước và còn lại, chuyển khoản cần 
     assert.equal(calls.filter(c => c.path === '/pos/checkout').length, 1, 'bấm trùng không gửi hai lần');
     assert.equal(modal.open, true, 'máy chủ từ chối: giữ form để sửa');
     assert.equal(save.textContent, 'Kiểm tra lại'); assert.equal(modal.dataset.busy, undefined);
-    assert.match(modal.textContent, /Máy chủ chưa tạo đơn/);
+    assert.match(modal.textContent, /Máy chủ chưa tạo đơn.*Kiểm tra payload/);
     const sent = calls.find(c => c.path === '/pos/checkout')!;
-    assert.equal(sent.body.depositAmount, 50000); assert.equal(sent.body.method, 'transfer'); assert.equal(sent.body.confirmed, true);
+    assert.equal(sent.body.depositAmount, 50000); assert.equal(sent.body.method, 'cash'); assert.equal(sent.body.confirmed, false);
     assert.deepEqual([sent.body.delivery.ghnWeight, sent.body.delivery.ghnRequiredNote, sent.body.delivery.ghnDistrictId, sent.body.delivery.ghnWardCode], [500, 'CHOXEMHANGKHONGTHU', 'd1', 'w1'], 'quầy Lock gửi khối lượng + cách xem hàng để tự tạo vận đơn GHN');
     for (const [amount, remaining] of [[50000, 58000], [108000, 0]]) {
       const bill = buildPosPrint(doc, { ...sample, method: 'cod', total: 108000, depositAmount: amount, codAmount: remaining, depositMethod: 'transfer' });

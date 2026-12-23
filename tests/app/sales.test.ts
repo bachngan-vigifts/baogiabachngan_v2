@@ -68,7 +68,8 @@ test('luồng bán hàng: báo giá → đơn đặt hàng → HĐKT → lịch 
   const dup = await call('/orders', emp, 'POST', { quoteId: quote.data.id });
   assert.equal(dup.data.code, 'ORDER_EXISTS'); assert.match(dup.data.error ?? dup.data.message ?? JSON.stringify(dup.data), /đã có HĐKT/, 'báo giá đã lập HĐKT thì không sinh đơn hàng');
   await approveFixtureOrder({db,call},`/orders/${o.data.id}/status`,mgr,'PUT',{ status: 'confirmed', verified: true, costWarningsReviewed: true }); // Manager duyệt HĐKT (tạo ra luôn là nháp)
-  assert.equal((await call(`/contracts/${k.data.id}`, mgr, 'PUT', { status: 'signed', signedDate: '2026-10-06' })).status, 200);
+  const ready=(await call('/orders/'+o.data.id,mgr)).data.contract;
+  assert.equal((await call(`/contracts/${k.data.id}`, mgr, 'PUT', { status: 'signed', revision:ready.revision,quoteRevision:ready.quoteRevision,signedDate: '2026-10-06' })).status, 200);
   let d = (await call('/orders/' + o.data.id, emp)).data;
   // Bản in đơn đặt hàng: người phụ trách / người soạn kèm theo đơn.
   assert.ok(d.order.ownerName && d.order.createdByName !== undefined && d.order.createdByCustomer === false && typeof d.order.customerCode === 'string');
@@ -122,13 +123,18 @@ test('luồng bán hàng: báo giá → đơn đặt hàng → HĐKT → lịch 
   assert.equal(hop.qty, 50);
 
   // Công nợ: thu cọc, không thu vượt, đơn đã thu thì không huỷ được.
-  assert.equal((await call('/payments', emp, 'POST', { orderId: o.data.id, amount: 0 })).status, 400);
-  const payKey = 'pay-key-0000000001', pay = { key: payKey, orderId: o.data.id, amount: 7_452_000, paidAt: '2026-10-06', method: 'transfer', reference: 'UNC 123' };
+  assert.equal((await call('/payments', emp, 'POST', { orderId: o.data.id, amount: 0, method: 'other' })).status, 400);
+  // Chuyển khoản không ghi tay (kể cả không gửi hình thức – mặc định CK): chỉ vào sổ qua đối soát SePay.
+  for (const body of [{ orderId: o.data.id, amount: 1000, method: 'transfer' }, { orderId: o.data.id, amount: 1000 }]) {
+    const blocked = await call('/payments', emp, 'POST', body);
+    assert.deepEqual([blocked.status, blocked.data.code], [409, 'TRANSFER_SEPAY_ONLY']);
+  }
+  const payKey = 'pay-key-0000000001', pay = { key: payKey, orderId: o.data.id, amount: 7_452_000, paidAt: '2026-10-06', method: 'other', reference: 'UNC 123' };
   const paid1 = await call('/payments', emp, 'POST', pay);
   assert.equal(paid1.status, 201);
   // Mất mạng bấm lại cùng hộp thoại (cùng mã): trả lại phiếu cũ, không ghi thu hai lần.
   assert.equal((await call('/payments', emp, 'POST', pay)).data.id, paid1.data.id);
-  assert.equal((await call('/payments', emp, 'POST', { orderId: o.data.id, amount: 99_000_000 })).status, 400);
+  assert.equal((await call('/payments', emp, 'POST', { orderId: o.data.id, amount: 99_000_000, method: 'other' })).status, 400);
   const debts = (await call('/receivables', emp)).data;
   assert.equal(debts.receivables.length, 1);
   assert.equal(debts.receivables[0].paid, 7_452_000); assert.equal(debts.receivables[0].balance, 17_388_000);
@@ -208,7 +214,7 @@ test('lịch sử sản phẩm: bán, xuất kho giao hàng, chứng từ kho Sa
   assert.deepEqual([h.history.filter((x: any) => x.kind === 'purchase').length, by('purchase') && h.history.find((x: any) => x.kind === 'purchase').status], [1, 'cancelled']);
   // Trả đủ đơn đã giao trước khi tạo thêm đơn cho cùng khách (không còn nợ quá hạn).
   const firstTotal = (await call(`/orders/${first}`, mgr)).data.order.total;
-  assert.equal((await call('/payments', mgr, 'POST', {orderId:first,amount:firstTotal,method:'transfer'})).status,201);
+  assert.equal((await call('/payments', mgr, 'POST', {orderId:first,amount:firstTotal,method:'other'})).status,201);
   // Nhiều đơn: lịch sử nhanh 20 dòng mới nhất, KHÔNG xoá phát sinh cũ – "Xem thêm" (before=) ra đủ; đơn huỷ bị bỏ khỏi lịch sử.
   const ids: string[] = [];
   for (let i = 2; i <= 20; i++) ids.push(await order(i));
@@ -342,7 +348,7 @@ test('đơn / HĐKT sinh từ báo giá luôn là nháp chờ Manager duyệt; c
   assert.equal(updated.order.status, 'confirmed');
   assert.equal(updated.contract.value, updated.order.total);
   assert.equal(updated.schedules.reduce((sum: number, x: any) => sum + x.amount, 0), updated.order.total);
-  assert.equal((await call(`/contracts/${k.data.id}`, mgr, 'PUT', { status: 'signed', signedDate: '2026-10-09' })).status, 200);
+  assert.equal((await call(`/contracts/${k.data.id}`, mgr, 'PUT', { status: 'signed', revision:updated.contract.revision,quoteRevision:updated.contract.quoteRevision,signedDate: '2026-10-09' })).status, 200);
 });
 
 
@@ -510,7 +516,7 @@ test('điều khoản xác nhận lúc sinh HĐKT đi cùng đơn, hồ sơ, Wor
       return strFromU8(unzipSync(bytes)['word/document.xml']!).replace(/<[^>]+>/g,'');
     };
     assert.match(await requestText(d),/dự thảo chưa ký/);
-    assert.doesNotMatch(await requestText(d),/ký ngày|Ngày lập đề nghị/);
+    assert.doesNotMatch(await requestText(d),/ký ngày|Ngày lập đề nghị|Cần Thơ, ngày 10 tháng 02 năm 2027/);
     assert.equal((await call('/contracts/'+k.data.id,mgr,'PUT',{revision:d.contract.revision,details:{details:{advanceRequestDate:'2027-02-31'}}})).status,400);
     const badSign=await call('/contracts/'+k.data.id,mgr,'PUT',{signedDate:'2027-02-22',revision:d.contract.revision});
     assert.equal(badSign.status,409);
@@ -580,15 +586,18 @@ test('điều khoản xác nhận lúc sinh HĐKT đi cùng đơn, hồ sơ, Wor
       assert.deepEqual(unchanged.contract,afterEdit.contract);
       assert.deepEqual(unchanged.schedules,afterEdit.schedules);
     }
-    assert.equal((await call('/contracts/'+k.data.id,mgr,'PUT',{status:'signed',signedDate:'2027-02-11'})).status,200);
+    const sign = {status:'signed',signedDate:'2027-02-11'};
+    assert.equal((await call('/contracts/'+k.data.id,mgr,'PUT',sign)).status,409);
+    const confirmed = await call('/contracts/'+k.data.id,mgr,'PUT',{...sign,revision:afterEdit.contract.revision,quoteRevision:afterEdit.contract.quoteRevision});
+    assert.equal(confirmed.status,200,JSON.stringify(confirmed.data));
     const signed=await read();assert.equal(signed.contract.signedDate,'2027-02-11');assert.equal(signed.schedules.find((s:any)=>s.kind==='deposit').dueDate,'2027-02-14');
     const printSigned=async(record:any)=> {
       const doc=await (globalThis as any).ContractDocument.build({quote:legacyQuote(record,[],{},null),details:contractDetails(record),contractNumber:k.data.contractNo,templateBytes:readFileSync('trial-ui/mau-hop-dong-'+(entity==='VG'?'vigifts':'bach-ngan')+'-hdkt.docx')});
       return strFromU8(unzipSync(doc)['word/document.xml']!);
     };
-    assert.match(await requestText(updated),/Ngày lập đề nghị: 15\/02\/2027/);
+    assert.match(await requestText(updated),/Cần Thơ, ngày 15 tháng 02 năm 2027/);
     assert.match(await requestText(signed),/ký ngày\s+11(?:\/02\/| tháng 02 năm )2027/);
-    assert.match(await requestText(signed),/Ngày lập đề nghị: 15\/02\/2027/);
+    assert.match(await requestText(signed),/Cần Thơ, ngày 15 tháng 02 năm 2027/);
     const signedXml=await printSigned(signed);
     assert.ok(signedXml.includes(signed.contract.deliveryAddress));
     assert.equal((await call('/contracts/'+k.data.id,mgr,'PUT',{revision:signed.contract.revision,deliveryAddress:'Sai kho'})).status,409);

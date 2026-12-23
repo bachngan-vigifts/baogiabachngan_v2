@@ -16,7 +16,7 @@ import { warehouses } from '../../catalog/schema.ts';
 import { postMoves, assertWarehousesOpened } from '../../inventory/api/ledger.ts';
 import { recordMovements } from '../../catalog/api/product-history.ts';
 import { notifyMany } from '../../notifications/api/routes.ts';
-import { salesOrders, salesOrderLines, packingSlips, packingSlipLines } from '../schema.ts';
+import { salesOrders, salesOrderLines, packingSlips, packingSlipLines, deliveries } from '../schema.ts';
 import { posReturns, posReturnLines, posRefunds, posExchangeAllocations } from '../return-schema.ts';
 import { posShifts } from '../pos-schema.ts';
 import { cashDrawers, cashEntries } from '../cash-schema.ts';
@@ -142,7 +142,7 @@ export function registerCrmReturnRoutes(router: Router<StaffEnv>, loadOrder: Loa
     const returns = await Promise.all(account.returns.map(async r => {
       const snapshot=JSON.parse(r.sourceSnapshot) as CrmReturnRestockSnapshot & {stockBasis?:StockBasis;refundRequest?:unknown};
       const lines=(await db.select().from(posReturnLines).where(eq(posReturnLines.returnId,r.id))).map(l=>{
-        try{return {...l,plannedRestockQty:restockPortion(l,snapshot.unprovenDamagedByLine?.[l.orderLineId]),restockWarning:null};}
+        try{return {...l,plannedRestockQty:o.stockMode==='untracked'?0:restockPortion(l,snapshot.unprovenDamagedByLine?.[l.orderLineId]),restockWarning:null};}
         catch(error){
           // A broken split must not hide the list (or the cancel action). Write paths still validate strictly.
           if(!(error instanceof AppError)||error.code!=='RETURN_STOCK_SPLIT_INVALID')throw error;
@@ -222,11 +222,13 @@ export function registerCrmReturnRoutes(router: Router<StaffEnv>, loadOrder: Loa
       throw new AppError(409, 'Nhập lại vượt lượng đã xuất có chứng từ (' + describeUnproven(unproven) + '). Manager cần chọn căn cứ trên phiếu trước khi nhận hàng.', 'RETURN_STOCK_UNPROVEN');
     const lines = await tx.select().from(posReturnLines).where(eq(posReturnLines.returnId, r.id)), at = now();
     const damaged=(JSON.parse(r.sourceSnapshot) as CrmReturnRestockSnapshot).unprovenDamagedByLine??{};
-    const quantities=lines.map(l=>({line:l,restock:restockPortion(l,damaged[l.orderLineId])}));
+    // Đơn Sale không quản lý tồn: hàng trả không nhập lại kho, chỉ giảm công nợ (docs/SALE-KHONG-QUAN-LY-TON.md).
+    const untracked=o.stockMode==='untracked';
+    const quantities=lines.map(l=>({line:l,restock:untracked?0:restockPortion(l,damaged[l.orderLineId])}));
     await postMoves(tx,who(c).id,quantities.filter(x=>x.restock>0).map(({line:l,restock})=>({sku:l.sku,warehouseId:r.warehouseId,qty:restock,kind:'customer_return' as const,refType:'pos_return' as const,refId:r.id,refNo:r.returnNo,note:r.reason})),at);
     await recordMovements(tx,quantities.flatMap(({line:l,restock})=>[
       {qty:restock,status:'Đã nhập lại kho',suffix:'restock'},
-      {qty:l.requestedQty-restock,status:'Hàng hỏng, không nhập tồn bán',suffix:'damaged'},
+      {qty:l.requestedQty-restock,status:untracked?'Đơn Sale không quản lý tồn, không nhập kho':'Hàng hỏng, không nhập tồn bán',suffix:untracked?'untracked':'damaged'},
     ].filter(x=>x.qty>0).map(x=>({refKey:`return:${r.id}:${l.id}:${x.suffix}`,sku:l.sku,name:l.name,qty:x.qty,unit:l.unit,unitPrice:l.subtotal/l.requestedQty,kind:'customer_return',partner:o.customerName,refCode:r.returnNo,link:'#/orders/'+o.id,status:x.status,occurredAt:at}))));
     for(const {line:l,restock} of quantities)await tx.update(posReturnLines).set({receivedQty:l.requestedQty,restockQty:restock}).where(eq(posReturnLines.id,l.id));
     const logistics=returnPurpose(r.sourceSnapshot)==='redelivery',snapshot=logistics?await reopenForRedelivery(tx,o,r,lines):r.sourceSnapshot;
@@ -372,6 +374,43 @@ export function registerCrmReturnRoutes(router: Router<StaffEnv>, loadOrder: Loa
       await tx.update(posReturns).set({sourceSnapshot:snapshot,creditEffectiveAt:null,status:r.receivedAt?'completed':r.status,updatedAt:at}).where(eq(posReturns.id,r.id));
       await cashAudit(tx,who(c).id,'crm-return-to-redelivery','pos-returns',r.id,{orderId:o.id,reason,previousCreditEffectiveAt:r.creditEffectiveAt,restoredCredit:r.creditEffectiveAt?r.total:0,stockReplayed:false});
       return{id:r.id};
+    }));
+  },'business');
+  /**
+   * Ngược với /redelivery: phiếu "nhận để giao lại" đã nhận hàng nhưng thực ra khách trả hàng → chuyển sang giảm công nợ.
+   * Chỉ khi chưa giao lại (không có phiếu giao/đóng gói mới sau khi nhận hàng). Không nhập kho lần nữa;
+   * trả lại số lượng đã giao về như trước khi mở giao lại, rồi ghi nhận giảm công nợ từ lúc chuyển.
+   */
+  router.post(base+'/:returnId/credit',async c=>{
+    if(who(c).role!=='manager')throw new AppError(403,'Chỉ Manager được chuyển phiếu giao lại sang trả hàng giảm công nợ.');
+    const body=await readJson(c.req,4000),reason=posText(body.reason,2000);
+    if(body.confirmed!==true||reason.length<5)throw new AppError(400,'Xác nhận khách trả hàng, giảm công nợ và ghi rõ lý do (ít nhất 5 ký tự).');
+    return json(await c.env.db.transaction(async tx=>{
+      await cashLock(tx);await lockHolds(tx);const {o,r}=await request(c,tx);
+      if(returnPurpose(r.sourceSnapshot)!=='redelivery'){if(r.creditEffectiveAt)return{id:r.id,replayed:true};throw new AppError(409,'Phiếu không phải nhận để giao lại.');}
+      if(r.status!=='completed'||!r.receivedAt)throw new AppError(409,'Chỉ chuyển phiếu giao lại đã nhận hàng.');
+      const [laterDelivery,laterPacking]=await Promise.all([
+        tx.select({id:deliveries.id}).from(deliveries).where(and(eq(deliveries.orderId,o.id),sql`${deliveries.status}<>'cancelled'`,sql`${deliveries.createdAt}>${r.receivedAt}`)).limit(1),
+        tx.select({id:packingSlips.id}).from(packingSlips).where(and(eq(packingSlips.orderId,o.id),sql`${packingSlips.status}<>'cancelled'`,sql`${packingSlips.createdAt}>${r.receivedAt}`)).limit(1),
+      ]);
+      if(laterDelivery.length||laterPacking.length)throw new AppError(409,'Đơn đã lập phiếu giao/đóng gói lại sau khi nhận hàng; huỷ các phiếu đó trước khi chuyển sang giảm công nợ.');
+      await checkUnchanged(tx,o,r);
+      const lines=await tx.select().from(posReturnLines).where(eq(posReturnLines.returnId,r.id));
+      for(const line of lines){
+        const qty=line.receivedQty;
+        if(!(qty>0))throw new AppError(409,'Phiếu chưa có lượng hàng thực nhận hợp lệ.');
+        const changed=await tx.update(salesOrderLines).set({deliveredQty:sql`${salesOrderLines.deliveredQty}+${qty}`})
+          .where(and(eq(salesOrderLines.id,line.orderLineId),eq(salesOrderLines.orderId,o.id),sql`${salesOrderLines.deliveredQty}+${qty}<=${salesOrderLines.qty}+1e-9`)).returning({id:salesOrderLines.id});
+        if(!changed.length)throw new AppError(409,'Số hàng đã giao vừa thay đổi; không chuyển được sang giảm công nợ.');
+      }
+      const fresh=await linesOf(tx,o.id),at=now();
+      await tx.update(salesOrders).set({status:fresh.every(l=>l.deliveredQty+1e-9>=l.qty)?'delivered':'delivering',revision:sql`${salesOrders.revision}+1`,updatedAt:at}).where(eq(salesOrders.id,o.id));
+      const {redeliveryIssuedByLine:_i,redeliveryPackedByLine:_p,...rest}=JSON.parse(r.sourceSnapshot);
+      await tx.update(posReturns).set({sourceSnapshot:JSON.stringify({...rest,returnPurpose:'credit'}),creditEffectiveAt:at,status:'processing',updatedAt:at}).where(eq(posReturns.id,r.id));
+      await cashAudit(tx,who(c).id,'crm-redelivery-to-credit','pos-returns',r.id,{orderId:o.id,reason,credit:r.total,stockReplayed:false});
+      const [o2]=await tx.select().from(salesOrders).where(eq(salesOrders.id,o.id));
+      const completed=await completeIn(c,tx,o2!,await reload(tx,r.id),false);
+      return{id:r.id,completed};
     }));
   },'business');
   router.post(base + '/:returnId/refund', async c => {
