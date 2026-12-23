@@ -5876,7 +5876,8 @@ async function openSlipPrint({ kind, choices, initial, build, verifyTrip }) {
   const paper = () => sheet.classList.toggle('landscape', orient.value === 'landscape');
   orient.addEventListener('change', () => { paper(); try { localStorage.setItem('slipOrient', orient.value); } catch { /* bỏ qua */ } });
   paper();
-  const render = v => { p = build(v); if (makeQr) p.codes = makeQr(p); sheet.innerHTML = slipSheetHtml(p, { edit: true }); };
+  let renderedChoice;
+  const render = v => { p = build(v); renderedChoice = v; if (makeQr) p.codes = makeQr(p); sheet.innerHTML = slipSheetHtml(p, { edit: true }); };
   const choice = dlg.querySelector('[data-choice]'), printButton = dlg.querySelector('[data-print]');
   if (verifyTrip) printButton.dataset.noBusy = '1';
   let revision = 0;
@@ -5925,7 +5926,7 @@ async function openSlipPrint({ kind, choices, initial, build, verifyTrip }) {
       if (!current()) return;
       // Recheck after decoding, immediately before handing the sheet to the browser.
       if (verifyTrip) {
-        try { await verifyTrip(p.deliveryId || ''); }
+        try { await verifyTrip(renderedChoice); }
         catch (err) {
           if (current()) block(err.message);
           throw err;
@@ -5963,7 +5964,7 @@ async function printPackingForOrder(orderId) {
     return packingPrintData({ seller: sellerName(d), order: d.order, contract: d.contract, slip, lines: slip ? slip.lines : pk.lines }, state.user?.name || '');
   } });
 }
-/** Phiếu giao hàng của đơn: chọn chuyến giao đã lên lịch, hoặc toàn bộ hàng còn lại. */
+/** Phiếu giao hàng của đơn: chọn từng chuyến, gộp toàn đơn hoặc chỉ phần còn lại. */
 async function printDeliveryForOrder(orderId, deliveryId = '', detail = null) {
   const session = state.packingSession?.signal, startHash = globalThis.location?.hash;
   const load = () => api('/orders/' + encodeURIComponent(orderId), 'GET', undefined, { fresh: true });
@@ -5991,9 +5992,21 @@ async function printDeliveryForOrder(orderId, deliveryId = '', detail = null) {
   const original = JSON.parse(JSON.stringify({order:d.order, contract:d.contract, lines:d.lines, deliveries:d.deliveries}));
   await deliveryProductImages(d.lines);
   if (session?.aborted || startHash !== globalThis.location?.hash) return;
-  const choices = [...trips.map(x => ({ value: x.id, label: `${x.deliveryNo} · ${fmtDate(x.plannedDate)}${x.timeSlot ? ' ' + x.timeSlot : ''} · ${DELIVERY_STATUS[x.status]?.[0] || x.status}` })), { value: '', label: 'Toàn bộ hàng chưa giao (gộp các chuyến)' }];
+  const whole = '@whole-order';
+  const choices = trips.map(x => ({ value: x.id, label: `${x.deliveryNo} · ${fmtDate(x.plannedDate)}${x.timeSlot ? ' ' + x.timeSlot : ''} · ${DELIVERY_STATUS[x.status]?.[0] || x.status}` }));
+  choices.push({ value: whole, label: 'Gộp toàn đơn · Tất cả sản phẩm' });
+  if (d.lines.some(l => l.qty > l.deliveredQty)) choices.push({ value: '', label: 'Chỉ hàng chưa giao' });
   const next = trips.find(x => x.status !== 'delivered');
   const model = (data, id) => {
+    if (id === whole) {
+      if (!data.lines.length || data.lines.some(l => !Number.isFinite(l.qty) || l.qty <= 0 ||
+        !Number.isFinite(l.deliveredQty) || l.deliveredQty < 0 || l.deliveredQty > l.qty)) {
+        throw new Error('Không đủ dữ liệu số lượng để in phiếu gộp toàn đơn.');
+      }
+      // One row per order line. Never sum planned or cancelled trips as delivered.
+      return deliveryPrintData({ seller:sellerName(data), order:data.order, contract:data.contract, wholeOrder:true,
+        lines:data.lines.map(l => ({ ...l, ordered:l.qty, qty:l.deliveredQty })) });
+    }
     const trip = id ? requireTrip(data, id) : null;
     const byId = new Map(data.lines.map(l => [l.id, l]));
     const lines = trip ? trip.lines.map(x => {
@@ -6006,10 +6019,10 @@ async function printDeliveryForOrder(orderId, deliveryId = '', detail = null) {
   // Compare server-derived fields, never the user's edited sheet. A combined
   // sheet also depends on which trips remain, even if outstanding qty is unchanged.
   const snapshot = (data, id) => {
-    const scope = id ? [requireTrip(data, id)] : activeTrips(data);
+    const scope = id && id !== whole ? [requireTrip(data, id)] : activeTrips(data);
     const schedule = scope.map(t => [t.id, t.plannedDate, t.timeSlot, t.carrier, t.carrierPhone,
       t.lines.map(l => [l.orderLineId, l.qty])]).sort(([a],[b]) => a.localeCompare(b));
-    return JSON.stringify([schedule, model(data, id)]);
+    return JSON.stringify([schedule, id === whole ? data.lines.map(l => l.id) : null, model(data, id)]);
   };
   const verifyTrip = async id => {
     let latest;
