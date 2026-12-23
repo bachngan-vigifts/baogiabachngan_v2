@@ -1,6 +1,6 @@
 import { loadTransferApprovalDirectory } from './transfer-approvers.ts';
 import { transferCanApprove, transferApprovalLabel } from '../domain/transfer-approval.ts';
-import { transferTasksChanged } from './transfer-task-hooks.ts';
+import { transferTasksChanged, transferSourceHooks } from './transfer-task-hooks.ts';
 import { and, asc, desc, eq, inArray, like, ilike, gte, lt, or, sql } from 'drizzle-orm';
 import type { Router, RouteContext } from '../../../core/http/router.ts';
 import { json, readJson } from '../../../core/http/router.ts';
@@ -284,6 +284,7 @@ export function registerTransferRoutes(router: Router<StaffEnv>) {
       if(m.role!=='manager'&&t.requestedBy!==m.id)fail(403,'Chỉ người xin hoặc Manager được sửa phiếu chờ duyệt.');
       const {from,to,reason,want,found}=await transferInput(c,body,tx);
       await tx.update(stockTransfers).set({fromWarehouseId:from,toWarehouseId:to,reason,updatedAt:nowIso(),...bump}).where(eq(stockTransfers.id,id));
+      await transferSourceHooks.onStatus?.(tx, id, 'edited', m.id);
       await tx.delete(stockTransferLines).where(eq(stockTransferLines.transferId,id));
       await tx.insert(stockTransferLines).values(found.map(p=>({id:crypto.randomUUID(),transferId:id,sku:p.sku,name:p.name,unit:p.unit,qty:want.get(p.sku)!})));
     });
@@ -309,6 +310,7 @@ export function registerTransferRoutes(router: Router<StaffEnv>) {
     const t = await c.env.db.transaction(async tx => {
       const t = await lock(tx, id, ['pending'], body.revision), now = nowIso();
       if (!await canDecide(tx, m, t)) fail(403, 'Chỉ chức vụ đối ứng được cho hàng hoặc Manager được từ chối phiếu này.', 'APPROVER_ONLY');
+      await transferSourceHooks.onStatus?.(tx, id, 'rejected', m.id);
       await tx.update(stockTransfers).set({ status: 'rejected', approvedBy: m.id, approvedAt: now, rejectReason: reason, updatedAt: now, ...bump }).where(eq(stockTransfers.id, id));
       return t;
     });
@@ -324,6 +326,7 @@ export function registerTransferRoutes(router: Router<StaffEnv>) {
       const t = await lock(tx, id, ['pending', 'approved'], body.revision);
       if (m.role !== 'manager' && t.requestedBy !== m.id) fail(403, 'Chỉ người xin hoặc Manager huỷ được phiếu điều chuyển.');
       const now = nowIso();
+      await transferSourceHooks.onStatus?.(tx, id, 'cancelled', m.id);
       await tx.update(stockTransfers).set({ status: 'cancelled', cancelledBy: m.id, cancelledAt: now, updatedAt: now, ...bump }).where(eq(stockTransfers.id, id));
     });
     await transferTasksChanged(c.env, id, m.id);
@@ -374,11 +377,13 @@ export function registerTransferRoutes(router: Router<StaffEnv>) {
       if (over.length) fail(400, 'Số nhận vượt số chuyển: ' + over.slice(0, 5).map(l => `${l.sku} (chuyển ${l.qty}, nhận ${got.get(l.sku)})`).join('; ') + '. Hàng thừa lập phiếu điều chuyển / điều chỉnh riêng.', 'RECEIVE_OVER');
       const short = lines.filter(l => got.get(l.sku)! < (l.shippedQty??l.qty));
       if (short.length && note.length < 3) fail(400, 'Nhận thiếu hàng: nhập lý do (VD: hàng chưa tới, giao thiếu, hỏng).', 'RECEIVE_NOTE_REQUIRED');
+      await transferSourceHooks.prepare?.(tx, id);
       await lockLedger(tx);
       await assertWarehousesOpened(tx, [t.fromWarehouseId, t.toWarehouseId]);
       const ledgerNote = `${t.transferNo}: ${t.reason}`.slice(0, 500);
       await postMoves(tx, m.id, lines.map(l => ({ sku:l.sku,warehouseId:t.toWarehouseId,qty:got.get(l.sku)!,kind:'transfer_in' as const,refType:'stock_transfer' as const,refId:id,refNo:t.transferNo,note:ledgerNote })),now);
       for (const l of lines) await tx.update(stockTransferLines).set({ receivedQty: got.get(l.sku)! }).where(eq(stockTransferLines.id, l.id));
+      await transferSourceHooks.onStatus?.(tx, id, 'done', m.id);
       await tx.update(stockTransfers).set({ status: 'done', doneBy: m.id, doneAt: now, doneNote: note, updatedAt: now, ...bump }).where(eq(stockTransfers.id, id));
       await queueTransferReceived(tx,t,lines.map(l=>({...l,receivedQty:got.get(l.sku)!})),m.id,now,note);
       return { t, short: short.map(l => `${l.sku} thiếu ${num((l.shippedQty??l.qty) - got.get(l.sku)!)}`) };

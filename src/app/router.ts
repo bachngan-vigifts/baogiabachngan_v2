@@ -45,7 +45,8 @@ import {assertActivityKpiOpen} from '../modules/hr/api/activity-lock.ts';
 import { rememberQuoteCustomer } from './quote-customer-memory.ts';
 import {registerProductDetailRoutes} from '../modules/product-hub/api/routes.ts';
 import { registerWarehouseWork } from './warehouse-work.ts';
-import { transferTaskHooks } from '../modules/inventory/api/transfer-task-hooks.ts';
+import { transferTaskHooks, transferSourceHooks } from '../modules/inventory/api/transfer-task-hooks.ts';
+import { registerSourceAllocationRoutes, releaseOrderSources, openSourcesByLine, onTransferStatus, prepareTransfer } from '../modules/suppliers/api/source-allocation.ts';
 import { registerStockIntegrityRoutes } from './stock-integrity-routes.ts';
 import { purchaseLinksForOrder } from '../modules/suppliers/api/purchase-store.ts';
 import { registerPosOrderFlowRoutes } from '../modules/sales/api/pos-order-flow-routes.ts';
@@ -79,7 +80,7 @@ import { registerSepayReadRoutes } from '../modules/sales/api/sepay-read-routes.
 import { registerSepayPageRoutes } from '../modules/sales/api/sepay-page-routes.ts';
 import {registerSepayAllocationRoutes} from '../modules/sales/api/sepay-allocation-routes.ts';
 import { registerQuoteSourcingRoutes } from '../modules/sales/api/quote-sourcing-routes.ts';
-import { registerSalesRoutes } from '../modules/sales/api/routes.ts';
+import { registerSalesRoutes, orderSourceHooks } from '../modules/sales/api/routes.ts';
 import { registerPaymentDueRepairRoutes } from '../modules/sales/api/payment-terms.ts';
 import { registerPackingRoutes } from '../modules/sales/api/packing-routes.ts';
 import { registerHoldRoutes, catalogHeldQuantities } from '../modules/sales/api/hold-routes.ts';
@@ -143,6 +144,11 @@ export function createAppRouter() {
   warehouseAssignmentHooks.assignees=warehouseAssignees;
   notificationRecipientHooks.createScope = createNotificationScope;
   transferTaskHooks.afterCommit = syncTransferTasks;
+  // Phân bổ nguồn theo dòng đơn (docs/PHAN-BO-NGUON-THEO-DONG.md): sales / inventory không import suppliers.
+  orderSourceHooks.release = releaseOrderSources;
+  orderSourceHooks.openByLine = openSourcesByLine;
+  transferSourceHooks.prepare = prepareTransfer;
+  transferSourceHooks.onStatus = onTransferStatus;
   invoiceTaskHooks.afterCommit = syncInvoiceTasks;
   invoiceTaskHooks.webStatus = webInvoiceStatus;
   cashTaskHooks.afterCommit = syncCashTasks;
@@ -215,6 +221,7 @@ export function createAppRouter() {
   registerPrintingRoutes(router);
   registerSupplierDirectoryRoutes(router);
   registerPurchaseRoutes(router);
+  registerSourceAllocationRoutes(router);
   registerEarlyRequestRoutes(router);
   registerWarehouseImageJobRoutes(router);
   registerSupplierWorkspaceRoutes(router);
