@@ -30,6 +30,8 @@ test('đơn Sale không quản lý tồn: bán khi kho 0, đóng hàng không ch
  const [o]=await f.db.select().from(salesOrders).where(eq(salesOrders.id,f.order.id));assert.equal(o!.stockMode,'untracked');assert.equal(o!.holdsStock,false);
  assert.ok((await f.db.select().from(auditLogs)).some(a=>a.action==='stock-mode-untracked'&&a.entityId===f.order.id));
  assert.equal((await f.call(`/orders/${f.order.id}/holds`,c.emp,'POST',{clientKey:crypto.randomUUID()})).data.code,'HOLD_UNTRACKED_ORDER');
+ const exportStage=ok(await f.call('/orders/'+f.order.id,c.emp)).progress.stages.find((x:any)=>x.key==='export');
+ assert.equal(exportStage.label,'Không quản lý tồn');assert.equal(exportStage.done,true);
  // Đóng hàng: phiếu không cần kho, xác nhận không trừ kho dù kho 0.
  for(const i of [0,1]){
   const slip=await f.pack(i);

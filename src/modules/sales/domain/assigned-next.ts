@@ -13,7 +13,7 @@ type Context = {
   invalidDelivery: boolean;
   invalidReturn: boolean;
   invalidInvoice: boolean;
-  progress?: Pick<OrderProgress,'current'|'reconciliationRequired'|'done'>;
+  progress?: Pick<OrderProgress,'current'|'reconciliationRequired'|'done'> & {untracked?:boolean};
   debt?: Receivable;
   credited?: boolean;
   trips: (typeof deliveries.$inferSelect.status)[];
@@ -116,5 +116,5 @@ export function assignedNext(c: Context) {
   if (c.invoiceStatus==='requested') return hint('Hoá đơn',settledReturn?'Đối chiếu hoá đơn với kế toán':'Theo dõi xuất hoá đơn',settledReturn||'Kiểm tra với kế toán');
   if (c.liquidation==='approved') return hint('Thanh lý','Đã duyệt thanh lý',settledReturn);
   if (c.liquidation==='pending') return hint('Thanh lý','Theo dõi duyệt thanh lý',settledReturn);
-  return hint('Thanh lý','Kiểm tra điều kiện thanh lý',settledReturn||'Đối chiếu chứng từ giao nhận và xuất kho');
+  return hint('Thanh lý','Kiểm tra điều kiện thanh lý',settledReturn||(progress.untracked?'Đối chiếu chứng từ giao nhận':'Đối chiếu chứng từ giao nhận và xuất kho'));
 }
