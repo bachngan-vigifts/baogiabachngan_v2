@@ -3552,3 +3552,18 @@ body.chat-fab-tucked .reminder-launcher { transform:translateY(calc(100% + 120px
   .assigned-row > span:nth-child(-n+2) { grid-column:1/-1 }
   #assigned-filters label:first-child { flex-basis:100% }
 }
+
+/* Nguồn hàng theo dòng đơn (order-sourcing.js) */
+.order-sourcing { display: grid; gap: 10px; margin-top: 12px; }
+.sourcing-line { border: 1px solid var(--line); border-radius: var(--radius-sm); padding: 10px 12px; display: grid; gap: 8px; background: var(--surface); }
+.sourcing-head { display: flex; flex-wrap: wrap; gap: 8px; align-items: center; justify-content: space-between; overflow-wrap: anywhere; }
+.sourcing-stats { display: grid; grid-template-columns: repeat(auto-fit, minmax(120px, 1fr)); gap: 6px 12px; margin: 0; }
+.sourcing-stats div { display: grid; gap: 2px; }
+.sourcing-stats dt { color: var(--muted); font-size: .85em; }
+.sourcing-stats dd { margin: 0; font-weight: 600; font-variant-numeric: tabular-nums; }
+.sourcing-allocs li { display: flex; flex-wrap: wrap; gap: 4px 8px; align-items: baseline; }
+.sourcing-actions { display: flex; flex-wrap: wrap; gap: 8px; }
+.sourcing-form { display: grid; gap: 8px; padding: 10px; border: 1px dashed var(--line-strong); border-radius: var(--radius-sm); background: var(--surface-2); }
+.sourcing-field { display: grid; gap: 4px; }
+.sourcing-field select, .sourcing-field input, .sourcing-field textarea { width: 100%; min-width: 0; }
+.order-sourcing .warn { color: var(--amber); }

@@ -8,4 +8,4 @@ export async function transferTasksChanged(env: StaffEnv, id: string, actorId: s
 
 type Tx = Parameters<Parameters<StaffEnv['db']['transaction']>[0]>[0];
 /** Phân bổ nguồn theo dòng đơn bán (module suppliers, nối ở app/router). Chạy TRONG transaction của phiếu. */
-export const transferSourceHooks: { prepare?: (tx: Tx, transferId: string) => Promise<void>; onStatus?: (tx: Tx, transferId: string, status: 'rejected' | 'cancelled' | 'edited' | 'done', by: string) => Promise<void> } = {};
+export const transferSourceHooks: { allocate?: (tx: Tx, member: any, transferId: string, items: readonly { orderId: string; orderLineId: string; sku: string; qty: number }[]) => Promise<void>; prepare?: (tx: Tx, transferId: string) => Promise<void>; onStatus?: (tx: Tx, transferId: string, status: 'rejected' | 'cancelled' | 'edited' | 'done', by: string) => Promise<void> } = {};

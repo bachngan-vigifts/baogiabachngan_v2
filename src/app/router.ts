@@ -46,7 +46,7 @@ import { rememberQuoteCustomer } from './quote-customer-memory.ts';
 import {registerProductDetailRoutes} from '../modules/product-hub/api/routes.ts';
 import { registerWarehouseWork } from './warehouse-work.ts';
 import { transferTaskHooks, transferSourceHooks } from '../modules/inventory/api/transfer-task-hooks.ts';
-import { registerSourceAllocationRoutes, releaseOrderSources, openSourcesByLine, onTransferStatus, prepareTransfer } from '../modules/suppliers/api/source-allocation.ts';
+import { registerSourceAllocationRoutes, releaseOrderSources, openSourcesByLine, onTransferStatus, prepareTransfer, allocateTransferLines } from '../modules/suppliers/api/source-allocation.ts';
 import { registerStockIntegrityRoutes } from './stock-integrity-routes.ts';
 import { purchaseLinksForOrder } from '../modules/suppliers/api/purchase-store.ts';
 import { registerPosOrderFlowRoutes } from '../modules/sales/api/pos-order-flow-routes.ts';
@@ -148,6 +148,7 @@ export function createAppRouter() {
   orderSourceHooks.release = releaseOrderSources;
   orderSourceHooks.openByLine = openSourcesByLine;
   transferSourceHooks.prepare = prepareTransfer;
+  transferSourceHooks.allocate = allocateTransferLines;
   transferSourceHooks.onStatus = onTransferStatus;
   invoiceTaskHooks.afterCommit = syncInvoiceTasks;
   invoiceTaskHooks.webStatus = webInvoiceStatus;
