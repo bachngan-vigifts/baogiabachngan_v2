@@ -20,14 +20,15 @@ const server=createServer(async(req,res)=>{try{const u=new URL(req.url,'http://l
  res.setHeader('content-type',path.endsWith('.js')?'text/javascript':path.endsWith('.css')?'text/css':path.endsWith('.ttf')?'font/ttf':'text/html');res.end(data);
  }catch(e){res.writeHead(500).end(e.message);}}).listen(0,'127.0.0.1');await new Promise(r=>server.once('listening',r));
 const origin='http://127.0.0.1:'+server.address().port,browser=await chromium.launch({executablePath:'/usr/bin/chromium',args:['--no-sandbox']});
-try{for(const width of [390,1280])for(const [type,template] of (matrix?[['VIGIFTS','']]:[['VIGIFTS',''],['B2B','sale'],['B2B','']]))for(const sample of (matrix?paymentCases:[paymentCases[0]])){
+try{for(const width of [390,1280])for(const [type,template] of (matrix?[['VIGIFTS','']]:[['HRC',''],['VIGIFTS',''],['B2B','sale'],['B2B','']]))for(const sample of (matrix?paymentCases:[paymentCases[0]])){
  const q=await f.call('/quotes',f.mgr,'POST',{type,...(template?{template}:{}),quoteNo:'IDENTITY_'+width+'_'+type+'_'+template+'_'+paymentCases.indexOf(sample),date:'2026-12-09',customer:'Khách kiểm thử',vat:8,notes:'Ghi chú riêng của khách',rows:[{name:'Hàng thử',qty:1,price:100000,costPrice:100,supplierInfo:'NCC thử',designImage:true,image:'data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mNk+A8AAQUBAScY42YAAAAASUVORK5CYII='}]});assert.equal(q.status,201,JSON.stringify(q.data));
  const context=await browser.newContext({viewport:{width,height:844}});await context.route('**/*',r=>r.request().url().startsWith(origin+'/')?r.continue():r.abort());
  await context.addInitScript(({token,user})=>{localStorage.setItem('bn-v2-session',token);localStorage.setItem('bn-v2-session-profile',JSON.stringify({session:token,user}));},{token,user});
  const page=await context.newPage(),errors=[];page.on('pageerror',e=>errors.push(e.message));await page.goto(origin+'/#/quotes/'+q.data.id);await page.locator('#line-list tr').first().waitFor();
  const owner=type==='VIGIFTS'?'CÔNG TY TNHH SẢN XUẤT THƯƠNG MẠI QUẢNG CÁO VIGIFTS':'CÔNG TY TNHH SẢN XUẤT THƯƠNG MẠI BÁCH NGÂN';
  const other=type==='VIGIFTS'?'CÔNG TY TNHH SẢN XUẤT THƯƠNG MẠI BÁCH NGÂN':'CÔNG TY TNHH SẢN XUẤT THƯƠNG MẠI QUẢNG CÁO VIGIFTS';
- const notes=sample.notes(owner)+'\n'+sample.customer(other);
+ const tax=type==='VIGIFTS'?'1801291722':'1801686576';
+ const notes=sample.notes(owner)+'\n'+sample.customer(other)+(process.env.TEST_NOTES_TAX==='1'?'\n- Mã số thuế: '+tax:'');
  await page.locator('#quote-form [name=notes]').fill(notes);
  const response=page.waitForResponse(r=>r.url().includes('/api/staff/quotes/'+q.data.id)&&r.request().method()==='PUT');await page.keyboard.press('Control+s');assert.equal((await response).status(),200);
  const saved=(await f.call('/quotes/'+q.data.id,f.mgr)).data;if(saved.approvalStatus!=='approved'){const approved=await f.call('/quotes/'+q.data.id+'/approve',f.mgr,'POST',{revision:saved.revision});assert.equal(approved.status,200,JSON.stringify(approved.data));}
@@ -40,7 +41,23 @@ try{for(const width of [390,1280])for(const [type,template] of (matrix?[['VIGIFT
  await clickExport('#print-quote');assert.equal(await page.evaluate(()=>window.__prints),1);
  const header=await page.locator('#print-sheet .ps-brand').textContent();assert.ok(header.includes(owner));assert.ok(header.includes(type==='VIGIFTS'?'1801291722':'1801686576'));
  const download=page.waitForEvent('download');await clickExport(template==='sale'?'#pdf-quote-sale':'#pdf-quote');const file=await download;assert.ok((await file.suggestedFilename()).endsWith('.pdf'));
- const pdfTask=getDocument({data:new Uint8Array(await readFile(await file.path())),useSystemFonts:false,useWasm:false});try{const pdf=await pdfTask.promise;const text=(await(await pdf.getPage(1)).getTextContent()).items.map(x=>x.str||'').join(' ');assert.ok(text.includes(owner));assert.ok(text.includes(type==='VIGIFTS'?'1801291722':'1801686576'));}finally{await pdfTask.destroy();}
+ if(process.env.TEST_PDF_DIR)await file.saveAs(process.env.TEST_PDF_DIR+'/'+width+'-'+(template||type)+'.pdf');
+ const pdfTask=getDocument({data:new Uint8Array(await readFile(await file.path())),useSystemFonts:false,useWasm:false});try{const pdf=await pdfTask.promise;const text=(await(await pdf.getPage(1)).getTextContent()).items.map(x=>x.str||'').join(' ');assert.ok(text.includes(owner));assert.ok(text.includes(tax));
+  if(type==='HRC')assert.ok(text.indexOf('MST '+tax)>=0 && text.indexOf('MST '+tax)<text.indexOf('BẢNG BÁO GIÁ'));}finally{await pdfTask.destroy();}
+ if(type==='HRC'){
+  const fallback=await page.evaluate(async state=>{
+   const banner=new Image();banner.src='hrc-letterhead.jpg';await banner.decode();
+   const drawn=[];
+   const pages=window.HrcPdf.createPages({state:{...state,rows:window.EditableQuotePdf.hrcRows(state)},images:[],banner,createCanvas:(width,height)=>{
+    const canvas=Object.assign(document.createElement('canvas'),{width,height});
+    const ctx=canvas.getContext('2d'),draw=ctx.fillText.bind(ctx);
+    ctx.fillText=(...args)=>{drawn.push(args[0]);draw(...args);};return canvas;
+   }});
+   return {drawn,header:pages[0].toDataURL()};
+  },saved.data);
+  assert.ok(fallback.drawn.includes(owner+' · MST '+tax));
+  if(process.env.TEST_PDF_DIR)await writeFile(process.env.TEST_PDF_DIR+'/'+width+'-fallback.png',Buffer.from(fallback.header.split(',')[1],'base64'));
+ }
  // Stored custom/legacy exact-template bank numbers must survive reload and block actual buttons.
  for(const bad of (matrix?[sample.notes(other)]:[sample.notes(other),'Chủ tài khoản: CÔNG TY KHÁC', 'Số tài khoản: '+(type==='VIGIFTS'?'579268 tại Ngân hàng TMCP Á Châu - Chi Nhánh Cần Thơ':'159063909 tại Ngân Hàng TMCP Á Châu, CN Cần Thơ.')])){  const stored=(await f.call('/quotes/'+q.data.id,f.mgr)).data;
   const update=await f.call('/quotes/'+q.data.id,f.mgr,'PUT',{revision:stored.revision,data:{...stored.data,notes:bad}});assert.equal(update.status,200);
