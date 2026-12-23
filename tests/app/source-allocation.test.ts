@@ -113,7 +113,7 @@ test('đơn Sale không phân bổ; người khác không phải Manager không 
 
 test('migration chỉ chuyển liên kết đơn mua cũ khi rõ ràng (đúng một dòng cùng SKU), chạy lại an toàn',async()=>{
  const migration=readFileSync(new URL('../../migrations/postgres/20261223090000_order_line_sources.sql',import.meta.url),'utf8');
- const f=await fixture(),client=(f.db as any).$client;
+ const f=await fixture(),client=f.client;
  await f.db.insert(supplierOrderSources).values({id:'old-link',shipmentId:'a1',lineId:'line-a1',sourceType:'order',sourceId:f.order.id,sourceNo:'DH',sku,quantity:2,createdAt:new Date().toISOString()});
  await client.exec(migration);
  assert.equal((await f.db.select().from(orderLineSources)).length,0,'hai dòng cùng SKU: mơ hồ, không đoán');
