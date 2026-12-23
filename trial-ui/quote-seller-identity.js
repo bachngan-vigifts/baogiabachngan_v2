@@ -36,5 +36,21 @@ const sellers = {
    }
   }
  }
- return {sellers,sellerFor,assertPaymentOwner};
+ // Matching text alone is insufficient for automatic changes. The editor
+ // also requires an explicit marker from creation or a confirmed reset.
+ function templateBankLine(notes) {
+  const fields=String(notes).split(/\r?\n/).filter(line=>paymentFields(line).length);
+  if(fields.length!==1)return;
+  const line=fields[0];
+  for(const [key,seller] of Object.entries(sellers)){
+   if(line==='- Số tài khoản: '+seller.bank || line==='Số tài khoản: '+seller.bank)
+    return {key,line};
+  }
+ }
+ function switchBank(notes,key,type){
+  const source=templateBankLine(notes);
+  if(!source || source.key!==key)return notes;
+  return notes.split('\n').map(line=>line===source.line?line.replace(sellers[key].bank,sellerFor(type).bank):line).join('\n');
+ }
+ return {sellers,sellerFor,assertPaymentOwner,templateBankLine,switchBank};
 })();

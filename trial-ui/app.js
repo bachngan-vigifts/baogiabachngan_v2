@@ -1329,10 +1329,43 @@ function syncDeliveryNotes() {
   field('notes').value = notesWithDeliveryDate(field('notes').value, field('deliveryDate').value);
 }
 
+const bankPolicy = globalThis.QuoteSellerIdentity;
+function updateBankWarning() {
+  $('#quote-bank-confirm').hidden = true;
+  $('#quote-bank-prompt').textContent = '';
+  $('#quote-bank-apply').onclick = null;
+  const notes = field('notes').value, type = editor.type;
+  const source = bankPolicy.templateBankLine(notes);
+  if (!source || source.key !== editor.base.defaultBankSource) delete editor.base.defaultBankSource;
+  let message = '';
+  try { bankPolicy.assertPaymentOwner({type,notes}); } catch (e) { message = e.message; }
+  $('#quote-bank-warning').hidden = !message;
+  $('#quote-bank-message').textContent = message;
+  $('#quote-bank-reset').hidden = !source || bankPolicy.sellers[source.key] === bankPolicy.sellerFor(type);
+}
+$('#quote-bank-keep').addEventListener('click', updateBankWarning);
+$('#quote-bank-reset').addEventListener('click', () => {
+  const notes = field('notes'), before = notes.value, type = editor.type, base = editor.base;
+  const source = bankPolicy.templateBankLine(before);
+  if (!source || notes.disabled) return;
+  const target = bankPolicy.sellerFor(type);
+  $('#quote-bank-prompt').textContent = 'Chỉ thay dòng số tài khoản bằng tài khoản của ' + target.name + ' — ' + target.bank + '? Các ghi chú khác sẽ được giữ nguyên.';
+  $('#quote-bank-reset').hidden = true;
+  $('#quote-bank-confirm').hidden = false;
+  $('#quote-bank-apply').onclick = () => {
+    if (notes.disabled || base !== editor.base || type !== editor.type || before !== notes.value) return updateBankWarning();
+    notes.value = bankPolicy.switchBank(before,source.key,type);
+    base.defaultBankSource = bankPolicy.templateBankLine(notes.value)?.key;
+    updateBankWarning();
+    markDirty();
+  };
+});
 $('#reset-notes').addEventListener('click', async () => {
   const notes = field('notes');
   if (notes.value.trim() && notes.value !== notesWithDeliveryDate(defaultNotes(editor.type), field('deliveryDate').value) && !await confirmBox('Thay nội dung ghi chú hiện tại bằng ghi chú mặc định?', { ok: 'Thay' })) return;
   notes.value = defaultNotes(editor.type);
+  editor.base.defaultBankSource = bankPolicy.templateBankLine(notes.value)?.key;
+  updateBankWarning();
   editor.base.paymentNotesManual = false;
   editor.base.paymentTerms ||= defaultPaymentTerms(editor.type);
   syncPaymentNotes(); syncDeliveryNotes(); markDirty();
@@ -1429,7 +1462,7 @@ const blankRow = () => ({ id: uid(), name: '', sku: '', unit: '', qty: 1, price:
 function newQuoteData(extra = {}) {
   const choice = extra.type || 'B2B', type = choice === 'SALE' ? 'B2B' : choice, date = extra.date || todayIso();
   const paymentTerms = extra.paymentTerms || defaultPaymentTerms(type);
-  return { type, quoteNo: nextQuoteNo(choice, date), date, vat: 8, customer: '', owner: state.user?.name || '', ownerPhone: state.user?.phone || '', notes: quoteSellerNotes(withPaymentNotes(QUOTE_NOTES[type] || QUOTE_NOTES.HRC, paymentTerms, 0, moneyWords),type), notesVersion: 2, paymentTerms, ...extra, type, ...(choice === 'SALE' ? {template: 'sale'} : {}), rows: extra.rows || [] };
+  return { type, quoteNo: nextQuoteNo(choice, date), date, vat: 8, customer: '', owner: state.user?.name || '', ownerPhone: state.user?.phone || '', notes: quoteSellerNotes(withPaymentNotes(QUOTE_NOTES[type] || QUOTE_NOTES.HRC, paymentTerms, 0, moneyWords),type), notesVersion: 2, paymentTerms, ...(!Object.hasOwn(extra, "notes") ? {defaultBankSource:type === "VIGIFTS" ? "VG" : "BN"} : {}), ...extra, type, ...(choice === 'SALE' ? {template: 'sale'} : {}), rows: extra.rows || [] };
 }
 
 let editorLoadSequence = 0;
@@ -1498,7 +1531,7 @@ const quoteDeviceDraft=bindQuoteDeviceDraft({form:qf,user:()=>state.user?.id,id:
 let quoteEditVersion = 0;
 function markDirty() { quoteEditVersion++; if (!editor.dirty) { editor.dirty = true; $('#editor-dirty').hidden = false; updateQuoteActions(); } quoteDeviceDraft.schedule(); }
 qf.addEventListener('input', e => {
-  if (e.target.name === 'notes') editor.base.paymentNotesManual = true;
+  if (e.target.name === 'notes') { editor.base.paymentNotesManual = true; updateBankWarning(); }
   markDirty();
   if (e.target.name === 'deliveryDate') syncDeliveryNotes();
   if (e.target.name === 'vat') { const v = parseNum(e.target.value); e.target.classList.toggle('invalid', !(v >= 0 && v <= 100)); calculate(); }
@@ -1513,15 +1546,25 @@ field('vat').addEventListener('blur', e => { const v = parseNum(e.target.value);
 function setType(choice, dirty = true) {
   const sale = choice === 'SALE', type = sale ? 'B2B' : choice, oldChoice = editorQuoteChoice();
   if (dirty && sale && !isSaleEditor() && editor.rows.length) return toast('Chọn mẫu Sale trước khi thêm sản phẩm. Tạo báo giá Sale mới để giữ nguyên giá và ảnh của báo giá hiện tại.', 'err');
-  // Trùng nội dung mẫu không chứng minh nguồn tự sinh. Giữ số tài khoản đã có khi đổi mẫu.
   const notes = field('notes');
-  if (dirty && !notes.value.trim()) notes.value = defaultNotes(type);
+  if (dirty && !notes.value.trim()) {
+    notes.value = defaultNotes(type);
+    editor.base.defaultBankSource = bankPolicy.templateBankLine(notes.value)?.key;
+  } else if (dirty && editor.base.defaultBankSource) {
+    const updated = bankPolicy.switchBank(notes.value,editor.base.defaultBankSource,type);
+    if (updated !== notes.value) {
+      notes.value = updated;
+      editor.base.defaultBankSource = bankPolicy.templateBankLine(updated)?.key;
+    }
+  }
   notes.value=quoteSellerNotes(notes.value,type);
   syncDeliveryNotes();
   // Báo giá chưa lưu còn số tự sinh của loại cũ thì đổi sang tiền tố của loại mới.
   const reNumber = dirty && !editor.id && isAutoQuoteNo(field('quoteNo').value.trim(), oldChoice, field('date').value);
   if (reNumber) field('quoteNo').value = nextQuoteNo(choice, field('date').value);
   editor.type = type;
+  updateBankWarning();
+  if (dirty && !$('#quote-bank-warning').hidden) toast($('#quote-bank-message').textContent,'err');
   if (sale) { editor.base.template = 'sale'; editor.defaultDiscount = 0; } else delete editor.base.template;
   qf.classList.toggle('type-sale', sale);
   if (reNumber) syncEditorQuoteNo();
@@ -2710,7 +2753,7 @@ $('#print-quote').addEventListener('click', () => {
   const cols = 6 + (showImg ? 1 : 0) + (showDisc ? 1 : 0) + (showPrint ? 1 : 0) + (showTax ? 1 : 0);
   $('#print-sheet').innerHTML = `
     <div class="ps-head">
-      <div class="ps-brand"><span class="ps-mark">BN</span><div><b>BÁCH NGÂN</b><br><small>Quà tặng doanh nghiệp</small></div></div>
+      <div class="ps-brand"><span class="ps-mark">${d.type === 'VIGIFTS' ? 'VG' : 'BN'}</span><div><b>${esc(bankPolicy.sellerFor(d.type).name)}</b><br><small>MST ${esc(bankPolicy.sellerFor(d.type).tax)}</small></div></div>
       <div class="ps-meta">Số: <b>${esc(d.quoteNo)}</b><br>Ngày: ${fmtDate(d.date)}${d.deliveryDate ? `<br>Giao dự kiến: ${fmtDate(d.deliveryDate)}` : ''}</div>
     </div>
     <h1>BẢNG BÁO GIÁ</h1>
@@ -6529,7 +6572,7 @@ async function downloadSaleQuote(format) {
     const prices=new Map(suggestions.map(p=>[p.sku,p.average]));data={...data,rows:data.rows.map(r=>({...r,suggestedAverage:prices.get(r.sku)??null}))};
     if(format==='pdf')await loadPdfTools();
     const module=await import('./sale-quote-export.js'),options={images:module.canvasExportImages(await loadQuoteImages(data.rows))};
-    if(format==='pdf'){const banner=await loadCanvasImage('vigifts-letterhead.png');if(!banner)throw Error('Chưa tải được tiêu đề Vigifts. Tải lại trang rồi xuất PDF Sale.');options.banner=module.canvasExportImages([banner])[0];}
+    if(format==='pdf'){const banner=await loadCanvasImage(data.type === 'VIGIFTS' ? 'vigifts-letterhead.png' : 'hrc-letterhead.jpg');if(!banner)throw Error('Chưa tải được tiêu đề báo giá. Tải lại trang rồi xuất PDF Sale.');options.banner=module.canvasExportImages([banner])[0];}
     if(editor.id!==exportId||editor.revision!==exportRevision||editor.dirty)throw Error('Báo giá đang được sửa. Lưu và kiểm tra lại trước khi xuất.');
     const bytes=await (format==='pdf'?module.salePdfBytes(data,options):module.saleExcelBytes(data,options));
     const mime=format==='pdf'?'application/pdf':'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet';

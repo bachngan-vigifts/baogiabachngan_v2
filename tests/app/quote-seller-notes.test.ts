@@ -23,7 +23,7 @@ test('actual setType repairs saved and switched quotes, including Sale, without 
  const app=readFileSync('trial-ui/app.js','utf8');const fn=app.slice(app.indexOf('function setType('),app.indexOf("$('#type-seg').addEventListener"));
  for(const choice of ['VIGIFTS','SALE'])for(const dirty of [true,false]){
   const note={value:choice==='VIGIFTS'?bn+'\nRiêng khách':fix(bn,'VIGIFTS')+'\nRiêng khách'};
-  const c:any={quoteSellerNotes:fix,editor:{id:'existing',type:'B2B',base:{},rows:[]},editorQuoteChoice:()=> 'B2B',isSaleEditor:()=>false,field:(name:string)=>name==='notes'?note:{value:''},notesWithDeliveryDate:(s:string)=>s,defaultNotes:()=>note.value,syncDeliveryNotes(){},qf:{classList:{toggle(){}}},$$:()=>[],$:()=>({textContent:''}),markDirty(){},renderLines(){}};
+  const c:any={bankPolicy:context.QuoteSellerIdentity,updateBankWarning(){},toast(){},quoteSellerNotes:fix,editor:{id:'existing',type:'B2B',base:{},rows:[]},editorQuoteChoice:()=> 'B2B',isSaleEditor:()=>false,field:(name:string)=>name==='notes'?note:{value:''},notesWithDeliveryDate:(s:string)=>s,defaultNotes:()=>note.value,syncDeliveryNotes(){},qf:{classList:{toggle(){}}},$$:()=>[],$:()=>({textContent:''}),markDirty(){},renderLines(){}};
   runInNewContext(fn+';setType('+JSON.stringify(choice)+','+dirty+');',c);
   assert.match(note.value,choice==='VIGIFTS'?/1801291722/:/1801686576/);assert.ok(note.value.endsWith('Riêng khách'));assert.match(note.value,/579268/,'matching old default is not provenance for replacing bank number');
  }
@@ -66,4 +66,15 @@ test('all payment account aliases use the same owner parser and separator matrix
   policy.assertPaymentOwner({type:'VIGIFTS',notes:notes(vg)+'\n'+sample.customer(bn)});
   assert.throws(()=>policy.assertPaymentOwner({type:'VIGIFTS',notes:notes(vg).replace('123456','579268')}),/số tài khoản/);
  }
+});
+
+test('switch only the unique marked template account, leave arbitrary and ambiguous notes alone',()=>{
+ const policy=context.QuoteSellerIdentity;
+ const original='Ghi chú riêng\n- Số tài khoản: '+policy.sellers.BN.bank;
+ const changed=policy.switchBank(original,'BN','VIGIFTS');
+ assert.equal(changed,'Ghi chú riêng\n- Số tài khoản: '+policy.sellers.VG.bank);
+ assert.equal(policy.switchBank(changed,'VG','B2B'),original);
+ for(const other of [undefined,'VG','invalid'])assert.equal(policy.switchBank(original,other,'VIGIFTS'),original);
+ for(const custom of [original+'\nSTK: 123456',original+'\nChủ tài khoản: Công ty riêng',original+' (đã xác nhận)',original.replace('579268','456789')])
+  assert.equal(policy.switchBank(custom,'BN','VIGIFTS'),custom);
 });

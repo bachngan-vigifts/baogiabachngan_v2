@@ -426,6 +426,15 @@
             <div class="card-head-row"><h2 class="card-title">Ghi chú báo giá</h2><button type="button" class="btn secondary small" id="edit-terms" title="Đổi tỷ lệ cọc, hạn thanh toán, chiết khấu – ghi chú thanh toán tự cập nhật">Điều khoản thanh toán</button></div>
             <textarea name="notes" rows="10" maxlength="20000" aria-label="Ghi chú báo giá" placeholder="Điều kiện thanh toán, thời gian giao hàng, hiệu lực báo giá…"></textarea>
             <p class="muted small">Ghi chú thanh toán nhập tay được giữ nguyên khi tính lại tiền và lưu. Chọn “Điều khoản thanh toán → Áp dụng” để tạo lại dòng thanh toán theo mẫu.</p>
+            <div id="quote-bank-warning" role="alert" hidden>
+              <p class="small" id="quote-bank-message"></p>
+              <button type="button" class="btn secondary small" id="quote-bank-reset" data-mobile-inline hidden>Dùng tài khoản đúng mẫu</button>
+              <div id="quote-bank-confirm" hidden>
+                <p class="small" id="quote-bank-prompt"></p>
+                <button type="button" id="quote-bank-apply" class="btn secondary small" data-mobile-inline>Thay tài khoản</button>
+                <button type="button" id="quote-bank-keep" class="btn ghost small" data-mobile-inline>Giữ nguyên</button>
+              </div>
+            </div>
             <button type="button" class="btn ghost small" id="reset-notes">Dùng lại ghi chú mặc định của loại báo giá</button>
           </div>
         </div>

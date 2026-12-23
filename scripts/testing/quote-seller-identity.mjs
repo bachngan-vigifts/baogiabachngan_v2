@@ -51,12 +51,46 @@ try{for(const width of [390,1280])for(const [type,template] of (matrix?[['VIGIFT
   await clickExport('#print-quote');await page.getByText(/Chưa thể in\/xuất báo giá:/).last().waitFor();assert.equal(await page.evaluate(()=>window.__prints),0);
   await clickExport(template==='sale'?'#pdf-quote-sale':'#pdf-quote');await page.getByText(/Chưa thể in\/xuất báo giá:/).last().waitFor();await page.waitForTimeout(200);assert.equal(downloads,0);page.off('download',record);
  }
+ if(!matrix){
+  // A legacy number is only replaced after explicit confirmation, even if it
+  // matches the former template. Persist the new source through the CRM API.
+  if(await page.locator('[data-quote-step=review]').isVisible())await page.locator('[data-quote-step=review]').click();
+  const reset=page.locator('#quote-bank-reset'),area=page.locator('#quote-form [name=notes]');
+  const original=await area.inputValue();
+  await reset.click();await page.locator('#quote-bank-keep').click();
+  assert.equal(await area.inputValue(),original);
+  await reset.click();await page.locator('#quote-bank-apply').click();
+  const key=type==='VIGIFTS'?'VG':'BN',corrected=await area.inputValue();
+  assert.ok(corrected.includes(key==='VG'?'159063909':'579268'));
+  const put=page.waitForResponse(r=>r.request().method()==='PUT'&&r.url().endsWith('/quotes/'+q.data.id));
+  await page.keyboard.press('Control+s');assert.equal((await put).status(),200);
+  const fresh=(await f.call('/quotes/'+q.data.id,f.mgr)).data;
+  assert.equal(fresh.data.defaultBankSource,key);
+  await page.reload();await page.locator('#line-list tr').first().waitFor();
+  assert.equal(await area.inputValue(),corrected);
+  await page.locator('#type-seg [data-value='+(key==='VG'?'B2B':'VIGIFTS')+']').click();
+  assert.ok((await area.inputValue()).includes(key==='VG'?'579268':'159063909'));
+  await page.reload();
+ }
  if(type==='VIGIFTS'&&!matrix){
   await page.goto(origin+'/#/quotes/new');await page.locator('#type-seg [data-value=VIGIFTS]').waitFor();
-  // No trustworthy provenance: even an untouched default number is retained on template switch.
-  const before=await page.locator('#quote-form [name=notes]').inputValue();const number=before.match(/Số tài khoản:\s*(\d+)/)?.[1];assert.ok(number);
-  await page.locator('#type-seg [data-value=VIGIFTS]').click();assert.ok((await page.locator('#quote-form [name=notes]').inputValue()).includes(number));
-  await page.locator('#type-seg [data-value=B2B]').click();assert.ok((await page.locator('#quote-form [name=notes]').inputValue()).includes(number));
+  const note=page.locator('#quote-form [name=notes]');
+  const switchTo=async choice=>page.locator('#type-seg [data-value='+choice+']').click();
+  const step=async name=>{if(await page.locator('[data-quote-step='+name+']').isVisible())await page.locator('[data-quote-step='+name+']').click();};
+  await step('review');
+  await note.fill(await note.inputValue()+'\nGiữ điều khoản riêng');
+  await step('info');
+  for(const choice of ['VIGIFTS','SALE','VIGIFTS','B2B','HRC']){
+   await switchTo(choice);
+   const value=await note.inputValue(),vg=choice==='VIGIFTS';
+   assert.ok(value.includes(vg?'159063909':'579268') && value.includes(vg?'1801291722':'1801686576') && value.includes(vg?'QUẢNG CÁO VIGIFTS':'BÁCH NGÂN'));
+   assert.ok(value.includes('Giữ điều khoản riêng'));
+   assert.equal(await page.locator('#quote-bank-warning').isVisible(),false);
+  }
+  await step('review');
+  await note.fill((await note.inputValue()).replace('579268','12345678'));
+  await step('info');
+  await switchTo('VIGIFTS');assert.ok((await note.inputValue()).includes('12345678'));
  }
  assert.deepEqual(errors,[]);
  console.log(JSON.stringify({width,type,template,alias:sample.label,separator:sample.separator,savedReopened:true,realButtons:true}));await context.close();
