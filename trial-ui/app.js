@@ -5876,7 +5876,8 @@ async function verifyAndConfirmOrder() {
       ...costs.checks,
       'Ngày giao và điều khoản thanh toán đã thống nhất với khách'],
     validate: x => costs.validate(x) || (!validApprovalDate(x.deliveryDate) ? 'Chọn ngày giao dự kiến hợp lệ.' : wh?.configured && whField && !x.warehouseId ? 'Chọn kho bán.' : ''),
-    beforeConfirm: async x => { try { costQuoteRevision = await costs.save(x); return ''; } catch (ex) { return ex.status === 409 || ex.code === 'QUOTE_REVISION_CONFLICT' ? 'Báo giá vừa thay đổi. Thông tin đang nhập được giữ lại; đóng và mở lại màn duyệt để lấy số mới.' : ex.message || 'Không lưu được chi phí. Thông tin đang nhập được giữ lại.'; } },
+    // Hiện đúng lý do máy chủ trả về (không gộp mọi lỗi 409 thành "báo giá vừa thay đổi").
+    beforeConfirm: async x => { try { costQuoteRevision = await costs.save(x); return ''; } catch (ex) { return `${ex.message || 'Không lưu được chi phí.'} Thông tin đang nhập được giữ lại.`; } },
     ok: isContractDoc(d) ? 'Duyệt HĐKT' : 'Duyệt đơn',
   });
   if (!v) return;

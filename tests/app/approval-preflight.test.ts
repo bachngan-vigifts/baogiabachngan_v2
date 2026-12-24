@@ -4,7 +4,8 @@ import { eq } from 'drizzle-orm';
 import { setup } from '../helpers/pos-fixture.ts';
 import { approvalCosts, approvalDebt } from '../../src/modules/sales/api/approval-preflight.ts';
 import { employees } from '../../src/modules/staff/schema.ts';
-import { salesOrders, paymentSchedules, customerPayments } from '../../src/modules/sales/schema.ts';
+import { salesOrders, salesContracts, paymentSchedules, customerPayments } from '../../src/modules/sales/schema.ts';
+import { quotations } from '../../src/modules/quotes/schema.ts';
 const ok=(r:any,status=200)=>{assert.equal(r.status,status,JSON.stringify(r.data));return r.data;};
 
 test('Chi phí: phân biệt thiếu với số 0 đã nhập; đơn không in không bắt phí in',()=>{
@@ -77,4 +78,29 @@ test('Màn duyệt một bước: kiểm tra duyệt trả điều khoản thanh
   await f.db.update(employees).set({canApprove:true}).where(eq(employees.id,'emp'));
   const delegated=ok(await f.call('/orders/'+order.id+'/approval-preflight',f.emp));
   assert.equal(delegated.terms.depositRate,30);assert.equal(delegated.purchaseCosts,undefined,'không lộ giá vốn');
+});
+
+test('Lưu chi phí lúc duyệt HĐKT: không kéo % cọc báo giá đè lên HĐKT, HĐKT chưa có ngày ký vẫn lưu được',async()=>{
+  const f=await setup();
+  const q=ok(await f.call('/quotes',f.mgr,'POST',{type:'B2B',quoteNo:'COST_ONLY_001',customer:'Khách HĐKT',customerTaxCode:'0312345679',customerCode:'C009',date:'2026-10-21',vat:8,notes:'- Thanh toán: Bên A thanh toán cho Bên B 30% giá trị của hợp đồng ngay sau khi ký hợp đồng. Thanh toán 70% còn lại trong vòng 5 ngày kể từ ngày giao hàng.',
+    rows:[{name:'Nón',sku:'NON',qty:10,price:100000,printFee:2000,costPrice:55000}]}),201);
+  const contract=ok(await f.call('/contracts',f.mgr,'POST',{quoteId:q.id,legalEntity:'BN',depositRate:0}),201);
+  // Như hồ sơ thật: báo giá ghi cọc 30%, HĐKT lập 0% và chưa có ngày ký / ngày dự kiến ký.
+  const [k]=await f.db.select().from(salesContracts).where(eq(salesContracts.id,contract.id));
+  const doc=JSON.parse(k!.data);delete doc.plannedSigningDate;delete doc.confirmedTermsVersion;if(doc.details)delete doc.details.signedDate;
+  await f.db.update(salesContracts).set({data:JSON.stringify(doc),signedDate:null}).where(eq(salesContracts.id,contract.id));
+  const [row]=await f.db.select().from(quotations).where(eq(quotations.id,q.id));
+  const qdoc=JSON.parse(row!.data);delete qdoc.contractDocument;
+  await f.db.update(quotations).set({data:JSON.stringify(qdoc)}).where(eq(quotations.id,q.id));
+  const before=(await f.db.select().from(salesContracts).where(eq(salesContracts.id,contract.id)))[0]!;
+  const quote=ok(await f.call('/quotes/'+q.id,f.mgr));
+  quote.data.rows[0].printing={unitPrice:0};quote.data.rows[0].costPrice=56000;quote.data.shipping={...quote.data.shipping,payer:'sender',cost:120000};
+  const saved=ok(await f.call('/quotes/'+q.id,f.mgr,'PUT',{revision:quote.revision,data:quote.data}));
+  assert.equal(saved.revision,quote.revision+1);
+  const after=(await f.db.select().from(salesContracts).where(eq(salesContracts.id,contract.id)))[0]!;
+  assert.equal(after.depositRate,0,'giữ % cọc của HĐKT');assert.equal(after.revision,before.revision,'không đụng HĐKT');
+  // Sửa nội dung khách thấy (số lượng) vẫn đồng bộ như cũ → HĐKT thiếu ngày thì báo đúng lý do.
+  quote.data.rows[0].qty=12;
+  const blocked=await f.call('/quotes/'+q.id,f.mgr,'PUT',{revision:saved.revision,data:quote.data});
+  assert.equal(blocked.status,409);assert.equal(blocked.data.code,'CONTRACT_DATE_REQUIRED');
 });
