@@ -5099,6 +5099,7 @@ async function openOrder(id, confirmed = null, previewTrip = '') {
  * Tiến trình sản phẩm (mọi người cùng theo dõi): Duyệt → Xuất kho → In mẫu → Sản xuất → Giao hàng (đơn không in thì bỏ In mẫu / Sản xuất).
  * Bước tự xong theo chứng từ / công việc; Manager bấm "Xong" ở một bước (xong luôn các bước trước) hoặc "Hoàn thành tất cả".
  */
+const todayVn = () => new Date(Date.now() + 7 * 3600_000).toISOString().slice(0, 10);
 function progressDocuments(d,stage){
   const order=d.order,refs=[],live=(d.packingMeta?.slips||[]).filter(s=>s.status!=='cancelled');
   const link=(href,label)=>linkAllowed(href)?`<a href="${esc(href)}">${esc(label)}</a>`:esc(label);
@@ -5131,7 +5132,7 @@ function renderProgress(d) {
       ${canMark && isManager() && !p.done && !stockPending ? '<button type="button" class="btn secondary small" data-progress="all" title="Đánh dấu xong tất cả các bước (chỉ tiến trình – không đổi giao hàng, công nợ)">✓ Hoàn thành tất cả</button>' : ''}</div>
     <ol class="progress-steps">${p.stages.map((s, i) => `<li data-progress-stage="${esc(s.key)}" class="${s.done ? 'done' : s.key === p.current ? 'current' : ''}">
       <span class="dot" aria-hidden="true">${s.done ? '✓' : i + 1}</span><b>${esc(s.label)}</b>
-      <small>${s.key==='delivered'&&d.order.status==='delivered'?'Đã ghi nhận giao hàng'+(p.reconciliationRequired?' · Chờ đối soát xuất kho':''):s.done ? esc(by(s)) + (s.at ? ' · ' + fmtDate(s.at.slice(0, 10)) : '') : s.key === p.current ? 'Đang ở bước này' : 'Chưa tới'}</small>
+      <small>${s.key==='delivered'&&d.order.status==='delivered'?'Đã ghi nhận giao hàng'+(p.reconciliationRequired?' · Chờ đối soát xuất kho':''):s.done ? esc(by(s)) + (s.at ? ' · ' + fmtDate(s.at.slice(0, 10)) : '') : s.key === p.current ? 'Đang ở bước này' : 'Chưa tới'}${!s.done && s.due && !cancelled ? ` · <span class="${s.due < todayVn() ? 'progress-due late' : 'progress-due'}">Hạn ${fmtDate(s.due)}${s.due < todayVn() ? ' · trễ' : ''}</span>` : ''}</small>
       ${canMark && (isManager()||['sample','production'].includes(s.key)) && !s.done && !(['approve','export'].includes(s.key) && p.physicalExportRequired) && !stockPending ? `<button type="button" class="link-btn" data-progress="${esc(s.key)}" title="Đánh dấu xong bước này và các bước trước">Xong</button>` : ''}
       ${canMark && (isManager()||['sample','production'].includes(s.key)) && s.by === 'manual' ? `<button type="button" class="link-btn muted" data-progress-undo="${esc(s.key)}" title="Bỏ đánh dấu tay ở bước này và các bước sau">Bỏ</button>` : ''}
       ${progressDocuments(d,s.key)}
