@@ -80,12 +80,12 @@ export function orderSheetHtml(p, { prices = false, edit = false } = {}) {
  * Dữ liệu bản in: { kind, seller, department, info: [[nhãn, giá trị]…], cols: [{ h, k, num?, sum? }], lines: [{…}], note, signDate, signers, names }.
  */
 const toNum = v => typeof v === 'number' ? v : Number(String(v ?? '').replace(/\./g, '').replace(',', '.')) || 0;
-const showNum = v => typeof v === 'number' ? (v ? num(v) : '') : String(v ?? '');
+const showNum = (v, zero = false) => typeof v === 'number' ? (v || zero ? num(v) : '') : String(v ?? '');
 const signDateText = () => { const t = new Date(); return `Ngày ${String(t.getDate()).padStart(2, '0')} Tháng ${String(t.getMonth() + 1).padStart(2, '0')} Năm ${t.getFullYear()}`; };
 export const deliverySignDate = (now = new Date()) => `Ngày …… Tháng …… Năm ${new Intl.DateTimeFormat('en', { year: 'numeric', timeZone: 'Asia/Ho_Chi_Minh' }).format(now)}`;
 export const SLIP_KINDS = {
   packing: { title: 'PHIẾU ĐÓNG GÓI', file: 'Phieu-dong-goi', signers: ['Người lập phiếu', 'Thủ kho', 'Người đóng gói', 'Người kiểm tra'] },
-  delivery: { title: 'PHIẾU GIAO HÀNG', file: 'Phieu-giao-hang', signers: ['ĐẠI DIỆN BÊN NHẬN', 'ĐẠI DIỆN BÊN GIAO'] },
+  delivery: { title: 'PHIẾU GIAO HÀNG', file: 'Phieu-giao-hang', signers: ['ĐẠI DIỆN BÊN NHẬN', 'ĐẠI DIỆN BÊN GIAO', 'NHÂN VIÊN PHỤ TRÁCH', 'NHÂN VIÊN XUẤT KHO'] },
   transfer: { title: 'PHIẾU ĐIỀU CHUYỂN KHO', file: 'Phieu-dieu-chuyen', signers: ['Người lập phiếu', 'Người nhận hàng', 'Người giao hàng', 'Người phê duyệt'] },
 };
 const contactOf = o => [o.contact, o.phone].filter(Boolean).join(' · ');
@@ -113,19 +113,19 @@ export function packingPrintData({ seller, order, contract = null, slip = null, 
  * Phiếu giao hàng. `delivery` (tuỳ chọn) = chuyến giao { deliveryNo, plannedDate, address, receiverName, receiverPhone };
  * `lines` = [{ sku, name, unit, ordered, qty }] (ordered = SL đặt, qty = SL giao chuyến này).
  */
-export function deliveryPrintData({ seller, order, contract = null, delivery = null, lines }, me = '') {
+export function deliveryPrintData({ seller, order, contract = null, delivery = null, wholeOrder = false, lines }, me = '') {
   const recipient = orderRecipient(order, delivery);
   const receiver = [recipient.receiverName, recipient.receiverPhone].filter(Boolean).join(' · ');
   return {
-    kind: 'delivery', orderId: order.id, contractOrder: !!contract?.contractNo, deliveryId: delivery?.id,
+    kind: 'delivery', wholeOrder, orderId: order.id, contractOrder: !!contract?.contractNo, deliveryId: delivery?.id,
     slipId: delivery?.packingSlipId, sapoUrl: order.sapoOrderUrl, seller, brand: brandOf(seller), department: 'Phòng Kinh Doanh', docNo: delivery?.deliveryNo || orderReference(order, contract).number,
-    info: [['Số phiếu', delivery?.deliveryNo || ''], [orderReference(order, contract).label, orderReference(order, contract).number], ['Tên khách hàng', order.customerName], ['Người giao', delivery?.senderName || ''],
+    info: [['Số phiếu', wholeOrder ? 'Gộp toàn đơn' : delivery?.deliveryNo || ''], [orderReference(order, contract).label, orderReference(order, contract).number], ['Tên khách hàng', order.customerName], ['Người giao', delivery?.senderName || ''],
       ['Địa chỉ giao', delivery?.address || order.address || ''], ['SĐT người giao', delivery?.senderPhone || ''], ['Người nhận', receiver], ['', ''],
       ...(delivery?.carrier ? [['Nhà xe', delivery.carrier], ['SĐT bác tài', delivery.carrierPhone || '']] : [])],
     cols: [{ h: 'Mã hàng', k: 'sku' }, { h: 'Hình ảnh', k: 'imageUrl', image: true }, { h: 'Tên sản phẩm', k: 'name' }, { h: 'ĐVT', k: 'unit', c: true }, { h: 'SL đặt', k: 'ordered', num: true, sum: true },
-      { h: 'SL giao', k: 'qty', num: true, sum: true }, { h: 'Ghi chú', k: 'note' }],
+      { h: wholeOrder ? 'SL đã giao' : 'SL giao', k: 'qty', num: true, sum: true }, { h: 'Ghi chú', k: 'note' }],
     lines: lines.map(l => ({ sku: l.sku || '', imageUrl: l.imageUrl || '', name: l.name, unit: l.unit || '', ordered: Number(l.ordered) || 0, qty: Number(l.qty) || 0, note: '' })),
-    note: '- Phiếu bàn giao sản phẩm này cũng chính là biên bản nghiệm thu sản phẩm và được kết thúc ngay sau khi hai bên ký giao – nhận đầy đủ sản phẩm.', signDate: deliverySignDate(), names: ['', ''],
+    note: '- Phiếu bàn giao sản phẩm này cũng chính là biên bản nghiệm thu sản phẩm và được kết thúc ngay sau khi hai bên ký giao – nhận đầy đủ sản phẩm.', signDate: deliverySignDate(), names: SLIP_KINDS.delivery.signers.map(() => ''),
   };
 }
 
@@ -158,10 +158,11 @@ function codeBlock(src,label,missing) {
 export function slipSheetHtml(p, { edit = false } = {}) {
   const ce = f => edit ? ` contenteditable="true" data-f="${f}"` : '', kind = SLIP_KINDS[p.kind];
   const first = p.cols.findIndex(c => c.sum);
+  const precision = p.wholeOrder ? 1000 : 10;
   return `<div class="ddh slip${p.kind === 'delivery' ? ' delivery-slip' : ''}">
     ${letterheadImg(p.brand)}
-    ${p.codes ? `<div class="ddh-top packing-heading">
-      ${codeBlock(p.codes.crm, p.kind === 'delivery' ? 'Phiếu GH · CRM' : 'Phiếu ĐG · CRM', p.kind === 'delivery' ? 'Chưa chọn chuyến' : 'Chưa chọn phiếu')}
+    ${p.kind === 'packing' && p.codes ? `<div class="ddh-top packing-heading">
+      ${codeBlock(p.codes.crm, 'Phiếu ĐG · CRM', 'Chưa chọn phiếu')}
       <h1>${kind.title}</h1>
       ${codeBlock(p.codes.sapo, 'Đơn Sapo', p.codes.unavailable ? 'Chưa xác minh được liên kết Sapo' : 'Chưa có liên kết Sapo')}
     </div>` : `<div class="ddh-top"><h1>${kind.title}</h1></div>`}
@@ -169,9 +170,9 @@ export function slipSheetHtml(p, { edit = false } = {}) {
     <table class="ddh-table">${p.kind === 'delivery' ? '<colgroup>' + [5, 12, 8, 24, 9, 12, 12, 18].map(w => `<col style="width:${w}%">`).join('') + '</colgroup>' : ''}<thead><tr><th>STT</th>${p.cols.map(c => `<th>${esc(c.h)}</th>`).join('')}</tr></thead><tbody>
       ${p.lines.map((l, i) => `<tr><td class="c">${i + 1}</td>${p.cols.map(c => c.image
         ? `<td class="c ddh-product-image">${/^(https?:\/\/|data:image\/(?:png|jpeg|gif|webp);base64,)/i.test(l[c.k] || '') ? `<img src="${esc(l[c.k])}" alt="${esc(l.name || '')}">` : ''}</td>`
-        : `<td${c.num ? ' class="n"' : c.c ? ' class="c"' : ''}${ce(`lines.${i}.${c.k}`)}>${esc(c.num ? showNum(l[c.k]) : l[c.k])}</td>`).join('')}</tr>`).join('')}
+        : `<td${c.num ? ' class="n"' : c.c ? ' class="c"' : ''}${ce(`lines.${i}.${c.k}`)}>${esc(c.num ? showNum(l[c.k], p.wholeOrder) : l[c.k])}</td>`).join('')}</tr>`).join('')}
       <tr class="ddh-sum"><td colspan="${first + 1}" class="c"><b>Tổng cộng</b></td>${p.cols.slice(first).map(c => c.sum
-        ? `<td class="n"><b>${showNum(Math.round(p.lines.reduce((s, l) => s + toNum(l[c.k]), 0) * 10) / 10)}</b></td>` : '<td></td>').join('')}</tr>
+        ? `<td class="n"><b>${showNum(Math.round(p.lines.reduce((s, l) => s + toNum(l[c.k]), 0) * precision) / precision, p.wholeOrder)}</b></td>` : '<td></td>').join('')}</tr>
     </tbody></table>
     <div class="ddh-note"><b>Ghi chú:</b> <span${ce('note')}>${esc(p.note)}</span></div>
     <p class="ddh-date"${ce('signDate')}>${esc(p.signDate)}</p>

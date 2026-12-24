@@ -26,7 +26,7 @@ export async function progressOf(db: Db | Tx, orderIds: string[]): Promise<Map<s
   if (!ids.length) return new Map();
   const counterDelivered = and(inArray(salesOrders.id, ids), eq(salesOrders.channel, 'pos'), eq(salesOrders.fulfillmentMode, 'counter'), eq(salesOrders.status, 'delivered'));
   const [orders, packed, printing, marks, counterLines, counterMoves, fulfilment] = await Promise.all([
-    db.select({ id: salesOrders.id, status: salesOrders.status, channel: salesOrders.channel, createdAt: salesOrders.createdAt, holdsStock: salesOrders.holdsStock, warehouseId: salesOrders.warehouseId }).from(salesOrders).where(inArray(salesOrders.id, ids)),
+    db.select({ id: salesOrders.id, status: salesOrders.status, channel: salesOrders.channel, createdAt: salesOrders.createdAt, holdsStock: salesOrders.holdsStock, warehouseId: salesOrders.warehouseId, expectedDeliveryDate: salesOrders.expectedDeliveryDate }).from(salesOrders).where(inArray(salesOrders.id, ids)),
     db.selectDistinct({ orderId: packingSlips.orderId }).from(packingSlips).where(and(inArray(packingSlips.orderId, ids), eq(packingSlips.status, 'packed'))),
     printingOrders(db, ids),
     db.select({ orderId: orderProgressMarks.orderId, stage: orderProgressMarks.stage, source: orderProgressMarks.source, at: orderProgressMarks.markedAt, byName: employees.name })
@@ -52,7 +52,7 @@ export async function progressOf(db: Db | Tx, orderIds: string[]): Promise<Map<s
     for (const x of marks) if (x.orderId === o.id) m[x.stage] = { source: x.source, at: x.at, byName: x.byName };
     const physical = fulfilment.get(o.id);
     const required = !!physical?.lines.length && !historical.has(o.id);
-    return [o.id, orderProgress({ status: o.status, physicalExportRequired: required, untracked: !!physical?.untracked, packed: historical.has(o.id) ? false : required ? physical!.complete : packedSet.has(o.id), directExported: directExports.has(o.id), printing: printing.has(o.id), marks: m })];
+    return [o.id, orderProgress({ status: o.status, physicalExportRequired: required, untracked: !!physical?.untracked, expectedDeliveryDate: o.expectedDeliveryDate, packed: historical.has(o.id) ? false : required ? physical!.complete : packedSet.has(o.id), directExported: directExports.has(o.id), printing: printing.has(o.id), marks: m })];
   }));
 }
 

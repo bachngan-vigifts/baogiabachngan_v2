@@ -110,3 +110,58 @@ test('supplier reference can be supplemented after approval, confirmation, parti
  await f.db.update(incomingShipments).set({cancelledAt:now}).where(eq(incomingShipments.id,v.id));
  assert.equal((await update(f.mgr,v.revision,'CANCELLED')).status,409);
 });
+
+test('Duplicate supplier references warn before writes, allow reviewed retry and exclude cancelled, hidden and own orders', async()=>{
+ const f=await fixture(), path='/purchase-orders', code='DUPLICATE_SUPPLIER_NUMBER';
+ const a=await f.create('ml','AB001/26');
+ const body={orders:[f.order('ml',' aB 001/26 ')],clientKey:'duplicate-retry-1'};
+ const send=(extra={})=>f.call(path,f.emp,'POST',{...body,...extra});
+ for (const variant of ['aB\t001/26','AB\u00a0001/26','ab\u2007001/26','AB\u202f001/26','AB\ufeff001/26']) {
+   const duplicate=await f.call(path,f.emp,'POST',{orders:[f.order('ml',variant)]});
+   assert.equal(duplicate.data.code,code,JSON.stringify(variant));
+ }
+ const warning=await send();
+ assert.equal(warning.status,409);assert.equal(warning.data.code,code);
+ assert.ok(warning.data.error.includes(a.ticketNumber));
+ assert.equal((await f.db.select().from(incomingShipments)).length,1);
+ assert.equal((await send({duplicateAcknowledgement:'stale'})).status,409);
+ const ack={duplicateAcknowledgement:warning.data.error};
+ const simultaneous=await Promise.all([send(ack),send(ack)]);
+ assert.deepEqual(simultaneous.map(r=>r.status).sort(),[200,201]);
+ const saved=simultaneous.find(r=>r.status===201)!;
+ assert.deepEqual(simultaneous[0]!.data.ids,simultaneous[1]!.data.ids);
+ assert.equal((await f.db.select().from(incomingShipments)).length,2);
+ const replay=await send();assert.deepEqual(replay.data.ids,saved.data.ids);
+ const b=await f.get(saved.data.ids[0]);
+ assert.deepEqual(b.duplicateOrders,[{id:a.id,ticketNumber:a.ticketNumber}]);
+ assert.equal((await f.call(path+'/'+b.id+'/submit',f.emp,'POST',{revision:b.revision})).data.code,code);
+ assert.equal((await f.approve(b)).data.code,code);
+ assert.equal((await f.get(b.id)).revision,b.revision);
+ assert.deepEqual((await f.create('other','AB001/26')).duplicateOrders,[]);
+ assert.deepEqual((await f.create('ml','AB1/26')).duplicateOrders,[]);
+ const blank=await f.create();
+ const edit=await f.call(path+'/'+blank.id,f.emp,'PUT',{...f.order('ml','AB001/26'),revision:blank.revision});
+ assert.equal(edit.data.code,code);
+ await f.db.update(incomingShipments).set({approvalStatus:'approved',approvedAt:new Date().toISOString(),approvedBy:'mgr'}).where(eq(incomingShipments.id,blank.id));
+ const ref=await f.call(path+'/'+blank.id+'/supplier-reference',f.mgr,'PUT',{internalNo:'AB001/26',revision:blank.revision});
+ assert.equal(ref.data.code,code);assert.equal((await f.get(blank.id)).internalNo,'');
+ assert.equal((await f.call(path+'/'+a.id,'')).status,401);
+ const cancel=await f.call(path+'/'+a.id+'/cancel',f.mgr,'POST',{revision:a.revision,reason:'Test cancelled'});
+ assert.equal(cancel.status,200,JSON.stringify(cancel.data));
+ assert.deepEqual((await f.get(b.id)).duplicateOrders,[]);
+ assert.equal((await f.approve(b)).status,200);
+ await f.db.execute(sql`update staff_members set position_id='sales-ml' where id='emp'`);
+ await f.db.execute(sql`insert into products (sku,name,brand,updated_at) values ('LOCKLAB','Test','Lock&Lock',now()::text)`);
+ const scoped=await f.call(path,f.emp,'POST',{orders:[{...f.order('ml','AB001/26'),lines:[{sku:'LOCKLAB',quantity:1}]}]});
+ assert.equal(scoped.status,201,JSON.stringify(scoped.data));
+ assert.deepEqual((await f.call(path+'/'+scoped.data.ids[0],f.emp)).data.duplicateOrders,[]);
+ assert.equal((await f.get(scoped.data.ids[0])).duplicateOrders[0].id,b.id);
+});
+
+test('Simultaneous submissions with different keys and the same supplier number warn exactly once',async()=>{
+ const f=await fixture();
+ const results=await Promise.all(['XYZ-01','xyz -01'].map(n=>f.call('/purchase-orders',f.emp,'POST',{clientKey:crypto.randomUUID(),orders:[f.order('ml',n)]})));
+ assert.deepEqual(results.map(r=>r.status).sort(),[201,409]);
+ assert.equal(results.find(r=>r.status===409)?.data.code,'DUPLICATE_SUPPLIER_NUMBER');
+ assert.equal((await f.db.select().from(incomingShipments)).length,1);
+});

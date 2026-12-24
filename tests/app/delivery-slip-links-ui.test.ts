@@ -122,3 +122,47 @@ test('phiếu giao từ kho xác minh đúng nguồn bằng quyền phiếu, đ�
   await assert.rejects(show('delivery'), /DG-1 đã hủy/);
   assert.equal((await show('packing')).build(),'packing');
 });
+
+test('gộp toàn đơn đã giao 1 + 59, giữ riêng từng dòng cùng mã và đủ bốn ô ký', async () => {
+  const {deliveryPrintData, slipSheetHtml} = await import(new URL('../../trial-ui/order-print.js', import.meta.url).href);
+  const f = fixture(deliveryPrintData);
+  const [first,second] = f.data.deliveries;
+  f.data.lines = [{id:'a',qty:60,deliveredQty:60},{id:'b',qty:5,deliveredQty:5}]
+    .map(l=>({...l,sku:'LY',name:'Ly '+l.id}));
+  first!.status='delivered';
+  first!.lines=[{orderLineId:'a',qty:1},{orderLineId:'b',qty:5}];
+  second!.lines=[{orderLineId:'a',qty:59}];
+  await f.print('order');
+  const {choices,build,verifyTrip}=f.opened();
+  assert.ok(choices.some((c:any)=>c.value==='@whole-order'));
+  assert.ok(!choices.some((c:any)=>c.value===''));
+  assert.equal(build('done').lines[0].qty,59);
+  const full=build('@whole-order');
+  assert.deepEqual(full.lines.map((l:any)=>l.qty).join(','),'60,5');
+  for(const edit of [true,false]){
+    const html=slipSheetHtml(full,{edit});
+    assert.match(html,/SL đã giao/);
+    assert.match(html,/Ly a[\s\S]*Ly b[\s\S]*Tổng cộng[\s\S]*>65<[\s\S]*>65</);
+    assert.match(html,/NHÂN VIÊN PHỤ TRÁCH[\s\S]*NHÂN VIÊN XUẤT KHO/);
+    assert.doesNotMatch(html,/packing-code/);
+  }
+  await verifyTrip('@whole-order');
+  f.data.lines[0]!.deliveredQty=59;
+  await assert.rejects(verifyTrip('@whole-order'),/đã thay đổi/);
+  f.data.lines[0]!.deliveredQty=61;
+  await assert.rejects(verifyTrip('@whole-order'),/số lượng/);
+});
+
+test('gộp toàn đơn vẫn hiện hàng chưa giao với SL đã giao bằng 0, tách phần còn lại',async()=>{
+  const {deliveryPrintData,slipSheetHtml}=await import(new URL('../../trial-ui/order-print.js',import.meta.url).href);
+  const f=fixture(deliveryPrintData);
+  f.data.lines.push({id:'new',qty:4,deliveredQty:0});
+  await f.print('order');
+  const {build,verifyTrip}=f.opened();
+  assert.equal(build('').lines.map((l:any)=>l.qty).join(','),'8,4');
+  const full=build('@whole-order');
+  assert.equal(full.lines.map((l:any)=>l.qty).join(','),'2,0');
+  assert.match(slipSheetHtml(full),/>0<\/td>/);
+  for(const trip of f.data.deliveries)trip.status='cancelled';
+  await assert.rejects(verifyTrip('@whole-order'),/đã hủy/);
+});

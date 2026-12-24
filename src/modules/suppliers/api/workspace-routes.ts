@@ -1,3 +1,4 @@
+import {warnDuplicates} from './purchase-duplicates.ts';
 import {supplierGoodsReturns,supplierRefunds} from '../schema.ts';
 import {and,eq,inArray,isNull,sql} from 'drizzle-orm';
 import type {Router,RouteContext} from '../../../core/http/router.ts';
@@ -109,7 +110,9 @@ export function registerSupplierWorkspaceRoutes(router:Router<StaffEnv>){
   const s=await supplierContext(c);writable(s);const body=await readJson(c.req,20000);
   await c.env.db.transaction(async tx=>{const o=await ownOrder(tx,s.supplierId,c.params.id!,true);if(o.cancelledAt)fail(409,'Đơn đã hủy.');if(o.supplierStatus==='confirmed')return;revision(o.revision,body.revision);allowed(checkAction('confirm',actor(s),await orderFacts(tx,o)));
    const lines=await tx.select().from(incomingShipmentLines).where(eq(incomingShipmentLines.shipmentId,o.id));if(!lines.length||lines.some(l=>l.price===null))fail(409,'Đơn chưa đủ dòng hàng hoặc giá để xác nhận.');
-   await tx.update(incomingShipments).set({supplierStatus:'confirmed',supplierConfirmedAt:now(),supplierConfirmedBy:s.m.id,confirmedOnBehalf:false,supplierInternalOrderNumber:text(body.internalNo,100)||o.supplierInternalOrderNumber,revision:o.revision+1,updatedAt:now(),updatedBy:s.m.id}).where(eq(incomingShipments.id,o.id));
+   const internalNo=text(body.internalNo,100)||o.supplierInternalOrderNumber;
+   await warnDuplicates(tx,null,body,[{id:o.id,supplierId:s.supplierId,internalNo}]);
+   await tx.update(incomingShipments).set({supplierStatus:'confirmed',supplierConfirmedAt:now(),supplierConfirmedBy:s.m.id,confirmedOnBehalf:false,supplierInternalOrderNumber:internalNo,revision:o.revision+1,updatedAt:now(),updatedBy:s.m.id}).where(eq(incomingShipments.id,o.id));
    await event(tx,o.id,s.m.id,'supplier_confirm','NCC xác nhận đơn theo bản ký và nội dung đã gửi.');});return json({ok:true});
  },'supplier-portal');
  router.post('/supplier-portal/workspace/orders/:id/signature',async c=>{

@@ -257,7 +257,7 @@ test('gửi email đơn đặt hàng từ máy chủ (Resend): kèm PDF, ngườ
   await call(`/purchase-orders/${id}/approve`, mgr, 'POST', { internalNo: 'ML-FIXTURE', lines: [{ lineId: v.lines[0].id, price: 100 }], supplierEmail: 'chot@ncc.vn', cc: ['kt@ncc.vn'] });
   assert.equal((await call(`/purchase-orders/${id}/send-email`, mgr, 'POST', { pdf: Buffer.from('<html>').toString('base64') })).status, 400, 'không phải PDF');
   assert.equal((await call(`/purchase-orders/${id}/send-email`, mgr, 'POST', {})).status, 400);
-  const r = await call(`/purchase-orders/${id}/send-email`, kt, 'POST', { pdf, to: 'ke-gian@evil.test' });
+  const r = await call(`/purchase-orders/${id}/send-email`, kt, 'POST', { pdf, revision: v.revision + 1, to: 'ke-gian@evil.test' });
   assert.equal(r.status, 200, JSON.stringify(r.data)); assert.equal(r.data.to, 'chot@ncc.vn');
   assert.equal(sent.length, 1); const m = sent[0];
   assert.equal(m.url, 'https://api.resend.com/emails'); assert.equal(m.auth, 'Bearer re_test_key_123');
@@ -270,18 +270,19 @@ test('gửi email đơn đặt hàng từ máy chủ (Resend): kèm PDF, ngườ
   // Manager lập đơn từ HĐKT do emp phụ trách → CC cả Manager (người lập) và emp (người phụ trách chứng từ).
   const id3 = (await call('/purchase-orders', mgr, 'POST', { orders: [{ supplierId: a, warehouse: '12 Đường Giao Hàng', lines: [{ sku: 'LY1', quantity: 4, sources: [{ type: 'order', id: 'o1', quantity: 4 }] }] }] })).data.ids[0];
   const v3 = (await call(`/purchase-orders/${id3}`, mgr)).data;
-  await call(`/purchase-orders/${id3}/approve`, mgr, 'POST', { internalNo: 'ML-FIXTURE', lines: [{ lineId: v3.lines[0].id, price: 100 }] });
-  assert.equal((await call(`/purchase-orders/${id3}/send-email`, mgr, 'POST', { pdf })).status, 200);
-  assert.deepEqual(sent[1].body.cc, ['mgr@x.vn', 'emp@x.vn', 'luu@bn.test', 'KT@ncc.vn']);
+  await call(`/purchase-orders/${id3}/approve`, mgr, 'POST', { internalNo: 'ML-FIXTURE-3', lines: [{ lineId: v3.lines[0].id, price: 100 }] });
   fail = 401;
-  const bad = await call(`/purchase-orders/${id}/send-email`, mgr, 'POST', { pdf });
+  const bad = await call(`/purchase-orders/${id3}/send-email`, mgr, 'POST', { pdf, revision: v3.revision + 1 });
   assert.equal(bad.status, 502); assert.doesNotMatch(JSON.stringify(bad.data), /re_test_key/, 'không lộ mã API');
+  fail = 0;
+  assert.equal((await call(`/purchase-orders/${id3}/send-email`, mgr, 'POST', { pdf, revision: v3.revision + 1 })).status, 200);
+  assert.deepEqual(sent[1].body.cc, ['mgr@x.vn', 'emp@x.vn', 'luu@bn.test', 'KT@ncc.vn']);
   // Chưa cấu hình: 503 + mã để giao diện quay về soạn mail ở máy.
   const none = await setup();
   const id2 = (await none.call('/purchase-orders', none.mgr, 'POST', { orders: [{ supplierId: none.a, warehouse: '12 Đường Giao Hàng', lines: [{ sku: 'LY1', quantity: 1 }] }] })).data.ids[0];
   const v2 = (await none.call(`/purchase-orders/${id2}`, none.mgr)).data;
   await none.call(`/purchase-orders/${id2}/approve`, none.mgr, 'POST', { internalNo: 'ML-FIXTURE', lines: [{ lineId: v2.lines[0].id, price: 100 }] });
-  const nc = await none.call(`/purchase-orders/${id2}/send-email`, none.mgr, 'POST', { pdf });
+  const nc = await none.call(`/purchase-orders/${id2}/send-email`, none.mgr, 'POST', { pdf, revision: v2.revision + 1 });
   assert.equal(nc.status, 503); assert.equal(nc.data.code, 'mail_not_configured');
 });
 
@@ -464,7 +465,7 @@ test('Sale Admin/Kế toán: đủ sáu thao tác đơn mua trên API, giữ ch�
     assert.equal((await s.call(`/purchase-orders/${id}/confirm`,s.sale,'POST',{})).status,403);
     assert.equal((await s.call(`/purchase-orders/${id}/confirm`,s.kho,'POST',{})).status,403);
     assert.equal((await s.call(`/purchase-orders/${id}/confirm`,s.ncc,'POST',{})).status,403);
-    const confirmed=await s.call(`/purchase-orders/${id}/confirm`,cookie,'POST',{internalNo:'NCC-TEST'});
+    const confirmed=await s.call(`/purchase-orders/${id}/confirm`,cookie,'POST',{internalNo:'NCC-TEST-'+id});
     assert.equal(confirmed.status,200,JSON.stringify(confirmed.data));
     assert.equal(confirmed.data.confirmedOnBehalf,true);
     assert.ok(confirmed.data.events.some((e:any)=>e.action==='confirm' && e.by===(cookie===s.sa?'Tên sa':'Tên kt')),'audit shows actual employee');
@@ -474,7 +475,7 @@ test('Sale Admin/Kế toán: đủ sáu thao tác đơn mua trên API, giữ ch�
     assert.equal(sched.status,200,JSON.stringify(sched.data));
     const paid=await s.call(`/purchase-orders/${id}/payments`,cookie,'POST',{clientKey:crypto.randomUUID(),amount:100,paidDate:'2026-10-01',method:'transfer'});
     assert.equal(paid.status,201,JSON.stringify(paid.data));
-    const mailed=await s.call(`/purchase-orders/${id}/send-email`,cookie,'POST',{pdf:Buffer.from('%PDF-1.4 test').toString('base64')});
+    const mailed=await s.call(`/purchase-orders/${id}/send-email`,cookie,'POST',{revision:(await s.call('/purchase-orders/'+id,cookie)).data.revision,pdf:Buffer.from('%PDF-1.4 test').toString('base64')});
     assert.equal(mailed.status,200,JSON.stringify(mailed.data));
     assert.equal((await s.call(`/purchase-orders/${id}/cancel`,cookie,'POST',{reason:'không có quyền'})).status,409);
   }
@@ -529,7 +530,7 @@ test('Sale Admin thiếu purchases.prices: đủ nút trên đơn đã duyệt, 
     const made=await s.call('/purchase-orders',s.emp,'POST',{orders:[{supplierId:s.a,warehouse:'Kho nhận',lines:[{sku:'LY1',quantity:2}]}]});
     assert.equal(made.status,201,JSON.stringify(made.data));return made.data.ids[0];
   };
-  const approve=async(id:string)=>{const d=(await s.call('/purchase-orders/'+id,s.mgr)).data;const r=await s.call(`/purchase-orders/${id}/approve`,s.mgr,'POST',{internalNo:'ML-FIXTURE',lines:d.lines.map((l:any)=>({lineId:l.id,price:100}))});assert.equal(r.status,200,JSON.stringify(r.data));};
+  const approve=async(id:string)=>{const d=(await s.call('/purchase-orders/'+id,s.mgr)).data;const r=await s.call(`/purchase-orders/${id}/approve`,s.mgr,'POST',{internalNo:'ML-FIXTURE-'+id,lines:d.lines.map((l:any)=>({lineId:l.id,price:100}))});assert.equal(r.status,200,JSON.stringify(r.data));};
   const id=await make();
   const draft=(await s.call('/purchase-orders/'+id,s.sa)).data;
   assert.equal(draft.priceHidden,true);assert.equal(draft.totals,null);assert.equal(draft.actions.includes('approve'),false);assert.equal(draft.actions.includes('pdf'),false);
@@ -539,7 +540,7 @@ test('Sale Admin thiếu purchases.prices: đủ nút trên đơn đã duyệt, 
   const view=(await s.call('/purchase-orders/'+id,s.sa)).data;
   assert.equal(view.priceHidden,false);assert.ok(view.totals);assert.ok(view.debt);
   for(const a of ['confirm','receive','pay','schedule','pdf','cancel'])assert.ok(view.actions.includes(a),a);
-  const mail=await s.call(`/purchase-orders/${id}/send-email`,s.sa,'POST',{pdf:Buffer.from('%PDF-1.4 test').toString('base64')});assert.equal(mail.status,200,JSON.stringify(mail.data));assert.equal(sent.length,1);
+  const mail=await s.call(`/purchase-orders/${id}/send-email`,s.sa,'POST',{revision:view.revision,pdf:Buffer.from('%PDF-1.4 test').toString('base64')});assert.equal(mail.status,200,JSON.stringify(mail.data));assert.equal(sent.length,1);
   const paid=await s.call(`/purchase-orders/${id}/payments`,s.sa,'POST',{clientKey:crypto.randomUUID(),amount:50,paidDate:'2026-10-01',method:'transfer',attachment:{name:'test.pdf',mime:'application/pdf',data:Buffer.from('%PDF-1.4 test').toString('base64')}});
   assert.equal(paid.status,201,JSON.stringify(paid.data));
   const payment=paid.data.payments[0];const attachment=await s.call(`/supplier-payments/${payment.id}/attachment`,s.sa);assert.equal(attachment.status,200,JSON.stringify(attachment.data));

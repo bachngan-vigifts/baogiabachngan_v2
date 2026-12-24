@@ -9,6 +9,7 @@ import {openSaleAdminHandoff} from './sale-admin-handoff.js';
 import {initQrPhoneReceiver} from './pos-qr-phone.js';
 import { fetchCatalogSnapshot } from './catalog-snapshot-loader.js';
 import {requestOrderApproval,submissionSummary} from './order-submit.js';
+import {printingCostRows,reviewQuotePrinting} from './quote-approval-printing.js';
 import {createProductionFiles,mountProductionFiles} from './production-files.js';
 import {initProductBrandFilter} from './product-brand-filter.js';
 import {initWarehouseAssignment} from './warehouse-assignment.js';
@@ -66,7 +67,7 @@ import { customerCreateProfile } from './customer-create-profile.js';
 import { initPackingSupplierChoices } from './packing-supplier-choices.js';
 import { initPackingEarlyRequest } from './packing-early-request.js';
 import { reviewPurchaseCosts, missingPurchaseCost } from './purchase-cost-review.js';
-import { confirmApprovalDebt, reviewOrderCosts } from './approval-preflight.js';
+import { confirmApprovalDebt, prepareOrderCosts } from './approval-preflight.js';
 import { approvalProductTable } from './approval-product-table.js';
 import { openPosOrderFlows } from './pos-order-flow.js';
 import { openPosReturns } from './pos-returns.js';
@@ -104,7 +105,7 @@ import { hydrateSnapshot, matchRanges, searchProducts as searchCatalog } from '.
 import { defaultPaymentTerms, withPaymentNotes } from './quote-payment.js';
 import { setupNotifications } from './notify.js';
 import { setupDataRefresh } from './auto-refresh.js';
-import { printSheet, resetPrintSheet } from './print-page.js';
+import { printSheet, resetPrintSheet, clearQuotePrint } from './print-page.js';
 import { createPager } from './pager.js';
 import { showAudit } from './audit-ui.js';
 import { watchCsp } from './csp-report.js';
@@ -437,7 +438,7 @@ function revalidate(path, session, hash) {
     /* mạng lỗi / 5xx: giữ bản đang hiện, lần sau thử lại */
   });
 }
-async function apiRequest(path, method = 'GET', body, isCurrent) {
+async function apiRequest(path, method = 'GET', body, isCurrent, cache) {
   const headers = { 'content-type': 'application/json' };
   const requestRoute = location.hash;
   const requestToken = token;
@@ -448,7 +449,7 @@ async function apiRequest(path, method = 'GET', body, isCurrent) {
   let sentAt = 0, sentWall = 0;
   // Đo tốc độ: từng lần gửi thật (thử lại khi quá giờ / 502–504, chuyển máy chủ dự phòng) – để không gộp chúng vào "mạng".
   const attempts = [];
-  const send = (regionHeaders, readPolicy) => requestPriority.run(isBackgroundRequest(path, method), () => { if (!sentAt) { sentAt = performance.now(); sentWall = Date.now(); } const region = !!regionHeaders?.['x-region']; return apiFetch(API + path, { method, headers: { ...headers, ...regionHeaders, ...managerPoolHeaders() }, body: body === undefined ? undefined : JSON.stringify(body) }, { ...readPolicy, onAttempt: a => attempts.push({ ...a, region }) }); });
+  const send = (regionHeaders, readPolicy) => requestPriority.run(isBackgroundRequest(path, method), () => { if (!sentAt) { sentAt = performance.now(); sentWall = Date.now(); } const region = !!regionHeaders?.['x-region']; return apiFetch(API + path, { method, ...(cache ? {cache} : {}), headers: { ...headers, ...regionHeaders, ...managerPoolHeaders() }, body: body === undefined ? undefined : JSON.stringify(body) }, { ...readPolicy, onAttempt: a => attempts.push({ ...a, region }) }); });
   try { res = await requestWithRegion(regionCanary, send, {read: method === 'GET'}); }
   catch {
     throw method === 'GET' ? new ApiError('Chưa kết nối được máy chủ. Vui lòng kiểm tra mạng rồi thử lại.', 0) : new ApiError(writeFailureMessage(body), 0, UNKNOWN_OUTCOME);
@@ -1330,10 +1331,95 @@ function syncDeliveryNotes() {
   field('notes').value = notesWithDeliveryDate(field('notes').value, field('deliveryDate').value);
 }
 
+const bankPolicy = globalThis.QuoteSellerIdentity;
+function updateBankWarning() {
+  $('#quote-bank-confirm').hidden = true;
+  $('#quote-bank-prompt').textContent = '';
+  $('#quote-bank-apply').onclick = null;
+  const notes = field('notes').value, type = editor.type;
+  const source = bankPolicy.templateBankLine(notes);
+  if (!source || source.key !== editor.base.defaultBankSource) delete editor.base.defaultBankSource;
+  let message = '';
+  try { bankPolicy.assertPaymentOwner({type,notes}); } catch (e) { message = e.message; }
+  $('#quote-bank-warning').hidden = !message;
+  $('#quote-bank-message').textContent = message;
+  $('#quote-bank-reset').hidden = !message || !bankPolicy.bankCorrection(notes,type);
+}
+// Capture the editor and session once. Check again after asynchronous rendering,
+// immediately before handing bytes to the browser. Never refresh the form here.
+function quoteExportGuard() {
+  const { id, revision, base } = editor;
+  const session = token, user = workspaceAccess(state.user), route = location.hash, version = quoteEditVersion;
+  const stale = () => Error('Báo giá hoặc quyền truy cập đã thay đổi. Tải lại báo giá và kiểm tra trước khi xuất.');
+  function checkLocal() {
+    if (!state.user?.id || user !== workspaceAccess(state.user) || session !== token || location.hash !== route ||
+        editor.loading || saving || editor.base !== base || editor.id !== id || editor.revision !== revision ||
+        quoteEditVersion !== version || approvalBlock()) throw stale();
+  }
+  return async () => {
+    checkLocal();
+    let fresh;
+    try {
+      fresh = await apiRequest('/quotes/' + encodeURIComponent(id), 'GET', undefined, () => false, 'no-store');
+    } catch {
+      throw Error('Không xác minh được phiên bản và quyền truy cập. Tải lại báo giá trước khi xuất.');
+    }
+    checkLocal();
+    const data = fresh?.data;
+    if (fresh?.id !== id || !Number.isInteger(revision) || fresh.revision !== revision ||
+        fresh.approvalStatus !== 'approved' || !data || data.type !== base.type ||
+        data.template !== base.template || data.quoteNo !== base.quoteNo ||
+        (data.notes ?? '') !== (base.notes ?? '') || !data.rows?.length) throw stale();
+    bankPolicy.assertPaymentOwner(data);
+    return data;
+  };
+}
+function checkExportBank(data) {
+  clearQuotePrint();
+  try { bankPolicy.assertPaymentOwner(data); return true; }
+  catch (error) {
+    setMobileQuoteStep('review', false);
+    updateBankWarning();
+    const warning = $('#quote-bank-warning');
+    const notes = field('notes');
+    const reset = $('#quote-bank-reset');
+    if (notes.disabled) {
+      reset.hidden = true;
+      $('#quote-bank-message').textContent += ' Liên hệ Manager hoặc yêu cầu quyền sửa báo giá đã duyệt.';
+    } else if (!reset.hidden) {
+      reset.focus({preventScroll:true});
+    } else {
+      $('#quote-bank-message').textContent += ' Kiểm tra từng dòng thanh toán trong Ghi chú báo giá rồi lưu lại.';
+    }
+    warning.scrollIntoView({block:'center',behavior:'instant'});
+    toast(error.message, 'err');
+    return false;
+  }
+}
+$('#quote-bank-keep').addEventListener('click', updateBankWarning);
+$('#quote-bank-reset').addEventListener('click', () => {
+  const notes = field('notes'), before = notes.value, type = editor.type, base = editor.base;
+  const source = bankPolicy.bankCorrection(before,type);
+  if (!source || notes.disabled) return;
+  const target = bankPolicy.sellerFor(type);
+  $('#quote-bank-prompt').textContent = 'Thay dòng “' + source.line + '” bằng tài khoản của ' + target.name + ' — ' + target.bank + '? Các ghi chú khác sẽ được giữ nguyên.';
+  $('#quote-bank-reset').hidden = true;
+  $('#quote-bank-confirm').hidden = false;
+  $('#quote-bank-apply').onclick = () => {
+    if (notes.disabled || base !== editor.base || type !== editor.type || before !== notes.value) return updateBankWarning();
+    notes.value = source.after;
+    base.defaultBankSource = bankPolicy.templateBankLine(notes.value)?.key;
+    updateBankWarning();
+    markDirty();
+    toast('Đã sửa trên màn hình. Lưu báo giá và kiểm tra trạng thái duyệt trước khi tải lại.');
+  };
+});
 $('#reset-notes').addEventListener('click', async () => {
   const notes = field('notes');
   if (notes.value.trim() && notes.value !== notesWithDeliveryDate(defaultNotes(editor.type), field('deliveryDate').value) && !await confirmBox('Thay nội dung ghi chú hiện tại bằng ghi chú mặc định?', { ok: 'Thay' })) return;
   notes.value = defaultNotes(editor.type);
+  editor.base.defaultBankSource = bankPolicy.templateBankLine(notes.value)?.key;
+  updateBankWarning();
   editor.base.paymentNotesManual = false;
   editor.base.paymentTerms ||= defaultPaymentTerms(editor.type);
   syncPaymentNotes(); syncDeliveryNotes(); markDirty();
@@ -1430,7 +1516,7 @@ const blankRow = () => ({ id: uid(), name: '', sku: '', unit: '', qty: 1, price:
 function newQuoteData(extra = {}) {
   const choice = extra.type || 'B2B', type = choice === 'SALE' ? 'B2B' : choice, date = extra.date || todayIso();
   const paymentTerms = extra.paymentTerms || defaultPaymentTerms(type);
-  return { type, quoteNo: nextQuoteNo(choice, date), date, vat: 8, customer: '', owner: state.user?.name || '', ownerPhone: state.user?.phone || '', notes: quoteSellerNotes(withPaymentNotes(QUOTE_NOTES[type] || QUOTE_NOTES.HRC, paymentTerms, 0, moneyWords),type), notesVersion: 2, paymentTerms, ...extra, type, ...(choice === 'SALE' ? {template: 'sale'} : {}), rows: extra.rows || [] };
+  return { type, quoteNo: nextQuoteNo(choice, date), date, vat: 8, customer: '', owner: state.user?.name || '', ownerPhone: state.user?.phone || '', notes: quoteSellerNotes(withPaymentNotes(QUOTE_NOTES[type] || QUOTE_NOTES.HRC, paymentTerms, 0, moneyWords),type), notesVersion: 2, paymentTerms, ...(!Object.hasOwn(extra, "notes") ? {defaultBankSource:type === "VIGIFTS" ? "VG" : "BN"} : {}), ...extra, type, ...(choice === 'SALE' ? {template: 'sale'} : {}), rows: extra.rows || [] };
 }
 
 let editorLoadSequence = 0;
@@ -1468,6 +1554,7 @@ function fillEditor(id, revision, data, meta = {}) {
   // Lưu xong (cùng báo giá) thì giữ nguyên mục lợi nhuận / cột giá nhập đang mở; mở báo giá khác thì đóng lại.
   const keepProfit = !!id && (editor.id === id || (!editor.id && saving));
   editor.approval = id ? { status: meta.approvalStatus || 'pending', at: meta.approvedAt || '', by: meta.approvedByName || '', canApprove: meta.canApprove ?? (keepProfit ? editor.approval?.canApprove : undefined), fromCustomer: meta.fromCustomer ?? (keepProfit ? editor.approval?.fromCustomer : false), canEdit: meta.canEdit ?? (keepProfit ? editor.approval?.canEdit : undefined), editRequest: meta.editRequest ?? (keepProfit && editor.revision === revision ? editor.approval?.editRequest : null) } : null;
+  clearQuotePrint();
   editor.id = id; editor.revision = revision; editor.base = structuredClone(data);
   editor.type = ['B2B', 'HRC', 'VIGIFTS'].includes(data.type) ? data.type : 'B2B';
   editor.customerId = data.customerId || ''; editor.customerName = data.customerId ? data.customer : ''; loadBrandDiscounts();
@@ -1499,7 +1586,7 @@ const quoteDeviceDraft=bindQuoteDeviceDraft({form:qf,user:()=>state.user?.id,id:
 let quoteEditVersion = 0;
 function markDirty() { quoteEditVersion++; if (!editor.dirty) { editor.dirty = true; $('#editor-dirty').hidden = false; updateQuoteActions(); } quoteDeviceDraft.schedule(); }
 qf.addEventListener('input', e => {
-  if (e.target.name === 'notes') editor.base.paymentNotesManual = true;
+  if (e.target.name === 'notes') { editor.base.paymentNotesManual = true; updateBankWarning(); }
   markDirty();
   if (e.target.name === 'deliveryDate') syncDeliveryNotes();
   if (e.target.name === 'vat') { const v = parseNum(e.target.value); e.target.classList.toggle('invalid', !(v >= 0 && v <= 100)); calculate(); }
@@ -1514,15 +1601,25 @@ field('vat').addEventListener('blur', e => { const v = parseNum(e.target.value);
 function setType(choice, dirty = true) {
   const sale = choice === 'SALE', type = sale ? 'B2B' : choice, oldChoice = editorQuoteChoice();
   if (dirty && sale && !isSaleEditor() && editor.rows.length) return toast('Chọn mẫu Sale trước khi thêm sản phẩm. Tạo báo giá Sale mới để giữ nguyên giá và ảnh của báo giá hiện tại.', 'err');
-  // Trùng nội dung mẫu không chứng minh nguồn tự sinh. Giữ số tài khoản đã có khi đổi mẫu.
   const notes = field('notes');
-  if (dirty && !notes.value.trim()) notes.value = defaultNotes(type);
+  if (dirty && !notes.value.trim()) {
+    notes.value = defaultNotes(type);
+    editor.base.defaultBankSource = bankPolicy.templateBankLine(notes.value)?.key;
+  } else if (dirty && editor.base.defaultBankSource) {
+    const updated = bankPolicy.switchBank(notes.value,editor.base.defaultBankSource,type);
+    if (updated !== notes.value) {
+      notes.value = updated;
+      editor.base.defaultBankSource = bankPolicy.templateBankLine(updated)?.key;
+    }
+  }
   notes.value=quoteSellerNotes(notes.value,type);
   syncDeliveryNotes();
   // Báo giá chưa lưu còn số tự sinh của loại cũ thì đổi sang tiền tố của loại mới.
   const reNumber = dirty && !editor.id && isAutoQuoteNo(field('quoteNo').value.trim(), oldChoice, field('date').value);
   if (reNumber) field('quoteNo').value = nextQuoteNo(choice, field('date').value);
   editor.type = type;
+  updateBankWarning();
+  if (dirty && !$('#quote-bank-warning').hidden) toast($('#quote-bank-message').textContent,'err');
   if (sale) { editor.base.template = 'sale'; editor.defaultDiscount = 0; } else delete editor.base.template;
   qf.classList.toggle('type-sale', sale);
   if (reNumber) syncEditorQuoteNo();
@@ -2633,27 +2730,31 @@ function loadTemplateFonts() {
  * Bản in theo MẪU WEB CŨ (HRC / B2B / VIGIFTS): vẽ bằng chính bộ dựng trang của web cũ (hrc-pdf.js) lên canvas A4 rồi in qua
  * trình duyệt – ảnh hiển thị như in nhanh nên luôn có, kể cả ảnh chỉ xem được khi đăng nhập web cũ.
  */
-async function printQuoteTemplate(state) {
+async function printQuoteTemplate(state, verify) {
   globalThis.QuoteSellerIdentity.assertPaymentOwner(state);
   await Promise.all([loadPdfTools(), loadTemplateFonts()]);
   const images = await Promise.all(state.rows.map(r => loadDisplayImage(r.image)));
   const banner = await loadCanvasImage(state.type === 'VIGIFTS' ? 'vigifts-letterhead.png' : 'hrc-letterhead.jpg');
   const data = state.type === 'HRC' ? { ...state, rows: globalThis.EditableQuotePdf.hrcRows(state) } : state;
   const pages = globalThis.HrcPdf.createPages({ state: data, images, banner, createCanvas: (w, h) => Object.assign(document.createElement('canvas'), { width: w, height: h }) });
+  await verify();
+  resetPrintSheet();
   $('#print-sheet').replaceChildren(...pages);
   // Mỗi canvas đã là một trang A4 đủ lề → in lề 0; canvas co theo vùng in (Safari vẫn giữ lề riêng thì cũng không bị cắt).
-  printSheet({ page: { size: 'A4', margin: '0' }, cls: 'canvas-pages', title: `${state.quoteNo || 'Bao-gia'}`.replace(/[^\w.-]+/g, '-') });
+  printSheet({ quote: true, page: { size: 'A4', margin: '0' }, cls: 'canvas-pages', title: `${state.quoteNo || 'Bao-gia'}`.replace(/[^\w.-]+/g, '-') });
 }
 async function downloadQuotePdf(hideDiscount) {
   const block = approvalBlock(); if (block) return toast(block, 'err');
   if (pdfBusy) return;
   const d = collectQuote(); if (!d.rows.length) return toast('Chưa có sản phẩm để xuất PDF.', 'err');
+  if (!checkExportBank(d)) return;
   // iPhone chặn mở tab sau khi chờ: mở tab trống ngay lúc bấm rồi đổ PDF vào sau (như web cũ).
   const tab = isIos() ? window.open('about:blank', '_blank') : null;
   if (tab) tab.document.body.innerHTML = '<p style="font:16px Arial;padding:24px">Đang tạo file PDF, vui lòng chờ…</p>';
   pdfBusy = true; toast('Đang tạo file PDF…');
   try {
-    globalThis.QuoteSellerIdentity.assertPaymentOwner(d);
+    const verify = quoteExportGuard();
+    await verify();
     await loadPdfTools();
     const state = { ...d, ...(d.type === 'HRC' ? { hideHrcDiscountColumn: !!hideDiscount } : {}), ...(d.type === 'B2B' ? { hideB2bDiscountColumn: !!hideDiscount } : {}) };
     const images = await loadQuoteImages(d.rows);
@@ -2662,13 +2763,14 @@ async function downloadQuotePdf(hideDiscount) {
     // → hộp in mở ra, chọn "Lưu dưới dạng PDF". Cùng bố cục, cùng cột (kể cả bản ẩn cột CK).
     if (d.rows.some((r, i) => r.image && !images[i])) {
       if (tab && !tab.closed) tab.close();
-      await printQuoteTemplate(state);
+      await printQuoteTemplate(state, verify);
       toast('Đã mở bản in theo mẫu PDF (ảnh lấy như In nhanh): chọn "Lưu dưới dạng PDF" / "Save as PDF" để tải file.');
       return;
     }
     const banner = await loadCanvasImage(d.type === 'VIGIFTS' ? 'vigifts-letterhead.png' : 'hrc-letterhead.jpg');
     const bytes = await globalThis.EditableQuotePdf.create({ state, images, banner });
     
+    await verify();
     // Tên file không dấu: vài trình duyệt / máy bỏ tên có dấu và lưu thành "download".
     const clean = v => String(v || '').normalize('NFD').replace(/[\u0300-\u036f]/g, '').replace(/[đĐ]/g, c => c === 'đ' ? 'd' : 'D').replace(/[\\/:*?"<>|]+/g, ' ').trim();
     const name = `${clean(d.quoteNo)} - ${clean(d.customer)} - ${(d.date || todayIso()).split('-').reverse().join('-')}.pdf`;
@@ -2698,20 +2800,23 @@ $('#quote-price-labels').addEventListener('click', async e => {
 });
 
 // ----- in nhanh trên trình duyệt
-$('#print-quote').addEventListener('click', () => {
+$('#print-quote').addEventListener('click', async () => {
   const block = approvalBlock(); if (block) return toast(block, 'err');
   const d = collectQuote();
   if (!d.rows.length) { toast('Chưa có sản phẩm để in.', 'err'); return; }
-  try { globalThis.QuoteSellerIdentity.assertPaymentOwner(d); } catch(error) { return toast(error.message, 'err'); }
+  if (!checkExportBank(d)) return;
+  const verify = quoteExportGuard();
+  try { await verify(); } catch (error) { return toast(error.message, 'err'); }
   const doc = { type: d.type, vat: d.vat, rows: d.rows }, t = totals(doc);
   const showPrint = d.type !== 'HRC' && d.rows.some(r => Number(r.printFee) > 0);
   const showDisc = d.rows.some(r => Number(r.discount) > 0);
   const showTax = new Set(d.rows.map(r => Number.isFinite(r.taxRate) ? r.taxRate : d.vat)).size > 1;
   const showImg = d.rows.some(r => r.image);
   const cols = 6 + (showImg ? 1 : 0) + (showDisc ? 1 : 0) + (showPrint ? 1 : 0) + (showTax ? 1 : 0);
+  resetPrintSheet();
   $('#print-sheet').innerHTML = `
     <div class="ps-head">
-      <div class="ps-brand"><span class="ps-mark">BN</span><div><b>BÁCH NGÂN</b><br><small>Quà tặng doanh nghiệp</small></div></div>
+      <div class="ps-brand"><span class="ps-mark">${d.type === 'VIGIFTS' ? 'VG' : 'BN'}</span><div><b>${esc(bankPolicy.sellerFor(d.type).name)}</b><br><small>MST ${esc(bankPolicy.sellerFor(d.type).tax)}</small></div></div>
       <div class="ps-meta">Số: <b>${esc(d.quoteNo)}</b><br>Ngày: ${fmtDate(d.date)}${d.deliveryDate ? `<br>Giao dự kiến: ${fmtDate(d.deliveryDate)}` : ''}</div>
     </div>
     <h1>BẢNG BÁO GIÁ</h1>
@@ -2740,8 +2845,8 @@ $('#print-quote').addEventListener('click', () => {
     <div class="ps-sign"><div><p><b>XÁC NHẬN CỦA KHÁCH HÀNG</b></p><p><i>(Ký, ghi rõ họ tên)</i></p><div class="space"></div></div>
       <div><p><b>NGƯỜI LẬP BÁO GIÁ</b></p><p><i>(Ký, ghi rõ họ tên)</i></p><div class="space"></div><p><b>${esc(d.owner)}</b>${d.ownerPhone ? `<br>${esc(d.ownerPhone)}` : ''}</p></div></div>`;
   // Bản demo chạy trong khung không cho mở hộp thoại in → xem trước bản in trên màn hình.
-  if (window.BN_DEMO) { $('#print-preview-body').innerHTML = $('#print-sheet').innerHTML; $('#print-preview').showModal(); return; }
-  printSheet({ title: `Bao-gia-${d.quoteNo}`.replace(/[^\w.-]+/g, '-') });
+  if (window.BN_DEMO) { $('#print-preview-body').replaceChildren(...$('#print-sheet').childNodes); $('#print-preview').addEventListener('close', () => $('#print-preview-body').replaceChildren(), {once:true}); $('#print-preview').showModal(); return; }
+  printSheet({ quote: true, title: `Bao-gia-${d.quoteNo}`.replace(/[^\w.-]+/g, '-') });
 });
 
 // ---------------------------------------------------------------- sản phẩm
@@ -4052,14 +4157,17 @@ async function loadAssigned(reset = false) {
     $('#assigned-count').textContent = d.total + ' hồ sơ' + (showHistory
       ? ' · Hồ sơ đã huỷ hiển thị người đang phụ trách báo giá, kể cả khi đã lập đơn thay thế.' : '');
     assignedPager.render(d.total);
-    fillList('assigned', d.rows.map(r => `<a class="assigned-row" href="${esc(docHref(r.id,r.contractNo))}">
+    const today = new Date(Date.now() + 7 * 3600_000).toISOString().slice(0, 10);
+    // Việc tiếp theo: người phụ trách + hạn (quá hạn tô đỏ); liên kết phiếu nằm ngoài dòng để không lồng thẻ <a>.
+    const nextMeta = n => [n.owner ? 'Phụ trách: ' + esc(n.owner) : '', n.due ? `<span class="${n.due < today ? 'assigned-due late' : 'assigned-due'}">Hạn ${esc(fmtDate(n.due))}${n.due < today ? ' · quá hạn' : ''}</span>` : ''].filter(Boolean).join(' · ');
+    fillList('assigned', d.rows.map(r => `<div class="assigned-item"><a class="assigned-row" href="${esc(docHref(r.id,r.contractNo))}">
       <span><b>${r.contractNo?'HĐKT':'Đơn hàng'} · ${esc(r.contractNo||r.orderNo)}</b><small>${esc(r.quoteNo)}</small></span>
       <span>${esc(r.customerName)}<small>NV bán hàng: ${esc(r.ownerName||'—')}</small>${adminLabel(assignedName(r))}</span>
       <span>Ngày giao dự kiến<br><b>${fmtDate(r.expectedDeliveryDate)||'Chưa hẹn'}</b></span>
       <span>${pill(ORDER_STATUS,r.status==='draft'&&!r.submittedAt?'unsubmitted':r.status)}</span>
       ${r.next?`<span class="assigned-next"><span>Việc tiếp theo · ${esc(r.next.stage)}</span>
-        <strong>${esc(r.next.action)}</strong>${r.next.detail?`<small>${esc(r.next.detail)}</small>`:''}</span>`:''}
-    </a>`), 'Không có hồ sơ phù hợp với bộ lọc.');
+        <strong>${esc(r.next.action)}</strong>${r.next.detail?`<small>${esc(r.next.detail)}</small>`:''}${nextMeta(r.next)?`<small class="assigned-meta">${nextMeta(r.next)}</small>`:''}</span>`:''}
+    </a>${r.next?.href?`<a class="assigned-next-link" href="${esc(r.next.href)}">Mở phiếu cần xử lý →</a>`:''}</div>`), 'Không có hồ sơ phù hợp với bộ lọc.');
   } catch (e) {
     if (req === assignedReq) { listError('assigned',e); assignedPager.render(0); }
   }
@@ -4992,6 +5100,7 @@ async function openOrder(id, confirmed = null, previewTrip = '') {
  * Tiến trình sản phẩm (mọi người cùng theo dõi): Duyệt → Xuất kho → In mẫu → Sản xuất → Giao hàng (đơn không in thì bỏ In mẫu / Sản xuất).
  * Bước tự xong theo chứng từ / công việc; Manager bấm "Xong" ở một bước (xong luôn các bước trước) hoặc "Hoàn thành tất cả".
  */
+const todayVn = () => new Date(Date.now() + 7 * 3600_000).toISOString().slice(0, 10);
 function progressDocuments(d,stage){
   const order=d.order,refs=[],live=(d.packingMeta?.slips||[]).filter(s=>s.status!=='cancelled');
   const link=(href,label)=>linkAllowed(href)?`<a href="${esc(href)}">${esc(label)}</a>`:esc(label);
@@ -5024,7 +5133,7 @@ function renderProgress(d) {
       ${canMark && isManager() && !p.done && !stockPending ? '<button type="button" class="btn secondary small" data-progress="all" title="Đánh dấu xong tất cả các bước (chỉ tiến trình – không đổi giao hàng, công nợ)">✓ Hoàn thành tất cả</button>' : ''}</div>
     <ol class="progress-steps">${p.stages.map((s, i) => `<li data-progress-stage="${esc(s.key)}" class="${s.done ? 'done' : s.key === p.current ? 'current' : ''}">
       <span class="dot" aria-hidden="true">${s.done ? '✓' : i + 1}</span><b>${esc(s.label)}</b>
-      <small>${s.key==='delivered'&&d.order.status==='delivered'?'Đã ghi nhận giao hàng'+(p.reconciliationRequired?' · Chờ đối soát xuất kho':''):s.done ? esc(by(s)) + (s.at ? ' · ' + fmtDate(s.at.slice(0, 10)) : '') : s.key === p.current ? 'Đang ở bước này' : 'Chưa tới'}</small>
+      <small>${s.key==='delivered'&&d.order.status==='delivered'?'Đã ghi nhận giao hàng'+(p.reconciliationRequired?' · Chờ đối soát xuất kho':''):s.done ? esc(by(s)) + (s.at ? ' · ' + fmtDate(s.at.slice(0, 10)) : '') : s.key === p.current ? 'Đang ở bước này' : 'Chưa tới'}${!s.done && s.due && !cancelled ? ` · <span class="${s.due < todayVn() ? 'progress-due late' : 'progress-due'}">Hạn ${fmtDate(s.due)}${s.due < todayVn() ? ' · trễ' : ''}</span>` : ''}</small>
       ${canMark && (isManager()||['sample','production'].includes(s.key)) && !s.done && !(['approve','export'].includes(s.key) && p.physicalExportRequired) && !stockPending ? `<button type="button" class="link-btn" data-progress="${esc(s.key)}" title="Đánh dấu xong bước này và các bước trước">Xong</button>` : ''}
       ${canMark && (isManager()||['sample','production'].includes(s.key)) && s.by === 'manual' ? `<button type="button" class="link-btn muted" data-progress-undo="${esc(s.key)}" title="Bỏ đánh dấu tay ở bước này và các bước sau">Bỏ</button>` : ''}
       ${progressDocuments(d,s.key)}
@@ -5661,18 +5770,23 @@ document.addEventListener('click', async e => {
   try { await api(`/orders/${encodeURIComponent(o.id)}/warehouse`, 'PUT', { warehouseId: v.warehouseId }); toast('Đã đổi kho bán.'); openOrder(o.id); }
   catch (ex) { toast(ex.message, 'err'); }
 });
-/** Xác nhận đơn của khách: bắt buộc kiểm tra các thông tin quan trọng trước khi duyệt. */
+/**
+ * Duyệt đơn / HĐKT trong MỘT bước: thông tin khách và giao hàng, điều khoản thanh toán, sản phẩm, chi phí nội bộ (giá nhập, in, vận chuyển)
+ * và kho dự kiến trên cùng một màn. Mọi số liệu điền sẵn từ báo giá / HĐKT / phần nhân viên đã xác nhận khi gửi duyệt; chi phí sửa ở đây
+ * được lưu vào báo giá ngay khi bấm Duyệt (trước khi đổi trạng thái).
+ */
 async function verifyAndConfirmOrder() {
   const d = sales.detail, o = d.order;
-  let debtWarningAccepted=false,costQuoteRevision=null,sourcePlan=[];
+  let debtWarningAccepted=false,costQuoteRevision=null,sourcePlan=[],review,costs;
   try {
-    const review = await api(`/orders/${encodeURIComponent(o.id)}/approval-preflight`);
+    review = await api(`/orders/${encodeURIComponent(o.id)}/approval-preflight`);
     sourcePlan=review.sourcePlan||[];
     if (review.debt.total > 0) {
       debtWarningAccepted=await confirmApprovalDebt(review,isContractDoc(d)?'Vẫn duyệt HĐKT':'Vẫn duyệt đơn');
       if(!debtWarningAccepted)return;
     }
-    if (!await reviewOrderCosts({review,api,isManager:isManager(),verifyBox,esc,toast,onReviewed:v=>{costQuoteRevision=v.quoteRevision;}})) return;
+    costs = await prepareOrderCosts({review,api,isManager:isManager(),esc,toast});
+    if (!costs) return;
   } catch (ex) { toast(ex.message, 'err'); return; }
   // Kho bán (đơn CRM): duyệt giữ hàng; phiếu kho xác nhận mới trừ sổ kho. Chỉ kho người phụ trách được bán (Manager: mọi kho) – docs/SO-KHO.md.
   let wh = null;
@@ -5681,20 +5795,31 @@ async function verifyAndConfirmOrder() {
   const whField = wh && wh.warehouses.length ? `<label class="verify-field"><span>Kho dự kiến xuất hàng</span><select name="warehouseId">${wh.configured && !whPick ? '<option value="">Chọn kho</option>' : ''}${wh.warehouses.map(w => `<option value="${esc(w.id)}" ${w.id === whPick ? 'selected' : ''}>${esc(w.name)}</option>`).join('')}</select></label>` : '';
   const label=isContractDoc(d)?'HĐKT':'đơn';
   const productReview=approvalProductTable({lines:d.lines,sourcePlan,warehouses:wh?.warehouses||[],label,total:o.total},{esc,fmtNum,money});
+  const t = review.terms || {}, kv = rows => `<dl class="kv verify-customer">${rows.map(([label, value]) => `<dt>${esc(label)}</dt><dd>${value ? esc(value) : '<span class="danger-text">Chưa có</span>'}</dd>`).join('')}</dl>`;
+  const termRows = [
+    ['Đặt cọc', t.depositRate == null ? '' : t.kind === 'order' && t.depositRate > 0 ? `${t.depositRate}% theo báo giá (đơn hàng thu khi giao; cần thu cọc thì lập HĐKT)` : `${t.depositRate}%${t.depositAmount ? ' · ' + money(t.depositAmount) : ''}`],
+    ['Phần còn lại', t.balanceDays > 0 ? `Trong ${t.balanceDays} ngày sau khi giao xong` : 'Khi giao hàng'],
+    ['Hình thức thanh toán', t.paymentMethod || ''],
+  ];
   const orderReview = `
-    <section class="verify-page-card"><h3>Thông tin khách hàng</h3><dl class="kv verify-customer">
-      ${[['Khách hàng', o.customerName], ['MST', o.taxCode], ['Người nhận / SĐT', [o.contact, o.phone].filter(Boolean).join(' · ')], ['Địa chỉ giao', o.address]].map(([label, value]) => `<dt>${esc(label)}</dt><dd>${value ? esc(value) : '<span class="danger-text">Chưa có</span>'}</dd>`).join('')}</dl></section>
+    <section class="verify-page-card"><h3>Khách hàng và giao hàng</h3>${kv([['Khách hàng', o.customerName], ['MST', o.taxCode], ['Người nhận / SĐT', t.receiver || [o.contact, o.phone].filter(Boolean).join(' · ')], ['Địa chỉ giao', t.deliveryAddress || o.address]])}</section>
+    <section class="verify-page-card"><h3>Điều khoản thanh toán</h3>${kv(termRows)}<p class="muted small">Lấy từ ${t.kind === 'contract' ? 'HĐKT' : 'báo giá'}${t.paymentMethod ? ' và phần nhân viên xác nhận khi gửi duyệt' : ''}.</p></section>
     ${productReview}
+    ${costs.html}
     <section class="verify-page-card"><h3>Ghi chú</h3><p class="verify-note">${o.note ? esc(o.note) : '<span class="muted">Không có ghi chú</span>'}</p></section>`;
   const v = await verifyBox({
-    title: isContractDoc(d)?'Duyệt HĐKT':'Duyệt đơn', eyebrow: 'Kiểm tra trước khi duyệt',
+    title: isContractDoc(d)?'Duyệt HĐKT':'Duyệt đơn', eyebrow: 'Kiểm tra và duyệt trong một bước',
     subtitle:docNo(d),layout:'page',review:orderReview,
-    intro: `Kiểm tra kỹ các thông tin dưới đây với khách hàng. Đánh dấu đủ các mục mới duyệt được ${label}.`,
-    fields: approvalDateFields(o.expectedDeliveryDate,esc)+whField, onMount: mountApprovalDate,
-    checks: ['Thông tin khách hàng (tên công ty, MST, người nhận, số điện thoại, địa chỉ giao) chính xác',
-      'Sản phẩm, số lượng, đơn giá và VAT đúng với yêu cầu của khách', 'Đã kiểm tra tồn kho / khả năng đáp ứng đủ số lượng',
-      'Ngày giao dự kiến khả thi và đã thống nhất với khách', 'Điều kiện thanh toán (đặt cọc / thanh toán khi giao) đã thống nhất với khách'],
-    validate: x => !validApprovalDate(x.deliveryDate) ? 'Chọn ngày giao dự kiến hợp lệ.' : wh?.configured && whField && !x.warehouseId ? 'Chọn kho bán.' : '', ok: isContractDoc(d) ? 'Duyệt HĐKT' : 'Duyệt đơn',
+    intro: `Thông tin đã lấy sẵn từ báo giá${isContractDoc(d)?' / HĐKT':''} và phần nhân viên xác nhận khi gửi duyệt. Chỉ sửa chỗ sai, đánh dấu đủ các mục rồi bấm duyệt.`,
+    fields: approvalDateFields(t.deliveryDate || o.expectedDeliveryDate,esc)+whField,
+    onMount: dlg => { mountApprovalDate(dlg); costs.onMount(dlg); },
+    checks: ['Khách hàng, người nhận, số điện thoại và địa chỉ giao chính xác',
+      'Sản phẩm, số lượng, đơn giá, VAT đúng yêu cầu khách; đã kiểm tra tồn kho / nguồn hàng',
+      ...costs.checks,
+      'Ngày giao và điều khoản thanh toán đã thống nhất với khách'],
+    validate: x => costs.validate(x) || (!validApprovalDate(x.deliveryDate) ? 'Chọn ngày giao dự kiến hợp lệ.' : wh?.configured && whField && !x.warehouseId ? 'Chọn kho bán.' : ''),
+    beforeConfirm: async x => { try { costQuoteRevision = await costs.save(x); return ''; } catch (ex) { return ex.status === 409 || ex.code === 'QUOTE_REVISION_CONFLICT' ? 'Báo giá vừa thay đổi. Thông tin đang nhập được giữ lại; đóng và mở lại màn duyệt để lấy số mới.' : ex.message || 'Không lưu được chi phí. Thông tin đang nhập được giữ lại.'; } },
+    ok: isContractDoc(d) ? 'Duyệt HĐKT' : 'Duyệt đơn',
   });
   if (!v) return;
   try {
@@ -5745,7 +5870,7 @@ async function openSlipPrint({ kind, choices, initial, build, verifyTrip }) {
   const session = state.packingSession?.signal, startHash = location.hash;
   if (!session || session.aborted) return;
   let makeQr;
-  if (kind === 'packing' || kind === 'delivery') {
+  if (kind === 'packing') {
     const qr = await import('./packing-qr.js');
     if (session.aborted) return;
     makeQr = await qr.packingCodes(api);
@@ -5769,7 +5894,8 @@ async function openSlipPrint({ kind, choices, initial, build, verifyTrip }) {
   const paper = () => sheet.classList.toggle('landscape', orient.value === 'landscape');
   orient.addEventListener('change', () => { paper(); try { localStorage.setItem('slipOrient', orient.value); } catch { /* bỏ qua */ } });
   paper();
-  const render = v => { p = build(v); if (makeQr) p.codes = makeQr(p); sheet.innerHTML = slipSheetHtml(p, { edit: true }); };
+  let renderedChoice;
+  const render = v => { p = build(v); renderedChoice = v; if (makeQr) p.codes = makeQr(p); sheet.innerHTML = slipSheetHtml(p, { edit: true }); };
   const choice = dlg.querySelector('[data-choice]'), printButton = dlg.querySelector('[data-print]');
   if (verifyTrip) printButton.dataset.noBusy = '1';
   let revision = 0;
@@ -5804,7 +5930,7 @@ async function openSlipPrint({ kind, choices, initial, build, verifyTrip }) {
     printButton.disabled = true;
     if (choice) choice.disabled = true;
     const output = $('#print-sheet');
-    // Keep unverified delivery QR images out of the browser's printable DOM.
+    // Keep unverified delivery slips out of the browser's printable DOM.
     const stage = verifyTrip ? document.createElement('div') : output;
     const current = () => !session.aborted && dlg.open && run === revision;
     try {
@@ -5818,7 +5944,7 @@ async function openSlipPrint({ kind, choices, initial, build, verifyTrip }) {
       if (!current()) return;
       // Recheck after decoding, immediately before handing the sheet to the browser.
       if (verifyTrip) {
-        try { await verifyTrip(p.deliveryId || ''); }
+        try { await verifyTrip(renderedChoice); }
         catch (err) {
           if (current()) block(err.message);
           throw err;
@@ -5856,7 +5982,7 @@ async function printPackingForOrder(orderId) {
     return packingPrintData({ seller: sellerName(d), order: d.order, contract: d.contract, slip, lines: slip ? slip.lines : pk.lines }, state.user?.name || '');
   } });
 }
-/** Phiếu giao hàng của đơn: chọn chuyến giao đã lên lịch, hoặc toàn bộ hàng còn lại. */
+/** Phiếu giao hàng của đơn: chọn từng chuyến, gộp toàn đơn hoặc chỉ phần còn lại. */
 async function printDeliveryForOrder(orderId, deliveryId = '', detail = null) {
   const session = state.packingSession?.signal, startHash = globalThis.location?.hash;
   const load = () => api('/orders/' + encodeURIComponent(orderId), 'GET', undefined, { fresh: true });
@@ -5884,9 +6010,21 @@ async function printDeliveryForOrder(orderId, deliveryId = '', detail = null) {
   const original = JSON.parse(JSON.stringify({order:d.order, contract:d.contract, lines:d.lines, deliveries:d.deliveries}));
   await deliveryProductImages(d.lines);
   if (session?.aborted || startHash !== globalThis.location?.hash) return;
-  const choices = [...trips.map(x => ({ value: x.id, label: `${x.deliveryNo} · ${fmtDate(x.plannedDate)}${x.timeSlot ? ' ' + x.timeSlot : ''} · ${DELIVERY_STATUS[x.status]?.[0] || x.status}` })), { value: '', label: 'Toàn bộ hàng chưa giao (gộp các chuyến)' }];
+  const whole = '@whole-order';
+  const choices = trips.map(x => ({ value: x.id, label: `${x.deliveryNo} · ${fmtDate(x.plannedDate)}${x.timeSlot ? ' ' + x.timeSlot : ''} · ${DELIVERY_STATUS[x.status]?.[0] || x.status}` }));
+  choices.push({ value: whole, label: 'Gộp toàn đơn · Tất cả sản phẩm' });
+  if (d.lines.some(l => l.qty > l.deliveredQty)) choices.push({ value: '', label: 'Chỉ hàng chưa giao' });
   const next = trips.find(x => x.status !== 'delivered');
   const model = (data, id) => {
+    if (id === whole) {
+      if (!data.lines.length || data.lines.some(l => !Number.isFinite(l.qty) || l.qty <= 0 ||
+        !Number.isFinite(l.deliveredQty) || l.deliveredQty < 0 || l.deliveredQty > l.qty)) {
+        throw new Error('Không đủ dữ liệu số lượng để in phiếu gộp toàn đơn.');
+      }
+      // One row per order line. Never sum planned or cancelled trips as delivered.
+      return deliveryPrintData({ seller:sellerName(data), order:data.order, contract:data.contract, wholeOrder:true,
+        lines:data.lines.map(l => ({ ...l, ordered:l.qty, qty:l.deliveredQty })) });
+    }
     const trip = id ? requireTrip(data, id) : null;
     const byId = new Map(data.lines.map(l => [l.id, l]));
     const lines = trip ? trip.lines.map(x => {
@@ -5899,10 +6037,10 @@ async function printDeliveryForOrder(orderId, deliveryId = '', detail = null) {
   // Compare server-derived fields, never the user's edited sheet. A combined
   // sheet also depends on which trips remain, even if outstanding qty is unchanged.
   const snapshot = (data, id) => {
-    const scope = id ? [requireTrip(data, id)] : activeTrips(data);
+    const scope = id && id !== whole ? [requireTrip(data, id)] : activeTrips(data);
     const schedule = scope.map(t => [t.id, t.plannedDate, t.timeSlot, t.carrier, t.carrierPhone,
       t.lines.map(l => [l.orderLineId, l.qty])]).sort(([a],[b]) => a.localeCompare(b));
-    return JSON.stringify([schedule, model(data, id)]);
+    return JSON.stringify([schedule, id === whole ? data.lines.map(l => l.id) : null, model(data, id)]);
   };
   const verifyTrip = async id => {
     let latest;
@@ -6442,9 +6580,17 @@ $('#approve-quote').addEventListener('click', async () => {
     const preflight = await api('/quotes/' + encodeURIComponent(targetId) + '/approval-preflight');
     if(editor.id!==targetId)return;
     if (!isManager() && !preflight.purchaseCostsReady) { toast(isSaleEditor()?'Vui lòng nhờ Manager bổ sung giá nhập và thông tin NCC trước khi duyệt báo giá Sale.':'Vui lòng nhờ Manager cập nhật giá mua trước khi duyệt báo giá.', 'err'); return; }
-    if (isManager() && editor.rows.some(r=>missingPurchaseCost(r)||(isSaleEditor()&&!String(r.supplierInfo||'').trim()))) {
-      if (!await refreshPurchaseCosts({onlyMissing:true,approval:true})) return;
-    } else if (!await confirmBox('Duyệt báo giá này?', {title:'Duyệt báo giá',ok:'Duyệt báo giá'})) return;
+    const needPurchase = isManager() && editor.rows.some(r=>missingPurchaseCost(r)||(isSaleEditor()&&!String(r.supplierInfo||'').trim()));
+    if (needPurchase && !await refreshPurchaseCosts({onlyMissing:true,approval:true})) return;
+    if(editor.id!==targetId)return;
+    // Manager nhập luôn chi phí in mua vào lúc duyệt báo giá → duyệt đơn / HĐKT không phải tìm lại.
+    const printTargets = isManager() ? printingCostRows({type:editor.type,rows:editor.rows,printing:editor.base?.printing}) : [];
+    if (printTargets.length) {
+      const edits = await reviewQuotePrinting({type:editor.type,rows:editor.rows,targets:printTargets,verifyBox,esc,money});
+      if (!edits || editor.id!==targetId) return;
+      for (const e of edits) editor.rows[e.index].printing = e.printing;
+      if (edits.length) { markDirty(); if (editor.showProfit) renderProfit(); }
+    } else if (!needPurchase && !await confirmBox('Duyệt báo giá này?', {title:'Duyệt báo giá',ok:'Duyệt báo giá'})) return;
     if(editor.id!==targetId)return;
     if (editor.dirty) { await saveQuote(); if (editor.dirty) return; }
     if(editor.id!==targetId)return;
@@ -6538,13 +6684,16 @@ $('#excel-quote').addEventListener('click', async () => {
   const block = approvalBlock(); if (block) return toast(block, 'err');
   if (excelBusy) return;
   const d = collectQuote(); if (!d.rows.length) return toast('Chưa có sản phẩm để xuất Excel.', 'err');
-  if (!globalThis.QuoteExcel) return toast('Chưa tải được bộ tạo Excel. Vui lòng tải lại trang.', 'err');
-  excelBusy = true; toast('Đang tạo file Excel…');
+  if (!globalThis.QuoteExcel?.downloadVerified) return toast('Chưa tải được bộ tạo Excel. Vui lòng tải lại trang.', 'err');
+  if (!checkExportBank(d)) return;
+  excelBusy = true;
   try {
-    globalThis.QuoteSellerIdentity.assertPaymentOwner(d);
+    const verify = quoteExportGuard();
+    await verify();
+    toast('Đang tạo file Excel…');
     const images = await loadQuoteImages(d.rows);
     const banner = await loadCanvasImage(d.type === 'VIGIFTS' ? 'vigifts-letterhead.png' : 'hrc-letterhead.jpg');
-    await QuoteExcel.download(d, { images, banner });
+    await QuoteExcel.downloadVerified(d, { images, banner }, verify);
     const missing = d.rows.filter((r, i) => r.image && !images[i]).length;
     toast('Đã tải file Excel gồm báo giá và phí vận chuyển' + (missing ? ` (${missing} ảnh không tải được nên để trống${images.errors[0] ? ': ' + images.errors[0] : ''})` : '') + '.', missing ? 'err' : undefined);
   } catch (ex) { console.error(ex); toast(ex?.message || 'Không thể tạo file Excel. Vui lòng thử lại.', 'err'); }
@@ -6554,22 +6703,23 @@ async function downloadSaleQuote(format) {
   const block=approvalBlock();if(block)return toast(block,'err');
   if(format==='pdf'?pdfBusy:excelBusy)return;
   let data=collectQuote();if(!data.rows.length)return toast('Chưa có sản phẩm để xuất báo giá Sale.','err');
+  if (!checkExportBank(data)) return;
   const tab=format==='pdf'&&isIos()?window.open('about:blank','_blank'):null;
   if(tab)tab.document.body.textContent='Đang tạo PDF cho Sale…';
   if(format==='pdf')pdfBusy=true;else excelBusy=true;
   toast(`Đang tạo ${format==='pdf'?'PDF':'Excel'} cho Sale…`);
   try{
-    const exportId=editor.id, exportRevision=editor.revision, fresh=await api('/quotes/'+encodeURIComponent(exportId));
-    if(fresh.revision!==exportRevision||fresh.approvalStatus!=='approved'||editor.id!==exportId||editor.dirty)throw Error('Báo giá đã thay đổi. Mở lại và kiểm tra trước khi xuất.');
-    data=fresh.data;globalThis.QuoteSellerIdentity.assertPaymentOwner(data);const problem=saleDesignProblem(data);if(problem)throw Error(problem);
+    const verify = quoteExportGuard();
+    data = await verify();
+    const problem=saleDesignProblem(data);if(problem)throw Error(problem);
     const skus=[...new Set(data.rows.map(r=>r.sku).filter(Boolean))];
     const suggestions=await fetchSaleSuggestions(api,skus);
     const prices=new Map(suggestions.map(p=>[p.sku,p.average]));data={...data,rows:data.rows.map(r=>({...r,suggestedAverage:prices.get(r.sku)??null}))};
     if(format==='pdf')await loadPdfTools();
     const module=await import('./sale-quote-export.js'),options={images:module.canvasExportImages(await loadQuoteImages(data.rows))};
-    if(format==='pdf'){const banner=await loadCanvasImage('vigifts-letterhead.png');if(!banner)throw Error('Chưa tải được tiêu đề Vigifts. Tải lại trang rồi xuất PDF Sale.');options.banner=module.canvasExportImages([banner])[0];}
-    if(editor.id!==exportId||editor.revision!==exportRevision||editor.dirty)throw Error('Báo giá đang được sửa. Lưu và kiểm tra lại trước khi xuất.');
+    if(format==='pdf'){const banner=await loadCanvasImage(data.type === 'VIGIFTS' ? 'vigifts-letterhead.png' : 'hrc-letterhead.jpg');if(!banner)throw Error('Chưa tải được tiêu đề báo giá. Tải lại trang rồi xuất PDF Sale.');options.banner=module.canvasExportImages([banner])[0];}
     const bytes=await (format==='pdf'?module.salePdfBytes(data,options):module.saleExcelBytes(data,options));
+    await verify();
     const mime=format==='pdf'?'application/pdf':'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet';
     const url=URL.createObjectURL(new Blob([bytes],{type:mime}));
     if(tab&&!tab.closed)tab.location.href=url;

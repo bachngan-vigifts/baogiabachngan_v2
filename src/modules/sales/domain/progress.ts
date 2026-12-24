@@ -1,3 +1,4 @@
+import { stepDue } from './production-schedule.ts';
 import { PROGRESS_STAGES } from './statuses.ts';
 
 /**
@@ -26,7 +27,7 @@ export const UNTRACKED_LABEL = 'Không quản lý tồn';
 /** Các bước áp dụng cho đơn: đơn không có phí in thì bỏ In mẫu / Sản xuất. */
 export const stagesFor = (printing: boolean): ProgressStage[] => PROGRESS_STAGES.filter(s => printing || (s !== 'sample' && s !== 'production'));
 
-export function orderProgress(i: { status: string; packed: boolean; directExported?: boolean; physicalExportRequired?: boolean; untracked?: boolean; printing: boolean; marks: Partial<Record<ProgressStage, ProgressMark>> }) {
+export function orderProgress(i: { status: string; packed: boolean; directExported?: boolean; physicalExportRequired?: boolean; untracked?: boolean; expectedDeliveryDate?: string | null; printing: boolean; marks: Partial<Record<ProgressStage, ProgressMark>> }) {
   // Đơn Sale không quản lý tồn: bước kho tự xong, không bao giờ chặn giao (docs/SALE-KHONG-QUAN-LY-TON.md).
   const exportReady = !!(i.untracked || i.packed || i.directExported);
   const deliveryBlocked = !i.untracked && !!i.physicalExportRequired && !exportReady;
@@ -38,7 +39,9 @@ export function orderProgress(i: { status: string; packed: boolean; directExport
   };
   const stages = stagesFor(i.printing).map(key => {
     const mark = ((key==='export'||key==='approve')&&i.physicalExportRequired&&!i.untracked)||(key==='delivered'&&deliveryBlocked)?null:i.marks[key] ?? null, byDoc = !!auto[key];
-    return { key, label: key==='export'&&i.untracked ? UNTRACKED_LABEL : STEP[key].label, done: byDoc || !!mark, by: byDoc ? 'auto' as const : mark?.source ?? null, at: byDoc ? null : mark?.at ?? null, byName: byDoc ? null : mark?.byName ?? null };
+    // Hạn bước (production-schedule.ts): duyệt mẫu / sản xuất trước ngày giao; giao hàng = ngày giao dự kiến. Không có ngày giao thì không có hạn.
+    const due = key==='sample' ? stepDue('sample',i.expectedDeliveryDate) : key==='production' ? stepDue('production',i.expectedDeliveryDate) : key==='delivered' ? (i.expectedDeliveryDate ?? null) : null;
+    return { key, due, label: key==='export'&&i.untracked ? UNTRACKED_LABEL : STEP[key].label, done: byDoc || !!mark, by: byDoc ? 'auto' as const : mark?.source ?? null, at: byDoc ? null : mark?.at ?? null, byName: byDoc ? null : mark?.byName ?? null };
   });
   const current = i.status === 'cancelled' ? null : stages.find(s => !s.done)?.key ?? null;
   const label = i.status === 'cancelled' ? 'Đã huỷ' : current ? STEP[current].doing : 'Đã giao hàng';

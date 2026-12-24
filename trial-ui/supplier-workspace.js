@@ -155,7 +155,21 @@ export function mountSupplierWorkspace({host,api,onLogout}){
     if(kind==='invoices')await write('/supplier-portal/workspace/invoices','POST',{...values,subtotal:Number(values.subtotal),tax:Number(values.tax),total:Number(values.total),clientKey:formKey});
     if(kind==='deliveries')await write('/supplier-portal/workspace/deliveries','POST',{...values,clientKey:formKey,lines:$$('[data-delivery-line]').map(n=>({lineId:n.dataset.deliveryLine,quantity:Number(n.value)})).filter(l=>l.quantity>0)});
     if(kind==='advances')await write('/supplier-portal/workspace/orders/'+encodeURIComponent(currentOrder.order.id)+'/deposit','POST',{revision:currentOrder.order.revision});
-    if(kind==='confirm')await write('/supplier-portal/workspace/orders/'+encodeURIComponent(currentOrder.order.id)+'/confirm','POST',{internalNo:values.internalNo,revision:currentOrder.order.revision});
+    if(kind==='confirm'){
+     const path='/supplier-portal/workspace/orders/'+encodeURIComponent(currentOrder.order.id)+'/confirm';
+     const body={internalNo:values.internalNo,revision:currentOrder.order.revision};
+     try{await write(path,'POST',body);}
+     catch(error){
+      if(error.code!=='DUPLICATE_SUPPLIER_NUMBER'||disposed||generation!==detailSeq)throw error;
+      const warning=error.message.split(' #')[0];
+      if(!window.confirm(warning+' Đã đối chiếu và vẫn muốn xác nhận đơn này?'))throw Error(warning);
+      try{await write(path,'POST',{...body,duplicateAcknowledgement:error.message});}
+      catch(retry){
+       if(retry.code==='DUPLICATE_SUPPLIER_NUMBER')throw Error('Danh sách đơn trùng đã thay đổi. Vui lòng đối chiếu và xác nhận lại.');
+       throw retry;
+      }
+     }
+    }
     if(kind==='response')await write('/supplier-portal/early-requests/'+encodeURIComponent(row.id)+'/respond','POST',{status:values.status,note:values.note});
     if(kind==='share')await write('/supplier-workspace-admin/transfer-shares','POST',{orderId:values.orderId,transferId:values.transferId});
     if(!disposed&&generation===detailSeq){closeDrawer();await load();report('Đã lưu thông tin vào CRM. Các khoản tiền / phiếu nhận vẫn theo chứng từ riêng.');}

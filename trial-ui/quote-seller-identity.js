@@ -36,5 +36,35 @@ const sellers = {
    }
   }
  }
- return {sellers,sellerFor,assertPaymentOwner};
+ // Matching text alone is insufficient for automatic changes. The editor
+ // also requires an explicit marker from creation or a confirmed reset.
+ function templateBankLine(notes) {
+  const fields=String(notes).split(/\r?\n/).filter(line=>paymentFields(line).length);
+  if(fields.length!==1)return;
+  const line=fields[0];
+  for(const [key,seller] of Object.entries(sellers)){
+   if(line==='- Số tài khoản: '+seller.bank || line==='Số tài khoản: '+seller.bank)
+    return {key,line};
+  }
+ }
+ function switchBank(notes,key,type){
+  const source=templateBankLine(notes);
+  if(!source || source.key!==key)return notes;
+  return notes.split('\n').map(line=>line===source.line?line.replace(sellers[key].bank,sellerFor(type).bank):line).join('\n');
+ }
+ // Explicit correction only. Never use this broader match for automatic template switches.
+ function bankCorrection(notes,type){
+  const lines=notes.split('\n');
+  const entries=lines.filter(line=>paymentFields(line).some(f=>f.number));
+  if(entries.length!==1)return;
+  const line=entries[0],match=/^\s*[-–•+]?\s*(?:Số tài khoản|STK|Tài khoản)\s*:\s*(.+?)\s*$/i.exec(line);
+  if(!match)return;
+  const target=sellerFor(type);
+  const source=Object.values(sellers).find(s=>s!==target && (match[1]===s.bank || match[1]===s.bank.split(' ')[0]));
+  if(!source)return;
+  const after=lines.map(l=>l===line?'- Số tài khoản: '+target.bank:l).join('\n');
+  try{assertPaymentOwner({type,notes:after});}catch{return;}
+  return {after,line};
+ }
+ return {sellers,sellerFor,assertPaymentOwner,templateBankLine,switchBank,bankCorrection};
 })();

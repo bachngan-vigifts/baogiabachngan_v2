@@ -103,7 +103,18 @@ export function bindManualProductLookup({ api, sku, name, unit, host, add, activ
 /** Đơn kho cần nhận (đã duyệt, chưa nhận đủ, chưa huỷ) – danh sách dạng thẻ cho tài khoản Kho. */
 const RECEIVABLE = new Set(['awaiting_confirmation', 'confirmed', 'partially_received']);
 
-export function initPurchases({ api, root, toast, confirmBox, money, go, today, kho = () => false, compressPhoto = null }) {
+export function initPurchases({ api: request, root, toast, confirmBox, money, go, today, kho = () => false, compressPhoto = null }) {
+  // Retry only the exact operation the user reviewed, including the original create key.
+  async function api(path, method, body, options) {
+    const version = detailVersion, route = location.hash;
+    try { return await request(path, method, body, options); }
+    catch (e) {
+      if (e.code !== 'DUPLICATE_SUPPLIER_NUMBER' || !body || version !== detailVersion || route !== location.hash) throw e;
+      const proceed = await confirmBox(e.message, { title: 'Trùng số đơn phía NCC', ok: 'Đã đối chiếu, vẫn tiếp tục', mobileAllowed: true });
+      if (!proceed || version !== detailVersion || route !== location.hash) throw e;
+      return request(path, method, { ...body, duplicateAcknowledgement: e.message }, options);
+    }
+  }
   let rows = [], all = [], counts = {}, filter = '', req = 0, opts = null, current = null, canPrices = false, activeEarlyContext = null;
   let disposeLookup = () => {};
   const page = el('div', 'sup-page buy-page');
@@ -344,7 +355,7 @@ export function initPurchases({ api, root, toast, confirmBox, money, go, today, 
     loading.setAttribute('role', 'status');
     drawer.replaceChildren(loading);
     try {
-      const [order] = await Promise.all([api('/purchase-orders/' + encodeURIComponent(id)), options()]);
+      const [order] = await Promise.all([api('/purchase-orders/' + encodeURIComponent(id), 'GET', undefined, { fresh: true }), options()]);
       if (version !== detailVersion) return;
       current = order;
       renderDetail();
@@ -390,6 +401,7 @@ export function initPurchases({ api, root, toast, confirmBox, money, go, today, 
       // Gửi email đơn đặt hàng (đơn đã duyệt) + hỏi tồn NCC (mọi người xem được đơn, không kèm giá).
       const mail = btn('✉ Gửi email NCC', 'buy-menu-item', () => sendOrderEmail(mail));
       if (v.state === 'draft') { mail.disabled = true; mail.title = 'Manager duyệt giá trước khi gửi đơn cho NCC'; }
+      if (v.mailPending || v.mailVerified) mail.disabled = true;
       moreItems.push(mail);
     }
     // Hỏi tồn chỉ ở đơn nháp (chưa duyệt): đơn đã duyệt là đã chốt đặt với NCC.
@@ -405,6 +417,32 @@ export function initPurchases({ api, root, toast, confirmBox, money, go, today, 
       onDone: refreshReturnedOrder })));
     if (mainKey) { const main = btn(label(mainKey), 'btn primary pur-main-action', () => mainKey==='refund'?openSupplierRefund({api,order:v,onChanged:refreshReturnedOrder}):ACTIONS[mainKey]()); acts.append(main); }
     if (acts.children.length) d.append(acts);
+    if (v.mailVerified) d.append(el('p','pur-note','Resend đã xác nhận gửi phiên bản này. Không gửi lại.'));
+    if (v.mailPending) {
+      const panel = el('div','pur-note warn','Chưa rõ kết quả gửi. Tạm khoá gửi lại cho đến khi Manager đối chiếu.');
+      if (v.mailAttempt) {
+        const field = el('input','input');
+        field.placeholder = 'Mã email Resend';
+        field.setAttribute('aria-label',field.placeholder);
+        const result = el('p','small');
+        result.setAttribute('role','status');
+        const check = btn('Đối chiếu email','btn secondary',async () => {
+          if (!field.value.trim()) { field.focus(); return; }
+          check.disabled = true;
+          result.textContent = 'Đang kiểm tra Resend…';
+          try {
+            const response = await api('/purchase-orders/'+encodeURIComponent(v.id)+'/reconcile-email','POST',
+              {attempt:v.mailAttempt,providerId:field.value.trim()});
+            if (current !== v) return;
+            toast(response.sent ? 'Đã xác minh gửi thành công.' : 'Resend báo gửi thất bại. Có thể gửi lại.');
+            openDetail(v.id);
+          } catch (error) { result.textContent = error.message; }
+          finally { check.disabled = false; }
+        });
+        panel.append(el('p','small','Tìm email theo số đơn trong Resend. Mã lần gửi (crm_attempt) '+v.mailAttempt), field, check, result);
+      }
+      d.append(panel);
+    }
     if(v.remainderClosedAt)d.append(el('p','pur-note',`Đã huỷ phần chưa nhận: ${v.remainderCloseReason}. Hàng và thanh toán đã phát sinh được giữ lại để đối soát.`));
     if (v.cancelledAt) d.append(el('p', 'pur-note danger', `Đã huỷ ${dmy(v.cancelledAt)}: ${v.cancelReason || ''}`));
 
@@ -412,6 +450,16 @@ export function initPurchases({ api, root, toast, confirmBox, money, go, today, 
     const row = (k, val) => { info.append(el('dt', '', k), el('dd', '', val || '—')); };
     row('Hẹn giao', dmy(v.arrivalDate)); row('Địa chỉ giao hàng', v.warehouse); row('Số đơn phía NCC', v.internalNo);
     if (has('reference')) info.lastElementChild.append(btn(v.internalNo ? 'Sửa số đơn NCC' : 'Bổ sung số đơn NCC', 'btn secondary small', supplierReferenceForm));
+    if (v.duplicateOrders?.length) {
+      const warning = el('div', 'pur-note warn small', 'Trùng số đơn phía NCC với ');
+      warning.setAttribute('role', 'alert');
+      v.duplicateOrders.forEach((order, i) => {
+        const link = el('a', '', order.ticketNumber);
+        link.href = '#/purchases/' + encodeURIComponent(order.id);
+        warning.append(i ? ', ' : '', link);
+      });
+      info.lastElementChild.append(warning);
+    }
     row('Ngày lập', dmy(v.createdAt)); row('Duyệt', v.approvedAt ? dmy(v.approvedAt) : 'Chưa duyệt'); row('NCC xác nhận', v.confirmedAt ? dmy(v.confirmedAt) : 'Chưa');
     if (v.supplierEmail) row('Gửi tới', v.supplierEmail + (v.ccEmail ? ' · CC ' + v.ccEmail : ''));
     if (v.note) row('Ghi chú', v.note);
@@ -577,26 +625,35 @@ export function initPurchases({ api, root, toast, confirmBox, money, go, today, 
    * "✉ Gửi email NCC": máy chủ gửi email đơn đặt hàng kèm PDF (Resend). Máy chủ chưa cấu hình gửi mail
    * thì quay về cách cũ: tải PDF + mở ứng dụng mail ở máy để người dùng tự đính kèm.
    */
+  async function dispatchOrderEmail(order) {
+    const { purchasePdfBase64 } = await import('./purchase-pdf.js');
+    const pdf = await purchasePdfBase64(order);
+    const { id, revision } = order;
+    return sendOnce('purchase-mail', { id, revision }, clientKey =>
+      api(`/purchase-orders/${encodeURIComponent(id)}/send-email`, 'POST', { pdf, revision, clientKey }));
+  }
   async function sendOrderEmail(button) {
     const v = current;
     const to = [v.supplierEmail, v.ccEmail && 'CC ' + v.ccEmail].filter(Boolean).join(' · ') || 'email nhận đơn trong danh bạ NCC';
-    if (!await confirmBox(`Gửi email đơn đặt hàng ${v.ticketNumber} kèm file PDF tới ${to}?`, { title: 'Gửi email NCC', ok: 'Gửi email' })) return;
-    button.disabled = true; const label = button.textContent; button.textContent = 'Đang gửi…';
+    if (button.disabled) return;
+    button.disabled = true;
+    if (!await confirmBox(`Gửi email đơn đặt hàng ${v.ticketNumber} kèm file PDF tới ${to}?`, { title: 'Gửi email NCC', ok: 'Gửi email', mobileAllowed: true }) || current !== v) { button.disabled = false; return; }
+    const label = button.textContent; button.textContent = 'Đang gửi…';
     try {
-      const { purchasePdfBase64 } = await import('./purchase-pdf.js');
-      const r = await api(`/purchase-orders/${encodeURIComponent(v.id)}/send-email`, 'POST', { pdf: await purchasePdfBase64(v) });
+      const r = await dispatchOrderEmail(v);
       toast(`Đã gửi email đơn đặt hàng tới ${r.to}${r.cc.length ? ' (CC ' + r.cc.join(', ') + ')' : ''}.`);
       if (current === v) openDetail(v.id); // cập nhật lịch sử
     } catch (e) {
-      if (e.code === 'mail_not_configured') { toast('Máy chủ chưa bật gửi email – mở ứng dụng mail ở máy, nhớ đính kèm file PDF vừa tải.', 'err'); return mailSupplier('order'); }
+      if (current === v && e.code === 'mail_not_configured') { toast('Máy chủ chưa bật gửi email – mở ứng dụng mail ở máy, nhớ đính kèm file PDF vừa tải.', 'err'); return mailSupplier('order'); }
       toast(e.message || 'Không gửi được email.', 'err');
+      if (current === v && e.code === 'MAIL_OUTCOME_UNKNOWN') openDetail(v.id);
     } finally { button.disabled = false; button.textContent = label; }
   }
   async function mailSupplier(kind) {
     const v = current;
     try {
       if (kind === 'order') { const { downloadPurchasePdf } = await import('./purchase-pdf.js'); await downloadPurchasePdf(v); }
-      const r = await api(`/purchase-orders/${encodeURIComponent(v.id)}/mail`, 'POST', { kind });
+      const r = await api(`/purchase-orders/${encodeURIComponent(v.id)}/mail`, 'POST', { kind, revision: v.revision });
       const lines = v.lines.filter(l => kind === 'order' || l.missing > 0);
       const list = lines.slice(0, 40).map((l, i) => `${i + 1}. ${l.sku} - ${l.name}: ${num(kind === 'order' ? l.quantity : l.missing)} ${l.unit || ''}`.trim()).join('\n') + (lines.length > 40 ? `\n... và ${lines.length - 40} mã khác (xem file đính kèm)` : '');
       const subject = kind === 'order' ? `Đơn đặt hàng ${v.ticketNumber} – Bách Ngân` : `Hỏi tồn kho – ${v.ticketNumber} – Bách Ngân`;
@@ -1076,12 +1133,11 @@ export function initPurchases({ api, root, toast, confirmBox, money, go, today, 
         if (!mail) { toast('Đã duyệt đơn mua.'); return approved; }
         // Đơn đã duyệt; gửi email lỗi thì báo rõ, Manager bấm "Gửi email NCC" lại sau – không huỷ duyệt.
         try {
-          const { purchasePdfBase64 } = await import('./purchase-pdf.js');
-          const r = await api(`/purchase-orders/${encodeURIComponent(v.id)}/send-email`, 'POST', { pdf: await purchasePdfBase64(approved) });
+          const r = await dispatchOrderEmail(approved);
           toast(`Đã duyệt và gửi email đơn tới ${r.to}${r.cc.length ? ' (CC ' + r.cc.join(', ') + ')' : ''}.`);
           return await api(`/purchase-orders/${encodeURIComponent(v.id)}`);
         } catch (e2) {
-          toast('Đã duyệt đơn, nhưng chưa gửi được email NCC: ' + (e2.code === 'mail_not_configured' ? 'máy chủ chưa bật gửi email.' : (e2.message || 'lỗi gửi.')) + ' Bấm "Gửi email NCC" trong đơn để gửi lại.', 'err');
+          toast('Đã duyệt đơn, nhưng chưa gửi được email NCC: ' + (e2.code === 'mail_not_configured' ? 'máy chủ chưa bật gửi email.' : (e2.message || 'lỗi gửi.')), 'err');
           return approved;
         }
       });

@@ -1,5 +1,5 @@
 -- Read-only deployment gate; never creates/seeds/repairs production data.
--- Apply 20261113054030_pos_promotion_programs.sql separately before deploying this API.
+-- Apply the base migration and 20261223072000_pos_promotion_tiers.sql before deploying this API.
 DO $$
 DECLARE r regclass := to_regclass('public.pos_promotion_programs'); required record;
 BEGIN
@@ -9,7 +9,8 @@ BEGIN
  FOR required IN SELECT * FROM (VALUES
   ('register_id','text','NO'),('title','text','NO'),('enabled','boolean','NO'),
   ('threshold','double precision','NO'),('gift_sku','text','NO'),('gift_qty','integer','NO'),
-  ('revision','integer','NO'),('updated_at','text','NO'),('updated_by','text','YES')
+  ('revision','integer','NO'),('updated_at','text','NO'),('updated_by','text','YES'),
+  ('programs','jsonb','YES')
  ) AS cols(col,typ,nullable) LOOP
   IF NOT EXISTS(SELECT 1 FROM information_schema.columns
    WHERE table_schema='public' AND table_name='pos_promotion_programs'

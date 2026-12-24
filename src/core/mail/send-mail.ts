@@ -8,11 +8,13 @@ import { AppError } from '../errors.ts';
 /** `alwaysCc`: CC thêm vào mọi email đơn đặt hàng gửi NCC (secret MAIL_CC, nhiều địa chỉ cách nhau dấu phẩy). */
 export interface MailerConfig { apiKey: string; from: string; alwaysCc?: string[]; fetch?: typeof fetch; endpoint?: string; timeoutMs?: number }
 export interface MailAttachment { filename: string; content: string /* base64 */ }
-export interface MailMessage { to: string[]; cc?: string[]; replyTo?: string; subject: string; text: string; attachments?: MailAttachment[] }
+export interface MailMessage { to: string[]; cc?: string[]; replyTo?: string; subject: string; text: string; attempt?: string; attachments?: MailAttachment[] }
 
 const EMAIL = /^[^\s@<>(),;:"]+@[^\s@<>(),;:"]+\.[^\s@<>(),;:"]+$/;
 export const isEmail = (v: unknown): v is string => typeof v === 'string' && v.length <= 254 && EMAIL.test(v);
 
+// Explicit provider rejection is safe to retry. A timeout or 5xx can be ambiguous.
+export class MailRejected extends AppError {}
 export const MAIL_NOT_CONFIGURED = 'mail_not_configured';
 
 export function mailerReady(cfg: MailerConfig | undefined): cfg is MailerConfig {
@@ -32,6 +34,7 @@ export async function sendMail(cfg: MailerConfig | undefined, msg: MailMessage):
       headers: { authorization: 'Bearer ' + cfg.apiKey, 'content-type': 'application/json' },
       body: JSON.stringify({
         from: cfg.from, to, ...(cc.length ? { cc } : {}), ...(isEmail(msg.replyTo) ? { reply_to: msg.replyTo } : {}),
+        ...(msg.attempt ? { tags: [{ name: 'crm_attempt', value: msg.attempt }] } : {}),
         subject: msg.subject.slice(0, 250), text: msg.text, ...(msg.attachments?.length ? { attachments: msg.attachments } : {}),
       }),
     });
@@ -40,7 +43,8 @@ export async function sendMail(cfg: MailerConfig | undefined, msg: MailMessage):
   const data = await res.json().catch(() => ({})) as { id?: string; message?: string };
   if (!res.ok) {
     const hint = res.status === 401 || res.status === 403 ? ' (kiểm tra RESEND_API_KEY / tên miền gửi đã xác thực chưa)' : res.status === 429 ? ' (gửi quá nhiều, thử lại sau ít phút)' : '';
-    throw new AppError(502, 'Dịch vụ email từ chối gửi' + hint + '.');
+    const Failure = [400, 401, 403, 422, 429].includes(res.status) ? MailRejected : AppError;
+    throw new Failure(502, 'Dịch vụ email từ chối gửi' + hint + '.');
   }
   return String(data.id ?? '');
 }

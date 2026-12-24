@@ -12,7 +12,7 @@ import {assignedNext,validSchedule,verifiedDelivery} from '../domain/assigned-ne
 import {contractLiquidations, orderLiquidations} from '../liquidation-schema.ts';
 import {registerSaleAdminHandoff,supportOrderScope,handlesQuote} from './sale-admin-handoff.ts';
 import {registerSubmissionReview,submissionQuoteFingerprint,submissionDeliveryFingerprint} from './submission-review.ts';
-import {readSubmissionRecord} from '../domain/submission-review.ts';
+import {readSubmissionRecord,submissionPaymentLabel} from '../domain/submission-review.ts';
 import {registerContractTemplateRoutes,contractTemplateSnapshot} from './contract-templates.ts';
 import {cleanWordEdits} from '../../quotes/domain/quotation-schema.ts';
 import {registerProductionFiles,bindProductionFiles} from './production-files.ts';
@@ -598,6 +598,11 @@ quoteSaveHooks.beforeSave.push(async (tx, old, member, incoming, deliveryConfirm
 });
 quoteSaveHooks.afterSave.push(syncDraftOrderFromQuote);
 
+/** Hạn thanh toán: đã quá hạn → kỳ quá hạn sớm nhất; chưa → kỳ có hạn gần nhất. Không có hạn thì null. */
+function nextDue(schedules: readonly { dueDate: string | null }[], overdue: boolean, today: string) {
+  const dates = schedules.map(s => s.dueDate).filter((d): d is string => !!d).sort();
+  return (overdue ? dates.find(d => d <= today) : dates.find(d => d >= today)) ?? null;
+}
 export function registerSalesRoutes(router: Router<StaffEnv>, options: { purchaseLinks?: (db: StaffEnv['db'], member: SessionState['member'], order: { id: string; quoteId: string | null }) => Promise<{ id: string; number: string; internalNo?: string; supplierName?: string }[]> } = {}) {
   registerWebOrderEdits(router);
   registerOrderProductsRoutes(router, orderScopeFor);
@@ -684,9 +689,9 @@ export function registerSalesRoutes(router: Router<StaffEnv>, options: { purchas
     const finished=rows.filter(r=>r.status==='delivered').map(r=>r.id);
     const [inputs,progress,trips,slips,deliveryCounts,proof,redeliveries]=await Promise.all([
       ids.length ? paymentInputs(db,ids) : null, progressOf(db,ids),
-      ids.length ? db.select({orderId:deliveries.orderId,status:deliveries.status}).from(deliveries)
+      ids.length ? db.select({orderId:deliveries.orderId,id:deliveries.id,status:deliveries.status,plannedDate:deliveries.plannedDate}).from(deliveries)
         .where(and(inArray(deliveries.orderId,ids),ne(deliveries.status,'cancelled'))) : [],
-      ids.length ? db.select({orderId:packingSlips.orderId,status:packingSlips.status,source:packingSlips.source,planSource:packingSlips.planSource})
+      ids.length ? db.select({id:packingSlips.id,orderId:packingSlips.orderId,status:packingSlips.status,source:packingSlips.source,planSource:packingSlips.planSource})
         .from(packingSlips).where(and(inArray(packingSlips.orderId,ids),ne(packingSlips.status,'cancelled'))) : [],
       // Keep the cumulative order lines independent from the documents used to verify them.
       finished.length ? db.select({id:salesOrderLines.id,orderId:salesOrderLines.orderId,qty:salesOrderLines.qty,deliveredQty:salesOrderLines.deliveredQty})
@@ -715,7 +720,10 @@ export function registerSalesRoutes(router: Router<StaffEnv>, options: { purchas
         held,liquidation,progress:progress.get(r.id),
         credited:(adjustments?.credit??0)>0,
         debt:validSchedule(terms,gross,debt,ledger.balance,adjustments)?debt:undefined,
-        trips:trips.filter(t=>t.orderId===r.id).map(t=>t.status),slips:slips.filter(s=>s.orderId===r.id)})};
+        trips:trips.filter(t=>t.orderId===r.id).map(t=>t.status),slips:slips.filter(s=>s.orderId===r.id),
+        // Giai đoạn 3: người phụ trách / hạn / liên kết phiếu (docs/PHAN-BO-NGUON-THEO-DONG.md › lộ trình).
+        orderId:r.id,expectedDeliveryDate:r.expectedDeliveryDate,nextDueDate:nextDue(net.schedules,debt.overdue>0,today),
+        tripDetails:trips.filter(t=>t.orderId===r.id).map(t=>({id:t.id,status:t.status,plannedDate:t.plannedDate}))})};
     });
     return json({rows:items, total, admins});
   }, 'business');
@@ -1042,7 +1050,19 @@ export function registerSalesRoutes(router: Router<StaffEnv>, options: { purchas
     const requestedPayer=readSubmissionRecord(order.submissionReview)?.shippingPayer;
     const sourcePlan=await c.env.db.select({orderLineId:packingSlipLines.orderLineId,sku:packingSlipLines.sku,qty:packingSlipLines.qty,unit:packingSlipLines.unit,slipNo:packingSlips.slipNo,planSource:packingSlips.planSource,source:packingSlips.source,sourceNote:packingSlips.sourceNote,status:packingSlips.status,warehouseName:warehouses.name,plannedDate:packingSlips.plannedDeliveryDate}).from(packingSlips).innerJoin(packingSlipLines,eq(packingSlipLines.slipId,packingSlips.id)).leftJoin(warehouses,eq(warehouses.id,packingSlips.stockWarehouseId)).where(and(eq(packingSlips.orderId,order.id),ne(packingSlips.status,'cancelled'))).orderBy(asc(packingSlips.createdAt),asc(packingSlips.id));
     const costReview=quote?await orderCostReview(c.env.db,order.id,JSON.parse(quote.data)):null;
-    return json({ customerName: order.customerName, asOf: vietnamDate().iso,
+    // Một màn duyệt: điều khoản thanh toán + thông tin giao hàng lấy sẵn từ báo giá / HĐKT / phần nhân viên đã xác nhận khi gửi duyệt.
+    const submitted=readSubmissionRecord(order.submissionReview);
+    const [contract]=await c.env.db.select().from(salesContracts).where(and(eq(salesContracts.orderId,order.id),ne(salesContracts.status,'cancelled'))).limit(1);
+    const quoteDoc=quote?JSON.parse(quote.data):null,quoteRate=Number(quoteDoc?.paymentTerms?.depositRate);
+    const terms={kind:contract?'contract' as const:'order' as const,
+      depositRate:contract?contract.depositRate:Number.isFinite(quoteRate)?quoteRate:null,
+      depositAmount:contract?contract.depositAmount:null,
+      balanceDays:await balancePaymentDays(c.env.db,order,contract??null),
+      paymentMethod:submitted?submissionPaymentLabel(submitted):null,
+      deliveryDate:order.expectedDeliveryDate??submitted?.deliveryDate??null,
+      deliveryAddress:order.address||submitted?.deliveryAddress||'',
+      receiver:[order.receiverName||submitted?.receiverName,order.receiverPhone||submitted?.receiverPhone].filter(Boolean).join(' · ')};
+    return json({ customerName: order.customerName, asOf: vietnamDate().iso, terms,
       ...(viewer(c).role==='manager'&&costReview?{purchaseCosts:costReview.purchaseCosts}:{}),
       debt: await approvalDebt(c.env.db, order.customerId, order.taxCode, order.id),
       costs: costReview?{...costReview.costs,missingShipping:costReview.costs.missingShipping||!!requestedPayer&&JSON.parse(quote!.data).shipping?.payer!==requestedPayer}:{missingSource:true},

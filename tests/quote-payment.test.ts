@@ -94,11 +94,18 @@ test('manual payment notes survive editing totals, saving and reopening; automat
   const ctx = vm.createContext({ editor, field: (k: string) => fields[k], totals: () => ({ total: 2000 }), currentDoc: () => ({}), moneyWords: words,
     withPaymentNotes: terms.withPaymentNotes, parseNum: Number, syncDeliveryNotes() {}, markDirty() {},
     qf: { addEventListener: (_: string, fn: Function) => { onInput = fn; } } });
+  const bankControls: Record<string, Record<string, unknown>> = {};
+  ctx.$ = (selector: string) => bankControls[selector] ??= {};
+  vm.runInContext(readFileSync(new URL('../trial-ui/quote-seller-identity.js', import.meta.url), 'utf8'), ctx);
+  ctx.bankPolicy = ctx.QuoteSellerIdentity;
+  const warningStart = app.indexOf('function updateBankWarning(');
+  vm.runInContext(app.slice(warningStart, app.indexOf("$('#quote-bank-keep').addEventListener", warningStart)), ctx);
   const syncStart = app.indexOf('function syncPaymentNotes(');
   vm.runInContext(app.slice(syncStart, app.indexOf('/** Ngày giao', syncStart)), ctx);
   const inputStart = app.indexOf("qf.addEventListener('input',");
   vm.runInContext(app.slice(inputStart, app.indexOf("field('vat').addEventListener", inputStart)), ctx);
   onInput({ target: { name: 'notes' } });
+  assert.equal(bankControls['#quote-bank-warning']?.hidden, true);
   const collectStart = app.indexOf('function collectQuote()');
   vm.runInContext(app.slice(collectStart, app.indexOf('function validateQuote', collectStart)), ctx);
   const saved = cleanQuotation(vm.runInContext('collectQuote()', ctx));

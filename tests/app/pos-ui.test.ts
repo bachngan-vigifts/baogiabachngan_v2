@@ -890,7 +890,7 @@ test('Manager đổi quầy đang mở; giỏ có hàng không được đổi c
   Object.assign(globalThis,{document:doc,window:{addEventListener(){}}});
   try {
     const root=new Element('section'),calls:any[]=[],notices:string[]=[];
-    const registers=[{id:'lock',name:'Lock',pricePolicyId:'vat'},{id:'ml',name:'Minh Long',pricePolicyId:'vat'}];
+    const registers=[{id:'lock',warehouseId:'wh-lock',name:'Lock',pricePolicyId:'vat'},{id:'ml',warehouseId:'wh-ml',name:'Minh Long',pricePolicyId:'vat'}];
     const api=async(path:string,method='GET',body?:any)=>{
       calls.push({path,method,body});
       if(path.startsWith('/pos/options')) {const registerId=new URL('http://test'+path).searchParams.get('registerId')||'lock'; return {registers,current:{id:'shift-'+registerId,memberId:'opener',registerId},canChooseOpenRegister:true,canCloseCurrent:false,templates:[],shifts:[],policies:[]};}

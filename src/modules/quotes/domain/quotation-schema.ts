@@ -89,6 +89,8 @@ export function cleanQuotation(input: unknown, opts: CleanOptions = {}): Obj {
     if (typeof inp.paymentNotesManual !== 'boolean') throw bad('Chế độ ghi chú thanh toán không hợp lệ.');
     result.paymentNotesManual = inp.paymentNotesManual;
   }
+  // Editor hint only. Exports always validate the actual payment fields.
+  if (inp.defaultBankSource === 'VG' || inp.defaultBankSource === 'BN') result.defaultBankSource = inp.defaultBankSource;
   if (inp.notesVersion === 2) result.notesVersion = 2;
   if (inp.careStatus !== undefined || inp.careDueDate !== undefined || inp.careAssigneeId !== undefined || inp.careNote !== undefined) {
     const careStatus = text(inp.careStatus ?? '', 20);

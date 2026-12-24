@@ -6,6 +6,7 @@ import { seedStaff, PASSWORD } from '../helpers/staff-fixture.ts';
 import { hashPassword } from '../../src/core/auth/password.ts';
 import { createAppRouter } from '../../src/app/router.ts';
 import { orderProgress, stagesUpTo } from '../../src/modules/sales/domain/progress.ts';
+import { stepDue } from '../../src/modules/sales/domain/production-schedule.ts';
 import { postMoves } from '../../src/modules/inventory/api/ledger.ts';
 import { warehouses } from '../../src/modules/catalog/schema.ts';
 
@@ -75,6 +76,10 @@ test('tiến trình: duyệt → kho xác nhận đóng gói → việc In mẫu
   let mine = (await call('/tasks?refresh=1', emp)).data.tasks;
   const sample = mine.find((t: any) => t.title.startsWith('In mẫu'));
   assert.ok(sample && sample.link === `#/orders/${id}`, JSON.stringify(mine.map((t: any) => t.title)));
+  // Giai đoạn 4: hạn duyệt mẫu = ngày giao − 6 ngày (không còn bằng ngày giao); tiến trình hiện cùng hạn.
+  const deliveryDate = (await call(`/orders/${id}`, emp)).data.order.expectedDeliveryDate;
+  assert.equal(sample.dueDate, stepDue('sample', deliveryDate));
+  assert.equal(p.stages.find((s: any) => s.key === 'sample').due, stepDue('sample', deliveryDate));
   // Hoàn thành việc In mẫu → bước In mẫu xong → việc "Sản xuất".
   assert.equal((await call(`/tasks/${sample.id}`, emp, 'PUT', { status: 'done' })).status, 200);
   p = await progress(id);
