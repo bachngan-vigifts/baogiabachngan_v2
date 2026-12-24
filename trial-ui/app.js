@@ -6159,7 +6159,7 @@ async function verifyAndConfirmOrder(d = sales.detail, host = null) {
   const productReview=approvalProductTable({lines:d.lines,sourcePlan,warehouses:wh?.warehouses||[],label,total:o.total},{esc,fmtNum,money});
   const t = review.terms || {}, kv = rows => `<dl class="kv verify-customer">${rows.map(([label, value]) => `<dt>${esc(label)}</dt><dd>${value ? esc(value) : '<span class="danger-text">Chưa có</span>'}</dd>`).join('')}</dl>`;
   const termRows = [
-    ['Đặt cọc', t.depositRate == null ? '' : t.kind === 'order' && t.depositRate > 0 ? `${t.depositRate}% theo báo giá (đơn hàng thu khi giao; cần thu cọc thì lập HĐKT)` : `${t.depositRate}%${t.depositAmount ? ' · ' + money(t.depositAmount) : ''}`],
+    ['Đặt cọc', t.depositRate == null ? '' : t.kind === 'order' && t.depositRate > 0 && !t.depositScheduled ? `${t.depositRate}% theo báo giá (đơn lập trước khi áp dụng thu cọc: thu toàn bộ khi giao)` : `${t.depositRate}%${t.depositAmount ? ' · ' + money(t.depositAmount) : ''}${t.kind === 'order' && t.depositAmount ? ' – thu trong 3 ngày sau khi duyệt' : ''}`],
     ['Phần còn lại', t.balanceDays > 0 ? `Trong ${t.balanceDays} ngày sau khi giao xong` : 'Khi giao hàng'],
     ['Hình thức thanh toán', t.paymentMethod || ''],
   ];

@@ -84,6 +84,20 @@ export function contractSchedules(total: number, depositRate: number, signedDate
   ];
 }
 export const addDays = (iso: string, days: number) => new Date(Date.parse(iso.slice(0, 10) + 'T00:00:00Z') + days * 86_400_000).toISOString().slice(0, 10);
+/**
+ * Kỳ phải thu của ĐƠN HÀNG (chưa có HĐKT) theo % cọc ghi trên báo giá: cọc + phần còn lại thu khi giao.
+ * Hạn cọc chỉ tính từ ngày duyệt đơn (+ DEPOSIT_GRACE_DAYS); đơn còn nháp thì chưa có hạn → không bị coi là quá hạn.
+ * Không ghi cọc (0 / không có) → một kỳ thu khi giao như trước.
+ */
+export function orderSchedules(total: number, depositRate: number | null | undefined, approvedDate: string | null): ScheduleDraft[] {
+  const rate = typeof depositRate === 'number' && Number.isFinite(depositRate) && depositRate > 0 && depositRate <= 100 ? depositRate : 0;
+  const deposit = round(total * rate / 100), rest = total - deposit;
+  if (deposit <= 0) return [{ kind: 'balance', amount: total, dueDate: null, note: 'Thanh toán khi giao hàng' }];
+  return [
+    { kind: 'deposit', amount: deposit, dueDate: approvedDate ? addDays(approvedDate, DEPOSIT_GRACE_DAYS) : null, note: `Đặt cọc ${rate}% theo báo giá` },
+    ...(rest > 0 ? [{ kind: 'balance' as const, amount: rest, dueDate: null, note: 'Thanh toán phần còn lại khi giao hàng' }] : []),
+  ];
+}
 
 /**
  * Trạng thái thanh toán / đặt cọc hiển thị ở danh sách đơn và HĐKT:
