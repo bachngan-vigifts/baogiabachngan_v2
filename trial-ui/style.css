@@ -3113,16 +3113,24 @@ body.chat-fab-tucked .reminder-launcher { transform:translateY(calc(100% + 120px
 .approval-cost-dialog.modal { width:1200px; }
 .approval-purchase-table .data-table { width:100%;table-layout:fixed; }
 .approval-purchase-table th { white-space:normal;overflow-wrap:anywhere; }
-.approval-purchase-table th:first-child { width:22%; }
-.approval-purchase-table th:nth-child(2) { width:12%; }
-.approval-purchase-table th:nth-child(3) { width:16%; }
+.approval-purchase-table th:first-child { width:20%; }
+.approval-purchase-table th:nth-child(2) { width:11%; }
+.approval-purchase-table th:nth-child(3) { width:15%; }
 .approval-purchase-table th:nth-child(4) { width:10%; }
-.approval-purchase-table th:nth-child(5) { width:16%; }
-.approval-purchase-table th:nth-child(6) { width:6%; }
+.approval-purchase-table th:nth-child(5) { width:14%; }
+.approval-purchase-table th:nth-child(6) { width:12%; }
 .approval-purchase-table th:nth-child(7) { width:18%; }
 .approval-purchase-table input,.approval-purchase-table select { padding:8px;font-size:14px; }
 .approval-purchase-table td { overflow-wrap:anywhere;vertical-align:top; }
 .approval-purchase-table td small { display:block; }
+/* Màn duyệt một bước: bảng nằm ở cột trái nên cho cuộn ngang thay vì bóp cột SL thành từng ký tự. */
+@media(min-width:641px){
+ .approval-purchase-table .table-wrap { overflow-x:auto; }
+ .approval-purchase-table .data-table { min-width:760px; }
+ .approval-purchase-table th,.approval-purchase-table td { padding:10px 8px; }
+ .approval-purchase-table th { overflow-wrap:normal;word-break:normal;hyphens:auto; }
+ .approval-purchase-table td[data-label="SL"],.approval-purchase-table td[data-label="Giá niêm yết"],.approval-purchase-table td[data-purchase-total] { white-space:nowrap;overflow-wrap:normal; }
+}
 .approval-purchase-table .verify-field > span { position:absolute;width:1px;height:1px;overflow:hidden;clip:rect(0 0 0 0); }
 @media(max-width:640px){
  .approval-purchase-table input,.approval-purchase-table select { font-size:16px; }
@@ -3574,3 +3582,4 @@ body.chat-fab-tucked .reminder-launcher { transform:translateY(calc(100% + 120px
 .assigned-meta { color:#33506f }
 .assigned-due.late { color:var(--red); font-weight:600 }
 .assigned-next-link { display:inline-block; margin:0 10px 12px; font-size:13px; font-weight:600; color:var(--blue) }
+.progress-due.late { color: var(--red); font-weight: 600; }
