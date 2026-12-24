@@ -106,3 +106,52 @@ test('Chuẩn hoá: tên VIẾT HOA, mã SKU theo luật CRM', () => {
   assert.equal(tidyName('Ấm trà Minh Long'), 'Ấm trà Minh Long');
   assert.equal(crmSku(' KS-TU600RE '), 'KS-TU600RE'); assert.equal(crmSku('MÃ#12?'), 'M12'); assert.equal(crmSku('—'), '');
 });
+
+test('Tra MST chỉ dùng ngày thành lập hợp lệ đúng doanh nghiệp, không suy từ ngày cập nhật', async () => {
+  const {lookupTaxCode} = await import('../../src/modules/customers/api/tax-lookup.ts');
+  const now = Date.parse('2026-12-23T17:30:00Z');
+  for (const [i, [extra, expected]] of [
+    [{establishmentDate:'29/02/2020'},'2020-02-29'],
+    [{establishedDate:'2026-12-24'},'2026-12-24'],
+    [{establishedDate:'2026-12-25'},null],
+    [{establishedDate:'2025-02-29'},null],
+    [{establishedDate:'2001-01-01',foundingDate:'2002-01-01'},null],
+    [{startDate:'2001-01-01',updatedAt:'2021-03-05'},null],
+    [{id:undefined,establishmentDate:'2020-01-02'},null],
+  ].entries()) {
+    const id = '0101243150-80'+i;
+    const result = await lookupTaxCode(id,async()=>Response.json({code:'00',data:{id,name:'Mẫu',...extra},metadata:{updatedAt:'2021-03-01'}}),now);
+    assert.equal(result.establishedDate,expected);
+  }
+});
+
+test('Tạo khách từ ngày gợi ý yêu cầu xác nhận đúng MST và ngày cuối cùng', async () => {
+  const f = await setup();
+  const base={name:'Công ty thử',address:'Địa chỉ mẫu',contact:'Lan',taxCode:'0101243150-003',dateFromTaxLookup:'2010-02-03',establishedDate:'2011-02-03'};
+  const review={confirmed:true,taxCode:base.taxCode,date:base.establishedDate,suggested:base.dateFromTaxLookup};
+  const save=establishedDateReview=>f.call('/customers',f.emp,'POST',{...base,establishedDateReview});
+  for(const bad of [undefined,{...review,confirmed:false},{...review,taxCode:'0101243150'},{...review,date:base.dateFromTaxLookup}]){
+    const r=await save(bad);
+    assert.equal(r.status,400);
+    assert.equal(r.data.code,'ESTABLISHED_DATE_REVIEW');
+  }
+  for (const suggested of [null, '2021-02-29', '2999-01-01', undefined]) {
+    const r=await f.call('/customers',f.emp,'POST',{...base,dateFromTaxLookup:suggested,
+      establishedDateReview:suggested===null ? review : {...review,suggested}});
+    assert.equal(r.status,400);
+    assert.equal(r.data.code,'ESTABLISHED_DATE_REVIEW');
+  }
+  const ok=await save(review);
+  assert.ok([200,201].includes(ok.status),JSON.stringify(ok.data));
+});
+
+test('Đổi MST và giữ ngày đã nhập khi không có gợi ý mới cần xác nhận lại', async () => {
+  const f=await setup();
+  const data={name:'Khách thử',address:'Địa chỉ mẫu',contact:'Lan',taxCode:'0101243150-004',establishedDate:'2020-02-29',dateFromTaxLookup:null};
+  const review={confirmed:true,date:data.establishedDate,taxCode:data.taxCode,suggested:null};
+  const save=establishedDateReview=>f.call('/customers',f.emp,'POST',{...data,establishedDateReview});
+  for(const bad of [undefined,{...review,taxCode:'0101243150-003'},{...review,suggested:'2020-02-29'}]){
+    assert.equal((await save(bad)).data.code,'ESTABLISHED_DATE_REVIEW');
+  }
+  assert.ok([200,201].includes((await save(review)).status));
+});

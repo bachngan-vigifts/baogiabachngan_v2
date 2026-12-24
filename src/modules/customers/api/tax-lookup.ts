@@ -2,6 +2,7 @@ import type { Router, RouteContext } from '../../../core/http/router.ts';
 import { json, readJson } from '../../../core/http/router.ts';
 import { AppError } from '../../../core/errors.ts';
 import type { SessionState, StaffEnv } from '../../staff/api/auth-routes.ts';
+import { isCalendarDate, vietnamToday } from '../domain/anniversary.ts';
 import { extractTaxCode } from '../domain/tax-code-lookup.ts';
 
 /**
@@ -14,9 +15,22 @@ const VIETQR = 'https://api.vietqr.io/v2/business/';
 const CACHE_MS = 6 * 3600_000, PER_MINUTE = 20;
 const cache = new Map<string, { at: number; data: TaxLookupResult }>();
 const usage = new Map<string, number[]>();
-export interface TaxLookupResult { taxCode: string; name: string; internationalName: string; shortName: string; address: string; status: string; active: boolean; source: string; updatedAt: string | null }
+export interface TaxLookupResult { establishedDate: string | null; taxCode: string; name: string; internationalName: string; shortName: string; address: string; status: string; active: boolean; source: string; updatedAt: string | null }
 
 const clean = (v: unknown, max = 500) => typeof v === 'string' ? v.replace(/\s+/g, ' ').trim().slice(0, max) : '';
+
+// Never infer incorporation from updatedAt, tax registration or commencement of operations.
+function establishmentDate(data: Record<string, unknown>, today: string) {
+  const dates = new Set<string>();
+  for (const key of ['establishedDate', 'establishmentDate', 'foundingDate', 'dateOfEstablishment', 'ngayThanhLap']) {
+    const raw = clean(data[key]);
+    if (!raw) continue;
+    const date = raw.replace(/^(\d{2})[/-](\d{2})[/-](\d{4})$/, '$3-$2-$1');
+    if (!isCalendarDate(date) || date > today) return null;
+    dates.add(date);
+  }
+  return dates.size === 1 ? [...dates][0]! : null;
+}
 
 export async function lookupTaxCode(taxCode: string, fetcher: typeof fetch = fetch, now = Date.now()): Promise<TaxLookupResult> {
   const hit = cache.get(taxCode);
@@ -33,7 +47,7 @@ export async function lookupTaxCode(taxCode: string, fetcher: typeof fetch = fet
   if (body.code !== '00' || !body.data) throw new AppError(404, `Không tìm thấy doanh nghiệp với MST ${taxCode}.${body.desc ? ' (' + clean(body.desc, 200) + ')' : ''}`, 'TAX_CODE_NOT_FOUND');
   const d = body.data, status = clean(d.status, 200);
   if (clean(d.id, 20) && clean(d.id, 20) !== taxCode) throw new AppError(502, 'Kết quả tra cứu không khớp MST đã nhập.', 'TAX_LOOKUP_UNAVAILABLE');
-  const data: TaxLookupResult = { taxCode, name: clean(d.name), internationalName: clean(d.internationalName), shortName: clean(d.shortName, 200), address: clean(d.address, 1000),
+  const data: TaxLookupResult = { taxCode, establishedDate: clean(d.id, 20) === taxCode ? establishmentDate(d, vietnamToday(new Date(now))) : null, name: clean(d.name), internationalName: clean(d.internationalName), shortName: clean(d.shortName, 200), address: clean(d.address, 1000),
     status, active: !status || /đang hoạt động/i.test(status) && !/ngừng|tạm ngừng|không hoạt động|bỏ địa chỉ/i.test(status), source: 'VietQR (dữ liệu Tổng cục Thuế)',
     updatedAt: typeof body.metadata?.updatedAt === 'string' && Number.isFinite(Date.parse(body.metadata.updatedAt)) ? body.metadata.updatedAt : null };
   if (!data.name) throw new AppError(404, `Không tìm thấy tên doanh nghiệp với MST ${taxCode}.`, 'TAX_CODE_NOT_FOUND');

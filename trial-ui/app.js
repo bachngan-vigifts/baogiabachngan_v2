@@ -3742,15 +3742,19 @@ function customerDetail() {
   return customerUi ||= initCustomerDetail({ api, toast, esc, money, fmtDate, pill, payCell, confirmBox, canApprove, ORDER_STATUS, CONTRACT_STATUS, DELIVERY_STATUS,
     onEdit: c => openCustomer(c.id, c), onQuote: quoteForCustomer, onAccounts: openAccounts, onDiscount: openDiscount, onCare: (c, a, after) => careView().openForm(a ? { activity: a } : { customer: { id: c.id, name: c.name, contact: c.contact } }, after), isManager, userId: () => state.user?.id, onReview: reviewCustomer });
 }
-let customerOpenSeq=0;
-$('#customer-dialog').addEventListener('close',()=>{customerOpenSeq++;});
+let customerOpenSeq=0, customerTaxRun=null;
+function cancelCustomerLookup(){
+  customerTaxRun=null;
+  $('#customer-tax-fetch').disabled=false;
+}
+$('#customer-dialog').addEventListener('close',()=>{customerOpenSeq++;cancelCustomerLookup();});
 async function openCustomer(id, known) {
   const request=++customerOpenSeq, session=token;
   try{
     // Always load the current directory before editing; a stale cached form must not replace newer contacts.
     const profile=id?await api('/customers/'+encodeURIComponent(id)+'?refresh=1'):null;
     if(request!==customerOpenSeq||session!==token)return;
-    customerId=id||null;customerDuplicateCheck.reset();
+    cancelCustomerLookup();customerId=id||null;customerDuplicateCheck.reset();
     $('#customer-tax-lookup').hidden=!!id;$('#customer-tax-input').value='';$('#customer-tax-status').textContent=CUSTOMER_TAX_HINT;$('#customer-tax-status').classList.remove('warn');
     const form=$('#customer-form');customerSaving=null;form.reset();$('#customer-error').textContent='';$('#save-customer').disabled=false;
     customerFields.setRequiredProfile(!id);
@@ -3783,29 +3787,42 @@ $('#new-customer').addEventListener('click', () => openCustomer());
 // Tạo nhanh khách từ MST / link trang tra cứu: máy chủ chỉ lấy số MST (kiểm tra số kiểm tra) rồi tra VietQR; điền sẵn tên, MST, địa chỉ.
 // Tạo khách vẫn qua Lưu như thường (bắt buộc người liên hệ, kiểm trùng MST, khách nhân viên tạo chờ duyệt).
 const CUSTOMER_TAX_HINT=$('#customer-tax-status').textContent;
+for(const input of [$('#customer-tax-input'),customerFields.controls.taxCode]){
+  input.addEventListener('input',()=>{
+    if(!customerTaxRun)return;
+    cancelCustomerLookup();
+    $('#customer-tax-status').textContent=CUSTOMER_TAX_HINT;
+  });
+}
 async function lookupCustomerTax(){
   const input=$('#customer-tax-input').value.trim(),status=$('#customer-tax-status'),btn=$('#customer-tax-fetch'),form=$('#customer-form');
   if(!input){status.textContent='Nhập mã số thuế hoặc dán link trang tra cứu.';return;}
+  if(customerTaxRun||customerSaving||customerId)return;
+  const run=customerTaxRun={}, seq=customerOpenSeq, session=token;
+  const current=()=>customerTaxRun===run&&seq===customerOpenSeq&&session===token&&$('#customer-dialog').open;
   btn.disabled=true;status.classList.remove('warn');status.textContent='Đang tra mã số thuế…';
   try{
     const r=await api('/customer-tax-lookup','POST',{input}),el=k=>form.elements.namedItem(k),notes=[];
+    if(!current())return;
+    cancelCustomerLookup();
     const prevName=el('name').value.trim();
     el('name').value=r.name;el('taxCode').value=r.taxCode;if(r.address)el('address').value=r.address;
     for(const k of ['name','taxCode','address'])el(k).dispatchEvent(new Event('input',{bubbles:true}));
+    customerSteps.suggestDate(r.establishedDate,notes);
     if(prevName&&prevName!==r.name)notes.push(`Đã thay tên "${prevName}".`);
     if(r.shortName||r.internationalName)notes.push('Tên viết tắt / tiếng Anh: '+[r.shortName,r.internationalName].filter(Boolean).join(' · ')+'.');
     if(!r.active){status.classList.add('warn');notes.unshift(`⚠ Tình trạng: ${r.status||'không rõ'} – kiểm tra trước khi giao dịch.`);}
     else notes.unshift(`Đã điền từ ${r.source}${r.status?' · '+r.status:''}${r.updatedAt?' · cập nhật '+new Date(r.updatedAt).toLocaleDateString('vi-VN'):''}.`);
     notes.push('Kiểm tra lại rồi bấm Tiếp tục để nhập người liên hệ.');
     status.textContent=notes.join(' ')+' ';
-    // Người đại diện / ngày thành lập: Cổng ĐKKD yêu cầu Captcha nên CRM không tự lấy – mở trang để nhân viên tự xem khi cần.
+    // Giữ liên kết để nhân viên đối chiếu thông tin.
     const portal=document.createElement('a');portal.href='https://dangkykinhdoanh.gov.vn/vn/Pages/Trangchu.aspx';portal.target='_blank';portal.rel='noopener noreferrer';
     portal.textContent='Xem người đại diện / ngày thành lập trên Cổng ĐKKD ↗';status.append(portal);
     customerDuplicateCheck.refresh();
     // Ô người liên hệ là danh bạ (input contact ẩn): đưa con trỏ tới tên người liên hệ đầu tiên còn trống.
     if(!el('contact').value)[...$('#customer-dialog').querySelectorAll('input')].find(i=>/Tên người liên hệ/.test(i.getAttribute('aria-label')||i.closest('label')?.textContent||'')&&!i.value&&i.offsetParent)?.focus();
-  }catch(ex){status.classList.add('warn');status.textContent=ex.message;}
-  finally{btn.disabled=false;}
+  }catch(ex){if(current()){status.classList.add('warn');status.textContent=ex.message;}}
+  finally{if(customerTaxRun===run)cancelCustomerLookup();}
 }
 $('#customer-tax-fetch').addEventListener('click',lookupCustomerTax);
 $('#customer-tax-input').addEventListener('keydown',e=>{if(e.key==='Enter'){e.preventDefault();lookupCustomerTax();}});
@@ -3836,6 +3853,8 @@ $('#customer-form').addEventListener('submit', async e => {
   }
   if(e.target.reportValidity&&!e.target.reportValidity())return;
   if(customerSaving)return;
+  if(customerTaxRun){err.textContent='Đang tra MST. Vui lòng đợi kết quả trước khi lưu.';return;}
+  if(!customerSteps.reviewDate(data))return;
   const saveRun={};customerSaving=saveRun;
   const btn = $('#save-customer'), editId=customerId, editSeq=customerOpenSeq, session=token;
   const isCurrent=()=>editId===customerId&&editSeq===customerOpenSeq&&session===token&&$('#customer-dialog').open;

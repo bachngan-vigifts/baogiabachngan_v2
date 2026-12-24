@@ -49,6 +49,38 @@ export function initCustomerFormSteps({ dialog, form, fields, profileRoot, taxLo
 
   const value = name => fields.controls[name].value.trim();
   const text = (cls, t) => make('span', cls, t);
+  let suggestion = null, reviewedDate = null, previousTaxCode = '';
+  function invalidateReview() {
+    reviewedDate = null;
+    confirmDate.checked = false;
+  }
+  const confirmDate = make('input');
+  confirmDate.type = 'checkbox';
+  confirmDate.id = 'confirm-established-date';
+  const dateText = date => date.split('-').reverse().join('/');
+  const dateField = fields.controls.establishedDate;
+  confirmDate.addEventListener('change', () => {
+    reviewedDate = confirmDate.checked ? value('establishedDate') : null;
+    // Consent can expire, but a date accepted by staff is now their choice.
+    if (confirmDate.checked && suggestion) suggestion.auto = false;
+  });
+  dateField.addEventListener('input', () => {
+    invalidateReview();
+    if (suggestion) suggestion.auto = false;
+  });
+  fields.controls.taxCode.addEventListener('input', () => {
+    const taxCode = value('taxCode');
+    if (editing || taxCode === previousTaxCode) return;
+    previousTaxCode = taxCode;
+    invalidateReview();
+    if (suggestion?.auto) {
+      dateField.value = '';
+      fields.refreshAnniversary();
+    }
+    // A retained date is not a lookup result for the new business.
+    suggestion = dateField.value || (suggestion && !suggestion.auto)
+      ? { date: null, taxCode, auto: false } : null;
+  });
   function paintSummary() {
     const line = (label, v, required) => { const row = make('span'); row.append(label ? label + ': ' : '', text(v ? '' : required ? 'customer-step-miss' : 'muted', v || (required ? 'chưa nhập' : '—'))); return row; };
     const card = (cls, title, name, rows) => { const c = make('div', 'customer-step-card ' + cls); c.append(make('small', '', title), make('b', name ? '' : 'customer-step-miss', name || 'chưa nhập'), ...rows); return c; };
@@ -58,7 +90,16 @@ export function initCustomerFormSteps({ dialog, form, fields, profileRoot, taxLo
     const company = card('is-company', 'Công ty', value('name'), [line('Mã KH', value('customerCode'), !editing), line('MST', value('taxCode'), !editing), line('Địa chỉ', value('address'), !editing), line('ĐT công ty', value('phone')), line('Email công ty', value('email'))]);
     const person = card('is-person', 'Người liên hệ chính', of('Tên người liên hệ'), [line('Chức vụ', of('Chức vụ')), line('ĐT', of('Điện thoại liên hệ')), line('Email', of('Email liên hệ')),
       ...(entries.length > 1 ? [text('muted', `và ${entries.length - 1} người liên hệ khác`)] : [])]);
+    const date = value('establishedDate');
+    if (date) company.append(line('Ngày thành lập', dateText(date)));
     summary.replaceChildren(company, person);
+    if (suggestion) {
+      const label = make('label', 'customer-date-review span-2');
+      const action = date ? 'ngày thành lập ' + dateText(date) : 'để trống ngày thành lập';
+      const detail = !suggestion.date ? ' (chưa có ngày tra cứu cho MST này)' : date === suggestion.date ? '' : ' (tra MST được ' + dateText(suggestion.date) + ')';
+      label.append(confirmDate, text('', 'Tôi xác nhận ' + action + ' cho MST ' + suggestion.taxCode + detail + '.'));
+      summary.append(label);
+    }
   }
   function show(n) {
     step = n;
@@ -100,10 +141,50 @@ export function initCustomerFormSteps({ dialog, form, fields, profileRoot, taxLo
   return {
     /** Gọi mỗi lần mở form, sau khi đã nạp dữ liệu. */
     reset(isNew) {
+      suggestion = null;
+      previousTaxCode = value('taxCode');
+      invalidateReview();
       editing = !isNew; open[1] = COMPANY_EXTRA.some(value); open[3] = TERMS.some(value);
       show(1);
     },
     step: () => step,
+    suggestDate(date, notes) {
+      if (editing) return;
+      if (!date && !suggestion) return;
+      const auto = suggestion ? suggestion.auto : !dateField.value;
+      invalidateReview();
+      if (!date) {
+        if (auto) {
+          dateField.value = '';
+          fields.refreshAnniversary();
+          suggestion = null;
+        } else {
+          suggestion.date = null;
+          notes.push('Không có ngày thành lập từ lần tra này. Kiểm tra lại ở bước 3.');
+        }
+        show(step);
+        return;
+      }
+      if (auto) {
+        dateField.value = date;
+        fields.refreshAnniversary();
+      }
+      suggestion = { date, taxCode: value('taxCode'), auto };
+      open[1] = true;
+      show(step);
+      notes.push((auto ? 'Đã điền ngày thành lập ' : 'Đã giữ lựa chọn của bạn. Ngày tra được là ') + dateText(date) + '. Xác nhận ở bước 3.');
+    },
+    reviewDate(data) {
+      if (!suggestion) return true;
+      if (step !== 3 || !confirmDate.checked || data.establishedDate !== reviewedDate || data.taxCode !== suggestion.taxCode) {
+        error.textContent = 'Vui lòng xác nhận ngày thành lập ở bước 3 trước khi lưu.';
+        confirmDate.focus();
+        return false;
+      }
+      data.dateFromTaxLookup = suggestion.date;
+      data.establishedDateReview = { confirmed: true, taxCode: data.taxCode, date: data.establishedDate, suggested: suggestion.date };
+      return true;
+    },
     /** Vẽ lại tóm tắt bước 3 sau khi ô được điền lại từ bản mới (xung đột khi lưu hồ sơ). */
     repaint() { if (step === 3) paintSummary(); },
   };
