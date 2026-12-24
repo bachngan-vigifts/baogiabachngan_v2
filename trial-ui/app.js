@@ -9,6 +9,7 @@ import {openSaleAdminHandoff} from './sale-admin-handoff.js';
 import {initQrPhoneReceiver} from './pos-qr-phone.js';
 import { fetchCatalogSnapshot } from './catalog-snapshot-loader.js';
 import {requestOrderApproval,submissionSummary} from './order-submit.js';
+import {printingCostRows,reviewQuotePrinting} from './quote-approval-printing.js';
 import {createProductionFiles,mountProductionFiles} from './production-files.js';
 import {initProductBrandFilter} from './product-brand-filter.js';
 import {initWarehouseAssignment} from './warehouse-assignment.js';
@@ -6572,9 +6573,17 @@ $('#approve-quote').addEventListener('click', async () => {
     const preflight = await api('/quotes/' + encodeURIComponent(targetId) + '/approval-preflight');
     if(editor.id!==targetId)return;
     if (!isManager() && !preflight.purchaseCostsReady) { toast(isSaleEditor()?'Vui lòng nhờ Manager bổ sung giá nhập và thông tin NCC trước khi duyệt báo giá Sale.':'Vui lòng nhờ Manager cập nhật giá mua trước khi duyệt báo giá.', 'err'); return; }
-    if (isManager() && editor.rows.some(r=>missingPurchaseCost(r)||(isSaleEditor()&&!String(r.supplierInfo||'').trim()))) {
-      if (!await refreshPurchaseCosts({onlyMissing:true,approval:true})) return;
-    } else if (!await confirmBox('Duyệt báo giá này?', {title:'Duyệt báo giá',ok:'Duyệt báo giá'})) return;
+    const needPurchase = isManager() && editor.rows.some(r=>missingPurchaseCost(r)||(isSaleEditor()&&!String(r.supplierInfo||'').trim()));
+    if (needPurchase && !await refreshPurchaseCosts({onlyMissing:true,approval:true})) return;
+    if(editor.id!==targetId)return;
+    // Manager nhập luôn chi phí in mua vào lúc duyệt báo giá → duyệt đơn / HĐKT không phải tìm lại.
+    const printTargets = isManager() ? printingCostRows({type:editor.type,rows:editor.rows,printing:editor.base?.printing}) : [];
+    if (printTargets.length) {
+      const edits = await reviewQuotePrinting({type:editor.type,rows:editor.rows,targets:printTargets,verifyBox,esc,money});
+      if (!edits || editor.id!==targetId) return;
+      for (const e of edits) editor.rows[e.index].printing = e.printing;
+      if (edits.length) { markDirty(); if (editor.showProfit) renderProfit(); }
+    } else if (!needPurchase && !await confirmBox('Duyệt báo giá này?', {title:'Duyệt báo giá',ok:'Duyệt báo giá'})) return;
     if(editor.id!==targetId)return;
     if (editor.dirty) { await saveQuote(); if (editor.dirty) return; }
     if(editor.id!==targetId)return;
