@@ -3605,3 +3605,6 @@ body.chat-fab-tucked .reminder-launcher { transform:translateY(calc(100% + 120px
 .verify-page .approval-costs { display: grid; gap: 18px; }
 .verify-page .approval-costs .approval-cost-section { margin: 0; padding: 20px; background: var(--surface); border: 1px solid var(--line); border-radius: var(--radius); box-shadow: var(--shadow); }
 .verify-page .approval-costs .approval-cost-section h3 { color: var(--brand-navy); }
+
+.customer-date-review { display:flex; align-items:center; gap:10px; padding:12px; background:var(--blue-50); border-radius:8px; cursor:pointer; }
+.customer-date-review input[type=checkbox] { width:20px; height:20px; flex:none; margin:0; }

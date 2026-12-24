@@ -5,7 +5,7 @@ import {provinceCodeSql} from './province.ts';
 import {registerProvinceSharing} from './province-sharing.ts';
 import {registerAddressAreaRoutes} from './address-areas.ts';
 import {contactDirectoryVersion,editableContacts,saveContactDirectory,lockContactCustomer,ensureLegacyContact,syncPrimaryContact} from './contact-directory.ts';
-import { anniversarySuggestion, vietnamToday, ANNIVERSARY_LEAD_DAYS, ANNIVERSARY_INTERVAL } from '../domain/anniversary.ts';
+import { isCalendarDate, anniversarySuggestion, vietnamToday, ANNIVERSARY_LEAD_DAYS, ANNIVERSARY_INTERVAL } from '../domain/anniversary.ts';
 import { customerIdentityLock, findCustomerDuplicates, rejectDuplicate } from './identity.ts';
 import { changedIdentity } from '../domain/identity.ts';
 import { customerContactInput, initialCustomerProfile } from '../domain/customer-contact-input.ts';
@@ -282,6 +282,15 @@ export function registerCustomerRoutes(router: Router<StaffEnv>) {
   const save = async (c: Ctx, update: boolean) => {
     const body = await readJson(c.req, 512_000), me = viewer(c);
     const now = nowIso(), id = update ? c.params.id! : crypto.randomUUID();
+    // The directory marks lookup-assisted submissions. Other clients may enter dates manually.
+    if (!update && (body.dateFromTaxLookup !== undefined || body.establishedDateReview !== undefined)) {
+      const review = body.establishedDateReview as Record<string, unknown> | null;
+      const suggested = body.dateFromTaxLookup;
+      if ((suggested !== null && (!isCalendarDate(suggested) || suggested > vietnamToday())) ||
+          !review || review.confirmed !== true || review.taxCode !== body.taxCode ||
+          review.date !== body.establishedDate || review.suggested !== body.dateFromTaxLookup)
+        throw new AppError(400, 'Vui lòng xác nhận lại ngày thành lập trước khi lưu.', 'ESTABLISHED_DATE_REVIEW');
+    }
     const initial = update ? null : initialCustomerProfile(body);
     const primary = initial?.contacts.find(row => row.isPrimary);
     const {fields,terms}=customerInput(primary && !body.contact ? {...body,contact:primary.name} : body,false,{requireProfile:!update});
