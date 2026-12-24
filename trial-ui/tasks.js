@@ -544,7 +544,7 @@ export function initTasks({ api: rawApi, toast, confirmBox = async t => confirm(
   });
   q('#tasks-list').addEventListener('change', e => {
     const r = e.target.closest('[data-task]'); if (!r) return;
-    if (e.target.matches('[data-toggle]')) update(r.dataset.task, { status: e.target.checked ? 'done' : 'todo' }, e.target.checked ? 'Đã hoàn thành ✓' : 'Mở lại việc.');
+    if (e.target.matches('[data-toggle]')) update(r.dataset.task, { revision: st.list.find(t=>t.id===r.dataset.task)?.revision, status: e.target.checked ? 'done' : 'todo' }, e.target.checked ? 'Đã hoàn thành ✓' : 'Mở lại việc.');
   });
   q('#tasks-list').addEventListener('click', e => {
     const page=e.target.closest('[data-daily-page]');if(page){void load(undefined,'',Number(page.dataset.dailyPage));return;}

@@ -1,4 +1,4 @@
-import { stepDue } from './production-schedule.ts';
+import { stepDue, validDeliveryDay } from './production-schedule.ts';
 import { PROGRESS_STAGES } from './statuses.ts';
 
 /**
@@ -40,12 +40,17 @@ export function orderProgress(i: { status: string; packed: boolean; directExport
   const stages = stagesFor(i.printing).map(key => {
     const mark = ((key==='export'||key==='approve')&&i.physicalExportRequired&&!i.untracked)||(key==='delivered'&&deliveryBlocked)?null:i.marks[key] ?? null, byDoc = !!auto[key];
     // Hạn bước (production-schedule.ts): duyệt mẫu / sản xuất trước ngày giao; giao hàng = ngày giao dự kiến. Không có ngày giao thì không có hạn.
-    const due = key==='sample' ? stepDue('sample',i.expectedDeliveryDate) : key==='production' ? stepDue('production',i.expectedDeliveryDate) : key==='delivered' ? (i.expectedDeliveryDate ?? null) : null;
+    const due = key==='sample' ? stepDue('sample',i.expectedDeliveryDate) : key==='production' ? stepDue('production',i.expectedDeliveryDate) : key==='delivered' ? validDeliveryDay(i.expectedDeliveryDate) : null;
     return { key, due, label: key==='export'&&i.untracked ? UNTRACKED_LABEL : STEP[key].label, done: byDoc || !!mark, by: byDoc ? 'auto' as const : mark?.source ?? null, at: byDoc ? null : mark?.at ?? null, byName: byDoc ? null : mark?.byName ?? null };
   });
   const current = i.status === 'cancelled' ? null : stages.find(s => !s.done)?.key ?? null;
   const label = i.status === 'cancelled' ? 'Đã huỷ' : current ? STEP[current].doing : 'Đã giao hàng';
-  return { physicalExportRequired:!i.untracked&&!!i.physicalExportRequired, untracked:!!i.untracked, reconciliationRequired, stages, current, label, printing: i.printing, done: !current && i.status !== 'cancelled' };
+  // Nhắc song song, giữ nguyên bước hiện tại và điều kiện xuất kho.
+  const sampleReminder = current === 'export' && ['confirmed','delivering'].includes(i.status)
+    && i.printing && !i.marks.sample && !reconciliationRequired
+    ? {due:stepDue('sample',i.expectedDeliveryDate), message:'Phối hợp với Kho hoặc Mua hàng để chuẩn bị mẫu hoặc đối chiếu bằng chứng duyệt mẫu. Không cần xuất cả đơn để lấy mẫu.'}
+    : null;
+  return { sampleReminder, physicalExportRequired:!i.untracked&&!!i.physicalExportRequired, untracked:!!i.untracked, reconciliationRequired, stages, current, label, printing: i.printing, done: !current && i.status !== 'cancelled' };
 }
 export type OrderProgress = ReturnType<typeof orderProgress>;
 

@@ -16,7 +16,9 @@ import { PACKING_SOURCE_LABEL } from '../../sales/domain/packing.ts';
 import { docRef } from '../../sales/domain/doc-ref.ts';
 import { progressOf } from '../../sales/api/progress.ts';
 import { debtCounts, vietnamDate } from '../../sales/domain/sales.ts';
-import { isLate, stepDue } from '../../sales/domain/production-schedule.ts';
+import { orderLineSources as allocations } from '../../suppliers/source-allocation-schema.ts';
+import { incomingShipments as po, incomingShipmentLines as lines } from '../../suppliers/schema.ts';
+import { LEAD_DAYS, isLate, stepDue, validDeliveryDay } from '../../sales/domain/production-schedule.ts';
 import { sapoInventoryDocs } from '../../integrations/schema.ts';
 import { tasks } from '../schema.ts';
 import { posOrderReservations, posPaymentIntents } from '../../sales/pos-order-flow-schema.ts';
@@ -292,24 +294,47 @@ export const RULES: Record<string, Rule> = {
    * Manager bấm xong nhanh trên thanh tiến trình thì việc tự đóng.
    */
   async productionSteps(db, today) {
-    const orders = await db.select().from(salesOrders).where(inArray(salesOrders.status, ['confirmed', 'delivering'])).limit(500);
+    // Không cắt danh sách ở 500: việc bị bỏ sót sẽ bị coi là đã xong.
+    const orders = await db.select({id:salesOrders.id,orderNo:salesOrders.orderNo,ownerId:salesOrders.ownerId,
+      customerName:salesOrders.customerName,expectedDeliveryDate:salesOrders.expectedDeliveryDate})
+      .from(salesOrders).where(and(inArray(salesOrders.status, ['confirmed', 'delivering']),isNotNull(salesOrders.quoteId)));
     if (!orders.length) return [];
     const ids = orders.map(o => o.id), [progress, kNo] = await Promise.all([progressOf(db, ids), contractNoMap(db, ids)]);
-    return orders.flatMap(o => {
+    const wanted:AutoTask[] = orders.flatMap(o => {
       const p = progress.get(o.id); if (!p?.printing) return [];
       const ref = docRef(o.id, o.orderNo, kNo.get(o.id));
-      // Hạn riêng từng bước trước ngày giao (production-schedule.ts); quá hạn thì ưu tiên khẩn và ghi rõ trễ.
-      const step = p.current === 'sample' ? 'sample' as const : p.current === 'production' ? 'production' as const : null;
-      if (!step) return [];
-      const due = stepDue(step, o.expectedDeliveryDate) ?? o.expectedDeliveryDate, late = isLate(due, today);
-      const base = { sourceId: o.id, link: ref.link, assigneeId: o.ownerId, priority: late ? 'urgent' as const : 'high' as const, dueDate: due };
-      const lateNote = late ? ` Đã trễ hạn ${step === 'sample' ? 'duyệt mẫu' : 'sản xuất'} (${due!.split('-').reverse().join('/')}), báo khách / Manager nếu ảnh hưởng ngày giao.` : '';
-      if (step === 'sample') return [{ ...base, autoKey: `print-sample:${o.id}`, source: 'order' as const, title: `In mẫu ${ref.label} – ${o.customerName}`,
-        description: 'Kho đã xuất hàng. In mẫu, gửi khách duyệt mẫu rồi bấm hoàn thành để chuyển sang sản xuất. Cần duyệt mẫu xong trước ngày giao 6 ngày.' + lateNote }];
-      return [{ ...base, autoKey: `production:${o.id}`, source: 'order' as const, title: `Sản xuất ${ref.label} – ${o.customerName}`,
-        description: 'Mẫu đã xong. Theo dõi in / sản xuất hàng loạt, xong thì bấm hoàn thành để chuyển sang giao hàng. Cần xong trước ngày giao 3 ngày.' + lateNote }];
-      return [];
+      const step = p.sampleReminder ? 'sample' : p.current;
+      if (step !== 'sample' && step !== 'production') return [];
+      const due = stepDue(step, o.expectedDeliveryDate);
+      const base = { sourceId:o.id, source:'order' as const, link:ref.link, assigneeId:o.ownerId, priority:!p.sampleReminder && isLate(due,today) ? 'urgent' as const : 'high' as const, dueDate:due };
+      const deadline = due ? (isLate(due,today) ? ' Đã trễ hạn' : ' Hạn') +
+        (step==='sample' ? ' duyệt mẫu' : ' sản xuất') + ' ' + fmt(due) + '.' : ' Cần kiểm tra ngày giao để tính hạn.';
+      if (p.sampleReminder) return [{ ...base, autoKey: `sample-source:${o.id}`, title: `Phối hợp nguồn mẫu ${ref.label} – ${o.customerName}`,
+        description: p.sampleReminder.message + deadline }];
+      if (step === 'sample') return [{ ...base, autoKey: `print-sample:${o.id}`, title: `In mẫu ${ref.label} – ${o.customerName}`,
+        description: (p.untracked ? '' : 'Kho đã xuất hàng. ') + `In mẫu, gửi khách duyệt mẫu rồi bấm hoàn thành để chuyển sang sản xuất. Cần duyệt mẫu xong trước ngày giao ${LEAD_DAYS.sample} ngày.` + deadline }];
+      return [{ ...base, autoKey: `production:${o.id}`, title: `Sản xuất ${ref.label} – ${o.customerName}`,
+        description: `Mẫu đã xong. Theo dõi in / sản xuất hàng loạt, xong thì bấm hoàn thành để chuyển sang giao hàng. Cần xong trước ngày giao ${LEAD_DAYS.production} ngày.` + deadline }];
     });
+    // Một nhắc việc cho mỗi đơn mua có phân bổ đang chờ. Không đưa thông tin đơn bán vào việc mua.
+    const pending = new Map(orders.filter(o=>progress.get(o.id)?.sampleReminder).map(o=>[o.id,o.ownerId]));
+    if (!pending.size) return wanted;
+    const links = await db.select({orderId:allocations.orderId,id:po.id,buyer:po.createdBy,ticket:po.ticketNumber})
+      .from(allocations).innerJoin(lines,and(eq(lines.id,allocations.sourceLineId),eq(lines.sku,allocations.sku)))
+      .innerJoin(po,eq(po.id,lines.shipmentId))
+      .where(and(inArray(allocations.orderId,[...pending.keys()]),eq(allocations.kind,'purchase'),
+        eq(po.source,'supplier-order'),eq(allocations.status,'active'),sql`${allocations.qty} > ${allocations.fulfilledQty}`,isNull(po.cancelledAt)));
+    const buyers = new Map<string,AutoTask>();
+    for (const link of links) {
+      if (!link.buyer || pending.get(link.orderId)===link.buyer) continue;
+      const dueDate=progress.get(link.orderId)!.sampleReminder!.due;
+      const previous=buyers.get(link.id);
+      if (previous && (!dueDate || (previous.dueDate && previous.dueDate<=dueDate))) continue;
+      buyers.set(link.id,{autoKey:'sample-source:po:'+link.id, source:'purchase',sourceId:link.id,assigneeId:link.buyer,
+        title:'Phối hợp nguồn mẫu · '+link.ticket,link:'#/purchases/'+encodeURIComponent(link.id),priority:'high',dueDate,
+        description:'Kiểm tra khả năng lấy mẫu với NCC và báo người phụ trách. Không cần nhập đủ cả đơn để lấy mẫu.'});
+    }
+    return [...wanted,...buyers.values()];
   },
   /**
    * Xuất hoá đơn: đơn / HĐKT đã được yêu cầu (tự động khi giao xong, hoặc nhân viên phụ trách bấm) → nhóm Kế toán.
@@ -478,7 +503,7 @@ export async function reconcileTaskSet(db: Db, wanted: Map<string, AutoTask>, no
     .where(and(eq(employees.active, true), isNull(employees.deletedAt), notInArray(employees.role, ['customer', 'supplier'])))).map(e => e.id));
   const who = (id: string | null | undefined) => (id && usable.has(id) ? id : null);
   for (const t of wanted.values()) t.assigneeId = who(t.assigneeId);
-  const existing = await db.select({ id: tasks.id, autoKey: tasks.autoKey, status: tasks.status, completedBy: tasks.completedBy, assigneeId: tasks.assigneeId, assigneePosition: tasks.assigneePosition, dueDate: tasks.dueDate, dueTime: tasks.dueTime, title: tasks.title, description: tasks.description, priority: tasks.priority })
+  const existing = await db.select({ id: tasks.id, revision: tasks.revision, updatedAt: tasks.updatedAt, autoKey: tasks.autoKey, status: tasks.status, completedBy: tasks.completedBy, assigneeId: tasks.assigneeId, assigneePosition: tasks.assigneePosition, dueDate: tasks.dueDate, dueTime: tasks.dueTime, title: tasks.title, description: tasks.description, priority: tasks.priority })
     // Chỉ việc đang mở + việc đã đóng mà lượt này lại cần (mở lại / không tạo trùng) – không tải toàn bộ lịch sử việc đã xong.
     .from(tasks).where(and(isNotNull(tasks.autoKey), scope, or(inArray(tasks.status, [...OPEN_STATUSES]), ...[...chunks([...wanted.keys()], 1000)].map(keys => inArray(tasks.autoKey, keys)))));
   const byKey = new Map(existing.map(t => [t.autoKey!, t]));
@@ -491,24 +516,39 @@ export async function reconcileTaskSet(db: Db, wanted: Map<string, AutoTask>, no
   let closed = 0, updated = 0, reopened = 0;
   for (const t of existing) {
     const w = wanted.get(t.autoKey!);
+    // Bỏ qua ảnh chụp cũ nếu có thao tác xen giữa SELECT và UPDATE.
+    // Đồng bộ nội dung không tăng revision nên cũng đối chiếu updatedAt.
+    const unchanged = and(eq(tasks.id,t.id), eq(tasks.autoKey,t.autoKey!),
+      eq(tasks.revision,t.revision), eq(tasks.status,t.status), eq(tasks.updatedAt,t.updatedAt));
     if (!isOpen(t.status)) {
       // Hệ thống tự đóng (completedBy null) mà nay lại cần (VD huỷ phiếu thu → lại quá hạn, huỷ chuyến → lại phải lên lịch): mở lại.
       if (w && t.status === 'done' && t.completedBy === null) {
-        await db.update(tasks).set({ status: 'todo', completedAt: null, updatedAt: stamp, revision: sql`${tasks.revision} + 1` }).where(eq(tasks.id, t.id)); reopened++;
+        const sample = t.autoKey?.startsWith('sample-source:') || t.autoKey?.startsWith('print-sample:') || t.autoKey?.startsWith('production:');
+        const changed = await db.update(tasks).set({ ...(sample ? {title:w.title,description:w.description,dueDate:w.dueDate,assigneeId:w.assigneeId} : {}), status: 'todo', completedAt: null, updatedAt: stamp, revision: sql`${tasks.revision} + 1` })
+        .where(and(unchanged,isNull(tasks.completedBy))).returning({id:tasks.id});
+        reopened += changed.length;
       }
       continue;
     }
     // Quy tắc nào lỗi lượt này thì danh sách "cần" thiếu – không đóng việc nào (tránh đóng nhầm hàng loạt), để lượt sau.
     if (!w && failed) continue;
-    if (!w) { await db.update(tasks).set({ status: 'done', completedAt: stamp, completedBy: null, updatedAt: stamp, revision: sql`${tasks.revision} + 1` }).where(eq(tasks.id, t.id)); closed++; continue; }
+    if (!w) {
+      const changed = await db.update(tasks).set({ status: 'done', completedAt: stamp, completedBy: null, updatedAt: stamp, revision: sql`${tasks.revision} + 1` })
+      .where(unchanged).returning({id:tasks.id});
+      closed += changed.length;
+      continue;
+    }
     // Mức ưu tiên chỉ đặt lúc tạo (nhân viên có thể nâng / hạ). Việc "chưa giao" / giao cho nhóm mà đã có người nhận (giao tay / bấm Nhận việc) thì giữ người đó.
-    const assigneeId = who(warehouseAssigned.get(t.id)?.memberId) ?? w.assigneeId ?? who(t.assigneeId), assigneePosition = assigneeId ? null : (w.assigneePosition ?? null);
+    const assigneeId = t.autoKey?.startsWith('sample-source:') ? w.assigneeId : who(warehouseAssigned.get(t.id)?.memberId) ?? w.assigneeId ?? who(t.assigneeId), assigneePosition = assigneeId ? null : (w.assigneePosition ?? null);
     const dueTime = w.dueTime === undefined ? t.dueTime : w.dueTime;
     // Ngoại lệ duy nhất: việc In mẫu / Sản xuất trở nên trễ hạn (quy tắc trả "urgent") mà vẫn ở mức mặc định "high" thì nâng lên khẩn.
     // Không bao giờ hạ, không đụng việc người dùng đã tự đổi sang mức khác.
-    const escalate = LATE_ESCALATION.test(t.autoKey!) && w.priority === 'urgent' && t.priority === 'high';
+    // Không có cờ riêng cho ưu tiên chỉnh tay. Chỉ tự nâng việc còn nguyên bản.
+    const escalate = t.revision === 1 && LATE_ESCALATION.test(t.autoKey!) && w.priority === 'urgent' && t.priority === 'high';
     if (escalate || assigneeId !== t.assigneeId || assigneePosition !== t.assigneePosition || w.dueDate !== t.dueDate || dueTime !== t.dueTime || w.title !== t.title || (w.description ?? '') !== t.description) {
-      await db.update(tasks).set({ assigneeId, assigneePosition, dueDate: w.dueDate, dueTime, title: w.title, description: w.description ?? '', ...(escalate ? { priority: 'urgent' as const } : {}), updatedAt: stamp }).where(eq(tasks.id, t.id)); updated++;
+      const changed = await db.update(tasks).set({ assigneeId, assigneePosition, dueDate: w.dueDate, dueTime, title: w.title, description: w.description ?? '', ...(escalate ? { priority: sql`case when ${tasks.revision}=1 and ${tasks.priority}='high' then 'urgent' else ${tasks.priority} end` } : {}), updatedAt: stamp })
+      .where(unchanged).returning({id:tasks.id});
+      updated += changed.length;
     }
   }
   // `fresh`: việc vừa tự sinh (để đẩy thông báo cho người / nhóm nhận).
@@ -522,12 +562,16 @@ export async function packingTasksFor(db:Db,today:string,ids?:string[]){
     if (!rows.length) return [];
     const lines = await db.select().from(packingSlipLines).where(inArray(packingSlipLines.slipId, rows.map(r => r.s.id)));
     const formatter = new Intl.NumberFormat('vi-VN'), n = (v: number) => formatter.format(v);
+    const progress = await progressOf(db,rows.map(r=>r.s.orderId));
     const bySlip = new Map<string, typeof lines>();
     for (const line of lines) { const group = bySlip.get(line.slipId) ?? []; group.push(line); bySlip.set(line.slipId, group); }
-    return rows.map(({ s, orderNo, contractNo, customerName, due }) => ({ autoKey: `slip:${s.id}`, source: 'packing' as const, sourceId: s.id,
+    return rows.map(({ s, orderNo, contractNo, customerName, due:rawDue }) => {
+      const reminder=progress.get(s.orderId)?.sampleReminder, due=validDeliveryDay(rawDue);
+      return { autoKey: `slip:${s.id}`, source: 'packing' as const, sourceId: s.id,
       title: `Đóng gói ${s.slipNo} – ${customerName}`,
       description: [`${docRef(s.orderId, orderNo, contractNo).Label} · ${PACKING_SOURCE_LABEL[s.source]}${s.sourceNote ? ': ' + s.sourceNote : ''}${s.totalWeight ? ` · ~${n(s.totalWeight)} kg` : ''}`,
+        reminder ? 'Phối hợp nguồn mẫu với nhân viên phụ trách. ' + (reminder.due ? 'Hạn duyệt mẫu ' + fmt(reminder.due) + '.' : 'Cần kiểm tra ngày giao.') : '',
         ...(bySlip.get(s.id) ?? []).map(l => `- ${l.name}: ${n(l.qty)} ${l.unit}`), s.note ? `Ghi chú: ${s.note}` : '', 'Đóng xong: mở phiếu, chụp 1–3 ảnh và xác nhận.'].filter(Boolean).join('\n'),
       link: `#/packing/${s.id}`, assigneeId: null, assigneePosition: 'warehouse', priority: due && due <= addDaysIso(today, 1) ? 'urgent' as const : 'high' as const,
-      dueDate: due ? addDaysIso(due, -1) : null }));
+      dueDate: due ? addDaysIso(due, -1) : null }; });
   }

@@ -4166,7 +4166,7 @@ async function loadAssigned(reset = false) {
       <span>Ngày giao dự kiến<br><b>${fmtDate(r.expectedDeliveryDate)||'Chưa hẹn'}</b></span>
       <span>${pill(ORDER_STATUS,r.status==='draft'&&!r.submittedAt?'unsubmitted':r.status)}</span>
       ${r.next?`<span class="assigned-next"><span>Việc tiếp theo · ${esc(r.next.stage)}</span>
-        <strong>${esc(r.next.action)}</strong>${r.next.detail?`<small>${esc(r.next.detail)}</small>`:''}${nextMeta(r.next)?`<small class="assigned-meta">${nextMeta(r.next)}</small>`:''}</span>`:''}
+        <strong>${esc(r.next.action)}</strong>${r.next.detail?`<small>${esc(r.next.detail)}</small>`:''}${sampleNotice(r.next.sampleReminder)}${nextMeta(r.next)?`<small class="assigned-meta">${nextMeta(r.next)}</small>`:''}</span>`:''}
     </a>${r.next?.href?`<a class="assigned-next-link" href="${esc(r.next.href)}">Mở phiếu cần xử lý →</a>`:''}</div>`), 'Không có hồ sơ phù hợp với bộ lọc.');
   } catch (e) {
     if (req === assignedReq) { listError('assigned',e); assignedPager.render(0); }
@@ -5122,6 +5122,12 @@ function progressDocuments(d,stage){
   }
   return (refs.length?`<div class="progress-doc-links">${refs.join(' · ')}</div>`:'')+(actions?`<div class="progress-quick-actions">${actions}</div>`:'');
 }
+function sampleNotice(reminder) {
+  if (!reminder) return '';
+  const days = reminder.due ? Math.round((Date.parse(todayVn())-Date.parse(reminder.due))/86400000) : null;
+  const deadline = days===null ? 'Cần kiểm tra ngày giao' : 'Hạn duyệt mẫu ' + fmtDate(reminder.due) + (days>0 ? ' · trễ ' + days + ' ngày' : days===0 ? ' · hôm nay' : '');
+  return `<small class="sample-notice ${days>0?'danger':''}"><b>${esc(deadline)}</b> · ${esc(reminder.message)}</small>`;
+}
 function renderProgress(d) {
   const box = $('#order-progress'), p = d.progress;
   box.hidden = !p; if (!p) return;
@@ -5138,6 +5144,7 @@ function renderProgress(d) {
       ${canMark && (isManager()||['sample','production'].includes(s.key)) && s.by === 'manual' ? `<button type="button" class="link-btn muted" data-progress-undo="${esc(s.key)}" title="Bỏ đánh dấu tay ở bước này và các bước sau">Bỏ</button>` : ''}
       ${progressDocuments(d,s.key)}
     </li>`).join('')}</ol>
+    ${sampleNotice(p.sampleReminder)}
     ${p.reconciliationRequired?'<p class="pill warn" role="alert">Đơn đã ghi nhận giao hàng nhưng chưa đủ chứng từ xuất kho. Cần đối soát phiếu xuất và sổ kho; không đánh dấu hoàn thành thay cho xuất hàng.</p>':''}
     ${p.physicalExportRequired?'<p class="muted small">Xuất kho chỉ hoàn thành theo phiếu xác nhận xuất đủ hàng đúng kho/nguồn; đánh dấu tiến trình không thay phiếu xuất.</p>':''}
     ${p.printing ? '' : '<p class="muted small">Đơn không có phí in nên không có bước In mẫu / Sản xuất.</p>'}`;

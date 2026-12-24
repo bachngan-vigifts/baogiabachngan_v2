@@ -4,7 +4,8 @@
  * "Đang chờ" (chờ duyệt mua, NCC chưa xác nhận, điều chuyển chờ duyệt, NCC hẹn trễ, nguồn bị giảm) không bảo đảm
  * nhưng cũng không gợi ý lập thêm để tránh đặt trùng.
  */
-export const ON_TIME_BUFFER_DAYS = 2;
+import { LEAD_DAYS, validDeliveryDay } from '../../sales/domain/production-schedule.ts';
+export const ON_TIME_BUFFER_DAYS: number = LEAD_DAYS.source;
 const r3 = (n: number) => Math.round(n * 1000) / 1000;
 
 export type AllocationState = 'transfer_confirmed' | 'transfer_pending' | 'purchase_on_time' | 'purchase_late' | 'purchase_pending' | 'source_short';
@@ -14,8 +15,9 @@ export interface TransferSourceFacts { exists: boolean; status: string; overAllo
 
 /** Hàng phải về trước ngày giao dự kiến ít nhất ON_TIME_BUFFER_DAYS ngày (anh Thái chốt 23/12/2026). */
 export function arrivesInTime(arrivalDate: string | null, deliveryDate: string | null, buffer = ON_TIME_BUFFER_DAYS): boolean {
-  if (!arrivalDate) return false;
+  if (!validDeliveryDay(arrivalDate) || !arrivalDate) return false;
   if (!deliveryDate) return true;
+  if (!validDeliveryDay(deliveryDate)) return false;
   const latest = new Date(Date.parse(deliveryDate + 'T00:00:00Z') - buffer * 86_400_000).toISOString().slice(0, 10);
   return arrivalDate <= latest;
 }

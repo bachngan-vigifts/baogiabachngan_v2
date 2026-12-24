@@ -14,7 +14,7 @@ type Context = {
   invalidDelivery: boolean;
   invalidReturn: boolean;
   invalidInvoice: boolean;
-  progress?: Pick<OrderProgress,'current'|'reconciliationRequired'|'done'> & {untracked?:boolean};
+  progress?: Pick<OrderProgress,'current'|'reconciliationRequired'|'done'> & {untracked?:boolean;sampleReminder?:OrderProgress['sampleReminder']};
   debt?: Receivable;
   credited?: boolean;
   trips: (typeof deliveries.$inferSelect.status)[];
@@ -27,7 +27,7 @@ type Context = {
   tripDetails?: {id:string; status:string; plannedDate:string|null}[];
 };
 export type NextOwner = 'Sale Admin' | 'NV bán hàng' | 'Manager' | 'Kế toán' | 'Kho' | 'Mua hàng' | 'Điều phối';
-export interface NextStep { stage:string; action:string; detail:string; owner:NextOwner; due:string|null; href:string|null }
+export interface NextStep { sampleReminder?:OrderProgress['sampleReminder']; stage:string; action:string; detail:string; owner:NextOwner; due:string|null; href:string|null }
 
 type Terms = {total:number; contractStatus:Context['contractStatus']; value:number|null;
   rate:number|null; amount:number|null; signedDate:string|null};
@@ -75,7 +75,7 @@ export function assignedNext(c: Context): NextStep {
   const sourceDue = stepDue('source', c.expectedDeliveryDate);
   /** Người phụ trách mặc định Sale Admin; hạn / liên kết chỉ khi có dữ liệu thật (không đoán). */
   const hint = (stage:string, action:string, detail:string, extra:{owner?:NextOwner;due?:string|null;href?:string|null}={}):NextStep =>
-    ({stage,action,detail,owner:extra.owner??'Sale Admin',due:extra.due??null,href:extra.href??null});
+    ({stage,action,detail,...(c.progress?.sampleReminder && c.contractStatus!=='cancelled' && c.status!=='cancelled' ? {sampleReminder:c.progress.sampleReminder} : {}),owner:extra.owner??'Sale Admin',due:extra.due??null,href:extra.href??null});
   const returnsHref = id ? `#/orders/${id}?returns=1` : null;
   const slipHref = (status:string) => { const s=c.slips.find(x=>x.status===status&&x.id); return s ? '#/packing/'+encodeURIComponent(s.id!) : null; };
   const check = (detail:string) => hint('Đối chiếu','Cần kiểm tra dữ liệu',detail);

@@ -26,3 +26,12 @@ test('tiến trình có hạn từng bước; Việc tiếp theo dùng cùng h�
  assert.equal(sample.due,'2026-12-24');assert.equal(sample.href,'#/orders/o1');
  assert.equal(assignedNext({...base,progress:{current:'production',done:false,reconciliationRequired:false}}).due,'2026-12-27');
 });
+
+test('Nhắc nguồn mẫu không đổi bước, không dùng ngày sai, bỏ khi có dấu mẫu hoặc không quản tồn',()=>{
+ const input={status:'confirmed',packed:false,printing:true,physicalExportRequired:true,expectedDeliveryDate:'2026-12-30',marks:{}};
+ assert.equal(orderProgress(input).sampleReminder?.due,'2026-12-24');
+ for(const d of [null,'','2026-02-29','2026-13-10','2026-04-31'])
+  assert.equal(orderProgress({...input,expectedDeliveryDate:d}).sampleReminder?.due,null);
+ for(const delta of [{printing:false},{untracked:true},{packed:true},{status:'delivered'},{status:'cancelled'},{status:'draft'},{marks:{sample:{source:'task' as const,at:'2026-12-22'}}}])
+  assert.equal(orderProgress({...input,...delta}).sampleReminder,null);
+});

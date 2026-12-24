@@ -178,6 +178,53 @@ try {
  const data=JSON.parse(quote.data);
  data.rows[0].printDescription='In logo thử';
  await f.db.update(quotations).set({data:JSON.stringify(data)}).where(eq(quotations.id,order.quoteId));
+ await f.db.update(salesOrders).set({expectedDeliveryDate:'2026-12-30'}).where(eq(salesOrders.id,orderId));
+ await f.call('/tasks?refresh=1',f.emp);
+ for(const width of [1280,390]){
+   const page=await openSession(f.sa,width);
+   await page.clock.setFixedTime(new Date('2026-12-24T17:00:01Z'));
+   await page.goto(origin+'/#/assigned');
+   const notice=page.locator('.assigned-next .sample-notice');
+   await notice.getByText(/trễ 1 ngày/).waitFor();
+   assert.match(await notice.innerText(),/24.12/);
+   await page.context().close();
+   const owner=await openSession(f.emp,width);
+   await owner.clock.setFixedTime(new Date('2026-12-24T17:00:01Z'));
+   await owner.goto(origin+'/#/orders/'+orderId);
+   await owner.locator('.sample-notice').getByText(/trễ 1 ngày/).first().waitFor();
+   await owner.goto(origin+'/#/tasks');
+   await owner.locator('.task-row').filter({hasText:'Phối hợp nguồn mẫu'}).first().waitFor();
+   await owner.context().close();
+   console.log('PASS sample coordination before export',width);
+ }
+ // Hai tab mở khi Sale chưa quản lý tồn. Manager đổi chế độ trước khi nhân viên bấm xong.
+ const sale={...data,type:'B2B',template:'sale',rows:data.rows.map(r=>({...r,designImage:true,image:'https://example.test/design.png',costPrice:1000,supplierInfo:'NCC thử',discount:0}))};
+ await f.db.update(quotations).set({data:JSON.stringify(sale)}).where(eq(quotations.id,order.quoteId));
+ const mode=async mode=>assert.equal((await f.call('/orders/'+orderId+'/stock-mode',f.mgr,'POST',{mode,reason:'Thử đổi chế độ kho'})).status,200);
+ await mode('untracked');
+ await f.call('/tasks?refresh=1',f.emp);
+ const tabs=[];
+ for (const width of [1280,390]) {
+   const page=await openSession(f.emp,width);
+   await page.goto(origin+'/#/tasks');
+   const box=page.locator('.task-row').filter({hasText:/In mẫu /}).locator('[data-toggle]');
+   await box.waitFor();
+   tabs.push({page,box,width});
+ }
+ await mode('managed');
+ for (const {page,box,width} of tabs) {
+   const response=page.waitForResponse(r=>r.request().method()==='PUT' && r.url().includes('/api/staff/tasks/'));
+   await box.click();
+   const result=await response;
+   assert.equal(result.status(),409);
+   assert.ok(Number.isInteger(result.request().postDataJSON().revision));
+   const progress=(await f.call('/orders/'+orderId,f.emp)).data.progress;
+   assert.equal(progress.current,'export');
+   assert.ok(progress.sampleReminder);
+   await page.context().close();
+   console.log('PASS stale sample after stock mode change',width);
+ }
+ await f.db.update(quotations).set({data:JSON.stringify(data)}).where(eq(quotations.id,order.quoteId));
  const createdBy=order.ownerId;
  await postMoves(f.db,createdBy,[{warehouseId:'pos-wh',sku:'00123',kind:'opening',qty:100,refType:'opening',refId:'assigned-ui'},{warehouseId:'pos-wh',sku:'00123',kind:'sale',qty:-100,refType:'sales_order',refId:orderId}]);
  await f.db.insert(deliveries).values({id:'trip',deliveryNo:'TEST',orderId,createdBy,createdAt,updatedAt:createdAt,plannedDate:'2026-12-22',status:'planned'});
