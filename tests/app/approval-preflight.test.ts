@@ -65,3 +65,16 @@ test('Nợ quá hạn cần xác nhận để tạo/duyệt; không mở quyền
   assert.equal(ok(await f.call('/orders/new-draft/approval-preflight',f.mgr)).debt.total,0);
   ok(await f.call('/orders/new-draft/status',f.mgr,'PUT',{status:'confirmed',verified:true}));
 });
+
+test('Màn duyệt một bước: kiểm tra duyệt trả điều khoản thanh toán và thông tin giao hàng lấy từ báo giá / đơn, không lộ giá vốn cho người được chỉ định',async()=>{
+  const f=await setup();
+  const q=ok(await f.call('/quotes',f.mgr,'POST',{type:'B2B',quoteNo:'TERMS_001',customer:'Khách điều khoản',date:'2026-10-21',vat:8,paymentTerms:{depositRate:30,balanceTerm:'7'},
+    rows:[{name:'Ly',sku:'00123',qty:1,price:100000,costPrice:40000}]}),201);
+  const order=ok(await f.call('/orders',f.mgr,'POST',{quoteId:q.id,deliveryDate:'2026-11-05',deliveryAddress:'12 Lê Lợi, Q1',receiverName:'Chị Lan',receiverPhone:'0900000000'}),201);
+  const review=ok(await f.call('/orders/'+order.id+'/approval-preflight',f.mgr));
+  assert.equal(review.terms.kind,'order');assert.equal(review.terms.depositRate,30);assert.equal(review.terms.balanceDays,7);
+  assert.equal(review.terms.deliveryDate,'2026-11-05');assert.equal(review.terms.deliveryAddress,'12 Lê Lợi, Q1');assert.equal(review.terms.receiver,'Chị Lan · 0900000000');
+  await f.db.update(employees).set({canApprove:true}).where(eq(employees.id,'emp'));
+  const delegated=ok(await f.call('/orders/'+order.id+'/approval-preflight',f.emp));
+  assert.equal(delegated.terms.depositRate,30);assert.equal(delegated.purchaseCosts,undefined,'không lộ giá vốn');
+});

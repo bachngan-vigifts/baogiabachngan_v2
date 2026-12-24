@@ -16,6 +16,7 @@ import { PACKING_SOURCE_LABEL } from '../../sales/domain/packing.ts';
 import { docRef } from '../../sales/domain/doc-ref.ts';
 import { progressOf } from '../../sales/api/progress.ts';
 import { debtCounts, vietnamDate } from '../../sales/domain/sales.ts';
+import { isLate, stepDue } from '../../sales/domain/production-schedule.ts';
 import { sapoInventoryDocs } from '../../integrations/schema.ts';
 import { tasks } from '../schema.ts';
 import { posOrderReservations, posPaymentIntents } from '../../sales/pos-order-flow-schema.ts';
@@ -54,6 +55,8 @@ export interface AutoTask {
 }
 type Db = StaffEnv['db'];
 type Rule = (db: Db, today: string, now?: Date, sourceId?: string) => Promise<AutoTask[]>;
+/** Việc tự động được nâng ưu tiên khi trễ hạn (giai đoạn 4: In mẫu / Sản xuất). */
+const LATE_ESCALATION = /^(print-sample|production):/;
 const day = (iso: string | null | undefined) => (iso ? String(iso).slice(0, 10) : null);
 const fmt = (iso: string | null) => iso ? iso.split('-').reverse().join('/') : '';
 const vnd = (n: number) => new Intl.NumberFormat('vi-VN').format(Math.round(n)) + ' đ';
@@ -288,17 +291,23 @@ export const RULES: Record<string, Rule> = {
    * hoàn thành "In mẫu" → việc "Sản xuất". Hoàn thành việc = bước trên thanh tiến trình xong (xem tasks/api/routes.ts);
    * Manager bấm xong nhanh trên thanh tiến trình thì việc tự đóng.
    */
-  async productionSteps(db) {
+  async productionSteps(db, today) {
     const orders = await db.select().from(salesOrders).where(inArray(salesOrders.status, ['confirmed', 'delivering'])).limit(500);
     if (!orders.length) return [];
     const ids = orders.map(o => o.id), [progress, kNo] = await Promise.all([progressOf(db, ids), contractNoMap(db, ids)]);
     return orders.flatMap(o => {
       const p = progress.get(o.id); if (!p?.printing) return [];
-      const ref = docRef(o.id, o.orderNo, kNo.get(o.id)), base = { sourceId: o.id, link: ref.link, assigneeId: o.ownerId, priority: 'high' as const, dueDate: o.expectedDeliveryDate };
-      if (p.current === 'sample') return [{ ...base, autoKey: `print-sample:${o.id}`, source: 'order' as const, title: `In mẫu ${ref.label} – ${o.customerName}`,
-        description: 'Kho đã xuất hàng. In mẫu, gửi khách duyệt mẫu rồi bấm hoàn thành để chuyển sang sản xuất.' }];
-      if (p.current === 'production') return [{ ...base, autoKey: `production:${o.id}`, source: 'order' as const, title: `Sản xuất ${ref.label} – ${o.customerName}`,
-        description: 'Mẫu đã xong. Theo dõi in / sản xuất hàng loạt, xong thì bấm hoàn thành để chuyển sang giao hàng.' }];
+      const ref = docRef(o.id, o.orderNo, kNo.get(o.id));
+      // Hạn riêng từng bước trước ngày giao (production-schedule.ts); quá hạn thì ưu tiên khẩn và ghi rõ trễ.
+      const step = p.current === 'sample' ? 'sample' as const : p.current === 'production' ? 'production' as const : null;
+      if (!step) return [];
+      const due = stepDue(step, o.expectedDeliveryDate) ?? o.expectedDeliveryDate, late = isLate(due, today);
+      const base = { sourceId: o.id, link: ref.link, assigneeId: o.ownerId, priority: late ? 'urgent' as const : 'high' as const, dueDate: due };
+      const lateNote = late ? ` Đã trễ hạn ${step === 'sample' ? 'duyệt mẫu' : 'sản xuất'} (${due!.split('-').reverse().join('/')}), báo khách / Manager nếu ảnh hưởng ngày giao.` : '';
+      if (step === 'sample') return [{ ...base, autoKey: `print-sample:${o.id}`, source: 'order' as const, title: `In mẫu ${ref.label} – ${o.customerName}`,
+        description: 'Kho đã xuất hàng. In mẫu, gửi khách duyệt mẫu rồi bấm hoàn thành để chuyển sang sản xuất. Cần duyệt mẫu xong trước ngày giao 6 ngày.' + lateNote }];
+      return [{ ...base, autoKey: `production:${o.id}`, source: 'order' as const, title: `Sản xuất ${ref.label} – ${o.customerName}`,
+        description: 'Mẫu đã xong. Theo dõi in / sản xuất hàng loạt, xong thì bấm hoàn thành để chuyển sang giao hàng. Cần xong trước ngày giao 3 ngày.' + lateNote }];
       return [];
     });
   },
@@ -495,8 +504,11 @@ export async function reconcileTaskSet(db: Db, wanted: Map<string, AutoTask>, no
     // Mức ưu tiên chỉ đặt lúc tạo (nhân viên có thể nâng / hạ). Việc "chưa giao" / giao cho nhóm mà đã có người nhận (giao tay / bấm Nhận việc) thì giữ người đó.
     const assigneeId = who(warehouseAssigned.get(t.id)?.memberId) ?? w.assigneeId ?? who(t.assigneeId), assigneePosition = assigneeId ? null : (w.assigneePosition ?? null);
     const dueTime = w.dueTime === undefined ? t.dueTime : w.dueTime;
-    if (assigneeId !== t.assigneeId || assigneePosition !== t.assigneePosition || w.dueDate !== t.dueDate || dueTime !== t.dueTime || w.title !== t.title || (w.description ?? '') !== t.description) {
-      await db.update(tasks).set({ assigneeId, assigneePosition, dueDate: w.dueDate, dueTime, title: w.title, description: w.description ?? '', updatedAt: stamp }).where(eq(tasks.id, t.id)); updated++;
+    // Ngoại lệ duy nhất: việc In mẫu / Sản xuất trở nên trễ hạn (quy tắc trả "urgent") mà vẫn ở mức mặc định "high" thì nâng lên khẩn.
+    // Không bao giờ hạ, không đụng việc người dùng đã tự đổi sang mức khác.
+    const escalate = LATE_ESCALATION.test(t.autoKey!) && w.priority === 'urgent' && t.priority === 'high';
+    if (escalate || assigneeId !== t.assigneeId || assigneePosition !== t.assigneePosition || w.dueDate !== t.dueDate || dueTime !== t.dueTime || w.title !== t.title || (w.description ?? '') !== t.description) {
+      await db.update(tasks).set({ assigneeId, assigneePosition, dueDate: w.dueDate, dueTime, title: w.title, description: w.description ?? '', ...(escalate ? { priority: 'urgent' as const } : {}), updatedAt: stamp }).where(eq(tasks.id, t.id)); updated++;
     }
   }
   // `fresh`: việc vừa tự sinh (để đẩy thông báo cho người / nhóm nhận).
