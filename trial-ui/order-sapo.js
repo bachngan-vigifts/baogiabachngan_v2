@@ -6,6 +6,12 @@ export function orderSapoAction({ order, api, chooseSapo, onSaved, toast }) {
     link.textContent = 'Xem đơn Sapo'; link.title = order.sapoOrderCode || 'Mở đơn trên Sapo';
     return link;
   }
+  if (order.lineInventory && order.status !== 'cancelled') {
+    const reason = document.createElement('span');
+    reason.className = 'muted small';
+    reason.textContent = 'Sale theo dòng chưa hỗ trợ tạo đơn Sapo.';
+    return reason;
+  }
   if(order.sapoPending){const pending=document.createElement('button');pending.type='button';pending.className='btn secondary';pending.disabled=true;pending.textContent='Đang tạo Sapo';pending.title=order.sapoMessage||'Đang chờ liên kết Sapo, chưa gửi lại để tránh trùng đơn.';return pending;}
   if(order.sapoSourceChanged){const blocked=document.createElement('button');blocked.type='button';blocked.className='btn secondary';blocked.disabled=true;blocked.textContent='Đối soát Sapo';blocked.title='Đơn website đã đổi sau lần gửi Sapo; kiểm tra cùng mã tham chiếu trước khi gửi lại.';return blocked;}
   if (!order.canCreateSapo || order.status === 'cancelled') return null;
