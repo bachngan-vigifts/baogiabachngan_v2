@@ -56,6 +56,21 @@ const contentKey = (data: unknown) => {
     return JSON.stringify(d);
   } catch { return ''; }
 };
+/**
+ * Nội dung báo giá bỏ phần chi phí nội bộ (giá nhập, CK mua vào, chi phí in mua vào, chi phí vận chuyển công ty chịu).
+ * Manager chỉ bổ sung chi phí (VD lúc duyệt đơn / HĐKT) thì không đồng bộ lại đơn / HĐKT: chi phí không đổi dòng hàng,
+ * tổng tiền hay điều khoản, nên không được kéo lại % cọc, ngày, địa chỉ từ báo giá đè lên HĐKT.
+ */
+const customerContentKey = (data: unknown) => {
+  try {
+    const d: Record<string, any> = cleanQuotation(typeof data === 'string' ? JSON.parse(data) : data, { newId: () => '' });
+    d.rows = (d.rows || []).map(({ costPrice, costMode, purchaseDiscount, printing, ...row }: Record<string, any>) => row);
+    if (d.printing && typeof d.printing === 'object') { const { totalCost, workshop, workshopExplicit, ...rest } = d.printing; d.printing = rest; }
+    // Cách tính / bên chịu / chi phí vận chuyển không vào dòng, tổng hay điều khoản của đơn / HĐKT.
+    delete d.shipping;
+    return JSON.stringify(d);
+  } catch { return ''; }
+};
 /** Trạng thái duyệt khi lưu: Manager tạo → đã duyệt; nhân viên tạo → nháp (chỉ gửi Manager khi bấm "Gửi duyệt"). */
 const approvalOnCreate = (viewer: { id: string; role: string }, now: string) =>
   isManager(viewer) ? { approvalStatus: 'approved' as const, approvedAt: now, approvedBy: viewer.id } : { approvalStatus: 'draft' as const, approvedAt: null, approvedBy: null };
@@ -332,7 +347,8 @@ export function registerQuoteRoutes(router: Router<StaffEnv>, options: { remembe
       await tx.delete(quoteLines).where(eq(quoteLines.quoteId, old.id));
       if (data.rows.length) await tx.insert(quoteLines).values(quoteLineRows(old.id, data));
       const [fresh] = await tx.select().from(quotations).where(eq(quotations.id, old.id)).limit(1);
-      if (changed) for (const h of quoteSaveHooks.afterSave) await h(tx, fresh!, viewer, old);
+      // Chỉ đổi chi phí nội bộ → không đồng bộ lại đơn / HĐKT (giá vốn chốt khi duyệt đơn theo costQuoteRevision).
+      if (changed && customerContentKey(data) !== customerContentKey(old.data)) for (const h of quoteSaveHooks.afterSave) await h(tx, fresh!, viewer, old);
       // Nhân viên sửa nội dung báo giá còn đang chờ duyệt → Manager được báo bản mới (lưu mà không đổi gì thì không báo).
       const pendingEdit = !isManager(viewer) && old.approvalStatus === 'pending' && changed;
       return { revision: next, approvalStatus: revoke ? 'draft' : old.approvalStatus, revoked: revoke, pendingEdit };
