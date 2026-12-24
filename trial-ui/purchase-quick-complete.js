@@ -40,6 +40,12 @@ export function openQuickComplete({ api, order, warehouses, today, toast, onDone
     grid.append(field('Kho nhận *', wh), field('Ngày nhận', date), sapoLabel);
   }
   body.append(grid);
+  // Nhận đủ hàng chỉ khi người thao tác đã kiểm thực tế – không tự đánh dấu vì đơn đã duyệt. Thiếu / hỏng thì nhận từng phần.
+  const checked = Object.assign(el('input'), { type: 'checkbox', checked: false });
+  if (steps.includes('receive')) {
+    const cl = el('label', 'pur-choice quick-physical-check'); cl.append(checked, el('span', '', ' Tôi đã kiểm thực tế: hàng về đủ số lượng, không hỏng, không còn phần chưa rõ. Thiếu hoặc hỏng thì dùng "Nhận hàng" từng phần.'));
+    body.append(cl);
+  }
   if (missingPrice.length) body.append(el('p', 'warn-text small', `Chưa có giá mua: ${missingPrice.slice(0, 8).map(l => l.sku).join(', ')}${missingPrice.length > 8 ? '…' : ''}. Nhập giá ở "Duyệt giá" trước, hoặc dùng hoàn thành nhanh sau khi đã đủ giá.`));
   body.append(err);
   const ok = el('button', 'btn primary', 'Hoàn thành'), cancel = el('button', 'btn secondary', 'Đóng');
@@ -55,6 +61,7 @@ export function openQuickComplete({ api, order, warehouses, today, toast, onDone
     const problem = steps.some(s => s !== 'receive') ? supplierOrderNumberProblem(current.supplier?.name, internal.value, true) : '';
     if (problem) { err.textContent = problem; internal.focus(); return; }
     if (steps.includes('receive') && !wh.value) { err.textContent = 'Chọn kho nhận hàng.'; wh.focus(); return; }
+    if (steps.includes('receive') && !checked.checked) { err.textContent = 'Xác nhận đã kiểm thực tế hàng về đủ, không hỏng trước khi nhận đủ vào kho.'; checked.focus(); return; }
     ok.disabled = cancel.disabled = true;
     const path = s => `/purchase-orders/${encodeURIComponent(current.id)}/${s}`;
     for (const step of quickSteps(current)) {

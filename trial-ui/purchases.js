@@ -1388,21 +1388,29 @@ export function initPurchases({ api: request, root, toast, confirmBox, money, go
       if (over) { err.textContent = `${over.l.sku}: đạt + hỏng vượt số cần nhận ${num(over.l.missing)}. Số đạt chỉ gồm hàng tốt.`; over.good.focus(); return; }
       // Mã theo nội dung (request-keys.js): mở lại hộp nhận đúng số lượng / kho / ngày sau khi mạng rớt → không cộng kho lần hai.
       const content = { id: v.id, createSapo, receivedDate: date.value, warehouse: wh.value, note: note.value, lines, early: earlyContext?.requestId || null, photos: photos.map(u => String(u).length + ':' + String(u).slice(-32)) };
-      run(ok, err, () => sendOnce('supplier-receipt', content, clientKey => api(`/purchase-orders/${encodeURIComponent(v.id)}/receipts`, 'POST', { clientKey,createSapo, receivedDate: date.value, warehouse: wh.value, note: note.value, lines, ...(earlyContext?{earlyRequestId:earlyContext.requestId}:{}), ...(photos.length ? { photos } : {}) })), createSapo?'Đã lưu phiếu nhận và gửi yêu cầu tạo đơn nhập Sapo.':'Đã nhập kho CRM; không tạo đơn nhập Sapo.');
+      run(ok, err, () => sendOnce('supplier-receipt', content, clientKey => api(`/purchase-orders/${encodeURIComponent(v.id)}/receipts`, 'POST', { clientKey,createSapo, receivedDate: date.value, warehouse: wh.value, note: note.value, lines, ...(earlyContext?{earlyRequestId:earlyContext.requestId}:{}), ...(photos.length ? { photos } : {}) })), createSapo?'Đã lưu phiếu nhận và gửi yêu cầu tạo đơn nhập Sapo.':'Đã nhập kho CRM; không tạo đơn nhập Sapo.')
+        .then(async saved => {
+          // Lối tắt (không bắt buộc): người được ghi thanh toán NCC mở form trả tiền nếu đã trả ngay lúc nhận. Kho không có quyền chi thì không thấy.
+          if (!saved?.id || saved.cancelledAt || !(saved.actions || []).includes('pay')) return;
+          const go = await confirmBox('Đã lưu phiếu nhận hàng. Nếu đã trả tiền NCC ngay lúc nhận (tiền mặt / COD), ghi khoản trả bây giờ. Chưa trả thì chọn Huỷ – Kế toán ghi khi chi.', { title: 'Ghi thanh toán NCC?', ok: 'Ghi khoản trả', mobileAllowed: true });
+          if (go && current?.id === saved.id) payForm({ afterReceipt: true });
+        });
     });
     d.append(f);
   }
 
-  function payForm() {
+  function payForm({ afterReceipt = false } = {}) {
     const v = current;
     const d = frame('Ghi trả NCC', v.ticketNumber, back), f = el('form', 'sup-form'), err = errorBox();
-    const amount = input('number', v.debt?.nextDueAmount || v.debt?.balance || '', { min: '1', step: '1', required: true });
+    // Mở ngay sau khi nhận hàng: không điền sẵn số tiền (không suy ra tiền đã trả từ giá trị hàng nhận) – nhập đúng số thực chi.
+    const amount = input('number', afterReceipt ? '' : v.debt?.nextDueAmount || v.debt?.balance || '', { min: '1', step: '1', required: true });
     const date = input('date', today(), { max: today() }), method = el('select');
     for (const [k, t] of [['transfer', 'Chuyển khoản'], ['cash', 'Tiền mặt'], ['other', 'Khác']]) { const o = el('option', '', t); o.value = k; method.append(o); }
     const ref = input('text', '', { maxLength: 120, placeholder: 'Số UNC / phiếu chi' }), note = input('text', '', { maxLength: 1000 });
     const file = input('file', ''); file.accept = 'image/jpeg,image/png,image/webp,application/pdf';
     const g = el('div', 'form-grid two'); g.append(field('Số tiền *', amount), field('Ngày trả', date), field('Hình thức', method), field('Số chứng từ', ref), field('Ghi chú', note, 'span-2'), field('Chứng từ (ảnh / PDF ≤ 6 MB)', file, 'span-2'));
     const ok = el('button', 'btn primary', 'Ghi khoản trả'); ok.type = 'submit';
+    if (afterReceipt) f.append(el('p', 'pur-note', 'Chỉ ghi khi đã thực trả NCC (tiền mặt / COD / chuyển khoản lúc nhận). Chưa trả thì đóng lại – Kế toán ghi khi chi.'));
     f.append(el('p', 'muted', `Còn nợ ${money(v.debt?.balance)}` + (v.debt?.nextDueDate ? ` · kỳ tới ${money(v.debt.nextDueAmount)} hạn ${dmy(v.debt.nextDueDate)}` : '')), g, err, foot(ok));
     f.addEventListener('submit', e => {
       e.preventDefault();
