@@ -1,3 +1,4 @@
+import { stepDue } from './production-schedule.ts';
 import type { Receivable } from './sales.ts';
 import type { OrderProgress } from './progress.ts';
 import type { salesOrders, salesContracts, deliveries, packingSlips } from '../schema.ts';
@@ -27,8 +28,6 @@ type Context = {
 };
 export type NextOwner = 'Sale Admin' | 'NV bán hàng' | 'Manager' | 'Kế toán' | 'Kho' | 'Mua hàng' | 'Điều phối';
 export interface NextStep { stage:string; action:string; detail:string; owner:NextOwner; due:string|null; href:string|null }
-const SOURCE_BUFFER_DAYS = 2;
-const minusDays = (date:string|null|undefined, days:number) => date ? new Date(Date.parse(date+'T00:00:00Z')-days*86_400_000).toISOString().slice(0,10) : null;
 
 type Terms = {total:number; contractStatus:Context['contractStatus']; value:number|null;
   rate:number|null; amount:number|null; signedDate:string|null};
@@ -73,7 +72,7 @@ export function assignedNext(c: Context): NextStep {
   const trip = (status:string) => (c.tripDetails??[]).filter(t=>t.status===status).sort((a,b)=>(a.plannedDate??'9').localeCompare(b.plannedDate??'9'))[0];
   const tripHref = (t?:{id:string}) => t ? '#/deliveries?deliveryId='+encodeURIComponent(t.id) : null;
   const firstPlanned = trip('planned')?.plannedDate ?? null;
-  const sourceDue = minusDays(c.expectedDeliveryDate, SOURCE_BUFFER_DAYS);
+  const sourceDue = stepDue('source', c.expectedDeliveryDate);
   /** Người phụ trách mặc định Sale Admin; hạn / liên kết chỉ khi có dữ liệu thật (không đoán). */
   const hint = (stage:string, action:string, detail:string, extra:{owner?:NextOwner;due?:string|null;href?:string|null}={}):NextStep =>
     ({stage,action,detail,owner:extra.owner??'Sale Admin',due:extra.due??null,href:extra.href??null});
@@ -105,8 +104,8 @@ export function assignedNext(c: Context): NextStep {
   if (c.trips.includes('in_transit')) return hint('Giao hàng','Theo dõi chuyến đang giao','Đối chiếu kết quả từng chuyến',{owner:'Điều phối',href:tripHref(trip('in_transit'))});
   if (c.status!=='delivered' && debt.deposit>debt.depositPaid && debt.balance>0)
     return hint('Đặt cọc','Kiểm tra khoản cọc','Đối chiếu phần còn thiếu với kế toán',{owner:'Kế toán',due:c.nextDueDate??null});
-  if (progress.current==='sample') return hint('In mẫu','Theo dõi in mẫu','Kiểm tra kết quả duyệt mẫu');
-  if (progress.current==='production') return hint('Sản xuất','Theo dõi sản xuất','Kiểm tra thời điểm hoàn thành');
+  if (progress.current==='sample') return hint('In mẫu','Theo dõi in mẫu','Kiểm tra kết quả duyệt mẫu',{due:stepDue('sample',c.expectedDeliveryDate),href:id?`#/orders/${id}`:null});
+  if (progress.current==='production') return hint('Sản xuất','Theo dõi sản xuất','Kiểm tra thời điểm hoàn thành',{due:stepDue('production',c.expectedDeliveryDate),href:id?`#/orders/${id}`:null});
   const slips = c.slips.filter(s=>s.status!=='cancelled');
   if (progress.current==='export') {
     if (slips.some(s=>s.status==='draft' && (s.planSource==='purchase'||s.source==='supplier')))
