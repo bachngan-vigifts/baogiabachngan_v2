@@ -39,7 +39,7 @@ export async function orderHoldLines(db: PosDb, order: Pick<Order, 'id'>, now = 
     db.select().from(salesOrderLines).where(eq(salesOrderLines.orderId, order.id)).orderBy(asc(salesOrderLines.lineNo)),
     lineDemand(db,order.id,now)
   ]);
-  return lines.filter(l=>l.sku.trim()&&l.qty>0).map(l=>{
+  return lines.filter(l=>(!l.inventoryPolicy||l.inventoryPolicy==="managed")&&l.sku.trim()&&l.qty>0).map(l=>{
     const {need,held,toHold}=demand.forLine(l);
     return {lineId:l.id,sku:l.sku,name:l.name,remaining:need,held:Math.min(need,held),toHold};
   });

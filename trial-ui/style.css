@@ -3608,3 +3608,7 @@ body.chat-fab-tucked .reminder-launcher { transform:translateY(calc(100% + 120px
 
 .customer-date-review { display:flex; align-items:center; gap:10px; padding:12px; background:var(--blue-50); border-radius:8px; cursor:pointer; }
 .customer-date-review input[type=checkbox] { width:20px; height:20px; flex:none; margin:0; }
+.sale-stock-line{padding:10px 0;border-bottom:1px solid #e0e7ef;overflow-wrap:anywhere}
+.sale-stock-line .pill{margin:6px 8px 6px 0}
+.sale-stock-confirm input{width:100%;margin-bottom:8px}
+.sale-stock-confirm .btn{margin:0 6px 4px 0}

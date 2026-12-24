@@ -2,7 +2,7 @@ import { and,eq,inArray,ne,sql } from 'drizzle-orm';
 import { auditLogs } from '../../../core/db/schema.ts';
 import { warehouses } from '../../catalog/schema.ts';
 import { stockMoves } from '../../inventory/schema.ts';
-import { packingSlips,packingSlipLines,salesOrders } from '../schema.ts';
+import { packingSlips,packingSlipLines,salesOrders,salesOrderLines } from '../schema.ts';
 import type { PosDb } from './pos-store.ts';
 
 type Hold={orderId:string;sku:string;warehouseId:string|null;qty:number};
@@ -22,6 +22,8 @@ export async function packingCommitments(db:PosDb,skus:string[],holds:Hold[],lin
     .innerJoin(packingSlipLines,eq(packingSlipLines.slipId,packingSlips.id))
     .leftJoin(auditLogs,and(eq(auditLogs.id,packingSlips.id),eq(auditLogs.action,'packing-early-plan')))
     .where(and(eq(warehouses.active,true),eq(warehouses.kind,'stock'),eq(salesOrders.channel,'crm'),
+      sql`(not ${salesOrders.lineInventory} or not exists(select 1 from ${salesOrderLines} where ${salesOrderLines.id}=${packingSlipLines.orderLineId}
+        and ${salesOrderLines.orderId}=${salesOrders.id} and ${salesOrderLines.inventoryPolicy}='untracked'))`,
       ne(salesOrders.stockMode,'untracked'),ne(salesOrders.status,'cancelled'),
       eq(packingSlips.source,'warehouse'),inArray(packingSlips.status,['draft','sent']),
       inArray(packingSlipLines.sku,skus),

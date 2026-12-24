@@ -5,7 +5,7 @@ function lockSapoForSale(form, sale) {
   const group = form.elements.pushSapo; if (!group) return;
   if (sale) group.value = 'no';
   for (const radio of typeof group.length === 'number' ? Array.from(group) : []) if (radio.value === 'yes') {
-    radio.disabled = sale; const label = radio.closest?.('label'); if (label) label.title = sale ? 'Báo giá Sale không quản lý tồn, không đẩy Sapo.' : '';
+    radio.disabled = sale; const label = radio.closest?.('label'); if (label) label.title = sale ? 'Báo giá Sale quản lý tồn theo dòng, không đẩy Sapo.' : '';
   }
 }
 export function initOrderCreate({ api, $, todayIso, chooseSapo, confirmBox, createSourcing, createProductionFiles }) {

@@ -7,7 +7,9 @@ import type { StaffEnv, SessionState } from '../../staff/api/auth-routes.ts';
 import { stockMoves } from '../../inventory/schema.ts';
 import { quotations } from '../../quotes/schema.ts';
 import { isSaleTemplate } from '../../quotes/domain/sale-template.ts';
-import { salesOrders, packingSlips, deliveries, orderStockHolds } from '../schema.ts';
+import {orderLineSources} from '../source-allocation-schema.ts';
+import {products} from '../../catalog/schema.ts';
+import {salesOrderLines,salesContracts, salesOrders, packingSlips, deliveries, orderStockHolds } from '../schema.ts';
 import { posReturns } from '../return-schema.ts';
 import { lockHolds } from './order-hold-store.ts';
 
@@ -36,6 +38,38 @@ async function hasStockMoves(tx: Tx, orderId: string) {
  * Chỉ đổi khi chưa có bút toán kho thật (sang untracked) hoặc chưa đóng / giao hàng (về managed) để sổ kho không bao giờ nửa ghi nửa không.
  */
 export function registerStockModeRoutes(router: Router<StaffEnv>, loadOrder: LoadOrder) {
+  router.post('/orders/:id/enable-line-stock',async c=>{
+    const m=who(c);
+    if(m.role!=='manager')throw new AppError(403,'Chỉ Manager được bật quản lý tồn.');
+    const body=await readJson(c.req,4000),reason=typeof body.reason==='string'?body.reason.trim():'';
+    if(reason.length<5||reason.length>500||typeof body.lineId!=='string'||!Number.isSafeInteger(body.revision))
+      throw new AppError(400,'Chọn dòng và ghi lý do từ 5 đến 500 ký tự.');
+    const lineId=body.lineId;
+    await c.env.db.transaction(async tx=>{
+      await lockHolds(tx);
+      const [locked]=await tx.select({id:salesOrders.id}).from(salesOrders).where(eq(salesOrders.id,c.params.id!)).for('update');
+      const o=await loadOrder(c,c.params.id!,tx);
+      if(!locked||o.channel!=='crm'||!o.lineInventory||o.status!=='draft'||o.approvedAt||o.revision!==body.revision||!o.warehouseId||o.sapoOrderId||o.sapoOrderCode||o.sapoPushedAt)
+        throw new AppError(409,'Chỉ bật trên bản nháp mới có kho bán. Tải lại để kiểm tra.');
+      const [l]=await tx.select().from(salesOrderLines).where(and(eq(salesOrderLines.orderId,o.id),eq(salesOrderLines.id,lineId))).for('update');
+      if(!l||!l.inventoryPolicy||l.inventoryPolicy==='managed'||l.deliveredQty||!l.sku.trim()||
+        !(await tx.select({id:products.sku}).from(products).where(and(eq(products.sku,l.sku),eq(products.active,true))).for('share')).length)
+        throw new AppError(409,'Kiểm tra mã hàng và trạng thái dòng.');
+      const [contract]=await tx.select().from(salesContracts).where(eq(salesContracts.orderId,o.id)).for('update');
+      if((contract&&(contract.status!=='draft'||contract.signedDate||JSON.parse(contract.data).packageIssue))||
+        (await tx.select({id:orderStockHolds.id}).from(orderStockHolds).where(eq(orderStockHolds.orderLineId,lineId)).limit(1)).length||
+        (await tx.select({id:orderLineSources.id}).from(orderLineSources).where(eq(orderLineSources.orderLineId,lineId)).limit(1)).length||
+        (await tx.select({id:packingSlips.id}).from(packingSlips).where(eq(packingSlips.orderId,o.id)).limit(1)).length||
+        (await tx.select({id:deliveries.id}).from(deliveries).where(eq(deliveries.orderId,o.id)).limit(1)).length||await hasStockMoves(tx,o.id))
+        throw new AppError(409,'Hồ sơ đã phát sinh chứng từ hoặc giữ hàng.');
+      const at=new Date().toISOString();
+      await tx.update(salesOrderLines).set({inventoryPolicy:'managed'}).where(eq(salesOrderLines.id,lineId));
+      await tx.update(salesOrders).set({stockMode:'managed',holdsStock:true,updatedAt:at,revision:o.revision+1}).where(eq(salesOrders.id,o.id));
+      await tx.insert(auditLogs).values({id:crypto.randomUUID(),actorId:m.id,module:'sales',action:'line-stock-enable',entityType:'sales_orders',entityId:o.id,
+        data:JSON.stringify({lineId,sku:l.sku,from:l.inventoryPolicy,to:'managed',reason,revision:o.revision+1}),createdAt:at});
+    });
+    return json({ok:true});
+  },'business');
   router.post('/orders/:id/stock-mode', async c => {
     const m = who(c);
     if (m.role !== 'manager') throw new AppError(403, 'Chỉ Manager đổi chế độ quản lý tồn của đơn.');
@@ -44,6 +78,7 @@ export function registerStockModeRoutes(router: Router<StaffEnv>, loadOrder: Loa
     if (reason.length < 5) throw new AppError(400, 'Ghi lý do đổi chế độ kho (ít nhất 5 ký tự).');
     const order = await loadOrder(c, c.params.id!);
     if (order.channel !== 'crm') throw new AppError(409, 'Chỉ áp dụng cho đơn hàng / HĐKT CRM.');
+    if(order.lineInventory)throw new AppError(409,'Chọn đúng dòng cần bật quản lý tồn.');
     if (order.stockMode === mode) return json({ ok: true, stockMode: mode, unchanged: true });
     const [quote] = order.quoteId ? await c.env.db.select({ data: quotations.data }).from(quotations).where(eq(quotations.id, order.quoteId)) : [];
     if (mode === 'untracked' && !(quote && isSaleTemplate(JSON.parse(quote.data))))

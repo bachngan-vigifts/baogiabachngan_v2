@@ -5,7 +5,45 @@
  */
 const el = (tag, cls, text) => { const n = document.createElement(tag); if (cls) n.className = cls; if (text != null) n.textContent = String(text); return n; };
 
-export function showOrderStockMode({ api, toast, root, order, isManager = () => false, onChanged = () => {}, isCurrent = () => true }) {
+export function showOrderStockMode({ api, toast, root, order, lines = [], isManager = () => false, onChanged = () => {}, isCurrent = () => true }) {
+  if (order.lineInventory) {
+    const box = el('div','order-stock-mode');box.dataset.inventoryOrder=order.id;
+    box.append(el('h2','card-title','Quản lý tồn theo từng dòng'));
+    for (const line of lines) {
+      const row=el('div','sale-stock-line');
+      const managed=line.inventoryPolicy==='managed', review=!managed&&line.inventoryPolicy!=='untracked';
+      row.append(el('b','',line.lineNo+'. '+line.name),
+        el('div','muted small',[line.sku,line.inventoryBrand||'Chưa rõ hãng',line.qty+' '+line.unit].filter(Boolean).join(' · ')),
+        el('span',review?'pill warn':managed?'pill ok':'pill muted',review?'Cần kiểm tra thương hiệu':managed?'Quản lý tồn':'Không quản lý tồn'));
+      if (isManager()&&!managed&&order.status==='draft'&&!order.approvedAt) {
+        const open=el('button','btn secondary small','Bật quản lý tồn');
+        open.type='button';
+        open.disabled=!order.warehouseId||!line.sku;
+        row.append(open);
+        if(open.disabled)row.append(el('p','warn small','Kiểm tra mã hàng và chọn kho bán trước.'));
+        open.onclick=()=>{
+          if(!isCurrent())return;
+          open.hidden=true;
+          const form=el('div','sale-stock-confirm'),reason=el('input'),cancel=el('button','btn secondary small','Huỷ'),ok=el('button','btn primary small','Xác nhận bật');
+          ok.type=cancel.type='button';reason.maxLength=500;reason.placeholder='Lý do bật quản lý tồn';reason.setAttribute('aria-label',reason.placeholder);
+          form.append(el('p','small','Dòng này sẽ giữ và xuất kho khi xử lý. Không tự đổi các dòng cùng mã.'),reason,cancel,ok);
+          row.append(form);reason.focus();
+          cancel.onclick=()=>{form.remove();open.hidden=false;};
+          ok.onclick=async()=>{
+            if(!isCurrent()||ok.disabled)return;
+            if(reason.value.trim().length<5){toast('Ghi lý do ít nhất 5 ký tự.','err');return;}
+            ok.disabled=cancel.disabled=true;
+            try{
+              await api('/orders/'+encodeURIComponent(order.id)+'/enable-line-stock','POST',{lineId:line.id,revision:order.revision,reason:reason.value.trim()});
+              if(isCurrent())onChanged();
+            }catch(e){if(isCurrent()){toast(e.message,'err');ok.disabled=cancel.disabled=false;}}
+          };
+        };
+      }
+      box.append(row);
+    }
+    root.hidden=false;root.replaceChildren(box);return;
+  }
   const untracked = order.stockMode === 'untracked', sale = String(order.quoteNo || '').toUpperCase().startsWith('SALE');
   if (!untracked && !(sale && isManager())) { root.replaceChildren(); root.hidden = true; return; }
   root.hidden = false;

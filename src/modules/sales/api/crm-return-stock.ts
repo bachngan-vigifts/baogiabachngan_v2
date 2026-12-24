@@ -3,7 +3,7 @@ import {restockPortion} from '../domain/crm-return-restock.ts';
 import { and, asc, eq, inArray, isNotNull, ne, or, sql } from 'drizzle-orm';
 import { AppError } from '../../../core/errors.ts';
 import { inventoryAdjustments, stockMoves } from '../../inventory/schema.ts';
-import { deliveries, deliveryLines, salesOrders } from '../schema.ts';
+import { deliveries, deliveryLines, salesOrderLines, salesOrders } from '../schema.ts';
 import { posReturns, posReturnLines } from '../return-schema.ts';
 import { crmStockFulfilment } from './crm-stock-lifecycle.ts';
 import type { CashDb } from './cash-store.ts';
@@ -40,7 +40,8 @@ export async function unprovenRestock(db: CashDb, orderId: string, returnId: str
   const prior = new Map<string,number>();
   for(const row of priorRows){const covered=Number(JSON.parse(row.snapshot)?.stockBasis?.covered?.[row.lineId]??0);prior.set(row.lineId,(prior.get(row.lineId)??0)+Math.max(0,row.qty-(Number.isFinite(covered)?covered:0)));}
   const want = new Map<string, { sku: string; qty: number }>();
-  for (const l of lines) want.set(l.orderLineId, { sku: l.sku, qty: (want.get(l.orderLineId)?.qty ?? 0) + restockPortion(l,damaged[l.orderLineId]) });
+  const exempt=new Set((await db.select({id:salesOrderLines.id}).from(salesOrderLines).where(and(eq(salesOrderLines.orderId,orderId),eq(salesOrderLines.inventoryPolicy,'untracked')))).map(l=>l.id));
+  for (const l of lines) if(!exempt.has(l.orderLineId))want.set(l.orderLineId, { sku: l.sku, qty: (want.get(l.orderLineId)?.qty ?? 0) + restockPortion(l,damaged[l.orderLineId]) });
   return [...want].flatMap(([lineId, w]) => {
     const issued = state?.lines.find(x => x.lineId === lineId)?.issued ?? 0, restocked = prior.get(lineId) ?? 0;
     const qty = round(Math.min(w.qty, Math.max(0, restocked + w.qty - issued)));

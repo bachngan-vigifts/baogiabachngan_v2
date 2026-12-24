@@ -60,6 +60,7 @@ export async function saveQuoteStockPlan(tx: Tx, orderId: string, by: string, ra
   if (raw === undefined) return;
   const [order] = await tx.select().from(salesOrders).where(eq(salesOrders.id, orderId));
   // Đơn Sale không quản lý tồn: không lập kế hoạch nguồn / phiếu kho từ báo giá.
+  if (order?.lineInventory) throw new AppError(409, 'Đơn Sale quản lý theo dòng. Lập nguồn trên từng dòng sau khi tạo đơn.', 'SALE_LINE_PLAN');
   if (order?.stockMode === 'untracked') return;
   if (!Array.isArray(raw) || !raw.length || raw.length > 500) throw new AppError(400, 'Kế hoạch nguồn hàng không hợp lệ.');
   if (!order?.warehouseId) throw new AppError(400, 'Chọn kho bán / kho xuất cho kế hoạch nguồn hàng.');
