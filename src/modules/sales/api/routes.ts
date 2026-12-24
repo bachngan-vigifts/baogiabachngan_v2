@@ -110,12 +110,43 @@ type Tx = Parameters<Parameters<StaffEnv['db']['transaction']>[0]>[0];
 const viewer = (c: Ctx) => (c.state.session as SessionState).member;
 const nowIso = () => new Date().toISOString();
 const isDate = (v: unknown) => typeof v === 'string' && /^\d{4}-\d{2}-\d{2}$/.test(v) && !Number.isNaN(Date.parse(v + 'T00:00:00Z'));
-function checkRequestDate(data: unknown) {
-  const date = (data as {details?: {advanceRequestDate?: unknown}} | null)?.details?.advanceRequestDate;
-  if (date !== undefined && date !== '' && (!isDate(date) || new Date(String(date)+'T00:00:00Z').toISOString().slice(0,10)!==date))
-    throw new AppError(400,'Ngày lập đề nghị tạm ứng không hợp lệ.');
+// Date.parse accepts e.g. 31 February and silently moves the deposit deadline.
+function isContractDate(value: unknown): value is string {
+  return typeof value === 'string' && !value.startsWith('0000-') && isDate(value)
+    && new Date(value+'T00:00:00Z').toISOString().slice(0,10) === value;
 }
-
+// The old editor stored a proposed date in details.signedDate. Only the column
+// records an actual signature. Never use the request date or the editing day.
+function conflictingPlan(contract: typeof salesContracts.$inferSelect) {
+  const doc = JSON.parse(contract.data);
+  const planned = doc.plannedSigningDate, legacy = doc.details?.signedDate;
+  // Confirmed dates and issued documents keep their historical rendering.
+  return contract.status === 'draft' && !contract.signedDate && !doc.packageIssue &&
+    planned != null && legacy != null && planned !== legacy;
+}
+function planConflictError() {
+  return new AppError(409,'Hai ngày dự kiến ký không khớp. Nhờ Manager xác nhận ngày đúng trong hồ sơ HĐKT.','CONTRACT_DATE_CONFLICT');
+}
+function contractCalendarDate(contract: typeof salesContracts.$inferSelect): string | null {
+  const doc = JSON.parse(contract.data);
+  if (conflictingPlan(contract)) return null;
+  const date = contract.signedDate ?? doc.plannedSigningDate ?? doc.details?.signedDate;
+  return isContractDate(date) ? date : null;
+}
+function requireContractDate(contract: typeof salesContracts.$inferSelect): string {
+  if (conflictingPlan(contract)) throw planConflictError();
+  const date = contractCalendarDate(contract);
+  if (!date) throw new AppError(409,'Cần nhập ngày ký hoặc ngày dự kiến ký hợp lệ trước khi phát hành hoặc tính lại lịch thu.','CONTRACT_DATE_REQUIRED');
+  return date;
+}
+function checkDocumentDates(data: unknown, status=400) {
+  const fields = (data as {details?: {advanceRequestDate?: unknown; signedDate?: unknown}} | null)?.details;
+  const request = fields?.advanceRequestDate;
+  if (request !== undefined && request !== '' && !isContractDate(request))
+    throw new AppError(status,'Ngày lập đề nghị tạm ứng không hợp lệ.');
+  if (fields?.signedDate !== undefined && !isContractDate(fields.signedDate))
+    throw new AppError(status,'Ngày ký trong hồ sơ không hợp lệ.');
+}
 
 const text = (v: unknown, max = 500) => { if (v !== undefined && v !== null && typeof v !== 'string') throw new AppError(400, 'Dữ liệu không hợp lệ.'); return String(v ?? '').trim().slice(0, max); };
 const money = (v: unknown, what: string) => { const n = Number(v); if (!Number.isFinite(n) || n < 0 || n > 1e13) throw new AppError(400, `${what} không hợp lệ.`); return Math.round(n); };
@@ -357,6 +388,8 @@ export async function createOrderFromQuote(db: StaffEnv['db'], quote: QuoteRow, 
   const customerId = cust ? cust.id : null;
   assertApprovalDebt(await approvalDebt(db, customerId, String(data.customerTaxCode || '')), o.debtWarningAccepted);
   await db.transaction(async tx => {
+    const [source] = await tx.select({revision:quotations.revision}).from(quotations).where(eq(quotations.id,quote.id)).for('share');
+    if(source?.revision !== quote.revision) throw new AppError(409,'Báo giá đã thay đổi. Mở lại trước khi tạo chứng từ.');
     await tx.execute(sql`select pg_advisory_xact_lock(hashtext(${'order-number:' + orderDate}))`);
     const used = (await tx.select({ n: salesOrders.orderNo }).from(salesOrders).where(or(...documentNumberPatterns('DH', orderDate).map(pattern => sql`${salesOrders.orderNo} LIKE ${pattern}`)))).map(r => r.n);
     const orderNo = o.orderNo || nextDocNo('DH', orderDate, used);
@@ -394,7 +427,7 @@ async function linkedOrder(tx: Tx, quoteId: string) {
   const [order] = await tx.select().from(salesOrders).where(and(eq(salesOrders.quoteId, quoteId), ne(salesOrders.status, 'cancelled'))).limit(1).for('update');
   return order ?? null;
 }
-export async function syncDraftOrderFromQuote(tx: Tx, quote: QuoteRow, member: { id: string; role: string }) {
+export async function syncDraftOrderFromQuote(tx: Tx, quote: QuoteRow, member: { id: string; role: string }, previous?: QuoteRow) {
   const order = await linkedOrder(tx, quote.id);
   if (!order || (order.status !== 'draft' && member.role !== 'manager')) return;
   const data = JSON.parse(quote.data), lines = orderLinesFromQuote(data);
@@ -422,7 +455,15 @@ export async function syncDraftOrderFromQuote(tx: Tx, quote: QuoteRow, member: {
   }
   const buyerDelivery = changedBuyer || (k && JSON.parse(k.data).deliveryBuyerId === buyerId && buyerId);
   const explicitDelivery = contractTermsFromQuote({...data,customerAddress:''}).deliveryAddress;
-  const deliveryAddress = buyerDelivery ? explicitDelivery ?? (changedBuyer ? '' : k?.deliveryAddress ?? '') : orderDeliveryAddress(data);
+  const confirmedTerms = k && JSON.parse(k.data).confirmedTermsVersion === 1;
+  if (confirmedTerms && (k!.signedDate || k!.status !== 'draft'))
+    throw new AppError(409,'Hồ sơ đã ký hoặc hoàn tất. Không thể thay đổi chứng từ từ báo giá nguồn.');
+  const oldTerms = previous && contractTermsFromQuote({...JSON.parse(previous.data),customerAddress:''});
+  const keepAddress = confirmedTerms && !changedBuyer && oldTerms?.deliveryAddress === explicitDelivery;
+  let deliveryAddress = orderDeliveryAddress(data);
+  if (buyerDelivery) deliveryAddress = explicitDelivery ?? (changedBuyer ? '' : k?.deliveryAddress ?? '');
+  if (confirmedTerms) deliveryAddress = explicitDelivery ?? '';
+  if (keepAddress) deliveryAddress = k!.deliveryAddress;
   const submittedReview=readSubmissionRecord(order.submissionReview);
   const [reviewSourceHash,deliverySourceHash]=submittedReview?await Promise.all([submissionQuoteFingerprint(data),submissionDeliveryFingerprint(data)]):[null,null];
   const invalidateSubmission=order.status==='draft'&&submittedReview&&submittedReview.quoteFingerprint!==reviewSourceHash;
@@ -465,12 +506,16 @@ export async function syncDraftOrderFromQuote(tx: Tx, quote: QuoteRow, member: {
     else await tx.insert(salesOrderLines).values({ id: crypto.randomUUID(), orderId: order.id, ...values });
   }
   await ensureLineCosts(tx, order.id, 'amend', member.id);
-  await tx.update(salesOrders).set({ ...(changedBuyer ? {customerId:buyerId,note:syncOrderDeliveryNotes(order.note,{deliveryAddress},data),invoiceEmail:'',receiverName:'',receiverPhone:''} : {}), ...((changedBuyer || invalidateSubmission)?{submittedAt:null,submissionReview:null}:{}),...t, quoteNo: quote.quoteNo, quoteType: quote.quoteType,
+  await tx.update(salesOrders).set({ ...(changedBuyer ? {customerId:buyerId,invoiceEmail:'',receiverName:'',receiverPhone:''} : {}), ...((changedBuyer || confirmedTerms && !keepReviewedDelivery && deliveryAddress !== order.address) ? {note:syncOrderDeliveryNotes(order.note,{deliveryAddress},data)} : {}), ...((changedBuyer || invalidateSubmission)?{submittedAt:null,submissionReview:null}:{}),...t, quoteNo: quote.quoteNo, quoteType: quote.quoteType,
     customerName: text(data.customer) || quote.customer, contact: text(data.contact), phone: text(data.phone, 100), email: text(data.email, 254),
     taxCode: text(data.customerTaxCode, 100), address: keepReviewedDelivery?submittedReview.deliveryAddress:text(deliveryAddress,2000),
     ...(keepReviewedDelivery?{expectedDeliveryDate:submittedReview.deliveryDate}:isDate(data.deliveryDate) ? { expectedDeliveryDate: data.deliveryDate } : {}), updatedAt: now, revision: sql`${salesOrders.revision} + 1` }).where(eq(salesOrders.id, order.id));
   const linkedTerms = contractTermsFromQuote(data);
-  if (buyerDelivery) linkedTerms.deliveryAddress = deliveryAddress;
+  // A quote edit must not replace the only copy of a legacy proposed date.
+  delete linkedTerms.signedDate;
+  if (confirmedTerms || buyerDelivery) linkedTerms.deliveryAddress = deliveryAddress;
+  if (confirmedTerms && linkedTerms.depositRate === oldTerms?.depositRate) delete linkedTerms.depositRate;
+  if (confirmedTerms && linkedTerms.paymentDays === oldTerms?.paymentDays) delete linkedTerms.paymentDays;
   const financialTerms = { ...(linkedTerms.depositRate !== undefined ? { depositRate: linkedTerms.depositRate } : {}), ...(linkedTerms.paymentDays !== undefined ? { paymentDays: linkedTerms.paymentDays } : {}) };
   if (k) {
     // Các đoạn Word đã sửa dựa trên hàng / tổng cũ không được che dữ liệu báo giá mới.
@@ -487,9 +532,11 @@ export async function syncDraftOrderFromQuote(tx: Tx, quote: QuoteRow, member: {
       doc.buyerSnapshot=buyer;
     }
     doc.details = { ...(doc.details || {}), ...Object.fromEntries(Object.entries(linkedTerms).filter(([, v]) => v !== undefined)) };
-    await tx.update(salesContracts).set({ ...(changedBuyer ? {customerId:buyerId} : {}), ...financialTerms, ...(keepReviewedDelivery?{deliveryAddress:submittedReview.deliveryAddress}:linkedTerms.deliveryAddress!==undefined?{deliveryAddress:linkedTerms.deliveryAddress}:{}), value: t.total, depositAmount: Math.round(t.total * (linkedTerms.depositRate ?? k.depositRate) / 100), data: JSON.stringify(doc), updatedAt: now, revision: sql`${salesContracts.revision} + 1` }).where(eq(salesContracts.id, k.id));
+    await tx.update(salesContracts).set({ ...(confirmedTerms && linkedTerms.paymentMethod && linkedTerms.paymentMethod !== oldTerms?.paymentMethod ? {paymentMethod:linkedTerms.paymentMethod} : {}), ...(changedBuyer ? {customerId:buyerId} : {}), ...financialTerms, ...(keepReviewedDelivery?{deliveryAddress:submittedReview.deliveryAddress}:linkedTerms.deliveryAddress!==undefined?{deliveryAddress:linkedTerms.deliveryAddress}:{}), value: t.total, depositAmount: Math.round(t.total * (linkedTerms.depositRate ?? k.depositRate) / 100), data: JSON.stringify(doc), updatedAt: now, revision: sql`${salesContracts.revision} + 1` }).where(eq(salesContracts.id, k.id));
   }
-  await syncPaymentSchedules(tx, { ...order, ...t, status: orderStatusFromLines(order.status, plan.updates) }, k ? { ...k, ...financialTerms } : undefined);
+  if (!k || t.total !== order.total || (financialTerms.depositRate ?? k.depositRate) !== k.depositRate ||
+      (financialTerms.paymentDays ?? k.paymentDays) !== k.paymentDays)
+    await syncPaymentSchedules(tx, { ...order, ...t, status: orderStatusFromLines(order.status, plan.updates) }, k ? { ...k, ...financialTerms } : undefined);
   if (order.status !== 'draft') {
     await refreshOrderStatus(tx, order.id, null);
     // Sửa chứng từ không xuất kho; chỉ hoàn các dòng trừ kiểu cũ nếu chứng từ đã huỷ.
@@ -499,10 +546,10 @@ export async function syncDraftOrderFromQuote(tx: Tx, quote: QuoteRow, member: {
   }
 }
 /** Không nhân đôi kỳ đã thu; giữ liên kết phiếu thu và tính lại hạn phần còn lại khi đã giao xong. */
-async function syncPaymentSchedules(tx: Tx, order: typeof salesOrders.$inferSelect, contract?: typeof salesContracts.$inferSelect) {
+async function syncPaymentSchedules(tx: Tx, order: typeof salesOrders.$inferSelect, contract?: typeof salesContracts.$inferSelect, resolvingDate=false) {
   const schedules = await tx.select().from(paymentSchedules).where(eq(paymentSchedules.orderId, order.id));
-  const payments = await tx.select({ id: customerPayments.scheduleId }).from(customerPayments).where(and(eq(customerPayments.orderId, order.id), isNull(customerPayments.voidedAt)));
-  const plans = contract ? contractSchedules(order.total, contract.depositRate, contract.signedDate || vietnamDate().iso)
+  const payments = await tx.select({ id: customerPayments.scheduleId, amount: customerPayments.amount }).from(customerPayments).where(and(eq(customerPayments.orderId, order.id), isNull(customerPayments.voidedAt)));
+  const plans = contract ? contractSchedules(order.total, contract.depositRate, requireContractDate(contract))
     : [{ kind: 'balance' as const, amount: order.total, dueDate: null as string | null, note: 'Thanh toán khi giao hàng' }];
   const [latest] = await tx.select({ date: deliveries.deliveredAt }).from(deliveries)
     .where(and(eq(deliveries.orderId, order.id), eq(deliveries.status, 'delivered'))).orderBy(desc(deliveries.deliveredAt)).limit(1);
@@ -510,10 +557,23 @@ async function syncPaymentSchedules(tx: Tx, order: typeof salesOrders.$inferSele
     const days = await balancePaymentDays(tx, order, contract);
     for (const p of plans) if (p.kind === 'balance') p.dueDate = addDays(vnDay(latest.date), days);
   }
-  const plan = amendmentSchedules(schedules, plans, new Set(payments.map(p => p.id).filter((id): id is string => !!id)));
+  const paid = new Map<string,number>();
+  for (const row of payments) if (row.id) paid.set(row.id,(paid.get(row.id) ?? 0) + row.amount);
+  const paidIds = new Set(paid.keys());
+  const plan = amendmentSchedules(schedules, plans, paidIds);
   for (const id of plan.remove) await tx.delete(paymentSchedules).where(eq(paymentSchedules.id, id));
   for (const item of plan.updates) {
     const { id, ...values } = item;
+    if (contract && id && paidIds.has(id)) {
+      const previous = schedules.find(row => row.id === id);
+      // Preserve fully collected schedules. A Manager can still amend an open
+      // installment without losing the partial payment or changing its ID.
+      const collected = paid.get(id)!;
+      if (!previous || values.amount < collected || ((resolvingDate || collected >= previous.amount) &&
+          (previous.amount !== values.amount || previous.dueDate !== values.dueDate)))
+        throw new AppError(409,'Kỳ đã thu tiền. Không thể thay đổi số tiền hoặc hạn thu.','PAID_SCHEDULE_LOCKED');
+      if (resolvingDate || collected >= previous.amount) continue;
+    }
     if (id) await tx.update(paymentSchedules).set({ ...values, contractId: contract?.id ?? null }).where(eq(paymentSchedules.id, id));
     else await tx.insert(paymentSchedules).values({ id: crypto.randomUUID(), orderId: order.id, contractId: contract?.id ?? null, ...values, createdAt: nowIso() });
   }
@@ -798,7 +858,7 @@ export function registerSalesRoutes(router: Router<StaffEnv>, options: { purchas
             const buyer=contractBuyer(source);
             if(buyer && (buyer.id || null) === order.customerId && order.customerId === contract.customerId) doc.buyerSnapshot=buyer;
           }
-          return {...contract,data:JSON.stringify(doc),quoteRevision,sourceTerms:source?contractTermsFromQuote(doc.deliveryBuyerId ? {...source,customerAddress:''} : source):undefined};
+          return {...contract,calendarDate:contractCalendarDate(contract),dateConflict:conflictingPlan(contract),data:JSON.stringify(doc),quoteRevision,sourceTerms:source?contractTermsFromQuote(doc.deliveryBuyerId ? {...source,customerAddress:''} : source):undefined};
         })),
       db.select().from(deliveries).where(eq(deliveries.orderId, order.id)).orderBy(asc(deliveries.plannedDate)),
       db.select().from(paymentSchedules).where(eq(paymentSchedules.orderId, order.id)).orderBy(asc(paymentSchedules.dueDate)),
@@ -841,7 +901,7 @@ export function registerSalesRoutes(router: Router<StaffEnv>, options: { purchas
         // Đơn Sapo đã đẩy (mã đang giữ chỗ "pending:…" khi đang đẩy thì chưa tính).
         sapoOrderCode: order.sapoOrderId ? order.sapoOrderCode : null,
         sapoOrderUrl: order.sapoOrderId ? `${(c.env.sapoAdminBase || DEFAULT_SAPO_BASE).replace(/\/+$/, '')}/orders/${encodeURIComponent(order.sapoOrderId)}` : '' }, lines:displayedLines, contract: contract[0] ? { ...contract[0], representativeContacts, canManageTemplates: viewer(c).role === 'manager', canChangeDocumentVersion: editable && viewer(c).role==='manager' && contract[0].status==='draft' && !contract[0].signedDate && !JSON.parse(contract[0].data).packageIssue,
-          canEditFinancial: editable && viewer(c).role==='manager' && ['draft','signed'].includes(contract[0].status),
+          canEditFinancial: editable && viewer(c).role==='manager' && (contract[0].status==='signed' || (contract[0].status==='draft' && !contract[0].signedDate && !JSON.parse(contract[0].data).packageIssue)),
           canEdit: editable && contract[0].status==='draft' && !contract[0].signedDate && !JSON.parse(contract[0].data).packageIssue, canCancel:cancellable, data: JSON.parse(contract[0].data) } : null,
       deliveries: ships.map(s => ({ ...s,codSettlement:settlements?.get(s.id)??null,...confirmations.get(s.id),canConfirm:canConfirmDelivery(viewer(c),order),canCancel:!isWarehouseMember(viewer(c))&&canConfirmDelivery(viewer(c),order),lines: shipLines.filter(l => l.deliveryId === s.id), photos: shipPhotos.get(s.id) ?? [] })),
       // Phiếu đã huỷ vẫn trả về (hiện gạch ngang + lý do) nhưng không tính vào đã thu.
@@ -1351,7 +1411,7 @@ export function registerSalesRoutes(router: Router<StaffEnv>, options: { purchas
     if (!quote) throw new AppError(404, 'Không tìm thấy báo giá.');
     const customerCode = await contractCustomerCode(c.env.db, quote);
     // Điều khoản theo báo giá để điền sẵn hộp lập HĐKT (cọc, số ngày thanh toán phần còn lại).
-    const source = contractTermsFromQuote(JSON.parse(quote.data));
+    const source = contractTermsFromQuote({...JSON.parse(quote.data),customerAddress:''});
     const terms = { ...source, depositRate: source.depositRate ?? null, paymentDays: source.paymentDays ?? await balancePaymentDays(c.env.db, quoteTermsSource(quote)) };
     if (!customerCode) return json({ contractNo: '', terms, error: 'Báo giá chưa có mã khách hàng hoặc MST để cấp số HĐKT.' });
     const { year, month } = vietnamDate();
@@ -1368,15 +1428,16 @@ export function registerSalesRoutes(router: Router<StaffEnv>, options: { purchas
     assertSalePurchasing(JSON.parse(quote.data));
     const entity = legalCode(body.legalEntity);
     if (!entity) throw new AppError(400, 'Chọn pháp nhân bên bán: Bách Ngân (BN), Vigifts (VG) hoặc QTV.');
-    const sourceTerms = contractTermsFromQuote(JSON.parse(quote.data));
+    const sourceTerms = contractTermsFromQuote({...JSON.parse(quote.data),customerAddress:''});
     // Không gửi = theo báo giá (đơn không HĐKT cũng tính cùng quy tắc: báo giá → điều khoản khách → 0).
     const depositRate = Number(body.depositRate ?? sourceTerms.depositRate ?? 0);
     const paymentDays = Number(body.paymentDays ?? sourceTerms.paymentDays ?? await balancePaymentDays(c.env.db, quoteTermsSource(quote)));
     if (!(depositRate >= 0 && depositRate <= 100)) throw new AppError(400, 'Tỷ lệ đặt cọc phải từ 0 đến 100%.');
     if (!Number.isInteger(paymentDays) || paymentDays < 0 || paymentDays > 3650) throw new AppError(400, 'Số ngày thanh toán không hợp lệ.');
-    checkRequestDate(body.details);
-    const signedDate = body.signedDate ? String(body.signedDate) : sourceTerms.signedDate || vietnamDate().iso;
-    if (!isDate(signedDate)) throw new AppError(400, 'Ngày ký không hợp lệ.');
+    // Older creation forms called the proposed date signedDate. Signing is a separate action.
+    const plannedSigningDate = body.plannedSigningDate !== undefined ? body.plannedSigningDate : body.signedDate ?? sourceTerms.signedDate ?? vietnamDate().iso;
+    checkDocumentDates(body.details);
+    if (typeof plannedSigningDate !== 'string' || !isContractDate(plannedSigningDate)) throw new AppError(400,'Ngày dự kiến ký không hợp lệ.');
     const data = JSON.parse(quote.data);
     const customerCode = await contractCustomerCode(c.env.db, quote);
     if (!customerCode) throw new AppError(400, 'Báo giá chưa có mã khách hàng hoặc MST để cấp số HĐKT.');
@@ -1391,7 +1452,8 @@ export function registerSalesRoutes(router: Router<StaffEnv>, options: { purchas
     let contractNo = '', sapo: SapoPushOutcome = null;
     let orderId = '';
     try {
-      orderId = await createOrderFromQuote(c.env.db, quote, { createdBy: me.id, status: 'draft', debtWarningAccepted: body.debtWarningAccepted === true, submitted: me.role === 'manager', warehouseId, note: typeof body.note === 'string' ? text([orderNotesFromQuote(data),body.note].filter(Boolean).join('\n\n'),20000) : undefined, inTx: async (tx, oid) => {
+      const deliveryAddress = body.deliveryAddress === undefined ? sourceTerms.deliveryAddress ?? '' : text(body.deliveryAddress,2000);
+      orderId = await createOrderFromQuote(c.env.db, quote, { createdBy: me.id, status: 'draft', debtWarningAccepted: body.debtWarningAccepted === true, submitted: me.role === 'manager', warehouseId, deliveryAddress, note:text([syncOrderDeliveryNotes(orderNotesFromQuote(data),{deliveryAddress},data),text(body.note,20000)].filter(Boolean).join('\n\n'),20000), inTx: async (tx, oid) => {
         await saveQuoteStockPlan(tx,oid,me.id,body.stockPlan); await bindProductionFiles(tx,c,quote,oid,body.productionFileIds);
         const [order] = await tx.select().from(salesOrders).where(eq(salesOrders.id, oid)).limit(1);
         const counterId = `HDKT:${year}:${month}:${entity}`;
@@ -1407,19 +1469,22 @@ export function registerSalesRoutes(router: Router<StaffEnv>, options: { purchas
           if (taken) throw new AppError(409, `Số HĐKT ${customNo} đã dùng cho HĐKT khác. Vui lòng đổi số.`, 'CONTRACT_NO_EXISTS');
         }
         const documentData: Record<string, unknown> = body.details && typeof body.details === 'object' && !Array.isArray(body.details) ? body.details as Record<string, unknown> : {};
+        delete documentData.planningDateChanges;
         delete documentData.collectionChanges;
         delete documentData.packageIssue;
         delete documentData.versionApproval; delete documentData.signedSource;
         const documentDetails = documentData.details && typeof documentData.details === 'object' && !Array.isArray(documentData.details) ? documentData.details : {};
+        if ('signedDate' in documentDetails && documentDetails.signedDate !== plannedSigningDate)
+          throw new AppError(400,'Ngày dự kiến ký không khớp với ngày trong hồ sơ.');
         await tx.insert(salesContracts).values({
           id, contractNo, orderId: oid, quoteId: quote.id, customerId: order!.customerId, legalEntity: entity, status: 'draft', signedDate: null,
           value: order!.total, depositRate, depositAmount: Math.round(order!.total * depositRate / 100), paymentDays,
-          paymentMethod: text(body.paymentMethod, 1000) || sourceTerms.paymentMethod || '', deliveryAddress: text(body.deliveryAddress, 2000) || sourceTerms.deliveryAddress || order!.address,
-          data: JSON.stringify({...documentData,details:{...documentDetails,documentQualityVersion:1,handoverYear:vietnamDate().iso.slice(0,4)},buyerSnapshot:contractBuyer(JSON.parse(quote.data)),templateSnapshot:await contractTemplateSnapshot(tx,entity)}), createdBy: me.id, createdAt: now, updatedAt: now,
+          paymentMethod: text(body.paymentMethod, 1000) || sourceTerms.paymentMethod || 'Chuyển khoản.', deliveryAddress,
+          data: JSON.stringify({...documentData,confirmedTermsVersion:1,plannedSigningDate,details:{...documentDetails,documentQualityVersion:1,handoverYear:vietnamDate().iso.slice(0,4)},buyerSnapshot:contractBuyer(JSON.parse(quote.data)),templateSnapshot:await contractTemplateSnapshot(tx,entity)}), createdBy: me.id, createdAt: now, updatedAt: now,
         });
         // Kỳ phải thu theo HĐKT (cọc + phần còn lại) thay cho kỳ "thanh toán khi giao" mặc định.
         await tx.delete(paymentSchedules).where(eq(paymentSchedules.orderId, oid));
-        const plans = contractSchedules(order!.total, depositRate, signedDate);
+        const plans = contractSchedules(order!.total, depositRate, plannedSigningDate);
         if (plans.length) await tx.insert(paymentSchedules).values(plans.map(p => ({ id: crypto.randomUUID(), orderId: oid, contractId: id, ...p, createdAt: now })));
       } });
     } catch (e) {
@@ -1451,8 +1516,7 @@ export function registerSalesRoutes(router: Router<StaffEnv>, options: { purchas
       if (!contract) throw new AppError(404, 'Không tìm thấy HĐKT.');
       if (contract.status !== 'draft' && me.role !== 'manager') throw new AppError(403, 'HĐKT đã ký / hoàn tất. Chỉ Manager được chỉnh sửa hoặc huỷ.', 'CONTRACT_APPROVED');
       const originalDocument = JSON.parse(contract.data);
-      const signing = contract.status==='draft' && body.status==='signed' && (!contract.signedDate || contract.signedDate===body.signedDate) && isDate(body.signedDate)
-        && new Date(String(body.signedDate)+'T00:00:00Z').toISOString().slice(0,10)===body.signedDate
+      const signing = contract.status==='draft' && body.status==='signed' && (!contract.signedDate || contract.signedDate===body.signedDate) && isContractDate(body.signedDate)
         && Object.keys(body).every(key=>['revision','status','signedDate','returnDetail','quoteRevision','sourceChoices'].includes(key));
       // Signed documents are immutable. Only the separate operational schedule may change.
       const collectionOnly = contract.status === 'signed' && me.role === 'manager'
@@ -1465,6 +1529,15 @@ export function registerSalesRoutes(router: Router<StaffEnv>, options: { purchas
         throw new AppError(409,'Hồ sơ đã khóa. Không thể đổi nội dung hoặc phiên bản trình bày.','CONTRACT_DOCUMENT_LOCKED');
       if (body.revision !== undefined && (!Number.isSafeInteger(body.revision) || body.revision !== contract.revision))
         throw new AppError(409, 'HĐKT đã thay đổi. Vui lòng mở lại trước khi lưu.', 'CONTRACT_CHANGED');
+      const conflict = conflictingPlan(contract);
+      if (body.confirmPlannedDate !== undefined) {
+        if (me.role !== 'manager') throw new AppError(403,'Chỉ Manager được xác nhận ngày dự kiến ký đang mâu thuẫn.');
+        if (!conflict || body.confirmPlannedDate !== true || body.revision !== contract.revision ||
+            body.plannedSigningDate === undefined ||
+            Object.keys(body).some(key=>!['revision','confirmPlannedDate','plannedSigningDate','returnDetail'].includes(key)))
+          throw new AppError(409,'Mở lại hồ sơ và xác nhận riêng ngày dự kiến ký.','CONTRACT_CHANGED');
+      } else if (conflict && (body.plannedSigningDate !== undefined || body.depositRate !== undefined ||
+                 body.paymentDays !== undefined || body.status === 'signed')) throw planConflictError();
       const verifySource = async () => {
         // Check the current persisted source under the same transaction/lock as the upgrade.
         // The browser separately builds DOCX: this guard verifies data, not Word rendering.
@@ -1510,10 +1583,15 @@ export function registerSalesRoutes(router: Router<StaffEnv>, options: { purchas
         if(selected.size)throw ambiguous();
         return {sourceId,revision:source.revision,actorId:me.id,at:nowIso(),mapped};
       };
+      const validateIssueDate = () => {
+        requireContractDate(contract);
+        checkDocumentDates(originalDocument,409);
+      };
       if(body.markPackageIssued!==undefined){
         if(me.role!=='manager')throw new AppError(403,'Chỉ Manager được ghi nhận phát hành.');
         if(body.markPackageIssued!==true || contract.revision!==body.revision || Object.keys(body).some(k=>!['revision','markPackageIssued'].includes(k)))
           throw new AppError(409,'Lưu hồ sơ riêng trước khi xác nhận phát hành.');
+        validateIssueDate();
         const at=nowIso();
         await verifySource();
         const packageIssue={at,actorId:me.id,revision:contract.revision};
@@ -1533,10 +1611,13 @@ export function registerSalesRoutes(router: Router<StaffEnv>, options: { purchas
       const set: Partial<typeof salesContracts.$inferInsert> = { updatedAt: nowIso() };
       if (body.status !== undefined) { if (!CONTRACT_STATUSES.includes(body.status as never)) throw new AppError(400, 'Trạng thái HĐKT không hợp lệ.'); set.status = body.status as never; }
       if ((body.status === 'signed' || body.status === 'completed') && found.order.status === 'draft') throw new AppError(409, 'HĐKT chưa được Manager duyệt (đơn đang chờ duyệt), chưa đánh dấu ký được.', 'ORDER_NOT_APPROVED');
+      if (body.status === 'signed' && contract.status !== 'signed' && !isContractDate(body.signedDate))
+        throw new AppError(400, 'Cần nhập ngày ký hợp lệ để xác nhận ký HĐKT.');
       if(body.status==='completed')await assertCrmOrderCompletion(tx,found.order.id);
       if ((body.signedDate!==undefined || body.status==='signed') && !signing)
         throw new AppError(409,'Chỉ ghi ngày ký tại bước xác nhận ký hợp đồng.','CONTRACT_DOCUMENT_LOCKED');
       if (signing) {
+        validateIssueDate();
         const signedSource=await verifySource();
         set.data=JSON.stringify({...originalDocument,signedSource});
         set.signedDate=String(body.signedDate);
@@ -1568,7 +1649,9 @@ export function registerSalesRoutes(router: Router<StaffEnv>, options: { purchas
       if (body.deliveryAddress !== undefined) set.deliveryAddress = text(body.deliveryAddress, 2000);
       if (body.details !== undefined) {
         const data=body.details&&typeof body.details==='object'&&!Array.isArray(body.details)?{...body.details as Record<string,unknown>}:{};
-        checkRequestDate(data);
+        checkDocumentDates(data);
+        delete data.planningDateChanges;
+        if (originalDocument.planningDateChanges) data.planningDateChanges=originalDocument.planningDateChanges;
         delete data.collectionChanges;
         delete data.packageIssue;
         delete data.versionApproval; delete data.signedSource;
@@ -1589,6 +1672,14 @@ export function registerSalesRoutes(router: Router<StaffEnv>, options: { purchas
             throw new AppError(409,'Manager cần xác nhận hồ sơ chưa phát hành trước khi đổi mẫu.','CONTRACT_ISSUE_UNCONFIRMED');
           data.versionApproval={actorId:me.id,at:set.updatedAt,revision:contract.revision,previousVersion,requestedVersion};
         }
+        // Replacing details must never discard a legacy date or resolve a conflict.
+        if (body.plannedSigningDate === undefined) {
+          if (incomingDetails.signedDate !== undefined && incomingDetails.signedDate !== previousDetails?.signedDate &&
+              (conflict || incomingDetails.signedDate !== originalDocument.plannedSigningDate))
+            throw conflict ? planConflictError() : new AppError(409,'Xác nhận riêng ngày dự kiến ký để cập nhật lịch thu.','CONTRACT_DATE_REQUIRED');
+          if (previousDetails?.signedDate !== undefined) incomingDetails.signedDate=previousDetails.signedDate;
+        } else if (incomingDetails.signedDate !== undefined && incomingDetails.signedDate !== body.plannedSigningDate)
+          throw new AppError(400,'Ngày dự kiến ký không khớp với ngày trong hồ sơ.');
         if(previousDetails?.advanceRequestDate && !Object.hasOwn(incomingDetails,'advanceRequestDate'))
           incomingDetails.advanceRequestDate=previousDetails.advanceRequestDate;
         data.details={...incomingDetails,documentQualityVersion:requestedVersion};
@@ -1599,6 +1690,10 @@ export function registerSalesRoutes(router: Router<StaffEnv>, options: { purchas
         // Template choice is fixed by the server at creation, never by an edit payload.
         delete data.templateSnapshot;
         const original=JSON.parse(contract.data);
+        delete data.confirmedTermsVersion;
+        if(original.confirmedTermsVersion === 1)data.confirmedTermsVersion=1;
+        delete data.plannedSigningDate;
+        if(original.plannedSigningDate !== undefined)data.plannedSigningDate=original.plannedSigningDate;
         delete data.buyerSnapshot;
         delete data.deliveryBuyerId;
         if(original.deliveryBuyerId)data.deliveryBuyerId=original.deliveryBuyerId;
@@ -1611,6 +1706,34 @@ export function registerSalesRoutes(router: Router<StaffEnv>, options: { purchas
         const originalSnapshot=original.templateSnapshot;
         if(originalSnapshot)data.templateSnapshot=originalSnapshot;
         set.data=JSON.stringify(data);
+      }
+      if (body.plannedSigningDate !== undefined || (set.deliveryAddress !== undefined && set.deliveryAddress !== contract.deliveryAddress) || (set.paymentMethod !== undefined && set.paymentMethod !== contract.paymentMethod)) {
+        if(contract.status !== 'draft' || contract.signedDate) throw new AppError(409,'Hồ sơ đã ký, không thể đổi điều khoản.');
+        if(body.plannedSigningDate !== undefined){
+          if(!isContractDate(body.plannedSigningDate))throw new AppError(400,'Ngày dự kiến ký không hợp lệ.');
+          const doc=JSON.parse(set.data ?? contract.data);
+          const date=body.plannedSigningDate;
+          if (conflict) {
+            const before={plannedSigningDate:originalDocument.plannedSigningDate,legacyDate:originalDocument.details.signedDate};
+            const after={plannedSigningDate:date,legacyDate:date};
+            doc.planningDateChanges=[...(originalDocument.planningDateChanges ?? []),
+              {actorId:me.id,at:set.updatedAt,revision:contract.revision+1,before,after}];
+          }
+          doc.plannedSigningDate=date;
+          doc.details={...doc.details,signedDate:date};
+          set.data=JSON.stringify(doc);
+        }
+        const addressChanged=set.deliveryAddress !== undefined && set.deliveryAddress !== contract.deliveryAddress;
+        const methodChanged=set.paymentMethod !== undefined && set.paymentMethod !== contract.paymentMethod;
+        if(addressChanged || methodChanged){
+          const reviewed=readSubmissionRecord(found.order.submissionReview);
+          if(reviewed && found.order.status !== 'draft')throw new AppError(409,'Điều khoản giao và thanh toán đã được duyệt.');
+          await tx.update(salesOrders).set({
+            ...(addressChanged ? {address:set.deliveryAddress,note:syncOrderDeliveryNotes(found.order.note,{deliveryAddress:set.deliveryAddress},{})} : {}),
+            ...(reviewed ? {submittedAt:null,submissionReview:null} : {}),
+            updatedAt:nowIso(),revision:sql`${salesOrders.revision}+1`,
+          }).where(eq(salesOrders.id,found.order.id));
+        }
       }
       if (body.syncQuoteTerms === true) {
         if (contract.status === 'cancelled') throw new AppError(409, 'HĐKT đã huỷ, không cập nhật báo giá nguồn.');
@@ -1636,7 +1759,7 @@ export function registerSalesRoutes(router: Router<StaffEnv>, options: { purchas
         await removeMovements(tx,`sale:${found.order.id}:`);
       }
       const [saved] = await tx.update(salesContracts).set({ ...set, revision: contract.revision + 1 }).where(eq(salesContracts.id, contract.id)).returning();
-      if (financial || body.signedDate !== undefined) await syncPaymentSchedules(tx, found.order, saved);
+      if (financial || body.signedDate !== undefined || body.plannedSigningDate !== undefined) await syncPaymentSchedules(tx, found.order, saved, conflict);
     });
     return json({ ok: true, quoteRevision, ...(body.returnDetail === true ? { detail: await confirmedDetail(c,changedOrderId) } : {}) });
   }, 'business');

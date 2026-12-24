@@ -282,7 +282,7 @@ globalThis.ContractDocument = (() => {
     if(documentType==='HDKT')result=result.replace(/<w:p\b[\s\S]*?<\/w:p>/g, paragraph=>{
       const text=[...paragraph.matchAll(/<w:t\b[^>]*>([^<]*)<\/w:t>/g)].map(m=>m[1]).join('');
       const value=/^\s*Hôm nay,\s*ngày/i.test(text)?`Hôm nay, ngày ${date.day} tháng ${date.month} năm ${date.year}, chúng tôi gồm:`
-        :/^\s*5\.2\s*Địa điểm giao hàng\s*:/i.test(text)?`5.2   Địa điểm giao hàng: ${deliveryPlace}`:null;
+        :/^\s*5\.2\s*Địa điểm giao hàng\s*:/i.test(text)?`5.2   Địa điểm giao hàng: ${deliveryPlace}`:quote.confirmedContractTerms && /^\s*6\.1\s*Phương thức thanh toán bằng\s*:/i.test(text)?`6.1   Phương thức thanh toán bằng: ${paymentMethod}`:null;
       if(value===null)return paragraph;
       let first=true;return paragraph.replace(/(<w:t\b[^>]*>)[^<]*(<\/w:t>)/g,(_,a,b)=>{const v=first?xml(value):'';first=false;return a+v+b;});
     });
@@ -398,6 +398,17 @@ globalThis.ContractDocument = (() => {
     }
     if (!files[path]) throw new Error('Mẫu HĐKT không hợp lệ.');
     const printedDate=documentType==='TAM_UNG' ? quote.actualSignedDate || quote.archivedSigningLabel || details?.signedDate : details?.signedDate;
+    if (quote.dateConflict) throw Error('Ngày dự kiến ký không khớp. Cần xác nhận trước khi xuất Word.');
+    if (quote.contractStatus === 'draft' && !details?.signedDate)
+      throw Error('Cần nhập ngày dự kiến ký hợp lệ trước khi xuất Word.');
+    // This builder also runs standalone, outside the form (single DOCX and ZIP).
+    for (const value of [printedDate || quote.quote_date, details?.advanceRequestDate]) {
+      if (!value) continue;
+      const time = Date.parse(value+'T00:00:00Z');
+      if (!/^(?!0000)\d{4}-\d{2}-\d{2}$/.test(value) || !Number.isFinite(time) ||
+          new Date(time).toISOString().slice(0,10) !== value)
+        throw Error('Ngày trong hồ sơ không hợp lệ. Kiểm tra trước khi xuất Word.');
+    }
     const filledQuote = {...quote,...(printedDate?{quote_date:printedDate}:{}), contractDetails: details || {}, customer: {...(quote.customer || {}), contact_name: details?.representativeName ?? quote.customer?.contact_name ?? quote.customer?.contact ?? ''}, contractTitle: details?.representativeTitle || ''};
     files[path] = strToU8(buildXml(strFromU8(files[path]), filledQuote, contractNumber, documentType));
     addWebSourceFooter(files, quote, documentType);

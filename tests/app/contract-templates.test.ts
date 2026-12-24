@@ -36,10 +36,21 @@ test('only Manager reads/writes original template; validates source, fields, for
  assert.equal((await f.call('/contract-templates/VG',f.mgr)).data.revision,0,'brands remain separate');
  // Gate is read-only and repeatable. RLS and revision constraints fail closed.
  const gate=readFileSync(new URL('../../scripts/sql/assert-contract-templates.sql',import.meta.url),'utf8');
- await f.client.exec('BEGIN TRANSACTION READ ONLY');await f.client.exec(gate);await f.client.exec(gate);await f.client.exec('ROLLBACK');
+ // RealPgClient reserves a connection per exec, so keep the whole transaction in one call.
+ await f.client.exec(`BEGIN TRANSACTION READ ONLY;
+${gate}
+${gate}
+ROLLBACK;`);
  await assert.rejects(f.client.query("INSERT INTO sales_contract_template_versions VALUES ('XX',1,$1,'[]','mgr','now')",[base.sourceHash]));
  const migration=readFileSync(new URL('../../migrations/postgres/20261114110000_contract_templates.sql',import.meta.url),'utf8');await f.client.exec(migration);await f.client.exec(migration);assert.equal((await f.db.select().from(contractTemplateVersions)).length,2);
- await f.client.exec('BEGIN');await f.client.exec('ALTER TABLE sales_contract_template_versions DROP COLUMN created_at');await assert.rejects(f.client.exec(gate),/columns/);await f.client.exec('ROLLBACK');
+ try {
+   await assert.rejects(f.client.exec(`BEGIN; ALTER TABLE sales_contract_template_versions DROP COLUMN created_at;
+${gate}`), /columns/);
+ } finally {
+   // The pooled client rolls back failed scripts automatically. PGlite keeps the transaction open.
+   if (!process.env.TEST_PG_URL) await f.client.exec('ROLLBACK');
+ }
+ await f.client.exec(gate);
  await f.client.exec('ALTER TABLE sales_contract_template_versions DISABLE ROW LEVEL SECURITY');await assert.rejects(f.client.exec(gate),/RLS/);
 });
 

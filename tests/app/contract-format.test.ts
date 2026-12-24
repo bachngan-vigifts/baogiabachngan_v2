@@ -66,7 +66,10 @@ test('only Manager changes document version; employees retain draft editing and 
  const issue={revision:ready.revision,markPackageIssued:true};
  assert.equal((await f.call(url,f.emp,'PUT',issue)).status,403);
  assert.equal((await f.call(url,f.mgr,'PUT',{...issue,revision:rev})).status,409);
- assert.equal((await f.call(url,f.mgr,'PUT',issue)).status,200);
+ assert.equal((await f.call(url,f.mgr,'PUT',issue)).status,409);
+ assert.deepEqual(await read(),ready);
+ assert.equal((await f.call(url,f.mgr,'PUT',{revision:ready.revision,plannedSigningDate:'2027-02-08'})).status,200);
+ assert.equal((await f.call(url,f.mgr,'PUT',{...issue,revision:(await read()).revision})).status,200);
  const issued=await read();
  assert.ok(JSON.parse(issued.data).packageIssue.actorId);
  assert.equal((await save(f.mgr,{details:{documentQualityVersion:1}})).data.code,'CONTRACT_DOCUMENT_LOCKED');
@@ -145,7 +148,7 @@ for(const legalEntity of ['BN','VG'] as const)test(legalEntity+' signing locks e
  const rows=['Logo A','Logo B'].map((manualDescription,i)=>({sku:'LY',name:'Ly',unit:'Cái',qty:1+i,manualDescription}));
  await f.db.insert(quotations).values({id:'sign-q',creatorId:'emp',quoteNo:'BG_SIGN',quoteType:'B2B',customer:'Thử',revision:5,data:JSON.stringify({rows}),createdAt:f.stamp,updatedAt:f.stamp});
  await f.db.update(salesOrders).set({quoteId:'sign-q'}).where(eq(salesOrders.id,'liq-order'));
- await f.db.update(salesContracts).set({legalEntity,status:'draft',signedDate:null,quoteId:'sign-q',data:JSON.stringify({details:{documentQualityVersion:1}})}).where(eq(salesContracts.id,'liq-contract'));
+ await f.db.update(salesContracts).set({legalEntity,status:'draft',signedDate:null,quoteId:'sign-q',data:JSON.stringify({plannedSigningDate:'2027-02-10',details:{documentQualityVersion:1}})}).where(eq(salesContracts.id,'liq-contract'));
  await f.db.update(salesOrderLines).set({sku:'LY',name:'Ly',unit:'Cái',qty:2,unitPrice:25,amount:50}).where(eq(salesOrderLines.id,'liq-service'));
  await f.db.insert(salesOrderLines).values({id:'second-ly',orderId:'liq-order',lineNo:2,sku:'LY',name:'Ly',unit:'Cái',qty:1,unitPrice:50,amount:50});
  const read=async()=>{const d=(await f.call('/orders/liq-order',f.mgr)).data;return {contract:d.contract,order:d.order,schedules:d.schedules,lines:d.lines}};
