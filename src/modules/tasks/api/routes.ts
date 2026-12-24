@@ -23,10 +23,10 @@ import { RULES, reconcileAutoTasks, reconcileTaskSet, transferTasks } from './au
 import { invoiceTasks } from './invoice-tasks.ts';
 import type { InvoiceTaskRef } from '../../sales/api/invoice-task-hooks.ts';
 import { completeFollowUp } from '../../care/api/routes.ts';
-import { OPEN_STATUSES, addDaysIso, TASK_PRIORITIES, TASK_SOURCES, TASK_STATUSES, TASK_TEAMS, TEAM_PERMISSION, TEAM_PERMISSION_EXCLUDED, canViewPeers, dueBucket, isTeam, type TaskTeam, type TaskPriority, type TaskStatus } from '../domain/task-config.ts';
+import { isOpen, OPEN_STATUSES, addDaysIso, TASK_PRIORITIES, TASK_SOURCES, TASK_STATUSES, TASK_TEAMS, TEAM_PERMISSION, TEAM_PERMISSION_EXCLUDED, canViewPeers, dueBucket, isTeam, type TaskTeam, type TaskPriority, type TaskStatus } from '../domain/task-config.ts';
 import { deliveries, deliveryLines, salesContracts, salesOrderLines, salesOrders } from '../../sales/schema.ts';
 import { docRef } from '../../sales/domain/doc-ref.ts';
-import { markProgress } from '../../sales/api/progress.ts';
+import { markProgress, progressOf } from '../../sales/api/progress.ts';
 import { orderScopeFor } from '../../sales/api/routes.ts';
 
 type Ctx = RouteContext<StaffEnv>;
@@ -380,6 +380,14 @@ export function registerTaskRoutes(router: Router<StaffEnv>, deps: { assertMutab
    */
   router.put('/tasks/:id', async c => {
     const m = me(c), b = await readJson(c.req, 20_000), t = await loadOwnTask(c, c.params.id!, 'Việc của đồng nghiệp cùng chức vụ – chỉ xem, không sửa được.');
+    const stage = t.autoKey?.startsWith('print-sample:') ? 'sample' : t.autoKey?.startsWith('production:') ? 'production' : null;
+    const completingStage = b.status === 'done' && stage;
+    // Việc tự đóng khi đổi chế độ kho không phải lần hoàn thành của nhân viên.
+    if (completingStage && !isOpen(t.status)) {
+      if (t.status === 'done' && t.completedBy === m.id && alreadyApplied(b,t))
+        return json({ ok:true, alreadyApplied:true, ...(b.returnTask===true?{task:await confirmedTask(c,t.id)}:{}) });
+      throw new AppError(409,'Việc đã đóng. Tải lại tiến trình đơn hàng.','REVISION_CONFLICT');
+    }
     if (b.revision !== undefined && Number(b.revision) !== t.revision) {
       // Gửi lại sau khi mạng rớt (lần trước đã lưu nên phiên bản đã tăng): việc đã đúng như yêu cầu → báo thành công, không báo nhầm "người khác cập nhật".
       if (alreadyApplied(b, t)) return json({ ok: true, alreadyApplied: true, ...(b.returnTask===true?{task:await confirmedTask(c,t.id)}:{}) });
@@ -414,13 +422,34 @@ export function registerTaskRoutes(router: Router<StaffEnv>, deps: { assertMutab
       if (b.status === 'cancelled' && !manage) throw new AppError(403, 'Chỉ người giao việc hoặc Manager huỷ được việc.');
       Object.assign(set, statusPatch(b.status as TaskStatus, m.id, t));
     }
-    const changed = await c.env.db.update(tasks).set({ ...set, revision: sql`${tasks.revision} + 1` }).where(and(eq(tasks.id, t.id), eq(tasks.revision, t.revision))).returning({ id: tasks.id });
-    if (!changed.length) throw new AppError(409, 'Công việc vừa được người khác nhận hoặc cập nhật. Tải lại để xem.', 'REVISION_CONFLICT');
+    const saveTask = async (db: Pick<StaffEnv['db'],'update'>) => {
+      const changed = await db.update(tasks).set({ ...set, revision: sql`${tasks.revision} + 1` })
+        .where(and(eq(tasks.id,t.id),eq(tasks.revision,t.revision))).returning({ id:tasks.id });
+      if (!changed.length) throw new AppError(409, 'Công việc vừa được người khác nhận hoặc cập nhật. Tải lại để xem.', 'REVISION_CONFLICT');
+    };
+    if (completingStage) {
+      const id=t.sourceId;
+      if (!id || t.source!=='order' || t.autoKey!==(completingStage==='sample'?'print-sample:':'production:')+id)
+        throw new AppError(409,'Không xác minh được đơn hàng của việc này.','TASK_SOURCE_CHANGED');
+      await c.env.db.transaction(async tx=>{
+        // Cùng khóa đơn với stock-mode và đánh dấu tiến trình. Chỉ đọc tiến trình sau khi có khóa.
+        const [order]=await tx.select({status:salesOrders.status}).from(salesOrders)
+          .where(and(eq(salesOrders.id,id),orderScopeFor(m))).for('update');
+        if (!order || !['confirmed','delivering'].includes(order.status))
+          throw new AppError(409,'Đơn không còn ở trạng thái cho phép xử lý. Tải lại danh sách.','TASK_SOURCE_CHANGED');
+        const [fresh]=await tx.select().from(tasks).where(eq(tasks.id,t.id)).for('update');
+        if (!fresh || !isOpen(fresh.status) || fresh.revision!==t.revision || fresh.autoKey!==t.autoKey ||
+            fresh.sourceId!==id || fresh.source!==t.source || !involved(c,fresh))
+          throw new AppError(409,'Công việc vừa thay đổi. Tải lại danh sách.','REVISION_CONFLICT');
+        const progress=(await progressOf(tx,[id])).get(id);
+        if (!progress || progress.reconciliationRequired || progress.current!==completingStage)
+          throw new AppError(409,'Tiến trình đã thay đổi. Kiểm tra xuất kho và bước hiện tại trước khi hoàn thành.','TASK_STAGE_CHANGED');
+        await saveTask(tx);
+        await markProgress(tx,id,[completingStage],'task',m.id);
+      });
+    } else await saveTask(c.env.db);
     // Việc hẹn chăm sóc khách hoàn thành ở "Công việc" → lịch hẹn bên nhật ký chăm sóc cũng xong (khoá việc = care:<id>:<ngày hẹn>).
     if (b.status === 'done' && t.source === 'care' && t.sourceId && t.autoKey) await completeFollowUp(c.env.db, t.sourceId, t.autoKey.split(':')[2] ?? '');
-    // Hoàn thành việc "In mẫu" / "Sản xuất" → bước tương ứng trên thanh tiến trình đơn / HĐKT xong (khoá việc = print-sample:<đơn> / production:<đơn>).
-    const stage = t.autoKey?.startsWith('print-sample:') ? 'sample' as const : t.autoKey?.startsWith('production:') ? 'production' as const : null;
-    if (b.status === 'done' && stage && t.sourceId) await markProgress(c.env.db, t.sourceId, [stage], 'task', m.id);
     if (reassigned && reassigned !== m.id) await notify(c.env, { eventType: 'task_assigned', title: 'Bạn được giao việc', body: `${m.name}: ${t.title}`, url: `/index.html#/tasks/${t.id}`,
       targetMemberId: reassigned, actorId: m.id, data: { taskId: t.id } });
     if (toTeam) await notifyTeam(c.env, toTeam, { eventType: 'task_assigned', title: `Việc mới cho nhóm ${teamName(toTeam)}`, body: `${m.name}: ${t.title}`, url: `/index.html#/tasks/${t.id}`, actorId: m.id, data: { taskId: t.id } });

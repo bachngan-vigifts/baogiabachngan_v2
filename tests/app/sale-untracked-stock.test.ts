@@ -1,6 +1,6 @@
 import {test} from 'node:test';
 import assert from 'node:assert/strict';
-import {eq} from 'drizzle-orm';
+import {eq,sql} from 'drizzle-orm';
 import {stockMoves} from '../../src/modules/inventory/schema.ts';
 import {quotations} from '../../src/modules/quotes/schema.ts';
 import {salesOrders,orderStockHolds} from '../../src/modules/sales/schema.ts';
@@ -87,7 +87,7 @@ test('migration chuyển đơn Sale chưa có bút toán kho sang không quản 
  const migration=readFileSync(new URL('../../migrations/postgres/20261222090000_sale_untracked_stock.sql',import.meta.url),'utf8');
  const f=await fixture();await asSale(f);
  await f.db.insert(orderStockHolds).values({id:'h-m',orderId:f.order.id,orderLineId:f.lines[0]!.id,sku,warehouseId:'vig',qty:1,source:'manual',status:'active',expiresAt:'2999-01-01T00:00:00.000Z',createdBy:'mgr',createdAt:new Date().toISOString()});
- const client=(f.db as any).$client;
+ const client=f.client;
  await client.exec(migration);await client.exec(migration);
  const [o]=await f.db.select().from(salesOrders).where(eq(salesOrders.id,f.order.id));
  assert.equal(o!.stockMode,'untracked');assert.equal(o!.holdsStock,false);
@@ -95,6 +95,63 @@ test('migration chuyển đơn Sale chưa có bút toán kho sang không quản 
  assert.equal((await f.db.select().from(auditLogs)).filter(a=>a.action==='stock-mode-untracked'&&a.entityId===f.order.id).length,1);
  const g=await fixture();await asSale(g);
  await g.db.insert(stockMoves).values({id:crypto.randomUUID(),sku,warehouseId:'vig',qty:-1,kind:'issue',refType:'sales_order',refId:g.order.id,refNo:'X',note:'',createdBy:'mgr',createdAt:new Date().toISOString()} as any);
- await (g.db as any).$client.exec(migration);
+ await g.client.exec(migration);
  assert.equal((await g.db.select().from(salesOrders).where(eq(salesOrders.id,g.order.id)))[0]!.stockMode,'managed');
+});
+
+import {tasks} from '../../src/modules/tasks/schema.ts';
+import {orderProgressMarks} from '../../src/modules/sales/schema.ts';
+import {reconcileAutoTasks} from '../../src/modules/tasks/api/auto-tasks.ts';
+
+test('Sale: task mẫu và sản xuất cũ không vượt chặn kho, hai tab và replay không ghi lại dấu',async()=>{
+ const f=await fixture(),c=f.cookies,id=f.order.id,quoteId=await asSale(f);
+ const [quote]=await f.db.select().from(quotations).where(eq(quotations.id,quoteId));
+ const data=JSON.parse(quote!.data); data.rows[0].printDescription='In logo thử';
+ await f.db.update(quotations).set({data:JSON.stringify(data)}).where(eq(quotations.id,quoteId));
+ const mode=async(mode:string)=>ok(await f.call('/orders/'+id+'/stock-mode',c.mgr,'POST',{mode,reason:'Kiểm thử đổi chế độ'}));
+ const task=async(key:string)=>(await f.db.select().from(tasks).where(eq(tasks.autoKey,key+':'+id)))[0]!;
+ const marks=()=>f.db.select().from(orderProgressMarks).where(eq(orderProgressMarks.orderId,id));
+ const done=(t:typeof tasks.$inferSelect,cookie=c.emp)=>f.call('/tasks/'+t.id,cookie,'PUT',{status:'done',revision:t.revision});
+ await mode('untracked');await reconcileAutoTasks(f.db);
+ const sample=await task('print-sample');assert.equal(sample.status,'todo');
+ await mode('managed');
+ for(const actor of [c.emp,c.mgr]) assert.equal((await done(sample,actor)).status,409);
+ assert.deepEqual(await task('print-sample'),sample);
+ await reconcileAutoTasks(f.db);
+ assert.equal((await done(sample)).status,409);
+ const reminder=await task('sample-source');
+ assert.equal((await done(reminder)).status,409);
+ assert.deepEqual(await marks(),[]);
+ await mode('untracked');await reconcileAutoTasks(f.db);
+ const current=await task('print-sample');
+ assert.equal((await done(sample)).status,409);
+ // Mô phỏng lỗi: DB từ chối dấu mẫu thì thay đổi trạng thái cũng phải rollback.
+ await f.db.execute(sql.raw("ALTER TABLE order_progress_marks ADD CONSTRAINT test_reject_sample CHECK (stage <> 'sample')"));
+ try {
+  assert.equal((await done(current)).status,500);
+  assert.deepEqual(await task('print-sample'),current);
+  assert.deepEqual(await marks(),[]);
+ } finally {await f.db.execute(sql.raw('ALTER TABLE order_progress_marks DROP CONSTRAINT test_reject_sample'));}
+ const attempts=await Promise.all([done(current),done(current)]);
+ assert.ok(attempts.some(a=>a.status===200));
+ assert.ok(attempts.every(a=>a.status===409 || a.status===200));
+ const proof=await marks();assert.deepEqual(proof.map(m=>m.stage),['sample']);
+ assert.equal(ok(await done(current)).alreadyApplied,true);
+ await reconcileAutoTasks(f.db);
+ const production=await task('production');
+ await mode('managed');
+ assert.equal((await done(production,c.mgr)).status,409);
+ assert.equal((await done(production)).status,409);
+ assert.deepEqual(await marks(),proof);
+ await mode('untracked');
+ // Đổi chế độ đồng thời với hoàn thành. Chỉ hai thứ tự tuần tự hợp lệ.
+ const [finish]=await Promise.all([done(production),mode('managed')]);
+ const afterRace=await marks();
+ assert.ok([200,409].includes(finish.status));
+ assert.equal(afterRace.filter(m=>m.stage==='production').length,finish.status===200?1:0);
+ assert.deepEqual(afterRace.filter(m=>m.stage==='sample'),proof);
+ await f.db.update(salesOrders).set({status:'cancelled'}).where(eq(salesOrders.id,id));
+ assert.equal((await done(production,c.mgr)).status,409);
+ assert.deepEqual(await marks(),afterRace);
+ assert.deepEqual(await movesOf(f),[]);
 });
