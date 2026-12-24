@@ -631,6 +631,7 @@ test('Tạo & gửi duyệt / Lưu & gửi duyệt một bước: chống bấm 
   // Client cũ (không gửi cờ) giữ nguyên hành vi: nháp chưa gửi.
   const legacy = await call('/purchase-orders', emp, 'POST', { orders: order(1) });
   assert.equal((await call(`/purchase-orders/${legacy.data.ids[0]}`, emp)).data.submittedAt, null);
+});
 
 test('Duyệt & ghi nhận NCC xác nhận một bước: đủ hai quyền, cùng giao dịch, hai sự kiện lịch sử', async () => {
   const { db, call, emp, mgr, kt, a } = await setup();
