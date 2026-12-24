@@ -990,8 +990,11 @@ export function initPurchases({ api: request, root, toast, confirmBox, money, go
     fields.append(sku,name,unit,quantity,add);manual.append(fields,el('p','muted small','Tìm mã hoặc tên trong danh mục, hoặc nhập sản phẩm thủ công. Sản phẩm thêm mới không tự liên kết vào chứng từ nguồn.'));
     const lookup=bindManualProductLookup({api,sku,name,unit,host:fields,add,active:()=>f.isConnected&&!drawer.hidden});
     disposeLookup=()=>lookup.dispose();
-    const ok = el('button', 'btn primary', 'Lưu nháp'); ok.type = 'submit';
-    f.append(grid, el('p', 'muted small', 'Giảm số lượng dưới phần lấy từ chứng từ sẽ bớt phần liên kết (từ chứng từ cuối) để không giữ chỗ thừa.'), tw, manual, err, foot(ok));
+    // Nháp chưa gửi duyệt: nút chính "Lưu & gửi duyệt" (một bước), "Lưu nháp" để sửa tiếp.
+    const canSubmit = (current.actions || []).includes('submit');
+    const ok = el('button', 'btn primary', canSubmit ? 'Lưu & gửi duyệt' : 'Lưu nháp'); ok.type = 'submit';
+    const draftBtn = canSubmit ? el('button', 'btn secondary', 'Lưu nháp') : null; if (draftBtn) draftBtn.type = 'submit';
+    f.append(grid, el('p', 'muted small', 'Giảm số lượng dưới phần lấy từ chứng từ sẽ bớt phần liên kết (từ chứng từ cuối) để không giữ chỗ thừa.'), tw, manual, err, draftBtn ? foot(ok, draftBtn) : foot(ok));
     f.addEventListener('submit', e => {
       e.preventDefault();
       if (!wh.value.trim()) { err.textContent = 'Vui lòng nhập địa chỉ giao hàng.'; wh.focus(); return; }
@@ -1004,7 +1007,8 @@ export function initPurchases({ api: request, root, toast, confirmBox, money, go
           const sources = l.sources.map(s => { const q = Math.min(s.quantity, left); left -= q; return { type: s.type, id: s.id, quantity: q }; }).filter(s => s.quantity > 0);
           return { ...(l.id?{lineId:l.id}:{}), sku: l.sku, name: l.name, unit: l.unit, quantity: Math.floor(l.quantity) || 0, sources };
         }) };
-      run(ok, err, () => api('/purchase-orders/' + encodeURIComponent(current.id), 'PUT', body), 'Đã lưu đơn nháp.');
+      const submitNow = canSubmit && e.submitter !== draftBtn;
+      run(e.submitter === draftBtn ? draftBtn : ok, err, () => api('/purchase-orders/' + encodeURIComponent(current.id), 'PUT', submitNow ? { ...body, submit: true } : body), submitNow ? 'Đã lưu và gửi Manager duyệt.' : 'Đã lưu đơn nháp.');
     });
     d.append(f);
   }
@@ -1483,8 +1487,10 @@ export function initPurchases({ api: request, root, toast, confirmBox, money, go
     const receiving=receivingSelect(o.receivingWarehouses);
     const arrival = input('date', ''), wh = input('text', '', { maxLength: 120, required: true, placeholder: 'Nhập địa chỉ giao hàng' }), note = el('textarea'); note.rows = 2; note.maxLength = 2000;
     const g = el('div', 'form-grid two'); g.append(field('Hẹn giao dự kiến', arrival), field('Địa chỉ giao hàng *', wh), field('Kho nhận hàng',receiving), field('Ghi chú cho các đơn', note, 'span-2'));
-    const ok = el('button', 'btn primary', 'Tạo đơn nháp'); ok.type = 'submit';
-    f.append(catalog?.root || srcBox, supBox, gridBox, g, el('p', 'muted small', o.canSeePrices ? 'Giá mua nhập ở bước duyệt. Mã lấy từ báo giá đã duyệt (hoặc đơn / HĐKT sinh từ báo giá) tự điền giá nhập của báo giá.' : 'Giá mua do Manager nhập khi duyệt.'), err, foot(ok));
+    // Nhân viên: nút chính "Tạo & gửi duyệt" (một bước), "Lưu nháp" khi chưa xong. Manager lập là đã vào hàng chờ duyệt.
+    const ok = el('button', 'btn primary', o.isManager ? 'Tạo đơn mua' : 'Tạo & gửi duyệt'); ok.type = 'submit';
+    const draftBtn = o.isManager ? null : el('button', 'btn secondary', 'Lưu nháp'); if (draftBtn) draftBtn.type = 'submit';
+    f.append(catalog?.root || srcBox, supBox, gridBox, g, el('p', 'muted small', o.canSeePrices ? 'Giá mua nhập ở bước duyệt. Mã lấy từ báo giá đã duyệt (hoặc đơn / HĐKT sinh từ báo giá) tự điền giá nhập của báo giá.' : 'Giá mua do Manager nhập khi duyệt.'), err, draftBtn ? foot(ok, draftBtn) : foot(ok));
     d.append(f);
 
     async function addSource(type, id) {
@@ -1548,6 +1554,7 @@ export function initPurchases({ api: request, root, toast, confirmBox, money, go
     }
     f.addEventListener('submit', e => {
       e.preventDefault(); err.textContent = '';
+      const submitNow = !o.isManager && e.submitter !== draftBtn, button = e.submitter === draftBtn ? draftBtn : ok;
       if (!wh.value.trim()) { err.textContent = 'Vui lòng nhập địa chỉ giao hàng.'; wh.focus(); return; }
       if (catalog && rows.some(r => !Number.isSafeInteger(r.want) || r.want <= 0)) { err.textContent = 'SL cần đặt của mỗi mã phải là số nguyên lớn hơn 0.'; return; }
       if (!sups.length) { err.textContent = 'Chọn ít nhất một nhà cung cấp.'; return; }
@@ -1566,9 +1573,9 @@ export function initPurchases({ api: request, root, toast, confirmBox, money, go
       }
       const orders = sups.map((x, i) => ({ supplierId: x.id, internalNo: (x.internalNo || '').trim(), lines: [...lines[i].values()], arrivalDate: arrival.value || undefined, warehouse: wh.value.trim(), receivingWarehouseId:receiving.value||null, note: note.value })).filter(x => x.lines.length);
       if (!orders.length) { err.textContent = 'Chưa có số lượng nào để đặt.'; return; }
-      run(ok, err, async () => {
-        const r = await createPurchaseOrders(api, orders);
-        toast(o.isManager ? `Đã tạo ${r.ids.length} đơn mua – chờ duyệt giá.` : `Đã lưu ${r.ids.length} đơn mua nháp – kiểm tra rồi bấm "Gửi duyệt".`);
+      run(button, err, async () => {
+        const r = await createPurchaseOrders(api, orders, undefined, { submit: submitNow });
+        toast(o.isManager ? `Đã tạo ${r.ids.length} đơn mua – chờ duyệt giá.` : submitNow ? `Đã tạo và gửi Manager duyệt ${r.ids.length} đơn mua.` : `Đã lưu ${r.ids.length} đơn mua nháp – kiểm tra rồi bấm "Gửi duyệt".`);
         go('#/purchases/' + encodeURIComponent(r.ids[0]));
       });
     });
