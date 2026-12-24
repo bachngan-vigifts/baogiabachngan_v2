@@ -405,7 +405,7 @@ export async function createOrderFromQuote(db: StaffEnv['db'], quote: QuoteRow, 
     const brands=new Map(catalog.map(p=>[p.sku,p.brand]));
     const prepared=lines.map(l=>({id:crypto.randomUUID(),orderId:id,...l,inventoryManual:byLine&&!l.sku,inventoryBrand:brands.get(l.sku)??null,
       inventoryPolicy:byLine?classifySaleBrand(brands.get(l.sku)):null}));
-    if(byLine && o.status==='confirmed')await verifiedManagedIds(tx,prepared);
+    if(byLine && o.status==='confirmed')await verifiedManagedIds(tx,prepared,quote.id);
     await tx.insert(salesOrders).values({
       id, orderNo, quoteId: quote.id, quoteNo: quote.quoteNo, quoteType: quote.quoteType, customerId,
       receiverName: o.receiverName ?? '', receiverPhone: o.receiverPhone ?? '',
@@ -1156,12 +1156,12 @@ export function registerSalesRoutes(router: Router<StaffEnv>, options: { purchas
       // Duyệt có thể giữ hàng tự động: khoá giữ hàng trước khoá đơn (cùng thứ tự với xác nhận xuất kho / POS).
       if (status === 'confirmed' && order.channel === 'crm') await lockHolds(tx);
       // Khoá đơn rồi kiểm lại trong giao dịch: phiếu thu / chuyến giao vừa ghi cùng lúc không lọt qua khi huỷ.
-      const [locked] = await tx.select({ revision:salesOrders.revision,status: salesOrders.status, expectedDeliveryDate:salesOrders.expectedDeliveryDate, warehouseId:salesOrders.warehouseId,submissionReview:salesOrders.submissionReview }).from(salesOrders).where(eq(salesOrders.id, order.id)).for('update');
+      const [locked] = await tx.select({ revision:salesOrders.revision,quoteId:salesOrders.quoteId,status: salesOrders.status, expectedDeliveryDate:salesOrders.expectedDeliveryDate, warehouseId:salesOrders.warehouseId,submissionReview:salesOrders.submissionReview }).from(salesOrders).where(eq(salesOrders.id, order.id)).for('update');
       if (locked?.status !== order.status) throw new AppError(409, 'Đơn hàng / HĐKT vừa thay đổi. Tải lại trang.', 'ORDER_CHANGED');
       if(order.lineInventory && status==='confirmed'){
         if(locked.revision!==order.revision)throw new AppError(409,'Tải lại chế độ kho vừa thay đổi.');
         const current=await tx.select().from(salesOrderLines).where(eq(salesOrderLines.orderId,order.id)).for('update');
-        const ids=await verifiedManagedIds(tx,current);
+        const ids=await verifiedManagedIds(tx,current,locked.quoteId);
         if((ids.size>0)!==(order.stockMode==='managed')||(ids.size&&!warehouseId))throw new AppError(409,'Kiểm tra kho bán và từng dòng trước khi duyệt.');
       }
       approvalDateChanged = status==='confirmed' && typeof body.deliveryDate==='string' && body.deliveryDate!==locked.expectedDeliveryDate;

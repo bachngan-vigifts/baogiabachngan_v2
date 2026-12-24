@@ -15,10 +15,10 @@ export function showOrderStockMode({ api, toast, root, order, lines = [], isMana
       row.append(el('b','',line.lineNo+'. '+line.name),
         el('div','muted small',[line.sku,line.inventoryBrand||'Chưa rõ hãng',line.qty+' '+line.unit].filter(Boolean).join(' · ')),
         el('span',review?'pill warn':managed?'pill ok':'pill muted',review?'Cần kiểm tra thương hiệu':managed?'Quản lý tồn':'Không quản lý tồn'));
-      if (isManager()&&!managed&&order.status==='draft'&&!order.approvedAt) {
-        const manual=line.inventoryManual&&!line.sku;
-        if(manual)row.append(el('p','small','Dòng nhập tay chưa có mã kho. Gắn mã đã duyệt cùng đơn vị tính để giữ và xuất hàng, hoặc xác nhận không quản lý tồn.'));
-        const open=el('button','btn secondary small',manual?'Gắn mã để quản lý tồn':'Bật quản lý tồn');
+      if (isManager()&&(!managed||line.inventoryManual)&&order.status==='draft'&&!order.approvedAt) {
+        const manual=line.inventoryManual;
+        if(manual&&!managed)row.append(el('p','small','Dòng nhập tay chưa có mã kho. Gắn mã đã duyệt cùng đơn vị tính để giữ và xuất hàng, hoặc xác nhận không quản lý tồn.'));
+        const open=el('button','btn secondary small',managed?'Gắn lại mã khi danh mục thay đổi':manual?'Gắn mã để quản lý tồn':'Bật quản lý tồn');
         open.type='button';
         open.disabled=!order.warehouseId||(!manual&&!line.sku);
         const exempt=el('button','btn secondary small',manual?'Không quản lý tồn':'Xác minh ngoài nhóm');

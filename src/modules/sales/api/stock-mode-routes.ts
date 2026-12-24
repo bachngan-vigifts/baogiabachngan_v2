@@ -8,7 +8,7 @@ import { stockMoves } from '../../inventory/schema.ts';
 import { quotations } from '../../quotes/schema.ts';
 import { isSaleTemplate } from '../../quotes/domain/sale-template.ts';
 import {orderLineSources} from '../source-allocation-schema.ts';
-import {classifySaleBrand} from './sale-inventory.ts';
+import {checkManualCodes,sameSaleUnit,classifySaleBrand} from './sale-inventory.ts';
 import {salesLineCosts} from '../line-cost-schema.ts';
 import {products} from '../../catalog/schema.ts';
 import {salesOrderLines,salesContracts, salesOrders, packingSlips, deliveries, orderStockHolds } from '../schema.ts';
@@ -54,27 +54,19 @@ export function registerStockModeRoutes(router: Router<StaffEnv>, loadOrder: Loa
       if(!locked||o.channel!=='crm'||!o.lineInventory||o.status!=='draft'||o.approvedAt||o.revision!==body.revision||!o.warehouseId||o.sapoOrderId||o.sapoOrderCode||o.sapoPushedAt)
         throw new AppError(409,'Chỉ chọn trên bản nháp mới có kho bán. Tải lại để kiểm tra.');
       const [l]=await tx.select().from(salesOrderLines).where(and(eq(salesOrderLines.orderId,o.id),eq(salesOrderLines.id,lineId))).for('update');
-      if(!l || !['untracked','review'].includes(l.inventoryPolicy??'') || l.deliveredQty)
+      const relink=l?.inventoryManual&&l.inventoryPolicy==='managed'&&!exempt;
+      if(!l || (!relink&&!['untracked','review'].includes(l.inventoryPolicy??'')) || l.deliveredQty)
         throw new AppError(409,'Kiểm tra mã hàng và trạng thái dòng.');
-      const manual=l.inventoryManual && !l.sku;
+      const manual=l.inventoryManual;
       const link=manual && !exempt;
       const sku=link && typeof body.catalogSku==='string'?body.catalogSku.trim():l.sku;
-      if((!link && body.catalogSku!==undefined) || (link && (!sku || body.confirmLink!==true)))
+      if((!link && body.catalogSku!==undefined) || (link && (typeof body.catalogSku!=='string'||!sku || body.confirmLink!==true)))
         throw new AppError(409,'Nhập và xác nhận mã danh mục cho đúng dòng hàng.','LINE_REVIEW');
-      if(manual){
-        // A display code on a manual quote row is not automatically a stock SKU.
-        // If it does identify a catalog item, do not bypass its controls.
-        const [source]=await tx.select({data:quotations.data}).from(quotations)
-          .where(eq(quotations.id,o.quoteId!)).for('share');
-        const rows=source && JSON.parse(source.data).rows;
-        const raw=Array.isArray(rows) && rows.filter(r=>String(r.name??'').trim()&&Number(r.qty)>0)[l.lineNo-1];
-        if(!raw || String(raw.name).trim()!==l.name || Number(raw.qty)!==l.qty)
-          throw new AppError(409,'Dòng báo giá đã thay đổi. Mở lại hồ sơ.','LINE_REVIEW');
-        const code=String(raw.sku??'').trim();
-        if(code && code!==sku){
-          const [known]=await tx.select({sku:products.sku}).from(products).where(eq(products.sku,code)).for('share');
-          if(known)throw new AppError(409,'Mã '+code+' có trong danh mục. Gắn đúng mã này để quản lý tồn.','LINE_REVIEW');
-        }
+      if(manual)await checkManualCodes(tx,o.quoteId,[{...l,sku}]);
+      if(relink){
+        const [old]=await tx.select().from(products).where(eq(products.sku,l.sku)).for('share');
+        if(old?.active&&old.approvalStatus==='approved'&&old.brand===l.inventoryBrand&&sameSaleUnit(old.unit,l.unit))
+          throw new AppError(409,'Mã đang gắn vẫn hợp lệ. Không đổi mã của dòng này.','LINE_REVIEW');
       }
       let brand:string|null=null;
       if(manual && exempt){
@@ -85,7 +77,7 @@ export function registerStockModeRoutes(router: Router<StaffEnv>, loadOrder: Loa
           .where(and(eq(products.sku,sku),eq(products.active,true),eq(products.approvalStatus,'approved'))).for('share');
         if(!sku||!product)throw new AppError(409,'Chọn mã danh mục đang hoạt động và đã duyệt.','LINE_REVIEW');
         brand=product.brand;
-        if(link && (!product.unit.trim()||product.unit.trim().toLowerCase()!==l.unit.trim().toLowerCase()))
+        if(link && !sameSaleUnit(product.unit,l.unit))
           throw new AppError(409,'Đơn vị tính của mã kho phải khớp với dòng nhập tay.','LINE_REVIEW');
         if(exempt && (l.inventoryPolicy!=='review'||body.confirmOutsideBrands!==true||
           brand!==l.inventoryBrand||classifySaleBrand(brand)==='managed'))
@@ -102,7 +94,7 @@ export function registerStockModeRoutes(router: Router<StaffEnv>, loadOrder: Loa
       const policy=exempt?'untracked':'managed';
       await tx.update(salesOrderLines).set({sku,inventoryPolicy:policy,inventoryBrand:brand}).where(eq(salesOrderLines.id,lineId));
       if(link)await tx.update(salesLineCosts).set({sku,revision:sql`${salesLineCosts.revision}+1`})
-        .where(and(eq(salesLineCosts.orderLineId,l.id),eq(salesLineCosts.sku,'')));
+        .where(and(eq(salesLineCosts.orderLineId,l.id),eq(salesLineCosts.sku,l.sku)));
       const lines=await tx.select({policy:salesOrderLines.inventoryPolicy}).from(salesOrderLines).where(eq(salesOrderLines.orderId,o.id));
       const tracked=lines.some(row=>row.policy!=='untracked');
       await tx.update(salesOrders).set({stockMode:tracked?'managed':'untracked',holdsStock:tracked,updatedAt:at,revision:o.revision+1}).where(eq(salesOrders.id,o.id));

@@ -293,7 +293,7 @@ export function registerPackingRoutes(router: Router<StaffEnv>, options: {
         if (!line || qty > line.qty - (allocatedNow.get(id) ?? 0) + EPS) throw new AppError(409, 'Số lượng đóng gói vừa thay đổi. Tải lại đơn rồi thử lại.');
       }
       if(locked.lineInventory){
-        const ids=await verifiedManagedIds(tx,freshLines);
+        const ids=await verifiedManagedIds(tx,freshLines,locked.quoteId);
         if(earlyItems.some(i=>!ids.has(i.line.id)))throw new AppError(409,'Dòng không quản lý tồn không dùng nguồn chờ về.');
       }
       if(locked.channel==='crm' && locked.stockMode!=='untracked'){
@@ -534,7 +534,7 @@ export function registerPackingRoutes(router: Router<StaffEnv>, options: {
         const [issued] = await tx.select({id:stockMoves.id}).from(stockMoves).innerJoin(deliveries,eq(deliveries.id,stockMoves.refId)).where(and(eq(stockMoves.refType,'pos_delivery'),eq(deliveries.orderId,order.id))).limit(1);
         if (issued) throw new AppError(409,'Đơn POS đã xuất kho khi giao hàng; không xác nhận thêm phiếu đóng gói.');
       }
-      const [fresh] = await tx.select({status:salesOrders.status,warehouseId:salesOrders.warehouseId,stockMode:salesOrders.stockMode}).from(salesOrders).where(eq(salesOrders.id,order.id)).for('update');
+      const [fresh] = await tx.select({status:salesOrders.status,quoteId:salesOrders.quoteId,warehouseId:salesOrders.warehouseId,stockMode:salesOrders.stockMode}).from(salesOrders).where(eq(salesOrders.id,order.id)).for('update');
       if (!fresh || ['draft','cancelled'].includes(fresh.status) || fresh.warehouseId !== order.warehouseId || fresh.stockMode !== order.stockMode) throw new AppError(409,'Đơn hàng vừa thay đổi. Mở lại phiếu trước khi xác nhận.');
       if (order.channel === 'crm' && body.expectedWarehouseId !== undefined && body.expectedWarehouseId !== fresh.warehouseId) {
         throw new AppError(409, 'Kho bán vừa thay đổi. Mở lại phiếu trước khi xác nhận.');
@@ -577,7 +577,7 @@ export function registerPackingRoutes(router: Router<StaffEnv>, options: {
       })) throw new AppError(409, 'Hàng trên phiếu vừa thay đổi. Mở lại phiếu và kiểm đếm từng dòng.');
       await tx.insert(packingSlipPhotos).values((photos as string[]).map(dataUrl => ({ id: crypto.randomUUID(), slipId: slip.id, dataUrl, bytes: Math.floor(dataUrl.length * 3 / 4), createdBy: m.id, createdAt: now })));
       const live=order.lineInventory?await tx.select().from(salesOrderLines).where(eq(salesOrderLines.orderId,order.id)).for('update'):[];
-      const active=order.lineInventory?await verifiedManagedIds(tx,live):null;
+      const active=order.lineInventory?await verifiedManagedIds(tx,live,fresh.quoteId):null;
       if(active&&lines.some(l=>!live.some(r=>r.id===l.orderLineId&&r.sku===l.sku)))throw new AppError(409,'Dòng đóng gói đã thay đổi.');
       const issuedLines=active?lines.filter(l=>active.has(l.orderLineId)):lines;
       if(active&&Boolean(issuedLines.length)!==Boolean(stockWarehouseId))throw new AppError(409,'Kiểm tra lại kho xuất.');
