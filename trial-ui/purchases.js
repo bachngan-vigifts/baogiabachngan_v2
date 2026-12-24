@@ -990,8 +990,11 @@ export function initPurchases({ api: request, root, toast, confirmBox, money, go
     fields.append(sku,name,unit,quantity,add);manual.append(fields,el('p','muted small','Tìm mã hoặc tên trong danh mục, hoặc nhập sản phẩm thủ công. Sản phẩm thêm mới không tự liên kết vào chứng từ nguồn.'));
     const lookup=bindManualProductLookup({api,sku,name,unit,host:fields,add,active:()=>f.isConnected&&!drawer.hidden});
     disposeLookup=()=>lookup.dispose();
-    const ok = el('button', 'btn primary', 'Lưu nháp'); ok.type = 'submit';
-    f.append(grid, el('p', 'muted small', 'Giảm số lượng dưới phần lấy từ chứng từ sẽ bớt phần liên kết (từ chứng từ cuối) để không giữ chỗ thừa.'), tw, manual, err, foot(ok));
+    // Nháp chưa gửi duyệt: nút chính "Lưu & gửi duyệt" (một bước), "Lưu nháp" để sửa tiếp.
+    const canSubmit = (current.actions || []).includes('submit');
+    const ok = el('button', 'btn primary', canSubmit ? 'Lưu & gửi duyệt' : 'Lưu nháp'); ok.type = 'submit';
+    const draftBtn = canSubmit ? el('button', 'btn secondary', 'Lưu nháp') : null; if (draftBtn) draftBtn.type = 'submit';
+    f.append(grid, el('p', 'muted small', 'Giảm số lượng dưới phần lấy từ chứng từ sẽ bớt phần liên kết (từ chứng từ cuối) để không giữ chỗ thừa.'), tw, manual, err, draftBtn ? foot(ok, draftBtn) : foot(ok));
     f.addEventListener('submit', e => {
       e.preventDefault();
       if (!wh.value.trim()) { err.textContent = 'Vui lòng nhập địa chỉ giao hàng.'; wh.focus(); return; }
@@ -1004,7 +1007,8 @@ export function initPurchases({ api: request, root, toast, confirmBox, money, go
           const sources = l.sources.map(s => { const q = Math.min(s.quantity, left); left -= q; return { type: s.type, id: s.id, quantity: q }; }).filter(s => s.quantity > 0);
           return { ...(l.id?{lineId:l.id}:{}), sku: l.sku, name: l.name, unit: l.unit, quantity: Math.floor(l.quantity) || 0, sources };
         }) };
-      run(ok, err, () => api('/purchase-orders/' + encodeURIComponent(current.id), 'PUT', body), 'Đã lưu đơn nháp.');
+      const submitNow = canSubmit && e.submitter !== draftBtn;
+      run(e.submitter === draftBtn ? draftBtn : ok, err, () => api('/purchase-orders/' + encodeURIComponent(current.id), 'PUT', submitNow ? { ...body, submit: true } : body), submitNow ? 'Đã lưu và gửi Manager duyệt.' : 'Đã lưu đơn nháp.');
     });
     d.append(f);
   }
@@ -1100,6 +1104,34 @@ export function initPurchases({ api: request, root, toast, confirmBox, money, go
       sendNow = el('input'); sendNow.type = 'checkbox'; sendNow.checked = false; sendNow.setAttribute('aria-label', 'Gửi email đơn cho NCC ngay sau khi duyệt');
       const sl = el('label', 'pur-choice'); sl.append(sendNow, el('span', '', ' Gửi email đơn (kèm PDF) cho NCC ngay sau khi duyệt')); r.append(sl); f.append(r);
     }
+    // Gộp bước: NCC đã xác nhận (điện thoại / Zalo / email) → duyệt giá và ghi nhận NCC xác nhận trong một lần lưu.
+    // Chỉ hiện khi người duyệt có cả quyền xác nhận thay NCC (máy chủ kiểm lại); mặc định không tích.
+    let supplierConfirm = null;
+    if (approve && v.canConfirmSupplier) {
+      const r = el('section', 'sup-section pur-approve-confirm'), chk = el('input'); chk.type = 'checkbox'; chk.checked = false;
+      chk.setAttribute('aria-label', 'NCC đã xác nhận đơn, ghi nhận luôn khi duyệt');
+      const cl = el('label', 'pur-choice'); cl.append(chk, el('span', '', ' NCC đã xác nhận đơn – ghi nhận luôn khi duyệt'));
+      const box = el('div', 'pur-approve-confirm-body'); box.hidden = true;
+      const arrival = input('date', v.arrivalDate || ''), channel = el('select'), note = input('text', '', { maxLength: 300, placeholder: 'VD: chị Hoa xác nhận qua Zalo' });
+      for (const [k, t] of [['', '— Chọn kênh —'], ['phone', 'Điện thoại'], ['zalo', 'Zalo'], ['email', 'Email'], ['direct', 'Gặp trực tiếp'], ['other', 'Kênh khác']]) channel.append(Object.assign(el('option', '', t), { value: k }));
+      const gg = el('div', 'form-grid two'); gg.append(field('Ngày hẹn giao', arrival), field('Kênh NCC xác nhận *', channel), field('Ghi chú', note, 'span-2'));
+      // NCC không bắt buộc số đơn (khác Minh Long): ô số đơn chỉ nằm ở đây – vẫn một giá trị duy nhất gửi kèm khi duyệt.
+      if (!internal.required) gg.prepend(field('Số đơn phía NCC', internal));
+      const t = el('table', 'data-table pur-lines'), tb = el('tbody'), th = el('tr'); for (const h of ['Mã / tên', 'SL', 'Hẹn riêng', 'Ghi chú NCC']) th.append(el('th', '', h));
+      t.append(el('thead'), tb); t.tHead.append(th);
+      const rows = v.lines.map(l => {
+        const pd = input('date', l.promisedDate || ''), nt = input('text', l.supplierNote || '', { maxLength: 500 });
+        pd.setAttribute('aria-label', 'Hẹn riêng ' + l.sku); nt.setAttribute('aria-label', 'Ghi chú NCC ' + l.sku);
+        const tr = el('tr'), nm = el('td'); nm.append(el('b', '', l.sku), el('small', 'sup-sub', l.name));
+        const a = el('td'), b = el('td'); a.append(pd); b.append(nt); tr.append(nm, el('td', 'num', num(l.quantity)), a, b); tb.append(tr);
+        return { l, pd, nt };
+      });
+      const tw = el('div', 'table-wrap'); tw.append(t);
+      box.append(el('p', 'muted small', (internal.required ? 'Số đơn phía NCC dùng chung ô ở trên. ' : '') + 'Chỉ tích khi NCC đã thực sự xác nhận; mới gửi email thì chưa phải xác nhận.'), gg, tw);
+      r.append(el('h3', '', 'NCC đã xác nhận?'), cl, box); f.append(r);
+      chk.addEventListener('change', () => { box.hidden = !chk.checked; channel.required = chk.checked; syncOkLabel(); });
+      supplierConfirm = { chk, arrival, channel, note, rows };
+    }
     const ok = el('button', 'btn primary', approve ? 'Duyệt đơn' : 'Lưu lịch trả'); ok.type = 'submit';
     const priceLines = () => [...price.values()].map(({ l, p, dc, tx }) => ({ lineId: l.id, price: p.value === '' ? null : Number(p.value), priceBasis:p.dataset.priceBasis||'manual', purchaseDiscount: Number(dc.value || 0), taxRate: Number(tx.value || 0) }));
     const priceProblem=()=>pricesLoading?'Đang kiểm tra nguồn giá, vui lòng chờ rồi lưu hoặc duyệt.':[...price.values()].some(({p,dc})=>p.dataset.priceBasis==='purchase-net'&&Number(dc.value)!==0)?'Giá nhập gợi ý đã trừ CK. Nhập giá trước CK trước khi lưu hoặc duyệt.':'';
@@ -1114,7 +1146,8 @@ export function initPurchases({ api: request, root, toast, confirmBox, money, go
       } catch (e2) { err.textContent = e2.message || 'Không lưu được giá nhập.'; }
       finally { savePrices.disabled = false; }
     }) : null;
-    if (sendNow) sendNow.addEventListener('change', () => { ok.textContent = sendNow.checked ? 'Duyệt & gửi NCC' : 'Duyệt đơn'; });
+    function syncOkLabel() { if (!approve) return; ok.textContent = (supplierConfirm?.chk.checked ? 'Duyệt & ghi nhận NCC xác nhận' : 'Duyệt đơn') + (sendNow?.checked ? ' & gửi NCC' : ''); }
+    if (sendNow) sendNow.addEventListener('change', syncOkLabel);
     f.append(err, savePrices ? foot(ok, savePrices) : foot(ok)); toggle();
     f.addEventListener('submit', e => {
       e.preventDefault();
@@ -1127,17 +1160,22 @@ export function initPurchases({ api: request, root, toast, confirmBox, money, go
       err.textContent=priceProblem();if(err.textContent)return;
       const lines = priceLines();
       const mail = !!sendNow?.checked;
+      const confirming = !!supplierConfirm?.chk.checked;
+      if (confirming && !supplierConfirm.channel.value) { err.textContent = 'Chọn kênh NCC đã xác nhận (điện thoại, Zalo, email…).'; supplierConfirm.channel.focus(); return; }
+      const confirmation = confirming ? { arrivalDate: supplierConfirm.arrival.value || undefined, channel: supplierConfirm.channel.value, note: supplierConfirm.note.value,
+        lines: supplierConfirm.rows.map(x => ({ lineId: x.l.id, promisedDate: x.pd.value, note: x.nt.value })) } : undefined;
       run(ok, err, async () => {
-        const approved = await api(`/purchase-orders/${encodeURIComponent(v.id)}/approve`, 'POST', { revision, lines, payment, internalNo: internal.value.trim(),
+        const approved = await api(`/purchase-orders/${encodeURIComponent(v.id)}/approve`, 'POST', { revision, lines, payment, internalNo: internal.value.trim(), ...(confirmation ? { confirmation } : {}),
           ...(to.value.trim() ? { supplierEmail: to.value.trim() } : {}), ...(cc.value.trim() ? { cc: cc.value.split(',').map(s => s.trim()).filter(Boolean) } : {}) });
-        if (!mail) { toast('Đã duyệt đơn mua.'); return approved; }
+        const doneText = confirming ? 'Đã duyệt và ghi nhận NCC xác nhận' : 'Đã duyệt';
+        if (!mail) { toast(doneText + ' đơn mua.'); return approved; }
         // Đơn đã duyệt; gửi email lỗi thì báo rõ, Manager bấm "Gửi email NCC" lại sau – không huỷ duyệt.
         try {
           const r = await dispatchOrderEmail(approved);
-          toast(`Đã duyệt và gửi email đơn tới ${r.to}${r.cc.length ? ' (CC ' + r.cc.join(', ') + ')' : ''}.`);
+          toast(`${doneText}, đã gửi email đơn tới ${r.to}${r.cc.length ? ' (CC ' + r.cc.join(', ') + ')' : ''}.`);
           return await api(`/purchase-orders/${encodeURIComponent(v.id)}`);
         } catch (e2) {
-          toast('Đã duyệt đơn, nhưng chưa gửi được email NCC: ' + (e2.code === 'mail_not_configured' ? 'máy chủ chưa bật gửi email.' : (e2.message || 'lỗi gửi.')), 'err');
+          toast(doneText + ' đơn, nhưng chưa gửi được email NCC: ' + (e2.code === 'mail_not_configured' ? 'máy chủ chưa bật gửi email.' : (e2.message || 'lỗi gửi.')), 'err');
           return approved;
         }
       });
@@ -1229,7 +1267,8 @@ export function initPurchases({ api: request, root, toast, confirmBox, money, go
     const v = current, d = frame('Ghi nhận thay NCC', v.ticketNumber, back), f = el('form', 'sup-form'), err = errorBox();
     f.append(el('p', 'muted', 'Dùng khi NCC xác nhận qua điện thoại / email (chưa có cổng NCC). Lịch sử ghi rõ nhân viên ghi nhận thay.'));
     const arrival = input('date', v.arrivalDate || ''), internal = input('text', v.internalNo || '', { maxLength: 100, required: requiresSupplierOrderNumber(v.supplier?.name) }), note = input('text', '', { maxLength: 300, placeholder: 'VD: chị Hoa xác nhận qua Zalo' });
-    const g = el('div', 'form-grid two'); g.append(field('Ngày hẹn giao', arrival), field(internal.required ? 'Số đơn phía NCC Minh Long *' : 'Số đơn phía NCC', internal), field('Ghi chú', note, 'span-2'));
+    const channel = el('select'); for (const [k, t] of [['', '— Kênh xác nhận —'], ['phone', 'Điện thoại'], ['zalo', 'Zalo'], ['email', 'Email'], ['direct', 'Gặp trực tiếp'], ['other', 'Kênh khác']]) channel.append(Object.assign(el('option', '', t), { value: k }));
+    const g = el('div', 'form-grid two'); g.append(field('Ngày hẹn giao', arrival), field(internal.required ? 'Số đơn phía NCC Minh Long *' : 'Số đơn phía NCC', internal), field('Kênh NCC xác nhận', channel), field('Ghi chú', note));
     const t = el('table', 'data-table pur-lines'), tb = el('tbody'), th = el('tr'); for (const h of ['Mã / tên', 'SL', 'Hẹn riêng', 'Ghi chú NCC']) th.append(el('th', '', h));
     t.append(el('thead'), tb); t.tHead.append(th);
     const ins = v.lines.map(l => {
@@ -1239,13 +1278,13 @@ export function initPurchases({ api: request, root, toast, confirmBox, money, go
       return { l, pd, nt };
     });
     const tw = el('div', 'table-wrap'); tw.append(t);
-    const ok = el('button', 'btn primary', 'Duyệt đơn'); ok.type = 'submit';
+    const ok = el('button', 'btn primary', 'Ghi nhận NCC xác nhận'); ok.type = 'submit';
     f.append(g, tw, err, foot(ok));
     f.addEventListener('submit', e => {
       e.preventDefault();
       const problem = supplierOrderNumberProblem(v.supplier?.name, internal.value, true);
       if (problem) { err.textContent = problem; internal.focus(); return; }
-      run(ok, err, () => api(`/purchase-orders/${encodeURIComponent(v.id)}/confirm`, 'POST', { revision: v.revision, arrivalDate: arrival.value || undefined, internalNo: internal.value, note: note.value,
+      run(ok, err, () => api(`/purchase-orders/${encodeURIComponent(v.id)}/confirm`, 'POST', { revision: v.revision, arrivalDate: arrival.value || undefined, internalNo: internal.value, note: note.value, ...(channel.value ? { channel: channel.value } : {}),
         lines: ins.map(x => ({ lineId: x.l.id, promisedDate: x.pd.value, note: x.nt.value })) }), 'Đã ghi nhận NCC xác nhận.');
     });
     d.append(f);
@@ -1483,8 +1522,10 @@ export function initPurchases({ api: request, root, toast, confirmBox, money, go
     const receiving=receivingSelect(o.receivingWarehouses);
     const arrival = input('date', ''), wh = input('text', '', { maxLength: 120, required: true, placeholder: 'Nhập địa chỉ giao hàng' }), note = el('textarea'); note.rows = 2; note.maxLength = 2000;
     const g = el('div', 'form-grid two'); g.append(field('Hẹn giao dự kiến', arrival), field('Địa chỉ giao hàng *', wh), field('Kho nhận hàng',receiving), field('Ghi chú cho các đơn', note, 'span-2'));
-    const ok = el('button', 'btn primary', 'Tạo đơn nháp'); ok.type = 'submit';
-    f.append(catalog?.root || srcBox, supBox, gridBox, g, el('p', 'muted small', o.canSeePrices ? 'Giá mua nhập ở bước duyệt. Mã lấy từ báo giá đã duyệt (hoặc đơn / HĐKT sinh từ báo giá) tự điền giá nhập của báo giá.' : 'Giá mua do Manager nhập khi duyệt.'), err, foot(ok));
+    // Nhân viên: nút chính "Tạo & gửi duyệt" (một bước), "Lưu nháp" khi chưa xong. Manager lập là đã vào hàng chờ duyệt.
+    const ok = el('button', 'btn primary', o.isManager ? 'Tạo đơn mua' : 'Tạo & gửi duyệt'); ok.type = 'submit';
+    const draftBtn = o.isManager ? null : el('button', 'btn secondary', 'Lưu nháp'); if (draftBtn) draftBtn.type = 'submit';
+    f.append(catalog?.root || srcBox, supBox, gridBox, g, el('p', 'muted small', o.canSeePrices ? 'Giá mua nhập ở bước duyệt. Mã lấy từ báo giá đã duyệt (hoặc đơn / HĐKT sinh từ báo giá) tự điền giá nhập của báo giá.' : 'Giá mua do Manager nhập khi duyệt.'), err, draftBtn ? foot(ok, draftBtn) : foot(ok));
     d.append(f);
 
     async function addSource(type, id) {
@@ -1548,6 +1589,7 @@ export function initPurchases({ api: request, root, toast, confirmBox, money, go
     }
     f.addEventListener('submit', e => {
       e.preventDefault(); err.textContent = '';
+      const submitNow = !o.isManager && e.submitter !== draftBtn, button = e.submitter === draftBtn ? draftBtn : ok;
       if (!wh.value.trim()) { err.textContent = 'Vui lòng nhập địa chỉ giao hàng.'; wh.focus(); return; }
       if (catalog && rows.some(r => !Number.isSafeInteger(r.want) || r.want <= 0)) { err.textContent = 'SL cần đặt của mỗi mã phải là số nguyên lớn hơn 0.'; return; }
       if (!sups.length) { err.textContent = 'Chọn ít nhất một nhà cung cấp.'; return; }
@@ -1566,9 +1608,9 @@ export function initPurchases({ api: request, root, toast, confirmBox, money, go
       }
       const orders = sups.map((x, i) => ({ supplierId: x.id, internalNo: (x.internalNo || '').trim(), lines: [...lines[i].values()], arrivalDate: arrival.value || undefined, warehouse: wh.value.trim(), receivingWarehouseId:receiving.value||null, note: note.value })).filter(x => x.lines.length);
       if (!orders.length) { err.textContent = 'Chưa có số lượng nào để đặt.'; return; }
-      run(ok, err, async () => {
-        const r = await createPurchaseOrders(api, orders);
-        toast(o.isManager ? `Đã tạo ${r.ids.length} đơn mua – chờ duyệt giá.` : `Đã lưu ${r.ids.length} đơn mua nháp – kiểm tra rồi bấm "Gửi duyệt".`);
+      run(button, err, async () => {
+        const r = await createPurchaseOrders(api, orders, undefined, { submit: submitNow });
+        toast(o.isManager ? `Đã tạo ${r.ids.length} đơn mua – chờ duyệt giá.` : submitNow ? `Đã tạo và gửi Manager duyệt ${r.ids.length} đơn mua.` : `Đã lưu ${r.ids.length} đơn mua nháp – kiểm tra rồi bấm "Gửi duyệt".`);
         go('#/purchases/' + encodeURIComponent(r.ids[0]));
       });
     });

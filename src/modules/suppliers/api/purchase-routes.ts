@@ -46,7 +46,7 @@ import {
 import { computeOrderTotals, purchaseUnitCost } from '../domain/order-totals.ts';
 import { isIsoDate } from '../domain/quantity.ts';
 import { canEditSuppliers, defaultRecipients } from '../domain/directory.ts';
-import { isWarehouseStaff,canSendEarlyRequest, buildSchedules, canPay, canReceive, canApprovePurchase, canSeePrices, canSeePurchasePrices, canUsePurchasing, checkPurchase, validateReceipt, type PurchaseAction } from '../domain/purchasing.ts';
+import { isWarehouseStaff,canSendEarlyRequest, buildSchedules, canPay, canReceive, canApprovePurchase, canRecordSupplierConfirmation, canSeePrices, canSeePurchasePrices, canUsePurchasing, checkPurchase, validateReceipt, type PurchaseAction } from '../domain/purchasing.ts';
 import {assertPurchaseScope,supplierScope,assertSupplierScope, asActor, listPurchases, purchaseCounts, supplierPayables, loadPurchase, responsibleEmails, loadSourceNeed, nextNumber, orderedBySource, sourceFamilies, ensureReceiptSourceBudget, sourceCandidates, sourceWithRemaining, type Db, type Member } from './purchase-store.ts';
 
 /**
@@ -109,6 +109,31 @@ async function lockAndCheck(c: Ctx, tx: Tx, id: string, action: PurchaseAction, 
 }
 const bump = (tx: Tx, id: string, by: string, set: Partial<typeof incomingShipments.$inferInsert> = {}) =>
   tx.update(incomingShipments).set({ ...set, revision: sql`${incomingShipments.revision} + 1`, updatedAt: nowIso(), updatedBy: by }).where(eq(incomingShipments.id, id));
+/** Kênh NCC xác nhận khi người dùng ghi nhận thay (điện thoại / Zalo / email / gặp trực tiếp). */
+const CONFIRM_CHANNELS: Record<string, string> = { phone: 'điện thoại', zalo: 'Zalo', email: 'email', direct: 'gặp trực tiếp', other: 'kênh khác' };
+type Loaded = Awaited<ReturnType<typeof loadPurchase>>;
+/**
+ * Ghi nhận NCC đã xác nhận (thay NCC): hẹn giao chung + từng dòng, ghi chú, kênh. Dùng chung cho bước "Xác nhận thay NCC"
+ * và "Duyệt & ghi nhận NCC xác nhận" (cùng giao dịch với duyệt giá). Gọi sau khi đã kiểm quyền / phiên bản.
+ */
+async function applySupplierConfirmation(tx: Tx, id: string, actorId: string, raw: Loaded['raw'], body: Record<string, unknown>, internalNo: string, channelRequired = false) {
+  const arrival = body.arrivalDate ? (isIsoDate(body.arrivalDate) ? body.arrivalDate : fail(400, 'Ngày hẹn giao không hợp lệ.')) : raw.order.arrivalDate;
+  const channel = body.channel === undefined || body.channel === null || body.channel === '' ? (channelRequired ? fail(400, 'Chọn kênh NCC đã xác nhận (điện thoại, Zalo, email…).') : '')
+    : typeof body.channel === 'string' && Object.hasOwn(CONFIRM_CHANNELS, body.channel) ? body.channel : fail(400, 'Kênh xác nhận không hợp lệ.');
+  const note = str(body.note, 300);
+  const input = new Map((Array.isArray(body.lines) ? body.lines as Record<string, unknown>[] : []).map(l => [String(l.lineId), l]));
+  const changes: string[] = [];
+  for (const l of raw.lines) {
+    const r = input.get(l.id); if (!r) continue;
+    const promised = r.promisedDate ? (isIsoDate(r.promisedDate) ? r.promisedDate : fail(400, `Ngày hẹn của ${l.sku} không hợp lệ.`)) : '';
+    if (promised !== l.promisedDate) changes.push(`${l.sku}: ${l.promisedDate || '—'} → ${promised || '—'}`);
+    await tx.update(incomingShipmentLines).set({ promisedDate: promised, supplierNote: str(r.note, 500), supplierConfirmed: true }).where(eq(incomingShipmentLines.id, l.id));
+  }
+  const first = raw.order.supplierStatus !== 'confirmed';
+  await bump(tx, id, actorId, { supplierStatus: 'confirmed', supplierConfirmedAt: first ? nowIso() : raw.order.supplierConfirmedAt, supplierConfirmedBy: first ? actorId : raw.order.supplierConfirmedBy,
+    confirmedOnBehalf: true, arrivalDate: arrival, supplierInternalOrderNumber: internalNo });
+  await event(tx, id, actorId, 'confirm', (first ? 'Ghi nhận NCC đã xác nhận đơn' : 'Cập nhật ngày hẹn') + (channel ? ` (qua ${CONFIRM_CHANNELS[channel]})` : '') + (arrival ? ` – hẹn giao ${arrival.split('-').reverse().join('/')}` : '') + (changes.length ? ' · ' + changes.slice(0, 6).join('; ') : '') + (note ? ' · ' + note : ''), { channel: channel || null, note, arrivalDate: arrival, changes });
+}
 /** Chi tiết đơn mua cho trình duyệt: kèm link ảnh hàng hỏng của từng phiếu nhận. */
 const poLabel = (v: { ticketNumber: string; supplier: { name: string } }) => `${v.ticketNumber} · ${v.supplier.name}`;
 
@@ -288,6 +313,8 @@ export function registerPurchaseRoutes(router: Router<StaffEnv>) {
     const findIntent=async(q:Db)=>clientKey?(await q.select().from(purchaseOrderIntents).where(and(eq(purchaseOrderIntents.createdBy,m.id),eq(purchaseOrderIntents.clientKey,clientKey))).limit(1))[0]:undefined;
     // Look up the caller's persisted result before current supplier/source validation. Hashing below is pure normalization.
     const savedIntent=await findIntent(db);
+    // "Tạo & gửi duyệt": nhân viên lập xong gửi luôn Manager duyệt (cùng giao dịch). Manager lập vốn đã coi như gửi.
+    const submit = body.submit === undefined || body.submit === false ? false : body.submit === true ? true : fail(400, 'Lựa chọn gửi duyệt không hợp lệ.');
     const list = Array.isArray(body.orders) ? body.orders as Record<string, unknown>[] : [];
     if (!list.length || list.length > 20) fail(400, 'Cần từ 1 đến 20 đơn mua (mỗi nhà cung cấp một đơn).');
     const normalized = list.map(o => {
@@ -297,7 +324,8 @@ export function registerPurchaseRoutes(router: Router<StaffEnv>) {
     });
     if (new Set(normalized.map(p => p.supplierId)).size !== normalized.length) fail(400, 'Mỗi nhà cung cấp chỉ một đơn trong một lần lập – gộp các mã cùng NCC.');
     // Băm nội dung đã chuẩn hoá (NCC, dòng hàng, nguồn, số lượng, giá, kho, ngày, ghi chú) để nhận ra "gửi lại đúng như cũ".
-    const requestHash = clientKey ? sha256Hex(JSON.stringify(normalized.map(p => [p.supplierId, p.internalNo, p.arrivalDate, p.note, p.warehouse, p.lines,...(p.receivingWarehouseId?[p.receivingWarehouseId]:[])]))) : '';
+    // Lựa chọn gửi duyệt là một phần nội dung: cùng mã mà đổi Lưu nháp ↔ Gửi duyệt thì bị coi là nội dung khác (409), không lặng lẽ trả kết quả cũ.
+    const requestHash = clientKey ? sha256Hex(JSON.stringify([...normalized.map(p => [p.supplierId, p.internalNo, p.arrivalDate, p.note, p.warehouse, p.lines,...(p.receivingWarehouseId?[p.receivingWarehouseId]:[])]),...(submit&&m.role!=='manager'?['submit']:[])])) : '';
     const decodeIntent=(row:typeof savedIntent):string[]|null=>{
       if(!row)return null;
       if(row.requestHash!==requestHash)throw new AppError(409,'Mã thao tác này đã dùng để lập đơn với nội dung khác. Tải lại trang danh sách đơn mua để kiểm tra trước khi lập tiếp.','INTENT_MISMATCH');
@@ -330,7 +358,7 @@ export function registerPurchaseRoutes(router: Router<StaffEnv>) {
         const receivingWarehouseId=await validateReceivingWarehouse(tx as unknown as Db,p.receivingWarehouseId);
         const id = crypto.randomUUID(), now = nowIso(), ticket = await nextNumber(tx as unknown as Db, 'DMH', today());
         // Nhân viên lập = nháp (chưa vào hàng chờ duyệt, bấm "Gửi duyệt" khi xong); Manager lập thì coi như đã gửi.
-        await tx.insert(incomingShipments).values({ id, ticketNumber: ticket, source: 'supplier-order', approvalStatus: 'pending', submittedAt: m.role === 'manager' ? now : null, warehouse: p.warehouse, receivingWarehouseId, arrivalDate: p.arrivalDate,
+        await tx.insert(incomingShipments).values({ id, ticketNumber: ticket, source: 'supplier-order', approvalStatus: 'pending', submittedAt: m.role === 'manager' || submit ? now : null, warehouse: p.warehouse, receivingWarehouseId, arrivalDate: p.arrivalDate,
           supplierId: p.supplier.id, supplierName: p.supplier.name, supplierInternalOrderNumber: p.internalNo, note: p.note, createdAt: now, createdBy: m.id, updatedAt: now, updatedBy: m.id });
         // Giá mua lấy từ giá nhập trên báo giá đã duyệt (kể cả khi nhân viên lập đơn – nhân viên không thấy giá).
         const fromQuote = await fillPricesFromQuotes(tx, p.lines);
@@ -339,10 +367,16 @@ export function registerPurchaseRoutes(router: Router<StaffEnv>) {
         for (const [i, l] of p.lines.entries()) for (const [j, s] of l.sources.entries()) if (s.orderLineId)
           await allocateInTx(tx, m, { orderId: s.id, orderLineId: s.orderLineId, kind: 'purchase', sourceLineId: createdLineIds[i]!, qty: s.quantity, clientKey: `purchase:${id}:${i}:${j}` });
         await event(tx, id, m.id, 'create', `Tạo đơn mua ${m.role === 'manager' ? '' : 'nháp '}${ticket} (${p.lines.length} mã)${fromQuote.length ? ` · giá mua lấy từ báo giá ${fromQuote.length} mã` : ''}`, { receivingWarehouseId, sources: [...new Set(p.lines.flatMap(l => l.sources.map(s => needs.get(s.type + ':' + s.id)!.no)))] });
+        if (submit && m.role !== 'manager') await event(tx, id, m.id, 'submit', 'Gửi Manager duyệt đơn mua');
         ids.push(id);
       }
       if (clientKey) await tx.insert(purchaseOrderIntents).values({ createdBy: m.id, clientKey, requestHash, shipmentIds: JSON.stringify(ids), createdAt: nowIso() });
     });
+    // Báo Manager một lần cho mỗi đơn, sau khi lưu xong; gửi lại cùng mã (replayed) thì không báo nữa.
+    if (!replayed && submit && m.role !== 'manager') for (const id of ids) {
+      const v = (await loadPurchase(db, m, id, today())).view;
+      await notifyMany(c.env, 'approvers', { eventType: 'purchase_pending', title: 'Đơn mua NCC chờ duyệt', body: `${m.name}: ${poLabel(v)}`, url: `/index.html#/purchases/${id}`, actorId: m.id, data: { purchaseId: id } }).catch(() => {});
+    }
     return replayed ? json({ ids, replayed: true }) : json({ ids }, 201);
   }, 'business');
 
@@ -584,6 +618,9 @@ export function registerPurchaseRoutes(router: Router<StaffEnv>) {
     await guard(c);
     const db = c.env.db, m = me(c), id = c.params.id!, body = await readJson(c.req, 400_000), prices = canSeePrices(asActor(m));
     await assertSupplierScope(db,m,String(body.supplierId||''));
+    // "Lưu & gửi duyệt": lưu nháp rồi gửi Manager duyệt trong cùng giao dịch (chỉ khi đơn chưa gửi).
+    const submit = body.submit === undefined || body.submit === false ? false : body.submit === true ? true : fail(400, 'Lựa chọn gửi duyệt không hợp lệ.');
+    let submitted = false;
     const lines = cleanLines(body.lines, prices), supplier = await activeSupplier(db, body.supplierId);
     const arrivalDate = body.arrivalDate ? (isIsoDate(body.arrivalDate) ? body.arrivalDate : fail(400, 'Ngày hàng về dự kiến không hợp lệ.')) : null;
     await db.transaction(async tx => {
@@ -632,8 +669,18 @@ export function registerPurchaseRoutes(router: Router<StaffEnv>) {
       const diff = [...new Set([...before.keys(), ...after.keys()])].filter(k => before.get(k) !== after.get(k)).map(k => `${k}: ${before.get(k) ?? 0} → ${after.get(k) ?? 0}`);
       await event(tx, id, m.id, 'update', 'Sửa đơn nháp' + (diff.length ? ' – ' + diff.slice(0, 8).join('; ') : '') + (fromQuote.length ? ` · giá mua lấy từ báo giá ${fromQuote.length} mã` : '') + (p.raw.order.supplierId !== supplier.id ? ` · đổi NCC sang ${supplier.name}` : ''), { diff });
       if(receivingWarehouseId!==p.raw.order.receivingWarehouseId)await tx.insert(auditLogs).values({id:crypto.randomUUID(),actorId:m.id,module:'suppliers',action:'receiving-warehouse',entityType:'purchase-order',entityId:id,data:JSON.stringify({before:p.raw.order.receivingWarehouseId,after:receivingWarehouseId}),createdAt:nowIso()});
+      if (submit && p.raw.order.submittedAt === null) {
+        const ck = checkPurchase('submit', asActor(m), { approvalStatus: p.raw.order.approvalStatus, supplierStatus: p.raw.order.supplierStatus, cancelledAt: p.raw.order.cancelledAt, createdBy: p.raw.order.createdBy, submittedAt: null },
+          { anyReceived: p.raw.progress.anyReceived, fullyReceived: p.raw.progress.fullyReceived, paid: p.raw.debt.paid });
+        if (!ck.ok) fail(ck.status, ck.message);
+        await bump(tx, id, m.id, { submittedAt: nowIso() });
+        await event(tx, id, m.id, 'submit', 'Gửi Manager duyệt đơn mua');
+        submitted = true;
+      }
     });
-    return json(await viewOf(c, id));
+    const view = await viewOf(c, id);
+    if (submitted) await notifyMany(c.env, 'approvers', { eventType: 'purchase_pending', title: 'Đơn mua NCC chờ duyệt', body: `${m.name}: ${poLabel(view)}`, url: `/index.html#/purchases/${id}`, actorId: m.id, data: { purchaseId: id } }).catch(() => {});
+    return json(view);
   }, 'business');
 
   // ---- Manager duyệt giá / chiết khấu / lịch trả
@@ -642,6 +689,10 @@ export function registerPurchaseRoutes(router: Router<StaffEnv>) {
     const db = c.env.db, m = me(c), id = c.params.id!, body = await readJson(c.req, 100_000);
     await db.transaction(async tx => {
       const p = await lockAndCheck(c, tx, id, 'approve', body.revision);
+      // "Duyệt & ghi nhận NCC xác nhận": cần thêm quyền xác nhận thay NCC; kiểm trước mọi thao tác ghi để không lưu dở dang.
+      const confirmation = body.confirmation === undefined || body.confirmation === null ? null
+        : typeof body.confirmation === 'object' && !Array.isArray(body.confirmation) ? body.confirmation as Record<string, unknown> : fail(400, 'Thông tin NCC xác nhận không hợp lệ.');
+      if (confirmation && !canRecordSupplierConfirmation(asActor(m))) fail(403, 'Bạn chưa được cấp quyền xác nhận thay NCC. Chỉ duyệt giá, việc ghi nhận NCC xác nhận để người được giao làm.');
       const internalNo = internalOrderNumber(body.internalNo === undefined ? p.raw.order.supplierInternalOrderNumber : body.internalNo, p.view.supplier?.name, true);
       await warnDuplicates(tx, m, body, [{id, supplierId:p.raw.order.supplierId, internalNo}]);
       const input = new Map((Array.isArray(body.lines) ? body.lines as Record<string, unknown>[] : []).map(l => [String(l.lineId), l]));
@@ -663,6 +714,8 @@ export function registerPurchaseRoutes(router: Router<StaffEnv>) {
       await bump(tx, id, m.id, { approvalStatus: 'approved', supplierInternalOrderNumber: internalNo, approvedAt: nowIso(), approvedBy: m.id, supplierEmail: str(body.supplierEmail, 254) || rec.to, ccEmail: (Array.isArray(body.cc) ? body.cc.join(',') : rec.cc.join(',')).slice(0, 2000),
         depositRate: deposit?.mode === 'percent' ? Number(deposit.value) : deposit?.mode === 'none' || !deposit ? 0 : null });
       await event(tx, id, m.id, 'approve', `Manager duyệt đơn – tổng ${Math.round(total).toLocaleString('vi-VN')} đ, ${schedules.length} kỳ trả`, { rows, schedules });
+      // Cùng giao dịch: lỗi ở phần xác nhận (ngày, kênh…) thì huỷ cả bước duyệt. Lịch sử vẫn tách hai sự kiện duyệt / ghi nhận NCC.
+      if (confirmation) await applySupplierConfirmation(tx, id, m.id, { ...p.raw, order: { ...p.raw.order, approvalStatus: 'approved' } }, confirmation, internalNo, true);
     });
     const v = await viewOf(c, id);
     if (v.createdBy !== m.id) await notify(c.env, { eventType: 'purchase_approved', title: 'Đơn mua NCC đã được duyệt', body: poLabel(v), url: `/index.html#/purchases/${id}`, targetMemberId: v.createdBy, actorId: m.id, data: { purchaseId: id } }).catch(() => {});
@@ -715,19 +768,7 @@ export function registerPurchaseRoutes(router: Router<StaffEnv>) {
       const p = await lockAndCheck(c, tx, id, 'confirm', body.revision);
       const internalNo = internalOrderNumber(body.internalNo === undefined ? p.raw.order.supplierInternalOrderNumber : body.internalNo, p.view.supplier?.name, true);
       await warnDuplicates(tx, m, body, [{id, supplierId:p.raw.order.supplierId, internalNo}]);
-      const arrival = body.arrivalDate ? (isIsoDate(body.arrivalDate) ? body.arrivalDate : fail(400, 'Ngày hẹn giao không hợp lệ.')) : p.raw.order.arrivalDate;
-      const input = new Map((Array.isArray(body.lines) ? body.lines as Record<string, unknown>[] : []).map(l => [String(l.lineId), l]));
-      const changes: string[] = [];
-      for (const l of p.raw.lines) {
-        const r = input.get(l.id); if (!r) continue;
-        const promised = r.promisedDate ? (isIsoDate(r.promisedDate) ? r.promisedDate : fail(400, `Ngày hẹn của ${l.sku} không hợp lệ.`)) : '';
-        if (promised !== l.promisedDate) changes.push(`${l.sku}: ${l.promisedDate || '—'} → ${promised || '—'}`);
-        await tx.update(incomingShipmentLines).set({ promisedDate: promised, supplierNote: str(r.note, 500), supplierConfirmed: true }).where(eq(incomingShipmentLines.id, l.id));
-      }
-      const first = p.raw.order.supplierStatus !== 'confirmed';
-      await bump(tx, id, m.id, { supplierStatus: 'confirmed', supplierConfirmedAt: first ? nowIso() : p.raw.order.supplierConfirmedAt, supplierConfirmedBy: first ? m.id : p.raw.order.supplierConfirmedBy,
-        confirmedOnBehalf: true, arrivalDate: arrival, supplierInternalOrderNumber: internalNo });
-      await event(tx, id, m.id, 'confirm', (first ? 'Ghi nhận NCC đã xác nhận đơn' : 'Cập nhật ngày hẹn') + (arrival ? ` – hẹn giao ${arrival.split('-').reverse().join('/')}` : '') + (changes.length ? ' · ' + changes.slice(0, 6).join('; ') : '') + (str(body.note, 300) ? ` · ${str(body.note, 300)}` : ''), { changes });
+      await applySupplierConfirmation(tx, id, m.id, p.raw, body, internalNo);
     });
     return json(await viewOf(c, id));
   }, 'business');
