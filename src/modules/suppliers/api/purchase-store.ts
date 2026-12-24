@@ -20,7 +20,7 @@ import {
 } from '../schema.ts';
 import { computeOrderTotals, hidePrices } from '../domain/order-totals.ts';
 import {
-  canPay, canSeePrices, canSeePurchasePrices, canApprovePurchase, isWarehouseStaff, purchaseActions, purchaseState, purchaseStateLabel, receiptProgress, remainingToOrder, supplierDebt,
+  canPay, canRecordSupplierConfirmation, canSeePrices, canSeePurchasePrices, canApprovePurchase, isWarehouseStaff, purchaseActions, purchaseState, purchaseStateLabel, receiptProgress, remainingToOrder, supplierDebt,
   type Actor, type NeedLine,
 } from '../domain/purchasing.ts';
 
@@ -135,6 +135,8 @@ export async function loadPurchase(db: Db, m: Member, id: string, today: string,
       refunds: prices?refunds.map(({requestHash:_hash,clientKey:_key,...r})=>r):[],
       canReturn: a.role==='manager' && a.active && o.approvalStatus==='approved' && !o.cancelledAt && (progress.good>0||progress.missing>0),
       canRefund: canPay(a) && prices && creditKnown && !o.cancelledAt,
+      // Duyệt giá kèm ghi nhận NCC đã xác nhận (một bước): chỉ khi người dùng có cả quyền xác nhận thay NCC.
+      canConfirmSupplier: canRecordSupplierConfirmation(a),
       // Nội dung lịch sử có số tiền (duyệt, nhập file, giá nhập, lịch trả, trả / huỷ trả, sửa nháp): người không xem được giá chỉ thấy tên thao tác.
       events: events.map(({ e, by }) => ({ at: e.at, by, action: e.action, summary: prices || !MONEY_EVENTS.has(e.action) ? e.summary : MONEY_EVENT_LABEL[e.action] ?? 'Cập nhật đơn mua' })),
       actions: purchaseActions(a, flags, { anyReceived: progress.anyReceived, fullyReceived: progress.fullyReceived, paid: debt.paid }),
