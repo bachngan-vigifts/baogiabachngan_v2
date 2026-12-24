@@ -13,7 +13,7 @@ import type { PosDb } from './pos-store.ts';
  * khoá dòng tồn để chứng từ khác không trừ giữa lúc kiểm và lúc ghi. Thiếu tồn thật do postMoves báo (STOCK_SHORT).
  * Manager được lấy vượt khi ghi lý do – ghi nhật ký kèm các đơn bị ảnh hưởng.
  */
-export interface FreeStockOptions { exceptOrderId?: string; override?: unknown; actor: { id: string; role: string }; context: { module: string; entityType: string; entityId: string; refNo: string } }
+export interface FreeStockOptions { protectedQty?:Map<string,number>; exceptOrderId?: string; override?: unknown; actor: { id: string; role: string }; context: { module: string; entityType: string; entityId: string; refNo: string } }
 
 const round = (n: number) => Math.round(n * 1000) / 1000;
 
@@ -26,7 +26,9 @@ export async function assertFreeStock(db: PosDb, warehouseId: string, lines: rea
     .where(and(eq(stockBalances.warehouseId, warehouseId), inArray(stockBalances.sku, skus))).orderBy(asc(stockBalances.sku)).for('update');
   const reserved = await reservedBySku(db, skus, warehouseId, opts.exceptOrderId);
   const short = skus.flatMap(sku => {
-    const onHand = balances.find(b => b.sku === sku)?.qty ?? 0, held = reserved.get(sku) ?? 0, want = need.get(sku)!;
+    const onHand = balances.find(b => b.sku === sku)?.qty ?? 0, own = opts.protectedQty?.get(sku)??0, held = (reserved.get(sku) ?? 0)+own, want = need.get(sku)!;
+    if(own>0 && want<=onHand+0.0005 && want>onHand-own+0.0005)
+      throw new AppError(409,`Mã ${sku} đã giữ riêng ${own} cho dòng khác. Thiếu ${round(want+own-onHand)}. Chờ hàng về hoặc kiểm tra lại phân bổ.`,'PACKING_LINE_HELD');
     // Không đủ tồn thật: để postMoves báo STOCK_SHORT (lỗi đúng bản chất hơn).
     if (want > onHand + 0.0005 || want <= Math.max(0, onHand - held) + 0.0005) return [];
     return [{ sku, onHand: round(onHand), held: round(held), free: round(Math.max(0, onHand - held)), want: round(want) }];

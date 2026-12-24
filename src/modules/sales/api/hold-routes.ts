@@ -1,3 +1,4 @@
+import {packingCommitments,type LineHold} from './packing-commitments.ts';
 import { isSaleTemplate } from '../../quotes/domain/sale-template.ts';
 import { legacyOrderHoldsQuery } from './legacy-order-holds.ts';
 import { pendingGhnEdit } from '../domain/pos-ghn-edit.ts';
@@ -65,7 +66,7 @@ export async function expireHolds(env: StaffEnv): Promise<number> {
 }
 
 /** Hàng đơn / HĐKT đang giữ (theo mã): phần chưa giao, đơn còn hiệu lực, tồn Sapo chưa trừ. `skus` để lọc (không truyền = mọi mã). */
-export async function orderHolds(db: Db, skus?: string[], warehouseId?: string, storeScope?: SQL, complete = false) {
+export async function orderHolds(db: Db, skus?: string[], warehouseId?: string, storeScope?: SQL, complete = false,details?:LineHold[]) {
   if (skus && !skus.length) return [];
   const legacy = await legacyOrderHoldsQuery(db, skus, warehouseId, storeScope, complete);
   const sellingWarehouse = sql<string | null>`coalesce(${salesOrders.warehouseId}, (select ${posRegisters.warehouseId} from ${posShifts} join ${posRegisters} on ${posRegisters.id}=${posShifts.registerId} where ${posShifts.id}=${salesOrders.shiftId} and ${salesOrders.channel}='pos'))`;
@@ -76,7 +77,7 @@ export async function orderHolds(db: Db, skus?: string[], warehouseId?: string, 
     .groupBy(salesOrderLines.sku, salesOrders.id, posOrderReservations.warehouseId).limit(complete ? 2147483647 : 5000);
   const [pending, capped] = await Promise.all([db.select({ id: salesOrders.id, orderNo: salesOrders.orderNo, quoteId: salesOrders.quoteId, customer: salesOrders.customerName, snapshot: salesOrders.posSnapshot, warehouseId: sellingWarehouse }).from(salesOrders)
     .leftJoin(posShifts, eq(posShifts.id, salesOrders.shiftId)).leftJoin(posRegisters, eq(posRegisters.id, posShifts.registerId))
-    .where(and(storeScope, eq(salesOrders.channel, 'pos'), inArray(salesOrders.status, ['draft','confirmed','delivering']), sql`${salesOrders.posSnapshot}::jsonb ? 'ghnAmendment'`, warehouseId ? sql`${sellingWarehouse}=${warehouseId}` : undefined)).limit(complete ? 2147483647 : 5000), cappedOrderHolds(db, skus, warehouseId, nowIso(), complete)]);
+    .where(and(storeScope, eq(salesOrders.channel, 'pos'), inArray(salesOrders.status, ['draft','confirmed','delivering']), sql`${salesOrders.posSnapshot}::jsonb ? 'ghnAmendment'`, warehouseId ? sql`${sellingWarehouse}=${warehouseId}` : undefined)).limit(complete ? 2147483647 : 5000), cappedOrderHolds(db, skus, warehouseId, nowIso(), complete,details)]);
   const extras = pending.flatMap(o => (pendingGhnEdit(o.snapshot)?.reserve || []).filter(r => r.qty > 0 && (!skus || skus.includes(r.sku))).map(r => ({ ...r, orderId: o.id, orderNo: o.orderNo, quoteId: o.quoteId, customer: o.customer, contractNo: null, warehouseId: o.warehouseId, unassigned: false, timed: false })));
   return [...extras, ...legacy.map(r=>({...r,timed:false})), ...timed.map(r=>({...r,timed:true,unassigned:false})), ...capped.map(r=>({...r,timed:false}))];
 }
@@ -140,6 +141,7 @@ export function registerHoldRoutes(router: Router<StaffEnv>) {
     await db.transaction(async tx => {
       await tx.execute(sql`select pg_advisory_xact_lock(hashtext('stock_holds'))`);
       const now = nowIso();
+      if(await hasActiveOrder(tx,q.id))fail(409,'Báo giá đã lập đơn / HĐKT – hàng đã được đơn giữ.','QUOTE_HAS_ORDER');
       const [mine] = await tx.select({ expiresAt: stockHolds.expiresAt }).from(stockHolds).where(and(eq(stockHolds.quoteId, q.id), live(now))).limit(1);
       if (mine) fail(409, `Báo giá đang giữ hàng đến ${dmy(mine.expiresAt)}.`, 'HOLD_ACTIVE');
       // Số cần theo mã (gộp các dòng cùng mã); chỉ mã có trong danh mục.
@@ -149,16 +151,18 @@ export function registerHoldRoutes(router: Router<StaffEnv>) {
       for (const l of lines) if (l.qty > 0) { const x = need.get(l.sku) ?? { name: l.name, qty: 0 }; x.qty += l.qty; need.set(l.sku, x); }
       if (!need.size) fail(400, 'Báo giá chưa có mã hàng trong danh mục để giữ.');
       const skus = [...need.keys()];
+      const details:LineHold[]=[];
       const [stock, held, ordered] = await Promise.all([
         (async () => { const [rows, whs] = await Promise.all([readCatalogStock(tx, skus), tx.select({id:warehouses.id}).from(warehouses).where(and(eq(warehouses.kind,'stock'),eq(warehouses.active,true)))]); const ids=new Set(whs.map(w=>w.id)), totals=new Map<string,number>();for(const row of rows)if(ids.has(row.warehouseId))totals.set(row.sku,(totals.get(row.sku)??0)+row.quantity);return [...totals].map(([sku,qty])=>({sku,qty})); })(),
         tx.select({ sku: stockHolds.sku, qty: sql<number>`sum(${stockHolds.qty})`.mapWith(Number) }).from(stockHolds).where(and(inArray(stockHolds.sku, skus), live(now))).groupBy(stockHolds.sku),
-        orderHolds(tx, skus),
+        orderHolds(tx, skus, undefined, undefined, true,details),
       ]);
+      const plans=await packingCommitments(tx,skus,ordered,details);
       // Đơn / HĐKT khác đang giữ cũng trừ khỏi khả dụng (đơn lập từ chính báo giá này là hàng của mình).
       const orderedQty = (sku: string) => ordered.filter(o => o.sku === sku && o.quoteId !== q.id).reduce((t, o) => t + o.qty, 0);
       const expiresAt = new Date(Date.now() + HOLD_DAYS * 864e5).toISOString(), rows = [];
       for (const [sku, n] of need) {
-        const free = Math.max(0, (stock.find(s => s.sku === sku)?.qty ?? 0) - (held.find(h => h.sku === sku)?.qty ?? 0) - orderedQty(sku)), qty = Math.min(n.qty, free);
+        const free = Math.max(0, (stock.find(s => s.sku === sku)?.qty ?? 0) - (held.find(h => h.sku === sku)?.qty ?? 0) - orderedQty(sku) - plans.filter(p=>p.sku===sku).reduce((sum,p)=>sum+p.extra,0)), qty = Math.min(n.qty, free);
         if (qty > 0) { rows.push({ id: crypto.randomUUID(), quoteId: q.id, sku, qty, status: 'active' as const, expiresAt, createdBy: m.id, createdAt: now }); result.held.push({ sku, name: n.name, need: n.qty, qty }); }
         if (qty < n.qty) result.short.push({ sku, name: n.name, need: n.qty, qty });
       }
@@ -178,10 +182,15 @@ export function registerHoldRoutes(router: Router<StaffEnv>) {
   router.post('/quotes/:id/hold/extend', async c => {
     const m = viewer(c), q = await loadQuote(c, c.params.id!);
     if (m.role !== 'manager') fail(403, 'Chỉ Manager gia hạn giữ hàng.');
-    const now = nowIso(), rows = await c.env.db.select({ id: stockHolds.id, expiresAt: stockHolds.expiresAt }).from(stockHolds).where(and(eq(stockHolds.quoteId, q.id), live(now)));
-    if (!rows.length) fail(409, 'Báo giá không còn giữ hàng – bấm "Giữ hàng" lại.');
-    const base = Math.max(Date.now(), ...rows.map(r => Date.parse(r.expiresAt)));
-    await c.env.db.update(stockHolds).set({ expiresAt: new Date(base + HOLD_DAYS * 864e5).toISOString(), notifiedAt: null }).where(inArray(stockHolds.id, rows.map(r => r.id)));
+    await c.env.db.transaction(async tx=>{
+      await tx.execute(sql`select pg_advisory_xact_lock(hashtext('stock_holds'))`);
+      const rows=await tx.select({id:stockHolds.id,expiresAt:stockHolds.expiresAt})
+        .from(stockHolds).where(and(eq(stockHolds.quoteId,q.id),live(nowIso()))).for('update');
+      const base=Math.max(Date.now(),...rows.map(r=>Date.parse(r.expiresAt)));
+      const changed=await tx.update(stockHolds).set({expiresAt:new Date(base+HOLD_DAYS*864e5).toISOString(),notifiedAt:null})
+        .where(and(inArray(stockHolds.id,rows.map(r=>r.id)),live(nowIso()))).returning({id:stockHolds.id});
+      if(!changed.length || changed.length!==rows.length)fail(409,'Báo giá không còn giữ hàng – bấm "Giữ hàng" lại.');
+    });
     return json(await holdView(c, q.id));
   }, 'business');
 }

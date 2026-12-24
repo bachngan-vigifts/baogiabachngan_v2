@@ -1,3 +1,4 @@
+import type {LineHold} from './packing-commitments.ts';
 import {lineDemand} from './line-demand.ts';
 import { and, asc, eq, gt, inArray, lte, ne, sql } from 'drizzle-orm';
 import { AppError } from '../../../core/errors.ts';
@@ -5,7 +6,7 @@ import { readCatalogStock } from '../../catalog/api/stock-source.ts';
 import { productStock, warehouses } from '../../catalog/schema.ts';
 import { orderStockHolds, salesContracts, salesOrderLines, salesOrders } from '../schema.ts';
 import { crmStockFulfilment } from './crm-stock-lifecycle.ts';
-import { reservedBySku, type PosDb } from './pos-store.ts';
+import { plannedBudget, type PosDb } from './pos-store.ts';
 
 /**
  * GIỮ HÀNG THEO ĐƠN HÀNG / HĐKT CRM (quyết định Anh Thái 28/10/2026, docs/SO-KHO.md › Giữ hàng theo đơn).
@@ -63,16 +64,25 @@ export async function holdOrderStock(db: PosDb, order: Order, actorId: string, o
   const lines = await orderHoldLines(db, order, now);
   const skus = [...new Set(lines.map(l => l.sku))].sort();
   // Tồn kho bán theo đúng nguồn chuẩn: kho đã chốt đầu kỳ = sổ kho, chưa chốt = tồn Sapo (như POS / báo giá giữ hàng).
-  const [stock, reserved] = skus.length ? await Promise.all([readCatalogStock(db, skus), reservedBySku(db, skus, order.warehouseId, order.id)]) : [[], new Map<string, number>()];
+  const [stock, budget] = skus.length ? await Promise.all([readCatalogStock(db, skus), plannedBudget(db, skus, order.warehouseId, order.id)]) : [[], {reserved:new Map<string, number>(),plans:[]}];
   const balances = stock.filter(r => r.warehouseId === order.warehouseId).map(r => ({ sku: r.sku, qty: r.quantity }));
   // Có thể bán cho đơn này = tồn − giữ của đơn / báo giá khác − phần đơn này đang giữ (đã nằm trong tồn).
-  const free = new Map(skus.map(sku => [sku, Math.max(0, (balances.find(b => b.sku === sku)?.qty ?? 0) - (reserved.get(sku) ?? 0)
+  const free = new Map(skus.map(sku => [sku, Math.max(0, (balances.find(b => b.sku === sku)?.qty ?? 0) - (budget.reserved.get(sku) ?? 0) - (budget.plans.find(p=>p.orderId===order.id && p.sku===sku && p.warehouseId===order.warehouseId)?.pickup??0)
     - lines.filter(l => l.sku === sku).reduce((n, l) => n + l.held, 0))]));
+  // Fill open warehouse plans on their exact lines first, then use uncommitted stock.
+  const covered=new Map<string,number>();
+  for(const l of lines){
+    const own=budget.plans.find(p=>p.orderId===order.id&&p.warehouseId===order.warehouseId&&p.sku===l.sku);
+    const unmet=Math.max(0,(own?.regular.get(l.lineId)??0)-l.held);
+    const qty=Math.min(unmet,free.get(l.sku)??0);
+    covered.set(l.lineId,qty);
+    free.set(l.sku,round((free.get(l.sku)??0)-qty));
+  }
   const out: HoldLine[] = [], rows: (typeof orderStockHolds.$inferInsert)[] = [];
   const cap = opts.limit ? new Map(opts.limit) : null;
   for (const l of lines) {
-    const want = l.toHold, qty = round(Math.min(want, free.get(l.sku) ?? 0, cap ? cap.get(l.sku) ?? 0 : Infinity));
-    free.set(l.sku, (free.get(l.sku) ?? 0) - qty);
+    const want = l.toHold, qty = round(Math.min(want, (free.get(l.sku)??0)+(covered.get(l.lineId)??0), cap ? cap.get(l.sku) ?? 0 : Infinity));
+    free.set(l.sku,round((free.get(l.sku)??0)-Math.max(0,qty-(covered.get(l.lineId)??0))));
     if (cap) cap.set(l.sku, (cap.get(l.sku) ?? 0) - qty);
     out.push({ ...l, want, qty });
     if (qty > 0) rows.push({ id: crypto.randomUUID(), orderId: order.id, orderLineId: l.lineId, sku: l.sku, warehouseId: order.warehouseId, qty, source: opts.source,
@@ -83,11 +93,11 @@ export async function holdOrderStock(db: PosDb, order: Order, actorId: string, o
 }
 
 /** Xuất kho theo phiếu: tiêu hao phần giữ đúng dòng đơn của phiếu, đúng lượng đã xuất (dòng giữ cũ trước). */
-export async function consumeOrderHolds(db: PosDb, orderId: string, issued: readonly { orderLineId: string | null; qty: number }[], now = new Date().toISOString()) {
+export async function consumeOrderHolds(db: PosDb, orderId: string, issued: readonly { orderLineId: string | null; qty: number }[], now:string,warehouseId:string) {
   for (const { orderLineId, qty } of issued) {
     let left = qty;
     if (!orderLineId || !(left > 0)) continue;
-    const rows = await db.select().from(orderStockHolds).where(and(eq(orderStockHolds.orderId, orderId), eq(orderStockHolds.orderLineId, orderLineId), eq(orderStockHolds.status, 'active')))
+    const rows = await db.select().from(orderStockHolds).where(and(eq(orderStockHolds.orderId, orderId), eq(orderStockHolds.orderLineId, orderLineId),eq(orderStockHolds.warehouseId,warehouseId),live(now)))
       .orderBy(asc(orderStockHolds.createdAt), asc(orderStockHolds.id)).for('update');
     for (const r of rows) {
       if (left <= 0.0005) break;
@@ -118,7 +128,7 @@ export async function expireOrderHolds(db: PosDb, now = new Date().toISOString()
 }
 
 /** Lượng giữ hiệu lực của các đơn CRM giữ theo bảng (dùng trong orderHolds). */
-export async function cappedOrderHolds(db: PosDb, skus: readonly string[] | undefined, warehouseId: string | undefined, now = new Date().toISOString(), complete = false) {
+export async function cappedOrderHolds(db: PosDb, skus: readonly string[] | undefined, warehouseId: string | undefined, now = new Date().toISOString(), complete = false, details?:LineHold[]) {
   if (skus && !skus.length) return [];
   const rows = await db.select({ orderId: orderStockHolds.orderId, lineId: orderStockHolds.orderLineId, sku: orderStockHolds.sku, warehouseId: orderStockHolds.warehouseId,
     qty: sql<number>`sum(${orderStockHolds.qty})`.mapWith(Number) }).from(orderStockHolds)
@@ -142,9 +152,24 @@ export async function cappedOrderHolds(db: PosDb, skus: readonly string[] | unde
     const line = lines.find(l => l.id === r.lineId), issued = state.get(r.orderId)?.lines.find(l => l.lineId === r.lineId)?.issued ?? 0;
     const remaining = line ? Math.max(0, line.qty - Math.max(line.delivered, issued)) : 0, qty = Math.min(r.qty, remaining);
     if (qty <= 0.0005) continue;
+    if(r.lineId)details?.push({orderId:r.orderId,warehouseId:r.warehouseId,sku:r.sku,lineId:r.lineId,qty});
     const k = r.orderId + '\u0000' + r.sku + '\u0000' + r.warehouseId, cur = bySku.get(k);
     bySku.set(k, { sku: r.sku, orderId: r.orderId, warehouseId: r.warehouseId, qty: round((cur?.qty ?? 0) + qty) });
   }
   return [...bySku.values()].map(v => { const o = orders.find(x => x.id === v.orderId)!;
     return { sku: v.sku, qty: v.qty, warehouseId: v.warehouseId, orderId: v.orderId, orderNo: o.orderNo, quoteId: o.quoteId, customer: o.customer, contractNo: o.contractNo ?? null, unassigned: false }; });
+}
+
+// Snapshot before marking a slip packed. A warehouse issue consumes only its own
+// live line holds. An early pickup uses its linked receipt, never a regular hold.
+export async function protectedLineHolds(db:PosDb,orderId:string,warehouseId:string,
+    lines:readonly {orderLineId:string|null;sku:string;qty:number}[],pickup=false){
+  const held:LineHold[]=[];
+  await cappedOrderHolds(db,[...new Set(lines.map(l=>l.sku))],warehouseId,new Date().toISOString(),true,held);
+  const protectedQty=new Map<string,number>();
+  for(const h of held)if(h.orderId===orderId){
+    const used=pickup?0:lines.filter(l=>l.orderLineId===h.lineId&&l.sku===h.sku).reduce((sum,l)=>sum+l.qty,0);
+    protectedQty.set(h.sku,round((protectedQty.get(h.sku)??0)+Math.max(0,h.qty-Math.max(0,used))));
+  }
+  return protectedQty;
 }

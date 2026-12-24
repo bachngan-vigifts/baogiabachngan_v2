@@ -21,7 +21,15 @@ test('542 physical Vigifts units cover the own 300-unit hold; other warehouses/i
  await other('other-vig','vig');data=await read();assert.equal(data.stockAvailability[0].reservedOther,100);assert.equal(data.stockAvailability[0].available,442,'other orders retain their holds');
  await postMoves(f.db,'mgr',[{sku,warehouseId:'vig',qty:-300,kind:'adjust',refType:'adjustment',refId:'ops-stock-change'}]);
  assert.equal((await read()).stockAvailability[0].available,142,'real shortage is still shown');
- const made=await f.call('/orders/'+id+'/packing',f.mgr,'POST',{schedule:{plannedDate:'2026-10-26'},sendToWarehouse:true,allocations:[{orderLineId:d.lines[0].id,qty:300,source:'warehouse'}]});assert.equal(made.status,201,JSON.stringify(made.data));
+ const plan=()=>f.call('/orders/'+id+'/packing',f.mgr,'POST',{schedule:{plannedDate:'2026-10-26'},sendToWarehouse:true,allocations:[{orderLineId:d.lines[0].id,qty:300,source:'warehouse'}]});
+ const shortage=await plan();
+ assert.equal(shortage.status,409);
+ assert.equal(shortage.data.code,'PACKING_STOCK_SHORT');
+ assert.equal((await read()).slips.length,0);
+ // Restore stock to issue a valid request. Stock can still fall again before the picker confirms.
+ await postMoves(f.db,'mgr',[{sku,warehouseId:'vig',qty:300,kind:'adjust',refType:'adjustment',refId:'ops-restore'}]);
+ const made=await plan();assert.equal(made.status,201,JSON.stringify(made.data));
+ await postMoves(f.db,'mgr',[{sku,warehouseId:'vig',qty:-300,kind:'adjust',refType:'adjustment',refId:'ops-change-after-save'}]);
  const slipId=made.data.slips[0].id,result=await f.call('/packing/'+slipId+'/confirm',f.mgr,'POST',{warehouseId:'vig',photos:['data:image/jpeg;base64,YW5o']});assert.equal(result.status,409);assert.equal(result.data.code,'STOCK_SHORT');
  assert.equal((await f.db.select().from(packingSlips).where(eq(packingSlips.id,slipId)))[0]!.status,'sent');
  assert.equal((await f.db.select().from(stockMoves).where(and(eq(stockMoves.refType,'packing_slip'),eq(stockMoves.refId,slipId)))).length,0);

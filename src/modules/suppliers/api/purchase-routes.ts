@@ -1,4 +1,4 @@
-import { assertEarlyDestination } from './packing-early.ts';
+import { checkQuickPickup, assertEarlyDestination } from './packing-early.ts';
 import { checkReceiptCapacity,assertPackingCapacity,lockPackingSources } from './packing-early-budget.ts';
 import { allocateInTx, fulfilSourceReceipt, prepareSourceReceipt, releaseSourceLines, revertSourceReceipt } from './source-allocation.ts';
 import { mailState, reconcileMail, orderMailId } from './purchase-mail-review.ts';
@@ -157,7 +157,7 @@ function receiptRequestHash(body: Record<string, unknown>, createSapo: boolean) 
   const lines = Array.isArray(body.lines) ? (body.lines as Record<string, unknown>[]).map(l => [String(l?.lineId ?? ''), Number(l?.goodQty ?? 0), Number(l?.damagedQty ?? 0), String(l?.note ?? '').trim()] as const)
     .sort(([a], [b]) => a.localeCompare(b)) : [];
   return sha256Hex(JSON.stringify([String(body.warehouse ?? '').trim().toLowerCase(), String(body.receivedDate ?? ''), createSapo, typeof body.earlyRequestId === 'string' ? body.earlyRequestId : null,
-    String(body.note ?? '').trim(), lines]));
+    String(body.note ?? '').trim(), lines,...(body.quickPickup===undefined?[]:[body.quickPickup])]));
 }
 const lockSources = (tx: Tx) => tx.execute(sql`select pg_advisory_xact_lock(hashtext('supplier_order_sources'))`);
 
@@ -839,6 +839,7 @@ export function registerPurchaseRoutes(router: Router<StaffEnv>) {
       if (!whId) throw new AppError(400, 'Chọn kho nhận hàng là kho thật đang hoạt động trong danh sách kho.');
       await lockPackingSources(tx,v.lines.map(l=>l.lineId));
       if(earlyRequestId)await assertEarlyDestination(tx,earlyRequestId,id,v.lines.map(l=>l.lineId),whId);
+      if(body.quickPickup!==undefined)await checkQuickPickup(tx,m,body.quickPickup,earlyRequestId,id,whId,v.lines);
       const plans=await checkReceiptCapacity(tx,v.lines,p.raw.progress.lines,earlyRequestId,whId);
       const regular=v.lines.filter(l=>!plans.some(p=>p.poLine===l.lineId&&p.requestId===earlyRequestId));
       await prepareSourceReceipt(tx, 'purchase', regular.map(l => l.lineId));

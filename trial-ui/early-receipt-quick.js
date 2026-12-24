@@ -13,7 +13,7 @@ async function receiptPhoto(file){
 }
 let active=null;
 /** Receive the displayed supplier slip, through the existing request-scoped receipt/ledger API. */
-export async function openEarlyQuickReceipt({api,request,requests=request?[request]:[],onSaved=async()=>{}}){
+export async function openEarlyQuickReceipt({api,scope,request,requests=request?[request]:[],onSaved=async()=>{}}){
  if(active?.isConnected){active.focus();return;}
  const modal=active=el('dialog','modal early-request-dialog early-quick-receipt'),head=el('div','modal-head'),form=el('form'),body=el('div','modal-body'),foot=el('div','modal-foot');
  modal.dataset.mobileActions='off';
@@ -27,9 +27,9 @@ export async function openEarlyQuickReceipt({api,request,requests=request?[reque
  const fields=el('div','early-quick-fields');fields.append(field('Ngày nhận',date),field('Kho nhận *',warehouse),field('Có tạo đơn nhập Sapo không? *',sapo),field('Ghi chú / lý do từ chối nhận',note));
  const cards=el('div','recv-cards');body.append(el('p','','Chỉ nhận phần NCC đã đồng ý và còn được nhận. Phiếu nháp, dòng chờ/từ chối hoặc đã nhận đủ sẽ bỏ qua; không tự xác nhận thay NCC.'),el('p','','Chỉ hàng đạt được nhập kho và giảm số còn phải giao. Hàng lỗi / trả NCC không cộng tồn; NCC vẫn phải giao bù. Có hàng lỗi cần 1–3 ảnh bằng chứng.'),fields,status,cards,error);
  const submit=el('button','btn primary','Xác nhận nhận hàng');submit.type='submit';submit.disabled=true;submit.dataset.noBusy='';const reject=el('button','btn secondary danger-text','Từ chối nhận');reject.type='button';reject.dataset.noBusy='';reject.disabled=true;foot.append(reject,submit);form.noValidate=true;form.append(head,body,foot);modal.append(form);document.body.append(modal);modal.showModal();
- let busy=false,frozen=false,finished=false,loaded=false,photosBusy=false,refusalRequested=false,attempts=null;const controls=[date,warehouse,sapo,note],rows=[],budgets=new Map();
+ let busy=false,stale=false,frozen=false,finished=false,loaded=false,photosBusy=false,refusalRequested=false,attempts=null;const controls=[date,warehouse,sapo,note],rows=[],budgets=new Map();
  const completed=()=>attempts?.filter(a=>a.done).length||0;
- async function finish(){if(busy)return;if(frozen&&!finished&&!confirm('Lượt nhận đã gửi nhưng chưa hoàn tất. Đóng và tải lại phiếu để kiểm tra kết quả?'))return;modal.close();modal.remove();if(active===modal)active=null;if(frozen)await onSaved();}
+ async function finish(){if(busy)return;if(frozen&&!finished&&!stale&&!confirm('Lượt nhận đã gửi nhưng chưa hoàn tất. Đóng và tải lại phiếu để kiểm tra kết quả?'))return;modal.close();modal.remove();if(active===modal)active=null;if(frozen)await onSaved(finished?attempts.reduce((sum,a)=>sum+a.body.lines.reduce((n,l)=>n+l.goodQty,0),0):0);}
  close.addEventListener('click',finish);modal.addEventListener('cancel',e=>{e.preventDefault();finish();});
  const photos=[],photoSection=el('section','recv-photos'),photoHint=el('p','small muted'),photoList=el('div','pack-photos'),photoInput=Object.assign(el('input'),{type:'file',accept:'image/*',multiple:true,hidden:true});photoInput.setAttribute('capture','environment');photoInput.setAttribute('aria-label','Ảnh hàng lỗi / trả NCC');
  const photoPick=el('button','btn secondary','Chọn / chụp ảnh hàng lỗi');photoPick.type='button';photoPick.dataset.noBusy='';photoPick.addEventListener('click',()=>{if(!busy&&!frozen&&!photosBusy)photoInput.click();});
@@ -48,7 +48,12 @@ export async function openEarlyQuickReceipt({api,request,requests=request?[reque
   if(!modal.isConnected)return;
   let last='';try{last=localStorage.getItem('bn-receive-wh')||'';}catch{/* Optional preference. */}
   for(const w of wh.warehouses)warehouse.append(option(w.name,w.name));if(wh.warehouses.length===1)warehouse.value=wh.warehouses[0].name;else if(wh.warehouses.some(w=>w.name===last))warehouse.value=last;
+  if(scope){
+   if(!wh.warehouses.some(w=>w.name===scope.warehouse))throw Error('Không có quyền nhận tại kho bán hoặc kho đã đổi.');
+   warehouse.value=scope.warehouse;warehouse.disabled=true;
+  }
   for(const {request,context} of contexts)for(const line of context.lines){
+   if(scope && (line.lineId!==scope.poLine || context.orderId!==scope.po || context.requestId!==request.id))continue;
    const source=request.lines.find(l=>l.sku===line.sku),allocs=source?.allocations.filter(a=>a.orderId===context.orderId&&a.status==='accepted')||[];
    const limit=quantity(Math.min(line.remaining,allocs.reduce((s,a)=>s+Number(a.remainingToReceive||0),0)));if(!source||limit<=0)continue;
    const key=context.orderId+':'+line.lineId,budget=quantity(Math.min(...allocs.map(a=>Number(a.purchaseRemaining??line.remaining))));budgets.set(key,Math.min(budgets.get(key)??Infinity,budget));
@@ -75,7 +80,7 @@ export async function openEarlyQuickReceipt({api,request,requests=request?[reque
    if((refusing||selected.some(r=>Number(r.bad.value)>0))&&!photos.length){error.textContent='Có hàng lỗi / từ chối nhận: chụp 1–3 ảnh bằng chứng trước khi lưu.';photoPick.focus();return;}
    if(refusing&&note.value.trim().length<3){error.textContent='Nhập lý do từ chối nhận (ít nhất 3 ký tự).';note.focus();return;}
    if(refusing&&!confirm('Ghi nhận toàn bộ số lượng đang chọn là hàng lỗi / trả NCC, không cộng tồn và NCC vẫn phải giao bù?'))return;
-   const groups=new Map();for(const r of selected){const key=r.request.id+':'+r.context.orderId;let a=groups.get(key);if(!a){a={orderId:r.context.orderId,ticketNumber:r.context.ticketNumber,done:false,body:{clientKey:crypto.randomUUID(),earlyRequestId:r.request.id,createSapo:!refusing&&sapo.value==='true',receivedDate:date.value,warehouse:warehouse.value,note:(refusing?'Từ chối nhận / trả NCC: ':'')+note.value,photos:[...photos],lines:[]}};groups.set(key,a);}a.body.lines.push({lineId:r.line.lineId,goodQty:refusing?0:Number(r.input.value),damagedQty:quantity(Number(r.bad.value)+(refusing?Number(r.input.value):0)),note:r.lineNote.value||(refusing?note.value:'')});}
+   const groups=new Map();for(const r of selected){const key=r.request.id+':'+r.context.orderId;let a=groups.get(key);if(!a){a={orderId:r.context.orderId,ticketNumber:r.context.ticketNumber,done:false,body:{...(scope?{quickPickup:scope.guard}:{}),clientKey:crypto.randomUUID(),earlyRequestId:r.request.id,createSapo:!refusing&&sapo.value==='true',receivedDate:date.value,warehouse:warehouse.value,note:(refusing?'Từ chối nhận / trả NCC: ':'')+note.value,photos:[...photos],lines:[]}};groups.set(key,a);}a.body.lines.push({lineId:r.line.lineId,goodQty:refusing?0:Number(r.input.value),damagedQty:quantity(Number(r.bad.value)+(refusing?Number(r.input.value):0)),note:r.lineNote.value||(refusing?note.value:'')});}
    attempts=[...groups.values()];if(refusing){for(const r of selected){r.bad.value=String(quantity(Number(r.input.value)+Number(r.bad.value)));r.input.value='0';}sapo.value='false';}frozen=true;controls.forEach(c=>c.disabled=true);reject.disabled=true;drawPhotos();try{localStorage.setItem('bn-receive-wh',warehouse.value);}catch{/* Optional preference. */}
   }
   busy=true;close.disabled=true;sync();
@@ -84,7 +89,12 @@ export async function openEarlyQuickReceipt({api,request,requests=request?[reque
     await api('/purchase-orders/'+encodeURIComponent(attempt.orderId)+'/receipts','POST',attempt.body);attempt.done=true;
    }
    finished=true;busy=false;status.textContent='Đã lưu nhận hàng theo phiếu xin.';await finish();
-  }catch(e){error.textContent=(e.message||'Chưa xác định kết quả lưu.')+' Đã xác nhận '+completed()+'/'+attempts.length+' đơn nguồn. Bấm Thử lại để kiểm tra và tiếp tục cùng lượt nhận, không tạo trùng.';submit.textContent='Thử lại lượt nhận';}
+   }catch(e){
+   if(scope && e.code==='QUICK_PICKUP_CHANGED'){
+    stale=true;loaded=false;status.textContent='Chưa ghi nhận hàng.';error.textContent=e.message;
+    close.textContent='Đóng và tải lại';return;
+   }
+   error.textContent=(e.message||'Chưa xác định kết quả lưu.')+' Đã xác nhận '+completed()+'/'+attempts.length+' đơn nguồn. Bấm Thử lại để kiểm tra và tiếp tục cùng lượt nhận, không tạo trùng.';submit.textContent='Thử lại lượt nhận';}
   finally{busy=false;close.disabled=false;sync();}
  });
 }
