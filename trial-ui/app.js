@@ -4917,6 +4917,23 @@ function appendCancelRequest(targetType,targetId,status,isCurrent,reload){
 async function openOrder(id, confirmed = null, previewTrip = '') {
   id=decodeURIComponent(id);
   const run = ++orderLoadRun, session = token, route = location.hash;
+  // Invalidate the old controls before the GET. Only a new render can enable them.
+  const previous = $('#order-deliveries [data-source-order]');
+  if (previous) {
+    if (previous.dataset.sourceOrder !== id) previous.remove();
+    else if (!previous.disabled) {
+      previous.disabled = true;
+      const status = document.createElement('p');
+      status.className = 'small muted';
+      status.setAttribute('role', 'status');
+      status.textContent = 'Đang tải lại nguồn hàng và lịch giao…';
+      previous.prepend(status);
+    }
+  }
+  const packButton = $('#order-pack');
+  packButton.disabled = true;
+  packButton.title = 'Đang tải lại hồ sơ…';
+  delete packButton.dataset.opening;
   const onContracts = location.hash.startsWith('#/contracts/');
   $('#order-production-files').hidden=true;$('#order-production-files').replaceChildren();
   $('#order-holds-card').hidden = true;
@@ -5071,10 +5088,26 @@ async function openOrder(id, confirmed = null, previewTrip = '') {
   }
   // Nguồn hàng theo dòng (order-sourcing.js): độ phủ nguồn, gắn nguồn, xin điều chuyển, lập nháp đơn mua NCC. Đơn Sale không quản lý tồn thì ẩn.
   if ((o.channel || 'crm') === 'crm' && o.stockMode !== 'untracked' && ['draft', 'confirmed', 'delivering'].includes(o.status)) {
-    const sourceBox = document.createElement('div'); $('#order-deliveries').append(sourceBox);
+    const sourceBox = document.createElement('fieldset');
+    sourceBox.dataset.sourceOrder = o.id;
+    sourceBox.style.cssText = 'border:0;padding:0;margin:0;min-width:0';
+    $('#order-deliveries').append(sourceBox);
     showOrderSourcing({ api, toast, root: sourceBox, orderId: o.id, scheduledQty,
+      // Consume the pending afterWrite refresh before offering the new stock.
+      onReceipt: () => {
+        pageCache.drop('/orders/' + encodeURIComponent(o.id));
+        loadHolds(true);
+        const refresh = dataRefresh.changed();
+        if (run === orderLoadRun) {
+          sourceBox.disabled = true;
+          sourceBox.textContent = 'Đang chờ tải lại hồ sơ. Hãy mở lại đơn trước khi đóng gói.';
+          packButton.disabled = true;
+        }
+        return refresh;
+      },
       choosePickup: o.status==='draft' ? null : choice=>openPackDialog(choice),
-      isCurrent: () => run === orderLoadRun && session === token && sales.order?.id === o.id,
+      isCurrent: () => run === orderLoadRun && session === token && sales.order?.id === o.id
+        && sourceBox.isConnected && !sourceBox.disabled && location.hash.split('?')[0] === want,
       onChanged: () => loadHolds(true) });
   }
   if ((o.channel || 'crm') === 'crm' && o.stockMode !== 'untracked' && (isK || ['confirmed', 'delivering'].includes(o.status))) {
@@ -5259,11 +5292,12 @@ function syncOrderPackingButton(data) {
   button.title = full ? 'Mọi sản phẩm đã có đủ phiếu đóng gói. Huỷ phiếu cũ nếu cần lập lại.' : 'Lên lịch giao và lập phiếu trong một lần lưu; đơn một nguồn gửi kho ngay.';
 }
 async function loadOrderPacking(orderId) {
+  const run = orderLoadRun;
   const access = state.packingSession?.signal;
   if (!access || access.aborted) return;
   const box = $('#order-packing'); box.innerHTML = '';
   let d; try { d = await api(`/orders/${encodeURIComponent(orderId)}/packing`); } catch { return; }
-  if (access.aborted || sales.order?.id !== orderId) return;
+  if (run !== orderLoadRun || access.aborted || sales.order?.id !== orderId) return;
   packing.lines = d.lines; packing.orderId = orderId;
   if(sales.detail?.order?.id===orderId){sales.detail.packingMeta=d;renderProgress(sales.detail);}
   syncOrderPackingButton(d);
@@ -5283,17 +5317,20 @@ const packSourceRow = (qty = '', incoming = null) => `<div class="pack-src"><sel
   <button type="button" class="icon-btn danger" data-src-del title="Bỏ nguồn này" aria-label="Bỏ nguồn này">×</button></div>`;
 $('#order-pack').addEventListener('click', () => openPackDialog());
 async function openPackDialog(choice) {
-  const run=orderLoadRun, access=state.packingSession?.signal;
-  const current=()=>run===orderLoadRun && !access?.aborted && sales.order?.id===o.id;
+  const run=orderLoadRun, access=state.packingSession?.signal, route=location.hash, session=token;
+  const current=()=>run===orderLoadRun && !access?.aborted && sales.order?.id===o.id && route===location.hash && session===token;
   const o = sales.order; if (!o) return;
   const btn = $('#order-pack');
   // The source shortcut already has its own read. The header button may
   // still be loading. Revalidate the selected line before opening either way.
   if (btn.hidden || (btn.disabled && !choice) || btn.dataset.opening || $('#pack-dialog').open) return;
-  btn.dataset.opening='1';
+  btn.dataset.opening=String(run);
+  const wasDisabled=btn.disabled;
+  let checked;
   btn.disabled = true;
   try {
     const d = await api(`/orders/${encodeURIComponent(o.id)}/packing?early=1`,'GET',undefined,{fresh:true}); if(!current())return;
+    checked=d;
     if(choice && !choice.stockQty && !d.lines.some(l=>l.id===choice.lineId && l.early?.some(a=>a.id===choice.id && a.fingerprint===choice.fingerprint)))
       return toast('Nguồn hàng vừa thay đổi. Mở lại đơn để kiểm tra phiếu NCC.', 'err');
     if(choice?.stockQty){
@@ -5368,7 +5405,16 @@ async function openPackDialog(choice) {
       }
     }
     $('#pack-dialog').showModal();
-  } catch (ex) { toast(ex.message, 'err'); } finally { delete btn.dataset.opening; if (current()) btn.disabled = !packing.lines.some(l => l.left > 1e-9); }
+  } catch (ex) { if(current()) toast(ex.message, 'err'); }
+  finally {
+    if (btn.dataset.opening === String(run)) {
+      delete btn.dataset.opening;
+      if (current()) {
+        if (checked) syncOrderPackingButton(checked);
+        else btn.disabled = wasDisabled;
+      }
+    }
+  }
 }
 /** A single save can schedule the selected quantities and create the packing slips. */
 function fillPackSchedule(schedules, order) {

@@ -14,7 +14,7 @@ const field = (label, input) => { const l = el('label', 'sourcing-field', label)
 const numberInput = (value, max) => { const i = document.createElement('input'); i.type = 'number'; i.min = '0.001'; i.step = 'any'; i.inputMode = 'decimal'; i.value = String(value || ''); if (max) i.max = String(max); return i; };
 const select = options => { const s = document.createElement('select'); for (const [v, t] of options) { const o = document.createElement('option'); o.value = v; o.textContent = t; s.append(o); } return s; };
 
-export async function showOrderSourcing({ api, toast, root, orderId, scheduledQty, choosePickup, isCurrent = () => true, onChanged = () => {} }) {
+export async function showOrderSourcing({ api, toast, root, orderId, scheduledQty, choosePickup, onReceipt, isCurrent = () => true, onChanged = () => {} }) {
   let busy = false, suppliers = null;
 
   const base = '/orders/' + encodeURIComponent(orderId) + '/sourcing';
@@ -115,6 +115,7 @@ export async function showOrderSourcing({ api, toast, root, orderId, scheduledQt
                   if(!isCurrent())return;
                   root.replaceChildren(el('p','small muted','Đang kiểm tra số đã nhận và phần còn cần đóng…'));
                   if(qty>0)toast(a.ticket+' · Đã nhận '+num(qty)+' '+l.unit+'. Kiểm tra nguồn trước khi đóng gói.');
+                  if(onReceipt) return onReceipt();
                   await draw();onChanged();
                 }});
             }catch(e){toast(e.message,'err');}
