@@ -8,6 +8,7 @@ import { stockMoves } from '../../inventory/schema.ts';
 import { quotations } from '../../quotes/schema.ts';
 import { isSaleTemplate } from '../../quotes/domain/sale-template.ts';
 import {orderLineSources} from '../source-allocation-schema.ts';
+import {classifySaleBrand} from './sale-inventory.ts';
 import {products} from '../../catalog/schema.ts';
 import {salesOrderLines,salesContracts, salesOrders, packingSlips, deliveries, orderStockHolds } from '../schema.ts';
 import { posReturns } from '../return-schema.ts';
@@ -38,9 +39,9 @@ async function hasStockMoves(tx: Tx, orderId: string) {
  * Chỉ đổi khi chưa có bút toán kho thật (sang untracked) hoặc chưa đóng / giao hàng (về managed) để sổ kho không bao giờ nửa ghi nửa không.
  */
 export function registerStockModeRoutes(router: Router<StaffEnv>, loadOrder: LoadOrder) {
-  router.post('/orders/:id/enable-line-stock',async c=>{
+  const decide = (exempt:boolean) => async (c:Ctx) => {
     const m=who(c);
-    if(m.role!=='manager')throw new AppError(403,'Chỉ Manager được bật quản lý tồn.');
+    if(m.role!=='manager')throw new AppError(403,'Chỉ Manager được chọn chế độ kho từng dòng.');
     const body=await readJson(c.req,4000),reason=typeof body.reason==='string'?body.reason.trim():'';
     if(reason.length<5||reason.length>500||typeof body.lineId!=='string'||!Number.isSafeInteger(body.revision))
       throw new AppError(400,'Chọn dòng và ghi lý do từ 5 đến 500 ký tự.');
@@ -50,11 +51,16 @@ export function registerStockModeRoutes(router: Router<StaffEnv>, loadOrder: Loa
       const [locked]=await tx.select({id:salesOrders.id}).from(salesOrders).where(eq(salesOrders.id,c.params.id!)).for('update');
       const o=await loadOrder(c,c.params.id!,tx);
       if(!locked||o.channel!=='crm'||!o.lineInventory||o.status!=='draft'||o.approvedAt||o.revision!==body.revision||!o.warehouseId||o.sapoOrderId||o.sapoOrderCode||o.sapoPushedAt)
-        throw new AppError(409,'Chỉ bật trên bản nháp mới có kho bán. Tải lại để kiểm tra.');
+        throw new AppError(409,'Chỉ chọn trên bản nháp mới có kho bán. Tải lại để kiểm tra.');
       const [l]=await tx.select().from(salesOrderLines).where(and(eq(salesOrderLines.orderId,o.id),eq(salesOrderLines.id,lineId))).for('update');
-      if(!l||!l.inventoryPolicy||l.inventoryPolicy==='managed'||l.deliveredQty||!l.sku.trim()||
-        !(await tx.select({id:products.sku}).from(products).where(and(eq(products.sku,l.sku),eq(products.active,true))).for('share')).length)
+      if(!l || !['untracked','review'].includes(l.inventoryPolicy??'') || l.deliveredQty || !l.sku.trim())
         throw new AppError(409,'Kiểm tra mã hàng và trạng thái dòng.');
+      const [product]=await tx.select({brand:products.brand}).from(products)
+        .where(and(eq(products.sku,l.sku),eq(products.active,true),eq(products.approvalStatus,'approved'))).for('share');
+      if(!product) throw new AppError(409,'Mã hàng chưa duyệt hoặc ngừng hoạt động.','LINE_REVIEW');
+      if(exempt && (l.inventoryPolicy!=='review' || body.confirmOutsideBrands!==true ||
+        product.brand!==l.inventoryBrand || classifySaleBrand(product.brand)==='managed'))
+        throw new AppError(409,'Cần xác minh hãng ngoài nhóm quản lý tồn và đúng dữ liệu danh mục ban đầu.','LINE_REVIEW');
       const [contract]=await tx.select().from(salesContracts).where(eq(salesContracts.orderId,o.id)).for('update');
       if((contract&&(contract.status!=='draft'||contract.signedDate||JSON.parse(contract.data).packageIssue))||
         (await tx.select({id:orderStockHolds.id}).from(orderStockHolds).where(eq(orderStockHolds.orderLineId,lineId)).limit(1)).length||
@@ -63,13 +69,18 @@ export function registerStockModeRoutes(router: Router<StaffEnv>, loadOrder: Loa
         (await tx.select({id:deliveries.id}).from(deliveries).where(eq(deliveries.orderId,o.id)).limit(1)).length||await hasStockMoves(tx,o.id))
         throw new AppError(409,'Hồ sơ đã phát sinh chứng từ hoặc giữ hàng.');
       const at=new Date().toISOString();
-      await tx.update(salesOrderLines).set({inventoryPolicy:'managed'}).where(eq(salesOrderLines.id,lineId));
-      await tx.update(salesOrders).set({stockMode:'managed',holdsStock:true,updatedAt:at,revision:o.revision+1}).where(eq(salesOrders.id,o.id));
-      await tx.insert(auditLogs).values({id:crypto.randomUUID(),actorId:m.id,module:'sales',action:'line-stock-enable',entityType:'sales_orders',entityId:o.id,
-        data:JSON.stringify({lineId,sku:l.sku,from:l.inventoryPolicy,to:'managed',reason,revision:o.revision+1}),createdAt:at});
+      const policy=exempt?'untracked':'managed';
+      await tx.update(salesOrderLines).set({inventoryPolicy:policy,inventoryBrand:product.brand}).where(eq(salesOrderLines.id,lineId));
+      const lines=await tx.select({policy:salesOrderLines.inventoryPolicy}).from(salesOrderLines).where(eq(salesOrderLines.orderId,o.id));
+      const tracked=lines.some(row=>row.policy!=='untracked');
+      await tx.update(salesOrders).set({stockMode:tracked?'managed':'untracked',holdsStock:tracked,updatedAt:at,revision:o.revision+1}).where(eq(salesOrders.id,o.id));
+      await tx.insert(auditLogs).values({id:crypto.randomUUID(),actorId:m.id,module:'sales',action:exempt?'line-stock-exempt':'line-stock-enable',entityType:'sales_orders',entityId:o.id,
+        data:JSON.stringify({lineId,sku:l.sku,brandBefore:l.inventoryBrand,brand:product.brand,from:l.inventoryPolicy,to:policy,confirmOutsideBrands:exempt,reason,revision:o.revision+1}),createdAt:at});
     });
     return json({ok:true});
-  },'business');
+  };
+  router.post('/orders/:id/enable-line-stock',decide(false),'business');
+  router.post('/orders/:id/exempt-line-stock',decide(true),'business');
   router.post('/orders/:id/stock-mode', async c => {
     const m = who(c);
     if (m.role !== 'manager') throw new AppError(403, 'Chỉ Manager đổi chế độ quản lý tồn của đơn.');

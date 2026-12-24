@@ -19,24 +19,37 @@ export function showOrderStockMode({ api, toast, root, order, lines = [], isMana
         const open=el('button','btn secondary small','Bật quản lý tồn');
         open.type='button';
         open.disabled=!order.warehouseId||!line.sku;
+        const exempt=el('button','btn secondary small','Xác minh ngoài nhóm');
+        exempt.type='button';exempt.disabled=open.disabled;
         row.append(open);
+        if(review)row.append(exempt);
         if(open.disabled)row.append(el('p','warn small','Kiểm tra mã hàng và chọn kho bán trước.'));
-        open.onclick=()=>{
+        open.onclick=()=>choose(false);
+        exempt.onclick=()=>choose(true);
+        function choose(outside){
           if(!isCurrent())return;
-          open.hidden=true;
-          const form=el('div','sale-stock-confirm'),reason=el('input'),cancel=el('button','btn secondary small','Huỷ'),ok=el('button','btn primary small','Xác nhận bật');
-          ok.type=cancel.type='button';reason.maxLength=500;reason.placeholder='Lý do bật quản lý tồn';reason.setAttribute('aria-label',reason.placeholder);
-          form.append(el('p','small','Dòng này sẽ giữ và xuất kho khi xử lý. Không tự đổi các dòng cùng mã.'),reason,cancel,ok);
+          open.hidden=exempt.hidden=true;
+          const form=el('div','sale-stock-confirm'),reason=el('input'),cancel=el('button','btn secondary small','Huỷ'),ok=el('button','btn primary small',outside?'Xác nhận không quản lý tồn':'Xác nhận bật');
+          ok.type=cancel.type='button';reason.maxLength=500;reason.placeholder=outside?'Hãng thực tế và căn cứ xác minh':'Lý do bật quản lý tồn';reason.setAttribute('aria-label',reason.placeholder);
+          const confirm=el('input');confirm.type='checkbox';
+          if(outside){
+            const label=el('label');
+            label.append(confirm,' Tôi đã kiểm tra hàng không thuộc Minh Long, LYS, HealthyCook hoặc Lock. Dòng này sẽ không giữ, trừ hay nhập lại tồn khi trả.');
+            form.append(label);ok.disabled=true;
+            confirm.onchange=()=>{ok.disabled=!confirm.checked;};
+          }else form.append(el('p','small','Dòng này sẽ giữ và xuất kho khi xử lý. Không tự đổi các dòng cùng mã.'));
+          form.append(reason,cancel,ok);
           row.append(form);reason.focus();
-          cancel.onclick=()=>{form.remove();open.hidden=false;};
+          cancel.onclick=()=>{form.remove();open.hidden=exempt.hidden=false;};
           ok.onclick=async()=>{
             if(!isCurrent()||ok.disabled)return;
             if(reason.value.trim().length<5){toast('Ghi lý do ít nhất 5 ký tự.','err');return;}
-            ok.disabled=cancel.disabled=true;
+            if(outside&&!confirm.checked)return;
+            ok.disabled=cancel.disabled=confirm.disabled=true;
             try{
-              await api('/orders/'+encodeURIComponent(order.id)+'/enable-line-stock','POST',{lineId:line.id,revision:order.revision,reason:reason.value.trim()});
+              await api('/orders/'+encodeURIComponent(order.id)+(outside?'/exempt-line-stock':'/enable-line-stock'),'POST',{lineId:line.id,revision:order.revision,reason:reason.value.trim(),...(outside?{confirmOutsideBrands:true}:{})});
               if(isCurrent())onChanged();
-            }catch(e){if(isCurrent()){toast(e.message,'err');ok.disabled=cancel.disabled=false;}}
+            }catch(e){if(isCurrent()){toast(e.message,'err');ok.disabled=cancel.disabled=confirm.disabled=false;}}
           };
         };
       }

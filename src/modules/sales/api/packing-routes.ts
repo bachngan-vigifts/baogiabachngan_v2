@@ -23,7 +23,7 @@ import { employees, positionPermissions } from '../../staff/schema.ts';
 import { hiddenWarehouseIds } from '../../inventory/api/warehouse-access.ts';
 import { productBarcodes, products, warehouses } from '../../catalog/schema.ts';
 import { stockMoves } from '../../inventory/schema.ts';
-import {managedIds} from './sale-inventory.ts';
+import {managedIds,verifiedManagedIds} from './sale-inventory.ts';
 import { postMoves, lockLedger, assertWarehousesOpened, saleMovesPosted } from '../../inventory/api/ledger.ts';
 import { customers } from '../../customers/schema.ts';
 import { notify, notifyMany } from '../../notifications/api/routes.ts';
@@ -293,7 +293,7 @@ export function registerPackingRoutes(router: Router<StaffEnv>, options: {
         if (!line || qty > line.qty - (allocatedNow.get(id) ?? 0) + EPS) throw new AppError(409, 'Số lượng đóng gói vừa thay đổi. Tải lại đơn rồi thử lại.');
       }
       if(locked.lineInventory){
-        const ids=managedIds(freshLines);
+        const ids=await verifiedManagedIds(tx,freshLines);
         if(earlyItems.some(i=>!ids.has(i.line.id)))throw new AppError(409,'Dòng không quản lý tồn không dùng nguồn chờ về.');
       }
       if(locked.channel==='crm' && locked.stockMode!=='untracked'){
@@ -577,7 +577,7 @@ export function registerPackingRoutes(router: Router<StaffEnv>, options: {
       })) throw new AppError(409, 'Hàng trên phiếu vừa thay đổi. Mở lại phiếu và kiểm đếm từng dòng.');
       await tx.insert(packingSlipPhotos).values((photos as string[]).map(dataUrl => ({ id: crypto.randomUUID(), slipId: slip.id, dataUrl, bytes: Math.floor(dataUrl.length * 3 / 4), createdBy: m.id, createdAt: now })));
       const live=order.lineInventory?await tx.select().from(salesOrderLines).where(eq(salesOrderLines.orderId,order.id)).for('update'):[];
-      const active=order.lineInventory?managedIds(live):null;
+      const active=order.lineInventory?await verifiedManagedIds(tx,live):null;
       if(active&&lines.some(l=>!live.some(r=>r.id===l.orderLineId&&r.sku===l.sku)))throw new AppError(409,'Dòng đóng gói đã thay đổi.');
       const issuedLines=active?lines.filter(l=>active.has(l.orderLineId)):lines;
       if(active&&Boolean(issuedLines.length)!==Boolean(stockWarehouseId))throw new AppError(409,'Kiểm tra lại kho xuất.');

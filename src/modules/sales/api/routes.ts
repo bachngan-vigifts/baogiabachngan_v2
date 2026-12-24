@@ -92,7 +92,7 @@ import { closeSlipsOfDeliveredOrders } from './packing-close.ts';
 import { reverseRef, syncSaleMoves, saleMovesPosted } from '../../inventory/api/ledger.ts';
 import { hiddenWarehouseIds, sellableWarehouses, sellersConfigured } from '../../inventory/api/warehouse-access.ts';
 import { readCatalogStock } from '../../catalog/api/stock-source.ts';
-import {classifySaleBrand,managedIds} from './sale-inventory.ts';
+import {classifySaleBrand,verifiedManagedIds} from './sale-inventory.ts';
 import { products as inventoryCatalog, warehouses } from '../../catalog/schema.ts';
 import { parsePhotos, photoUrls, savePhotos, WH_PHOTO_MAX, WH_PHOTO_MAX_CHARS } from '../../inventory/api/photos.ts';
 import { DEFAULT_SAPO_BASE } from '../../integrations/api/sapo-client.ts';
@@ -403,15 +403,15 @@ export async function createOrderFromQuote(db: StaffEnv['db'], quote: QuoteRow, 
     const catalog=byLine&&skus.length?await tx.select({sku:inventoryCatalog.sku,brand:inventoryCatalog.brand}).from(inventoryCatalog)
       .where(and(inArray(inventoryCatalog.sku,skus),eq(inventoryCatalog.active,true))).orderBy(inventoryCatalog.sku).for('share'):[];
     const brands=new Map(catalog.map(p=>[p.sku,p.brand]));
-    const prepared: (typeof salesOrderLines.$inferInsert)[]=lines.map(l=>({id:crypto.randomUUID(),orderId:id,...l,inventoryBrand:brands.get(l.sku)??null,
+    const prepared=lines.map(l=>({id:crypto.randomUUID(),orderId:id,...l,inventoryBrand:brands.get(l.sku)??null,
       inventoryPolicy:byLine?classifySaleBrand(brands.get(l.sku)):null}));
-    const tracked=prepared.some(l=>l.inventoryPolicy==='managed');
+    if(byLine && o.status==='confirmed')await verifiedManagedIds(tx,prepared);
     await tx.insert(salesOrders).values({
       id, orderNo, quoteId: quote.id, quoteNo: quote.quoteNo, quoteType: quote.quoteType, customerId,
       receiverName: o.receiverName ?? '', receiverPhone: o.receiverPhone ?? '',
       customerName: text(data.customer) || quote.customer, contact: text(data.contact), phone: text(data.phone, 100), email: text(data.email, 254),
       taxCode: text(data.customerTaxCode, 100), address: o.deliveryAddress === undefined ? text(orderDeliveryAddress(data), 2000) : text(o.deliveryAddress, 2000),
-      ...(byLine ? {lineInventory:true,stockMode:tracked?'managed' as const:'untracked' as const,holdsStock:tracked}:{}),
+      ...(byLine ? {lineInventory:true,stockMode:'managed' as const,holdsStock:true}:{}),
       ownerId: quote.assigneeId ?? quote.creatorId, createdBy: o.createdBy, warehouseId: o.warehouseId ?? null, orderDate,
       expectedDeliveryDate: o.deliveryDate === null ? null : isDate(o.deliveryDate) ? o.deliveryDate : isDate(data.deliveryDate) ? data.deliveryDate : null, status: o.status, approvedAt: o.status === 'confirmed' ? nowIso() : null, submittedAt: o.submitted === false ? null : now, ...t, note: text(o.note ?? orderNotesFromQuote(data), 20000), createdAt: now, updatedAt: now,
     });
@@ -1156,13 +1156,7 @@ export function registerSalesRoutes(router: Router<StaffEnv>, options: { purchas
       if(order.lineInventory && status==='confirmed'){
         if(locked.revision!==order.revision)throw new AppError(409,'Tải lại chế độ kho vừa thay đổi.');
         const current=await tx.select().from(salesOrderLines).where(eq(salesOrderLines.orderId,order.id)).for('update');
-        const ids=managedIds(current);
-        const active=await tx.select({sku:inventoryCatalog.sku,brand:inventoryCatalog.brand}).from(inventoryCatalog)
-          .where(and(inArray(inventoryCatalog.sku,current.map(l=>l.sku)),eq(inventoryCatalog.active,true)))
-          .orderBy(inventoryCatalog.sku).for('share');
-        const nowBySku=new Map(active.map(p=>[p.sku,p.brand]));
-        if(current.some(l=>!nowBySku.has(l.sku)||(!ids.has(l.id)&&classifySaleBrand(nowBySku.get(l.sku))!=='untracked')))
-          throw new AppError(409,'Danh mục đã thay đổi. Kiểm tra lại thương hiệu, mã hàng và bật quản lý kho nếu cần.','LINE_REVIEW');
+        const ids=await verifiedManagedIds(tx,current);
         if((ids.size>0)!==(order.stockMode==='managed')||(ids.size&&!warehouseId))throw new AppError(409,'Kiểm tra kho bán và từng dòng trước khi duyệt.');
       }
       approvalDateChanged = status==='confirmed' && typeof body.deliveryDate==='string' && body.deliveryDate!==locked.expectedDeliveryDate;
