@@ -13,7 +13,7 @@ export async function crmStockFulfilment(db:ReadDb,ids:readonly string[],options
  const [orders,lines,packed,plans,returned]=await Promise.all([
   db.select({id:salesOrders.id,no:salesOrders.orderNo,warehouseId:salesOrders.warehouseId,status:salesOrders.status,stockMode:salesOrders.stockMode})
    .from(salesOrders).where(and(inArray(salesOrders.id,[...ids]),eq(salesOrders.channel,'crm'))),
-  db.select({id:salesOrderLines.id,orderId:salesOrderLines.orderId,sku:salesOrderLines.sku,qty:salesOrderLines.qty}).from(salesOrderLines).where(inArray(salesOrderLines.orderId,[...ids])),
+  db.select({inventoryPolicy:salesOrderLines.inventoryPolicy,id:salesOrderLines.id,orderId:salesOrderLines.orderId,sku:salesOrderLines.sku,qty:salesOrderLines.qty}).from(salesOrderLines).where(inArray(salesOrderLines.orderId,[...ids])),
   db.select({orderId:packingSlips.orderId,slipId:packingSlips.id,source:packingSlips.source,warehouseId:packingSlips.stockWarehouseId,by:packingSlips.packedBy,at:packingSlips.packedAt,
     lineId:packingSlipLines.orderLineId,sku:packingSlipLines.sku,qty:packingSlipLines.qty}).from(packingSlips).innerJoin(packingSlipLines,eq(packingSlipLines.slipId,packingSlips.id))
    .where(and(inArray(packingSlips.orderId,[...ids]),eq(packingSlips.status,'packed'))).orderBy(packingSlips.id,packingSlipLines.id),
@@ -31,7 +31,7 @@ export async function crmStockFulfilment(db:ReadDb,ids:readonly string[],options
  const issueLeft=new Map(issues.map(i=>[key(i.slipId,i.warehouseId,i.sku),i.qty]));
  const legacyLeft=new Map(legacy.map(i=>[key(i.orderId,i.warehouseId,i.sku),i.qty]));
  for(const o of orders){
-  const expected=lines.filter(l=>l.orderId===o.id&&l.sku.trim()&&l.qty>0).map(l=>({lineId:l.id,sku:l.sku,needed:l.qty+(returned.get(l.id)?.issued??0),issued:0,missing:l.qty+(returned.get(l.id)?.issued??0)}));
+  const expected=lines.filter(l=>(!l.inventoryPolicy||l.inventoryPolicy==="managed")&&l.orderId===o.id&&l.sku.trim()&&l.qty>0).map(l=>({lineId:l.id,sku:l.sku,needed:l.qty+(returned.get(l.id)?.issued??0),issued:0,missing:l.qty+(returned.get(l.id)?.issued??0)}));
   const byLine=new Map(expected.map(l=>[l.lineId,l]));
   for(const p of packed.filter(p=>p.orderId===o.id)){
    const line=p.lineId?byLine.get(p.lineId):undefined;

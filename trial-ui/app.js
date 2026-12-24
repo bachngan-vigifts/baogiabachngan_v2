@@ -5047,7 +5047,7 @@ async function openOrder(id, confirmed = null, previewTrip = '') {
   if(o.channel==='pos'&&can('pos.sell')&&['deposit','prepaid'].includes(JSON.parse(o.posSnapshot||'{}').saleFlow)){const b=document.createElement('button');b.className='btn primary';b.textContent='Cọc / Thu nốt / Trả trước';b.onclick=async()=>{try{const opts=await api('/pos/options');await openPosOrderFlows({api,toast,shift:opts.current,register:opts.registers.find(r=>r.id===opts.current?.registerId),orderId:o.id,onChanged:()=>openOrder(o.id),onReturns:id=>openPosReturns({api,toast,shift:opts.current,register:opts.registers.find(r=>r.id===opts.current?.registerId),orderId:id,onChanged:()=>openOrder(o.id)})});}catch(e){toast(e.message,'err');}};$('#order-actions').append(b);}
   if (o.channel === 'pos' && o.canEdit && o.status !== 'cancelled' && !isK) $('#order-actions').append(posOrderEditor({ api, detail: d, onSaved: () => openOrder(o.id) }));
   const sapoAction = orderSapoAction({ order: o, api, chooseSapo: (ref, opts) => sapoPush().choose(ref, opts), onSaved: () => openOrder(o.id), toast });
-  if (sapoAction) $('#order-actions').append(sapoAction);
+  if (sapoAction) $(o.lineInventory ? '#order-status' : '#order-actions').append(sapoAction);
   if (o.status !== 'cancelled' && !isWarehouse() && can('page.purchases') && !d.purchases?.length) {
     const buy = document.createElement('button'); buy.type = 'button'; buy.className = 'btn secondary'; buy.textContent = 'Đặt hàng NCC';
     buy.title = 'Lập đơn mua NCC từ các mã của ' + what + ' (hiện số còn cần đặt để tránh mua trùng)';
@@ -5102,7 +5102,7 @@ async function openOrder(id, confirmed = null, previewTrip = '') {
   // Giữ hàng theo đơn CRM (order-holds.js): ≤ có thể bán, tự giữ khi duyệt có ngày giao, giữ thêm / huỷ / gia hạn.
   if ((o.channel || 'crm') === 'crm') {
     const modeBox = document.createElement('div'); $('#order-source-tools').append(modeBox);
-    showOrderStockMode({ api, toast, root: modeBox, order: o, isManager,
+    showOrderStockMode({ api, toast, root: modeBox, order: o, lines: d.lines, isManager,
       isCurrent: () => run === orderLoadRun && session === token && sales.order?.id === o.id,
       onChanged: () => openOrder(o.id) });
   }
@@ -5453,6 +5453,7 @@ async function openPackDialog(choice) {
     const packAv = p => soldWh ? Math.max(0, (Number(p.stock?.[soldWh]) || 0) + (ownLeft.get(p.sku) || 0))
       : Math.max(0, availableStock(p)+(state.holds.get(p.sku)||[]).filter(h=>h.orderId===o.id).reduce((sum,h)=>sum+h.qty,0));
     $('#pack-lines').innerHTML = todo.map(l => {
+      if(l.inventoryPolicy==='untracked')return `<div class="pack-line" data-line="${esc(l.id)}" data-av=""><b>${esc(l.name)}</b><p class="muted small">${esc(l.sku)} · Không trừ kho</p><label>Cần đóng<input class="num-input" inputmode="decimal" data-need value="${fmtNum(l.left)}"></label><input type="hidden" data-wh value="0"></div>`;
       const p = l.sku ? stock.get(l.sku) : null, scoped=scopedStock.get(l.sku),av = scoped?scoped.available:p ? packAv(p) : null, fromStock = av === null ? l.left : Math.min(l.left, av), short = l.left - fromStock, incoming = p ? kindStock(p, 'incoming') : null;
       // Đủ tồn: chỉ hiện "Lấy từ <kho> x/x ✓", ô nhập (giá trị mặc định giữ nguyên) mở khi bấm "Sửa".
       const ok = short <= 1e-9;
@@ -5567,6 +5568,7 @@ function readPackForm() {
     if (need < 0 || wh < 0) throw new Error(`Số lượng của "${name}" không hợp lệ.`);
     if (need > line.left + 1e-9) throw new Error(`"${name}" chỉ còn ${fmtNum(line.left)} chưa đóng gói.`);
     if (need <= 0) continue;
+    if(line.inventoryPolicy==='untracked'){out.push({orderLineId:line.id,qty:need,source:'other',sourceNote:'Sale · Không trừ kho'});continue;}
     const av = row.dataset.av === '' ? null : Number(row.dataset.av);
     if (av !== null && wh > av + 1e-9 && !confirm(`"${name}": lấy từ kho ${fmtNum(wh)} nhưng tồn kho chỉ ${fmtNum(av)}. Vẫn lưu?`)) throw new Error('Sửa lại số lấy từ kho.');
     const srcs = $$('.pack-src', row).map(r => ({ source: r.querySelector('[data-src]').value, sourceNote: r.querySelector('[data-src-note]').value.trim(), qty: parseNum(r.querySelector('[data-src-qty]').value || '0') })).filter(x => x.qty > 0);
@@ -5687,6 +5689,7 @@ $('#pack-lines').addEventListener('input', e => {
   // Đổi số cần đóng / lấy từ kho → cảnh báo khi kho không đủ.
   const row = e.target.closest('.pack-line'); if (!row || !e.target.matches('[data-need], [data-wh]')) return;
   const need = parseNum(row.querySelector('[data-need]').value || '0'), wh = parseNum(row.querySelector('[data-wh]').value || '0');
+  if(!row.querySelector('.pack-warn'))return;
   const gap=need-wh-chosenEarly(row).reduce((sum,a)=>sum+a.qty,0);
   row.querySelector('.pack-warn').hidden = gap<=1e-9;
   const ok = row.querySelector('.pack-ok'); if (ok) ok.firstElementChild.textContent = `Lấy từ ${ok.dataset.whName} ${fmtNum(wh)}/${fmtNum(need)}${Math.abs(wh - need) <= 1e-9 ? ' ✓' : ''}`;

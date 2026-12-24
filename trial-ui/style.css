@@ -3616,3 +3616,7 @@ body.chat-fab-tucked .reminder-launcher { transform:translateY(calc(100% + 120px
 .order-work-action{text-align:right}
 .order-work-action button:not([hidden]){margin-block:10px}
 #order-delivery-card [role=tabpanel][hidden]{display:none}
+.sale-stock-line{padding:10px 0;border-bottom:1px solid #e0e7ef;overflow-wrap:anywhere}
+.sale-stock-line .pill{margin:6px 8px 6px 0}
+.sale-stock-confirm input{width:100%;margin-bottom:8px}
+.sale-stock-confirm .btn{margin:0 6px 4px 0}
