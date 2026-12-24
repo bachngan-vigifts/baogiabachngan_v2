@@ -147,7 +147,7 @@ export const NO_SCHEDULE = 'Lên lịch giao trước rồi mới yêu cầu đ�
 
 export function registerPackingRoutes(router: Router<StaffEnv>, options: {
   checkEarlyIssue:(tx:Tx,slipId:string,orderId:string,warehouse:string|null)=>Promise<string[]|undefined>;
-  earlyChoices: (db:StaffEnv['db']|Tx, member:SessionState['member'], skus:string[], orderId:string, locks?:string[]) =>
+  earlyChoices: (db:StaffEnv['db']|Tx, member:SessionState['member'], skus:string[], orderId:string, locks?:string[], warnings?:Map<string,string>) =>
     Promise<{id:string;ticket:string;purchase:string;pickupDate:string;sku:string;lineId:string;qty:number;fingerprint:string;binding:Record<string,unknown>}[]>;
   supplierChoices: (db: StaffEnv['db']) => Promise<{ id: string; name: string }[]>;
 }) {
@@ -195,8 +195,9 @@ export function registerPackingRoutes(router: Router<StaffEnv>, options: {
     }
     const demand=c.url.searchParams.get('early')==='1' && order.channel==='crm' && order.stockMode!=='untracked'
       ? await lineDemand(db,order.id) : null;
+    const warnings=new Map<string,string>();
     const early = demand
-      ? await options.earlyChoices(db,viewer(c),[...new Set(lines.map(l=>l.sku).filter(Boolean))],order.id) : [];
+      ? await options.earlyChoices(db,viewer(c),[...new Set(lines.map(l=>l.sku).filter(Boolean))],order.id,undefined,warnings) : [];
     return json({
       slips: slips.map(s => ({ ...s, sourceLabel: PACKING_SOURCE_LABEL[s.source], photoCount: Number(photos.find(p => p.slipId === s.id)?.n ?? 0),
         lines: slipLines.filter(l => l.slipId === s.id).map(l => ({ ...l, suggestion: packingSuggestion(l.qty, l.unit, { perCarton: l.perCarton, cartonWeight: l.cartonWeight }).text })) })),
@@ -205,7 +206,7 @@ export function registerPackingRoutes(router: Router<StaffEnv>, options: {
         const budget=demand?.forLine(l);
         const candidates=early.filter(a=>a.sku===l.sku && (!a.lineId||a.lineId===l.id));
         const room=budget?.toAdd??0;
-        return { ...(budget?.open?{packRoom:budget.toPack,pendingSource:budget.open}:{}),
+        return { ...(warnings.has(l.id)?{earlyWarning:warnings.get(l.id)}:{}), ...(budget?.open?{packRoom:budget.toPack,pendingSource:budget.open}:{}),
           blockedEarly:candidates.filter(a=>a.lineId===l.id && a.qty>room+EPS).map(a=>({ticket:a.ticket,qty:a.qty})),
           ...(budget && candidates.length?{sourceRoom:room}:{}),
           early:candidates.filter(a=>a.qty<=room+EPS || (!a.lineId && room===l.qty))

@@ -1,10 +1,10 @@
 import { AppError } from '../../../core/errors.ts';
-import {packingOwner,lockPackingSources,purchaseUsage} from './packing-early-budget.ts';
+import {receiptScope,destinationWarning,packingOwner,lockPackingSources,purchaseUsage} from './packing-early-budget.ts';
 import {supplierOrderSources} from '../schema.ts';
 import {sha256Hex} from '../../staff/domain/session.ts';
 import { and, eq, inArray, isNull, ne } from 'drizzle-orm';
 import { auditLogs } from '../../../core/db/schema.ts';
-import { packingSlips } from '../../sales/schema.ts';
+import { packingSlips, salesOrderLines, salesOrders } from '../../sales/schema.ts';
 import { purchaseEarlyRequests as requests, purchaseEarlyRequestLines as lines, purchaseEarlyRequestAllocations as parts } from '../early-request-schema.ts';
 import { incomingShipmentLines as poLines, incomingShipments as orders } from '../schema.ts';
 import { orderLineSources } from '../source-allocation-schema.ts';
@@ -63,8 +63,39 @@ async function packingOrigins(db:Db|Tx,ids:string[]){
  };
 }
 
+// Called under the PO/source locks, even when no packing slip has been created yet.
+export async function assertEarlyDestination(tx:Tx,requestId:string,poId:string,lineIds:string[],warehouse:string){
+ const rows=await tx.select({requestId:requests.id,clientKey:requests.clientKey,quantity:parts.quantity,
+   supplier:parts.supplierId,warehouse:orders.receivingWarehouseId,poLine:poLines.id,sku:lines.sku})
+   .from(requests).innerJoin(lines,eq(lines.requestId,requests.id)).innerJoin(parts,eq(parts.requestLineId,lines.id))
+   .innerJoin(poLines,eq(poLines.id,parts.purchaseLineId)).innerJoin(orders,eq(orders.id,poLines.shipmentId))
+   .where(and(eq(requests.id,requestId),isNull(requests.deletedAt),eq(requests.status,'submitted'),
+     eq(parts.status,'accepted'),eq(parts.supplierId,orders.supplierId),eq(orders.id,poId),
+     eq(lines.sku,poLines.sku),inArray(poLines.id,lineIds))).orderBy(poLines.id).for('update',{skipLocked:true});
+ const originFor=await packingOrigins(tx,[requestId]);
+ const matches=await receiptScope(tx,lineIds);
+ if(rows.length!==lineIds.length||new Set(rows.map(r=>r.poLine)).size!==lineIds.length)
+   throw new AppError(409,'Nguồn đã đổi hoặc đang được cập nhật. Tải lại phiếu xin lấy trước.');
+ for(const row of rows){
+   const origin=originFor(row,poId);
+   if(!origin || (row.warehouse && row.warehouse!==warehouse) || !matches(requestId,row.poLine,row.sku,warehouse))
+     throw new AppError(409,destinationWarning,'EARLY_RECEIPT_SCOPE');
+   if(!origin.packingLineId && !origin.packingOrderId)continue;
+   const [line]=await tx.select({orderId:salesOrders.id}).from(salesOrderLines)
+     .innerJoin(salesOrders,eq(salesOrders.id,salesOrderLines.orderId))
+     .where(and(eq(salesOrderLines.id,origin.packingLineId??''),eq(salesOrders.id,origin.packingOrderId??''),
+       eq(salesOrderLines.sku,row.sku),eq(salesOrders.channel,'crm'),ne(salesOrders.stockMode,'untracked'),
+       inArray(salesOrders.status,['confirmed','delivering']))).for('update',{skipLocked:true});
+   if(!line)throw new AppError(409,'Dòng đơn đã đổi hoặc đang được cập nhật. Tải lại để kiểm tra nguồn.');
+   const owner=await packingOwner(tx,line.orderId);
+   if(origin.packingEntity!==owner.entity || origin.lines?.[0]?.sku!==row.sku ||
+      origin.packingWarehouse!==owner.warehouse || (owner.warehouse && owner.warehouse!==warehouse))
+     throw new AppError(409,destinationWarning,'EARLY_RECEIPT_SCOPE');
+ }
+}
+
 // Planning only. A confirmed early pickup is neither a receipt nor a release of stock holds.
-export async function packingEarlyChoices(db:Db|Tx, member:Member, skus:string[], orderId:string, lockIds?:string[]):Promise<EarlyChoice[]> {
+export async function packingEarlyChoices(db:Db|Tx, member:Member, skus:string[], orderId:string, lockIds?:string[],warnings?:Map<string,string>):Promise<EarlyChoice[]> {
   if (!skus.length || !canUsePurchasing(member) || !canViewEarlyRequests(member) || !canSendEarlyRequest(member)) return [];
   const owner=await packingOwner(db,orderId);
   const warehouse=owner.warehouse;
@@ -90,6 +121,7 @@ export async function packingEarlyChoices(db:Db|Tx, member:Member, skus:string[]
   const reserved = await db.select().from(orderLineSources).where(and(eq(orderLineSources.kind,'purchase'),
     eq(orderLineSources.status,'active'),inArray(orderLineSources.sourceLineId,rows.map(r=>r.poLine))));
   const poIds=rows.map(r=>r.poLine);
+  const matches=await receiptScope(db,poIds);
   const usage=await purchaseUsage(db,poIds);
   const links=await db.select().from(supplierOrderSources).where(inArray(supplierOrderSources.lineId,poIds));
   // A PO line is the actual capacity key, including across multiple requests
@@ -97,13 +129,19 @@ export async function packingEarlyChoices(db:Db|Tx, member:Member, skus:string[]
   const budgets=new Map<string,{free:number;total:number;items:EarlyChoice[]}>();
   const choices:EarlyChoice[]=[];
   for(const r of rows) {
-    if ((r.warehouse && r.warehouse!==warehouse) || used.some(u=>u.id===r.id)) continue;
+    if (used.some(u=>u.id===r.id)) continue;
     const a=available.find(x=>x.allocationId===r.id);
     if (!a || a.remaining<=0) continue;
     const data=originFor(r,a.orderId);
     if(!data)continue;
     const lineId:string=data.packingLineId||'';
-    if(lineId && (data.packingOrderId!==orderId || data.packingEntity!==owner.entity || data.packingWarehouse!==warehouse || data.lines?.[0]?.sku!==r.sku))continue;
+    if(lineId && (data.packingOrderId!==orderId || data.packingEntity!==owner.entity || data.lines?.[0]?.sku!==r.sku))continue;
+    if((r.warehouse && r.warehouse!==warehouse) || (lineId && data.packingWarehouse!==warehouse) ||
+       !matches(r.requestId,r.poLine,r.sku,warehouse,a.receivedQty)){
+      if(lockIds)throw new AppError(409,destinationWarning,'EARLY_RECEIPT_SCOPE');
+      if(lineId)warnings?.set(lineId,destinationWarning);
+      continue;
+    }
     const refs=links.filter(l=>l.lineId===r.poLine && l.quantity>l.cancelledQuantity && l.sourceType!=='manual');
     if(refs.some(l=>l.sku!==r.sku || l.shipmentId!==a.orderId ||
       !(l.sourceType==='order'&&l.sourceId===orderId || l.sourceType==='quote'&&owner.quoteId&&l.sourceId===owner.quoteId)))continue;

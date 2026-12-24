@@ -62,6 +62,22 @@ async function receipts(db:Reader,ids:readonly string[]){
  });
 }
 
+export const destinationWarning='Kho nhận không khớp nguồn đóng gói. Chọn đúng kho của đơn. Nếu ghi nhầm, nhờ Manager đối chiếu và hủy phiếu nhận sai trước khi nhận lại. Nếu hàng thực ở kho khác, lập phiếu điều chuyển về kho đích và đối chiếu chứng từ với kho trước khi lập lại kế hoạch. Không nhập lại hàng đã nhận.';
+
+// Only net posted receipts for this request and PO line establish the physical destination.
+// With no warehouse on the order, the first verified receipt fixes the destination.
+function consistentDestination(goods:Awaited<ReturnType<typeof receipts>>,request:string,line:string,sku:string,warehouse:string|null,received?:number){
+ const rows=goods.filter(g=>g.request===request&&g.line===line&&g.qty>0);
+ const target=warehouse??rows[0]?.warehouse;
+ return rows.every(g=>g.sku===sku&&!!g.warehouse&&g.warehouse===target) &&
+   (received===undefined || Math.abs(rows.reduce((n,r)=>n+r.qty,0)-received)<0.0005);
+}
+export async function receiptScope(db:Reader,ids:string[]){
+ const goods=await receipts(db,ids);
+ return (request:string,line:string,sku:string,warehouse:string|null,received?:number)=>
+   consistentDestination(goods,request,line,sku,warehouse,received);
+}
+
 type Claim = Awaited<ReturnType<typeof packingClaims>>[number];
 type Arrival = Awaited<ReturnType<typeof receipts>>[number];
 
@@ -160,7 +176,10 @@ export async function checkEarlyIssue(tx:Tx,slipId:string,orderId:string,warehou
    saved.request!==row.request || saved.po!==row.po || saved.poLine!==row.poLine || saved.supplier!==row.supplier ||
    packed.length!==1 || packed[0]?.line!==saved.orderLineId || packed[0]?.sku!==row.sku || packed[0]?.qty!==saved.qty ||
    row.qty<saved.receivedBefore+saved.qty) throw new AppError(409,'Nguồn giao trước không còn khớp đơn hoặc kho. Kiểm tra lại trước khi xuất.');
- const matched=(await receipts(tx,[row.poLine])).filter(r=>r.po===row.po&&r.request===row.request&&r.sku===row.sku&&r.warehouse===warehouse&&r.qty>0);
+ const goods=await receipts(tx,[row.poLine]);
+ if(!consistentDestination(goods,row.request,row.poLine,row.sku,warehouse))
+   throw new AppError(409,destinationWarning,'EARLY_RECEIPT_SCOPE');
+ const matched=goods.filter(r=>r.po===row.po&&r.request===row.request&&r.sku===row.sku&&r.warehouse===warehouse&&r.qty>0);
  const net=matched.reduce((sum,r)=>sum+r.qty,0);
  if(!(net>=saved.receivedBefore+saved.qty)) throw new AppError(409,'Chưa nhận đủ hàng theo phiếu xin giao trước tại kho xuất. Chưa thể xác nhận đóng hàng.','EARLY_RECEIPT_REQUIRED');
  return matched.map(m=>m.id);
