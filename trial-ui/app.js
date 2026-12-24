@@ -9,6 +9,7 @@ import {openSaleAdminHandoff} from './sale-admin-handoff.js';
 import {initQrPhoneReceiver} from './pos-qr-phone.js';
 import { fetchCatalogSnapshot } from './catalog-snapshot-loader.js';
 import {requestOrderApproval,submissionSummary} from './order-submit.js';
+import {printingCostRows,reviewQuotePrinting} from './quote-approval-printing.js';
 import {createProductionFiles,mountProductionFiles} from './production-files.js';
 import {initProductBrandFilter} from './product-brand-filter.js';
 import {initWarehouseAssignment} from './warehouse-assignment.js';
@@ -66,7 +67,7 @@ import { customerCreateProfile } from './customer-create-profile.js';
 import { initPackingSupplierChoices } from './packing-supplier-choices.js';
 import { initPackingEarlyRequest } from './packing-early-request.js';
 import { reviewPurchaseCosts, missingPurchaseCost } from './purchase-cost-review.js';
-import { confirmApprovalDebt, reviewOrderCosts } from './approval-preflight.js';
+import { confirmApprovalDebt, prepareOrderCosts } from './approval-preflight.js';
 import { approvalProductTable } from './approval-product-table.js';
 import { openPosOrderFlows } from './pos-order-flow.js';
 import { openPosReturns } from './pos-returns.js';
@@ -5776,18 +5777,23 @@ document.addEventListener('click', async e => {
   try { await api(`/orders/${encodeURIComponent(o.id)}/warehouse`, 'PUT', { warehouseId: v.warehouseId }); toast('Đã đổi kho bán.'); openOrder(o.id); }
   catch (ex) { toast(ex.message, 'err'); }
 });
-/** Xác nhận đơn của khách: bắt buộc kiểm tra các thông tin quan trọng trước khi duyệt. */
+/**
+ * Duyệt đơn / HĐKT trong MỘT bước: thông tin khách và giao hàng, điều khoản thanh toán, sản phẩm, chi phí nội bộ (giá nhập, in, vận chuyển)
+ * và kho dự kiến trên cùng một màn. Mọi số liệu điền sẵn từ báo giá / HĐKT / phần nhân viên đã xác nhận khi gửi duyệt; chi phí sửa ở đây
+ * được lưu vào báo giá ngay khi bấm Duyệt (trước khi đổi trạng thái).
+ */
 async function verifyAndConfirmOrder() {
   const d = sales.detail, o = d.order;
-  let debtWarningAccepted=false,costQuoteRevision=null,sourcePlan=[];
+  let debtWarningAccepted=false,costQuoteRevision=null,sourcePlan=[],review,costs;
   try {
-    const review = await api(`/orders/${encodeURIComponent(o.id)}/approval-preflight`);
+    review = await api(`/orders/${encodeURIComponent(o.id)}/approval-preflight`);
     sourcePlan=review.sourcePlan||[];
     if (review.debt.total > 0) {
       debtWarningAccepted=await confirmApprovalDebt(review,isContractDoc(d)?'Vẫn duyệt HĐKT':'Vẫn duyệt đơn');
       if(!debtWarningAccepted)return;
     }
-    if (!await reviewOrderCosts({review,api,isManager:isManager(),verifyBox,esc,toast,onReviewed:v=>{costQuoteRevision=v.quoteRevision;}})) return;
+    costs = await prepareOrderCosts({review,api,isManager:isManager(),esc,toast});
+    if (!costs) return;
   } catch (ex) { toast(ex.message, 'err'); return; }
   // Kho bán (đơn CRM): duyệt giữ hàng; phiếu kho xác nhận mới trừ sổ kho. Chỉ kho người phụ trách được bán (Manager: mọi kho) – docs/SO-KHO.md.
   let wh = null;
@@ -5796,20 +5802,31 @@ async function verifyAndConfirmOrder() {
   const whField = wh && wh.warehouses.length ? `<label class="verify-field"><span>Kho dự kiến xuất hàng</span><select name="warehouseId">${wh.configured && !whPick ? '<option value="">Chọn kho</option>' : ''}${wh.warehouses.map(w => `<option value="${esc(w.id)}" ${w.id === whPick ? 'selected' : ''}>${esc(w.name)}</option>`).join('')}</select></label>` : '';
   const label=isContractDoc(d)?'HĐKT':'đơn';
   const productReview=approvalProductTable({lines:d.lines,sourcePlan,warehouses:wh?.warehouses||[],label,total:o.total},{esc,fmtNum,money});
+  const t = review.terms || {}, kv = rows => `<dl class="kv verify-customer">${rows.map(([label, value]) => `<dt>${esc(label)}</dt><dd>${value ? esc(value) : '<span class="danger-text">Chưa có</span>'}</dd>`).join('')}</dl>`;
+  const termRows = [
+    ['Đặt cọc', t.depositRate == null ? '' : t.kind === 'order' && t.depositRate > 0 ? `${t.depositRate}% theo báo giá (đơn hàng thu khi giao; cần thu cọc thì lập HĐKT)` : `${t.depositRate}%${t.depositAmount ? ' · ' + money(t.depositAmount) : ''}`],
+    ['Phần còn lại', t.balanceDays > 0 ? `Trong ${t.balanceDays} ngày sau khi giao xong` : 'Khi giao hàng'],
+    ['Hình thức thanh toán', t.paymentMethod || ''],
+  ];
   const orderReview = `
-    <section class="verify-page-card"><h3>Thông tin khách hàng</h3><dl class="kv verify-customer">
-      ${[['Khách hàng', o.customerName], ['MST', o.taxCode], ['Người nhận / SĐT', [o.contact, o.phone].filter(Boolean).join(' · ')], ['Địa chỉ giao', o.address]].map(([label, value]) => `<dt>${esc(label)}</dt><dd>${value ? esc(value) : '<span class="danger-text">Chưa có</span>'}</dd>`).join('')}</dl></section>
+    <section class="verify-page-card"><h3>Khách hàng và giao hàng</h3>${kv([['Khách hàng', o.customerName], ['MST', o.taxCode], ['Người nhận / SĐT', t.receiver || [o.contact, o.phone].filter(Boolean).join(' · ')], ['Địa chỉ giao', t.deliveryAddress || o.address]])}</section>
+    <section class="verify-page-card"><h3>Điều khoản thanh toán</h3>${kv(termRows)}<p class="muted small">Lấy từ ${t.kind === 'contract' ? 'HĐKT' : 'báo giá'}${t.paymentMethod ? ' và phần nhân viên xác nhận khi gửi duyệt' : ''}.</p></section>
     ${productReview}
+    ${costs.html}
     <section class="verify-page-card"><h3>Ghi chú</h3><p class="verify-note">${o.note ? esc(o.note) : '<span class="muted">Không có ghi chú</span>'}</p></section>`;
   const v = await verifyBox({
-    title: isContractDoc(d)?'Duyệt HĐKT':'Duyệt đơn', eyebrow: 'Kiểm tra trước khi duyệt',
+    title: isContractDoc(d)?'Duyệt HĐKT':'Duyệt đơn', eyebrow: 'Kiểm tra và duyệt trong một bước',
     subtitle:docNo(d),layout:'page',review:orderReview,
-    intro: `Kiểm tra kỹ các thông tin dưới đây với khách hàng. Đánh dấu đủ các mục mới duyệt được ${label}.`,
-    fields: approvalDateFields(o.expectedDeliveryDate,esc)+whField, onMount: mountApprovalDate,
-    checks: ['Thông tin khách hàng (tên công ty, MST, người nhận, số điện thoại, địa chỉ giao) chính xác',
-      'Sản phẩm, số lượng, đơn giá và VAT đúng với yêu cầu của khách', 'Đã kiểm tra tồn kho / khả năng đáp ứng đủ số lượng',
-      'Ngày giao dự kiến khả thi và đã thống nhất với khách', 'Điều kiện thanh toán (đặt cọc / thanh toán khi giao) đã thống nhất với khách'],
-    validate: x => !validApprovalDate(x.deliveryDate) ? 'Chọn ngày giao dự kiến hợp lệ.' : wh?.configured && whField && !x.warehouseId ? 'Chọn kho bán.' : '', ok: isContractDoc(d) ? 'Duyệt HĐKT' : 'Duyệt đơn',
+    intro: `Thông tin đã lấy sẵn từ báo giá${isContractDoc(d)?' / HĐKT':''} và phần nhân viên xác nhận khi gửi duyệt. Chỉ sửa chỗ sai, đánh dấu đủ các mục rồi bấm duyệt.`,
+    fields: approvalDateFields(t.deliveryDate || o.expectedDeliveryDate,esc)+whField,
+    onMount: dlg => { mountApprovalDate(dlg); costs.onMount(dlg); },
+    checks: ['Khách hàng, người nhận, số điện thoại và địa chỉ giao chính xác',
+      'Sản phẩm, số lượng, đơn giá, VAT đúng yêu cầu khách; đã kiểm tra tồn kho / nguồn hàng',
+      ...costs.checks,
+      'Ngày giao và điều khoản thanh toán đã thống nhất với khách'],
+    validate: x => costs.validate(x) || (!validApprovalDate(x.deliveryDate) ? 'Chọn ngày giao dự kiến hợp lệ.' : wh?.configured && whField && !x.warehouseId ? 'Chọn kho bán.' : ''),
+    beforeConfirm: async x => { try { costQuoteRevision = await costs.save(x); return ''; } catch (ex) { return ex.status === 409 || ex.code === 'QUOTE_REVISION_CONFLICT' ? 'Báo giá vừa thay đổi. Thông tin đang nhập được giữ lại; đóng và mở lại màn duyệt để lấy số mới.' : ex.message || 'Không lưu được chi phí. Thông tin đang nhập được giữ lại.'; } },
+    ok: isContractDoc(d) ? 'Duyệt HĐKT' : 'Duyệt đơn',
   });
   if (!v) return;
   try {
@@ -6563,9 +6580,17 @@ $('#approve-quote').addEventListener('click', async () => {
     const preflight = await api('/quotes/' + encodeURIComponent(targetId) + '/approval-preflight');
     if(editor.id!==targetId)return;
     if (!isManager() && !preflight.purchaseCostsReady) { toast(isSaleEditor()?'Vui lòng nhờ Manager bổ sung giá nhập và thông tin NCC trước khi duyệt báo giá Sale.':'Vui lòng nhờ Manager cập nhật giá mua trước khi duyệt báo giá.', 'err'); return; }
-    if (isManager() && editor.rows.some(r=>missingPurchaseCost(r)||(isSaleEditor()&&!String(r.supplierInfo||'').trim()))) {
-      if (!await refreshPurchaseCosts({onlyMissing:true,approval:true})) return;
-    } else if (!await confirmBox('Duyệt báo giá này?', {title:'Duyệt báo giá',ok:'Duyệt báo giá'})) return;
+    const needPurchase = isManager() && editor.rows.some(r=>missingPurchaseCost(r)||(isSaleEditor()&&!String(r.supplierInfo||'').trim()));
+    if (needPurchase && !await refreshPurchaseCosts({onlyMissing:true,approval:true})) return;
+    if(editor.id!==targetId)return;
+    // Manager nhập luôn chi phí in mua vào lúc duyệt báo giá → duyệt đơn / HĐKT không phải tìm lại.
+    const printTargets = isManager() ? printingCostRows({type:editor.type,rows:editor.rows,printing:editor.base?.printing}) : [];
+    if (printTargets.length) {
+      const edits = await reviewQuotePrinting({type:editor.type,rows:editor.rows,targets:printTargets,verifyBox,esc,money});
+      if (!edits || editor.id!==targetId) return;
+      for (const e of edits) editor.rows[e.index].printing = e.printing;
+      if (edits.length) { markDirty(); if (editor.showProfit) renderProfit(); }
+    } else if (!needPurchase && !await confirmBox('Duyệt báo giá này?', {title:'Duyệt báo giá',ok:'Duyệt báo giá'})) return;
     if(editor.id!==targetId)return;
     if (editor.dirty) { await saveQuote(); if (editor.dirty) return; }
     if(editor.id!==targetId)return;
