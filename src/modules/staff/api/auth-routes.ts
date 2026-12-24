@@ -76,6 +76,7 @@ export interface StaffEnv {
   wooLockTokenHash?: string;
   wooMinhLongTokenHash?: string;
   /** Cầu nối máy chủ → WooCommerce để chốt/huỷ/làm mới đơn web; token không bao giờ gửi ra trình duyệt. */
+  lockStockToken?: string;
   webOrderAction?: { token: string; lockUrl: string; minhlongUrl: string; fetch?: typeof fetch };
   /** Token GHN phía máy chủ để tải danh mục tỉnh/huyện/xã; không bao giờ gửi ra trình duyệt. */
   ghnToken?: string;
