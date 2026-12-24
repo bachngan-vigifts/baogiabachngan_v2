@@ -1,3 +1,4 @@
+import {auditLogs} from '../../../core/db/schema.ts';
 import {bankTimeValid,requireCreditTime,proofInstant} from './pos-credit-time.ts';
 import {creditUnclaimed,providerMatches} from './sepay-credit-guard.ts';
 import { qrReviewHints } from './pos-qr-recovery.ts';
@@ -34,17 +35,22 @@ export async function orphanQrCredit(db: CashDb, registerId: string, content: st
   const hits = rows.filter(r => matchesPosQrReference(r.request, normalized));
   const hit = hits[0];
   if (hits.length !== 1 || !hit || hit.registerId !== registerId || hit.request.amount !== amount) return null;
+  // A discount + gift QR requires the manager handover path, never amount-only selection.
+  const cart=JSON.parse(hit.request.cart);
+  if (cart.giftConsent || cart.giftSnapshot) return null;
+  const [bound]=await db.select({id:auditLogs.id}).from(auditLogs).where(eq(auditLogs.id,'gift-qr-'+hit.request.id));
+  if(bound)return null;
   // QR đã xác nhận tiền nhưng ca đã đóng trước khi ra đơn: ra đơn chỉ tự gắn QR trong cùng ca, nên khoản này chỉ còn đường
   // "Chọn khoản thu SePay". Chỉ nhận đúng giao dịch đã gắn vào QR đó; QR của ca còn mở thì để luồng ra đơn tự gắn.
   if (hit.request.confirmedAt) {
-    const credit = JSON.parse(hit.request.cart).sepayCredit;
+    const credit = cart.sepayCredit;
     if (!hit.shiftClosedAt || !bankId || credit?.id !== bankId) return null;
   }
   const [used] = await db.select({ id: salesOrders.id }).from(salesOrders)
     .where(sql`${salesOrders.posPaymentRequestId}=${hit.request.id} or ${salesOrders.orderNo}=${numbers[0]!}`).limit(1);
   if (used) return null;
   // Nhân viên đã lập lại đơn cho cùng khách, cùng tổng tiền sau QR: tiền này thuộc đơn đó, không lập đơn mới.
-  const customerId = JSON.parse(hit.request.cart).customerId;
+  const customerId = cart.customerId;
   if (typeof customerId === 'string' && customerId) {
     const [again] = await db.select({ id: salesOrders.id }).from(salesOrders).where(and(eq(salesOrders.customerId, customerId),
       eq(salesOrders.total, amount), gte(salesOrders.createdAt, hit.request.createdAt), sql`${salesOrders.status}<>'cancelled'`)).limit(1);
