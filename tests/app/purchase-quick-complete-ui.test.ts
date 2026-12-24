@@ -22,7 +22,7 @@ const line = (id: string, sku: string, missing: number, price: number | null = 1
 const order = (over: Record<string, unknown> = {}) => ({id: 'po1', ticketNumber: 'DMH_1', revision: 1, state: 'draft', confirmedAt: null, supplier: {name: 'NCC Lock'}, internalNo: '',
   receivingWarehouseId: 'w1', progress: {missing: 5}, lines: [line('l1', 'A', 3), line('l2', 'B', 2)], ...over});
 
-async function run(v: any, fail?: string) {
+async function run(v: any, fail?: string, physicalCheck = true) {
   made.length = 0;
   const calls: [string, string, any][] = [];
   const api = async (path: string, method: string, body: any) => {
@@ -36,6 +36,9 @@ async function run(v: any, fail?: string) {
   const toasts: string[] = [], done: any[] = [];
   ui.openQuickComplete({api, order: v, warehouses: [{id: 'w0', name: 'Kho khác'}, {id: 'w1', name: 'Kho SR'}], today: () => '2026-12-03', toast: (m: string) => toasts.push(m), onDone: (x: any) => done.push(x)});
   const form = made.find(e => e.tag === 'form')!, error = made.find(e => e.attrs.role === 'alert')!, ok = made.find(e => e.tag === 'button' && e.textContent === 'Hoàn thành')!;
+  // Ô "đã kiểm thực tế" (bắt buộc khi có bước nhận hàng).
+  const check = made.find(e => e.tag === 'label' && e.className.includes('quick-physical-check'))?.children.find(c => c.type === 'checkbox');
+  if (check) check.checked = physicalCheck;
   if (!ok.disabled) await form.events.submit!({preventDefault() {}});
   return {calls, toasts, done, error, ok};
 }
@@ -64,6 +67,7 @@ test('đơn đã duyệt / đã xác nhận: chỉ chạy bước còn thiếu; 
   const sapo = made.find(e => e.type === 'checkbox')!;
   assert.equal(sapo.checked, false);
   sapo.checked = true;
+  made.find(e => e.tag === 'label' && e.className.includes('quick-physical-check'))!.children.find(c => c.type === 'checkbox')!.checked = true;
   await made.find(e => e.tag === 'form')!.events.submit!({preventDefault() {}});
   assert.equal(calls.length, 1); assert.match(calls[0][0], /receipts$/); assert.equal(calls[0][1].createSapo, true);
 });
@@ -87,4 +91,10 @@ test('chỉ Manager, đơn còn hàng phải nhận, chưa huỷ', () => {
   assert.equal(ui.canQuickComplete(order(), false), false);
   assert.equal(ui.canQuickComplete(order({state: 'received', progress: {missing: 0}}), true), false);
   assert.equal(ui.canQuickComplete(order({cancelledAt: 'x'}), true), false);
+});
+
+test('nhận đủ vào kho bắt buộc tích "đã kiểm thực tế": không tích thì không gọi API nào', async () => {
+  const r = await run(order(), undefined, false);
+  assert.deepEqual(r.calls, [], 'không duyệt / xác nhận / nhận khi chưa xác nhận kiểm thực tế');
+  assert.match(r.error.textContent, /kiểm thực tế/);
 });
