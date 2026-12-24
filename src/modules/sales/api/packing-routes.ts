@@ -1,5 +1,4 @@
-import type {QuickPickup} from '../../suppliers/api/packing-early.ts';
-import {lineDemand, quickOffers} from './line-demand.ts';
+import {lineDemand, quickOffers, type QuickPickup} from './line-demand.ts';
 import { auditLogs } from '../../../core/db/schema.ts';
 import { DEFAULT_SAPO_BASE } from '../../integrations/api/sapo-client.ts';
 import {adjustPackedQuantities} from './packing-adjustment.ts';

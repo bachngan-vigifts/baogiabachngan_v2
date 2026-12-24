@@ -1,4 +1,4 @@
-import {lineDemand, quickOffers} from '../../sales/api/line-demand.ts';
+import {lineDemand, quickOffers, type QuickPickup} from '../../sales/api/line-demand.ts';
 import {orderScopeFor} from "../../sales/api/routes.ts";
 import { AppError } from '../../../core/errors.ts';
 import {receiptScope,destinationWarning,packingOwner,lockPackingSources,purchaseUsage} from './packing-early-budget.ts';
@@ -95,8 +95,6 @@ export async function assertEarlyDestination(tx:Tx,requestId:string,poId:string,
      throw new AppError(409,destinationWarning,'EARLY_RECEIPT_SCOPE');
  }
 }
-
-export type QuickPickup = {requestId:string;po:string;poLine:string;ticket:string;purchase:string;qty:number;received:number;sku:string;lineId:string;fingerprint:string;allocated:boolean};
 
 // Planning only. A confirmed early pickup is neither a receipt nor a release of stock holds.
 export async function packingEarlyChoices(db:Db|Tx, member:Member, skus:string[], orderId:string, lockIds?:string[],warnings?:Map<string,string>,progress?:Map<string,{ticket:string;qty:number;received:number}[]>,quick?:QuickPickup[]):Promise<EarlyChoice[]> {

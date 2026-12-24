@@ -1,5 +1,4 @@
 import { sha256Hex } from '../../staff/domain/session.ts';
-import type { QuickPickup, EarlyChoice } from '../../suppliers/api/packing-early.ts';
 import { and, eq, gt, inArray, sql } from 'drizzle-orm';
 import { auditLogs } from '../../../core/db/schema.ts';
 import { orderStockHolds, packingSlips, packingSlipLines } from '../schema.ts';
@@ -48,11 +47,14 @@ export async function lineDemand(db:PosDb,orderId:string,now=new Date().toISOStr
   return {sources,forLine};
 }
 
+export type QuickPickup = {requestId:string;po:string;poLine:string;ticket:string;purchase:string;qty:number;received:number;sku:string;lineId:string;fingerprint:string;allocated:boolean};
+type OfferChoice = {sku:string;lineId:string;binding:Record<string,unknown>;qty:number;fingerprint:string};
+
 // Use the same eligibility and snapshot for the displayed offer and the locked
 // receipt. An allocated PO already consumes demand, so don't require it twice.
 export function quickOffers(line: Line & {sku:string}, revision:number, uniqueSku:boolean,
   budget: ReturnType<Awaited<ReturnType<typeof lineDemand>>['forLine']>,
-  choices: Pick<EarlyChoice,'sku'|'lineId'|'binding'|'qty'|'fingerprint'>[], pickups: QuickPickup[]) {
+  choices: OfferChoice[], pickups: QuickPickup[]) {
   return pickups.flatMap(x => {
     if (x.sku !== line.sku || (x.lineId ? x.lineId !== line.id : !uniqueSku)) return [];
     const choice = choices.find(a => a.sku === line.sku && (!a.lineId || a.lineId === line.id)
