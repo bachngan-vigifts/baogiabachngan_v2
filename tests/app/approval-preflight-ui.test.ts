@@ -120,3 +120,19 @@ test('Lỗi revision được trả trong form đang mở, không tự thử l�
  }});
  assert.equal(result,false);assert.equal(attempts,1);assert.deepEqual(messages,[]);
 });
+
+test('Một bước duyệt: khối chi phí điền sẵn giá nhập từ báo giá, phí giao công ty chịu từ phần nhân viên xác nhận, ghi phí in thu khách để đối chiếu',async()=>{
+ // @ts-expect-error UI is native JS.
+ const {prepareOrderCosts}=await import('../../trial-ui/approval-preflight.js');
+ const source={type:'B2B',printing:{enabled:true},rows:[{name:'Ly in logo',qty:10,price:50000,printFee:3500,costPrice:32250,costMode:'manual'}]};
+ const section=await prepareOrderCosts({review:{quoteId:'q',quoteRevision:4,costs:{missingPrinting:true},shippingPayer:'sender',shippingFee:120000},isManager:true,esc,toast(){},
+  api:async()=>({revision:4,data:structuredClone(source)})});
+ assert.equal(section.editable,true);
+ assert.ok(section.html.includes('value="32250"'),'giá nhập lấy từ báo giá');
+ assert.ok(section.html.includes('value="120000"'),'phí giao nhân viên đã xác nhận được điền sẵn');
+ assert.ok(section.html.includes('thu khách 3.500 đ/sp'),'hiện phí in thu khách để đối chiếu');
+ assert.ok(section.validate({'purchase-mode-0':'manual','purchase-0':'32250','printing-0':'','shipping-payer':'sender','shipping-cost':'120000'}).includes('in/khắc'));
+ assert.equal(section.validate({'purchase-mode-0':'manual','purchase-0':'32250','printing-0':'1500','shipping-payer':'sender','shipping-cost':'120000'}),'');
+ const readonly=await prepareOrderCosts({review:{quoteRevision:9,costs:{}},isManager:false,esc,toast(){},api:async()=>{throw Error('Không đọc giá vốn');}});
+ assert.equal(readonly.editable,false);assert.equal(await readonly.save({}),9);assert.ok(!readonly.html.includes('input'));
+});
