@@ -62,6 +62,62 @@ async function receipts(db:Reader,ids:readonly string[]){
  });
 }
 
+type Claim = Awaited<ReturnType<typeof packingClaims>>[number];
+type Arrival = Awaited<ReturnType<typeof receipts>>[number];
+
+// Only the receipt's explicit request + PO line can discharge a packing claim.
+// A reversal of goods already received before planning must also leave room
+// to restore those goods before the planned quantity can be issued.
+function outstanding(p:Claim,goods:Arrival[]){
+ const saved=JSON.parse(p.data);
+ const before=Number(saved.receivedBefore??0);
+ const own=goods.filter(g=>g.line===p.poLine && g.request===p.requestId && g.po===saved.po)
+   .reduce((n,g)=>n+g.qty,0);
+ return Math.max(0,before+p.qty-own);
+}
+
+// Called with supplier_order_sources and PO line locks, after replay validation.
+// Incoming quantities are good units only. Damaged units are still owed.
+export async function checkReceiptCapacity(tx:Tx,linesIn:readonly {lineId:string;goodQty:number}[],
+  progress:readonly {lineId:string;missing:number;sku:string}[],request:string|undefined,warehouse:string){
+ const ids=linesIn.map(l=>l.lineId);
+ const plans=await packingClaims(tx,ids);
+ if(!plans.length)return plans;
+ const goods=await receipts(tx,ids);
+ for(const line of progress){
+   const row=linesIn.find(l=>l.lineId===line.lineId);
+   if(!row?.goodQty)continue;
+   let reserved=0;
+   for(const p of plans.filter(p=>p.poLine===line.lineId)){
+     if(p.requestId!==request){reserved+=outstanding(p,goods);continue;}
+     const saved=JSON.parse(p.data);
+     const owner=await packingOwner(tx,p.orderId);
+     const [po]=await tx.select({warehouse:incomingShipments.receivingWarehouseId,supplier:incomingShipments.supplierId})
+       .from(incomingShipments).where(eq(incomingShipments.id,saved.po));
+     if(!po || po.supplier!==saved.supplier || saved.entity!==owner.entity || saved.warehouse!==owner.warehouse ||
+        (po.warehouse && po.warehouse!==warehouse) || (owner.warehouse && owner.warehouse!==warehouse) ||
+        goods.some(g=>g.line===line.lineId && g.request===request && g.qty>0 && g.warehouse!==warehouse))
+       throw new AppError(409,'Kho hoặc nguồn hàng khác phiếu đóng gói. Kiểm tra lại phiếu xin lấy trước.','EARLY_RECEIPT_SCOPE');
+   }
+   const room=Math.max(0,Math.round((line.missing-reserved)*1000)/1000);
+   if(row.goodQty>room+0.0005)throw new AppError(409,
+     `${line.sku}: chỉ được nhận ${room} hàng đạt trên phiếu này. Còn ${Math.round(reserved*1000)/1000} dành cho phiếu đóng gói. Mở đúng phiếu xin lấy trước để nhận phần đã dành.`,
+     'EARLY_RECEIPT_RESERVED');
+ }
+ return plans;
+}
+
+// Recheck the resulting net quantities in the same transaction, including
+// other allocations that could not be fulfilled at this warehouse.
+export async function assertPackingCapacity(tx:Tx,ids:string[]){
+ const claimed=[...new Set((await packingClaims(tx,ids)).map(p=>p.poLine))];
+ if(!claimed.length)return;
+ const used=await purchaseUsage(tx,claimed);
+ const rows=await tx.select().from(incomingShipmentLines).where(inArray(incomingShipmentLines.id,claimed));
+ if(rows.length!==claimed.length || rows.some(l=>(used.get(l.id)??0)>l.quantity-l.creditedQty+0.0005))
+   throw new AppError(409,'Không đủ hàng cho các nguồn đã phân bổ. Kiểm tra phiếu đóng gói và phân bổ trước khi tiếp tục.','EARLY_RECEIPT_RESERVED');
+}
+
 // Already received goods consume PO capacity. Do not count them twice as both
 // a fulfilled allocation and a receipt. Pending packing plans consume the balance.
 export async function purchaseUsage(db:Reader,ids:readonly string[]){
@@ -74,10 +130,9 @@ export async function purchaseUsage(db:Reader,ids:readonly string[]){
    const rows=orders.filter(o=>o.sourceLineId===id), arrived=goods.filter(g=>g.line===id);
    let pending=0,matched=0;
    for(const p of plans.filter(p=>p.poLine===id)){
-     const before=Number(JSON.parse(p.data).receivedBefore||0);
-     const delivered=arrived.filter(g=>g.request===p.requestId).reduce((n,g)=>n+g.qty,0);
-     const applied=Math.min(p.qty,Math.max(0,delivered-before));
-     pending+=p.qty-applied;matched+=applied;
+     const left=outstanding(p,arrived);
+     pending+=left;
+     matched+=Math.max(0,p.qty-left);
    }
    const fulfilled=rows.reduce((n,o)=>n+o.fulfilledQty,0);
    const open=rows.reduce((n,o)=>n+o.qty-o.fulfilledQty,0);

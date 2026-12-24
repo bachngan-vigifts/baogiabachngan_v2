@@ -1,4 +1,4 @@
-import { packingClaims,lockPackingSources } from './packing-early-budget.ts';
+import { checkReceiptCapacity,assertPackingCapacity,lockPackingSources } from './packing-early-budget.ts';
 import { allocateInTx, fulfilSourceReceipt, prepareSourceReceipt, releaseSourceLines, revertSourceReceipt } from './source-allocation.ts';
 import { mailState, reconcileMail, orderMailId } from './purchase-mail-review.ts';
 import { matchingOrders, sameReference, warnDuplicates } from './purchase-duplicates.ts';
@@ -796,7 +796,7 @@ export function registerPurchaseRoutes(router: Router<StaffEnv>) {
       const whId = await stockWarehouseByName(tx as unknown as Db, whName);
       if (!whId) throw new AppError(400, 'Chọn kho nhận hàng là kho thật đang hoạt động trong danh sách kho.');
       await lockPackingSources(tx,v.lines.map(l=>l.lineId));
-      const plans=earlyRequestId?await packingClaims(tx,v.lines.map(l=>l.lineId)):[];
+      const plans=await checkReceiptCapacity(tx,v.lines,p.raw.progress.lines,earlyRequestId,whId);
       const regular=v.lines.filter(l=>!plans.some(p=>p.poLine===l.lineId&&p.requestId===earlyRequestId));
       await prepareSourceReceipt(tx, 'purchase', regular.map(l => l.lineId));
       await lockLedger(tx);
@@ -822,6 +822,7 @@ export function registerPurchaseRoutes(router: Router<StaffEnv>) {
       }));
       // Keep provenance compact: the event size cap must never truncate the request/receipt link. Lines already live in supplier_receipt_lines.
       await event(tx, id, m.id, 'receive', `Nhận hàng ${no}${earlyRequestId?' theo phiếu xin lấy trước':''}: ` + v.lines.map(l => `${l.sku} đạt ${l.goodQty}${l.damagedQty ? `, hỏng ${l.damagedQty}` : ''}`).slice(0, 8).join('; ') + (after > 0 ? ` · còn thiếu ${after}` : ' · đã nhận đủ'), { receiptId,createSapo, ...(earlyRequestId?{earlyRequestId}:{lines:v.lines}) });
+      if(plans.length)await assertPackingCapacity(tx,v.lines.map(l=>l.lineId));
       const [supplier] = p.raw.order.supplierId ? await tx.select().from(suppliers).where(eq(suppliers.id,p.raw.order.supplierId)).limit(1) : [];
       const payload = {
         schema_version: 1, action: 'create_purchase_receipt', source: 'crm_supplier_receipt', idempotency_key: receiptId,
@@ -919,6 +920,7 @@ export function registerPurchaseRoutes(router: Router<StaffEnv>) {
       await reverseRef(tx as unknown as Db, m.id, 'supplier_receipt', r!.id, `Huỷ phiếu nhận ${r!.receiptNo}: ${reason}`);
       await removeMovements(tx, `receipt:${r!.id}:`);
       await revertSourceReceipt(tx, 'receipt:' + r!.id, m.id);
+      await assertPackingCapacity(tx,returned.map(l=>l.lineId));
       await tx.update(incomingShipments).set({ receivedAt: null, receivedBy: null }).where(eq(incomingShipments.id, shipmentId));
       await event(tx, shipmentId, m.id, 'cancel_receipt', `Huỷ phiếu nhận ${r!.receiptNo} – ${reason}`);
     });

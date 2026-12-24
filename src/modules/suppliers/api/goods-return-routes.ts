@@ -1,3 +1,5 @@
+import {assertPackingCapacity,lockPackingSources,packingClaims} from './packing-early-budget.ts';
+import {auditLogs} from '../../../core/db/schema.ts';
 import {and,asc,eq,inArray,isNull,sql} from 'drizzle-orm';
 import {AppError} from '../../../core/errors.ts';
 import {json,readJson,type Router,type RouteContext} from '../../../core/http/router.ts';
@@ -103,6 +105,20 @@ export function registerGoodsReturnRoutes(router:Router<StaffEnv>){
    if(wanted.length>200)bad(409,'Mỗi phiếu tối đa 200 mã. Đơn lớn hơn cần đối soát và chia phiếu trước khi xử lý.');
    if(!wanted.length)bad(409,'Không còn hàng chưa nhận để huỷ.');
    const allocations=await tx.select().from(supplierOrderSources).where(and(eq(supplierOrderSources.shipmentId,orderId),inArray(supplierOrderSources.lineId,wanted.map(l=>l.lineId)))).orderBy(asc(supplierOrderSources.createdAt),asc(supplierOrderSources.id));
+   await lockPackingSources(tx,wanted.map(w=>w.lineId));
+   if(receipt){
+    const issued=await tx.select({data:auditLogs.data}).from(auditLogs).where(and(eq(auditLogs.entityId,receipt.id),
+      eq(auditLogs.entityType,'supplier_receipts'),eq(auditLogs.action,'packing-early-issued')));
+    if(issued.length){
+     const claims=await packingClaims(tx,wanted.map(l=>l.lineId));
+     for(const event of issued){
+      let slipId;
+      try{slipId=JSON.parse(event.data)?.slipId;}catch{/* Missing provenance needs review. */}
+      if(!slipId||claims.some(p=>p.slip===slipId))
+        bad(409,'Dòng nhận đã dùng để xuất hàng giao trước. Đối chiếu phiếu xuất trước khi trả NCC.');
+     }
+    }
+   }
    const lineById=new Map(p.raw.lines.map(l=>[l.id,l]));
    const items=wanted.map(w=>{
     const l=lineById.get(w.lineId);if(!l)bad(400,'Mã hàng không thuộc đơn mua.');
@@ -144,6 +160,7 @@ export function registerGoodsReturnRoutes(router:Router<StaffEnv>){
    if(input.mode!=='replacement')await tx.execute(sql`update ${incomingShipmentLines} set credited_qty=round((${incomingShipmentLines.creditedQty}::numeric+v.qty::numeric),3)::double precision
     from jsonb_to_recordset(${quantityRows}::jsonb) as v(id text,qty double precision)
     where ${incomingShipmentLines.id}=v.id and ${incomingShipmentLines.shipmentId}=${orderId}`);
+   await assertPackingCapacity(tx,items.map(l=>l.lineId));
    await tx.update(incomingShipments).set({revision:sql`${incomingShipments.revision}+1`,updatedAt:stamp,updatedBy:m.id,
     ...(input.mode==='replacement'?{receivedAt:null,receivedBy:null}:{}),...(input.mode==='close'?{remainderClosedAt:stamp,remainderCloseReason:input.reason}:{})}).where(eq(incomingShipments.id,orderId));
    // For manually reconciled Sapo returns, the Sapo import owns the product-history record.
