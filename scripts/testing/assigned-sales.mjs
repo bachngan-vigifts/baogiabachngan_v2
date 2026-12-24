@@ -178,6 +178,25 @@ try {
  const data=JSON.parse(quote.data);
  data.rows[0].printDescription='In logo thử';
  await f.db.update(quotations).set({data:JSON.stringify(data)}).where(eq(quotations.id,order.quoteId));
+ await f.db.update(salesOrders).set({expectedDeliveryDate:'2026-12-30'}).where(eq(salesOrders.id,orderId));
+ await f.call('/tasks?refresh=1',f.emp);
+ for(const width of [1280,390]){
+   const page=await openSession(f.sa,width);
+   await page.clock.setFixedTime(new Date('2026-12-24T17:00:01Z'));
+   await page.goto(origin+'/#/assigned');
+   const notice=page.locator('.assigned-next .sample-notice');
+   await notice.getByText(/trễ 1 ngày/).waitFor();
+   assert.match(await notice.innerText(),/24.12/);
+   await page.context().close();
+   const owner=await openSession(f.emp,width);
+   await owner.clock.setFixedTime(new Date('2026-12-24T17:00:01Z'));
+   await owner.goto(origin+'/#/orders/'+orderId);
+   await owner.locator('.sample-notice').getByText(/trễ 1 ngày/).first().waitFor();
+   await owner.goto(origin+'/#/tasks');
+   await owner.locator('.task-row').filter({hasText:'Phối hợp nguồn mẫu'}).first().waitFor();
+   await owner.context().close();
+   console.log('PASS sample coordination before export',width);
+ }
  const createdBy=order.ownerId;
  await postMoves(f.db,createdBy,[{warehouseId:'pos-wh',sku:'00123',kind:'opening',qty:100,refType:'opening',refId:'assigned-ui'},{warehouseId:'pos-wh',sku:'00123',kind:'sale',qty:-100,refType:'sales_order',refId:orderId}]);
  await f.db.insert(deliveries).values({id:'trip',deliveryNo:'TEST',orderId,createdBy,createdAt,updatedAt:createdAt,plannedDate:'2026-12-22',status:'planned'});

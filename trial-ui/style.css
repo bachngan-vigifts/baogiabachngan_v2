@@ -3575,3 +3575,5 @@ body.chat-fab-tucked .reminder-launcher { transform:translateY(calc(100% + 120px
 .assigned-due.late { color:var(--red); font-weight:600 }
 .assigned-next-link { display:inline-block; margin:0 10px 12px; font-size:13px; font-weight:600; color:var(--blue) }
 .progress-due.late { color: var(--red); font-weight: 600; }
+.sample-notice { display:block; margin-top:6px; padding:6px 9px; border-left:3px solid #bd7600; background:#fff8e7; color:#674607; line-height:1.45; overflow-wrap:anywhere }
+.sample-notice.danger b { color:#ae231c }

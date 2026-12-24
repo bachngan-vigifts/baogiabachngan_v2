@@ -407,7 +407,7 @@ export function registerTaskRoutes(router: Router<StaffEnv>, deps: { assertMutab
     if (b.status !== undefined) {
       if (completionFromSource(t) && (b.status === 'done' || b.status === 'cancelled' ||
         ((t.status === 'done' || t.status === 'cancelled') && b.status !== t.status))) {
-        throw new AppError(409, accountingKind(t.autoKey) ? sourceCompletionHelp(t.autoKey) : t.autoKey?.startsWith('invoice:') ? 'Việc xuất hoá đơn tự hoàn thành khi nhập số hoá đơn trên đơn / HĐKT. Mở chứng từ để ghi nhận số hoá đơn.' : (t.autoKey?.startsWith('po-receive:') || t.autoKey?.startsWith(RECEIVING_REMINDER_PREFIX)) ? 'Việc nhận hàng NCC tự hoàn thành theo đơn mua. Vui lòng ghi nhận hàng trên đơn mua, không đánh dấu hoàn thành thủ công.'
+        throw new AppError(409, accountingKind(t.autoKey) || t.autoKey?.startsWith('sample-source:') ? sourceCompletionHelp(t.autoKey) : t.autoKey?.startsWith('invoice:') ? 'Việc xuất hoá đơn tự hoàn thành khi nhập số hoá đơn trên đơn / HĐKT. Mở chứng từ để ghi nhận số hoá đơn.' : (t.autoKey?.startsWith('po-receive:') || t.autoKey?.startsWith(RECEIVING_REMINDER_PREFIX)) ? 'Việc nhận hàng NCC tự hoàn thành theo đơn mua. Vui lòng ghi nhận hàng trên đơn mua, không đánh dấu hoàn thành thủ công.'
           : 'Việc duyệt tự hoàn thành khi chứng từ được duyệt. Mở chứng từ để duyệt, không đánh dấu hoàn thành thủ công.', 'TASK_SOURCE_MANAGED');
       }
       if (!TASK_STATUSES.includes(b.status as TaskStatus)) throw new AppError(400, 'Trạng thái không hợp lệ.');

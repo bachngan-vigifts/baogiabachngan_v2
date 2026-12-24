@@ -138,3 +138,20 @@ test('sửa báo giá làm giảm dòng đơn dưới lượng đã phân bổ b
  ok(await edit());
  assert.equal((await f.db.select().from(salesOrderLines).where(eq(salesOrderLines.id,f.lines[1]!.id)))[0]!.qty,1);
 });
+
+import { RULES } from '../../src/modules/tasks/api/auto-tasks.ts';
+import { quotations } from '../../src/modules/quotes/schema.ts';
+test('nguồn mẫu chỉ nhắc bên mua theo phân bổ đang mở, không lộ đơn bán hay nhân đôi khi trùng SKU', async()=>{
+ const f=await fixture();
+ ok(await allocate(f,0,2),201);ok(await allocate(f,1,3),201);
+ const [order]=await f.db.update(salesOrders).set({expectedDeliveryDate:'2026-12-30'}).where(eq(salesOrders.id,f.order.id)).returning();
+ const [q]=await f.db.select().from(quotations).where(eq(quotations.id,order!.quoteId!));
+ const data=JSON.parse(q!.data);data.rows[0].printDescription='In logo';
+ await f.db.update(quotations).set({data:JSON.stringify(data)}).where(eq(quotations.id,q!.id));
+ const buyer=async()=> (await RULES.productionSteps!(f.db,'2026-12-25')).filter(t=>t.source==='purchase');
+ const result=await buyer();
+ assert.deepEqual(result.map(t=>[t.assigneeId,t.link,t.dueDate]),[['mgr','#/purchases/a1','2026-12-24']]);
+ assert.ok(!JSON.stringify(result).includes(order!.customerName));
+ for(const a of await active(f)) ok(await f.call(`/orders/${f.order.id}/sourcing/allocations/${a.id}/release`,f.cookies.emp,"POST",{reason:"Không dùng nguồn này"}));
+ assert.deepEqual(await buyer(),[]);
+});

@@ -6,9 +6,17 @@
 export const LEAD_DAYS = { source: 2, sample: 6, production: 3 } as const;
 export type LeadStep = keyof typeof LEAD_DAYS;
 
-export function stepDue(step: LeadStep, deliveryDate: string | null | undefined): string | null {
+export function validDeliveryDay(deliveryDate: string | null | undefined): string | null {
   if (!deliveryDate || !/^\d{4}-\d{2}-\d{2}$/.test(deliveryDate)) return null;
-  return new Date(Date.parse(deliveryDate + 'T00:00:00Z') - LEAD_DAYS[step] * 86_400_000).toISOString().slice(0, 10);
+  const time = Date.parse(deliveryDate + 'T00:00:00Z');
+  if (!Number.isFinite(time) || new Date(time).toISOString().slice(0,10)!==deliveryDate) return null;
+  return deliveryDate;
+}
+
+export function stepDue(step: LeadStep, deliveryDate: string | null | undefined): string | null {
+  const day=validDeliveryDay(deliveryDate);
+  if (!day) return null;
+  return new Date(Date.parse(day) - LEAD_DAYS[step] * 86_400_000).toISOString().slice(0, 10);
 }
 
 /** Trễ: đã qua hạn mà bước chưa xong. */

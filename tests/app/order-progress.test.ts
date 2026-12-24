@@ -67,6 +67,7 @@ test('tiến trình: duyệt → kho xác nhận đóng gói → việc In mẫu
   const slip = (await call(`/orders/${id}/packing`, emp, 'POST', { allocations: [{ orderLineId: line.id, qty: 10, source: 'warehouse' }] })).data.slips?.[0]
     ?? (await call(`/orders/${id}/packing`, emp)).data.slips[0];
   await call(`/packing/${slip.id}/send`, emp, 'POST', {});
+  assert.ok((await call("/tasks?refresh=1",kho)).data.tasks.some((t:any)=>t.source==="packing" && t.description.includes("Phối hợp nguồn mẫu")));
   assert.equal((await call(`/packing/${slip.id}/confirm`, kho, 'POST', { photos: [photo] })).status, 400, 'nguồn Kho: phải chọn kho xuất');
   assert.equal((await call(`/packing/${slip.id}/confirm`, kho, 'POST', { photos: [photo], warehouseId: 'ct' })).status, 200);
   const card = (await call('/inventory/card?sku=LY1&warehouseId=ct', mgr)).data;
@@ -124,4 +125,40 @@ test('giao hàng phụ thuộc xuất thực tế; dấu tay cũ không che mâu
   assert.equal(reconciled.done,true);
  }
  assert.equal(orderProgress({status:'cancelled',packed:false,physicalExportRequired:true,printing:false,marks:{}}).reconciliationRequired,false);
+});
+
+import {eq} from 'drizzle-orm';
+import {salesOrders} from '../../src/modules/sales/schema.ts';
+import {tasks} from '../../src/modules/tasks/schema.ts';
+import {markProgress,unmarkProgress} from '../../src/modules/sales/api/progress.ts';
+import {reconcileAutoTasks} from '../../src/modules/tasks/api/auto-tasks.ts';
+
+test('Phối hợp nguồn mẫu trước xuất kho: ICT, quyền, không trùng, đổi hạn, có bằng chứng, huỷ', async()=>{
+ const {db,call,emp,mgr,kho,order,progress}=await setup();
+ const id=await order('B2B_SAMPLE',5000);
+ await approveFixtureOrder({db,call},`/orders/${id}/status`,mgr,'PUT',{status:'confirmed',verified:true,costWarningsReviewed:true});
+ const date=(expectedDeliveryDate:string|null)=>db.update(salesOrders).set({expectedDeliveryDate}).where(eq(salesOrders.id,id));
+ const refresh=(iso:string)=>reconcileAutoTasks(db,new Date(iso));
+ const rows=()=>db.select().from(tasks).where(eq(tasks.autoKey,'sample-source:'+id));
+ await date('2026-12-30');
+ const before='2026-12-24T16:59:59Z', after='2026-12-24T17:00:00Z';
+ await Promise.all([refresh(before),refresh(before)]);
+ const [t]=await rows();
+ assert.equal((await rows()).length,1);
+ assert.equal(t!.dueDate,'2026-12-24'); assert.doesNotMatch(t!.description,/trễ/);
+ assert.equal((await call('/tasks/'+t!.id,kho)).status>=400,true);
+ assert.equal((await call('/tasks/'+t!.id,emp,'PUT',{status:'done'})).status,409);
+ assert.equal((await progress(id)).current,'export');
+ assert.equal((await call('/tasks/'+t!.id,mgr,'PUT',{priority:'normal'})).status,200);
+ await refresh(after);
+ const [late]=await rows(); assert.match(late!.description,/trễ hạn duyệt mẫu/);assert.equal(late!.priority,'normal');
+ await refresh('2026-12-28T01:00:00Z');assert.equal((await rows())[0]!.id,t!.id);
+ await date('2027-01-06');await refresh(after);
+ assert.equal((await rows())[0]!.dueDate,'2026-12-31');assert.doesNotMatch((await rows())[0]!.description,/trễ/);
+ await markProgress(db,id,['sample'],'manual','mgr');await refresh(after);
+ assert.equal((await rows())[0]!.status,'done');assert.equal((await progress(id)).current,'export');
+ await unmarkProgress(db,id,['sample']);await date(null);await refresh(after);
+ assert.equal((await rows())[0]!.status,'todo');assert.equal((await rows())[0]!.dueDate,null);
+ await db.update(salesOrders).set({status:'cancelled'}).where(eq(salesOrders.id,id));await refresh(after);
+ assert.equal((await rows())[0]!.status,'done');
 });
