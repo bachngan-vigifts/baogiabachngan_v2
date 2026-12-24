@@ -8,7 +8,7 @@ import { stockMoves } from '../../inventory/schema.ts';
 import { quotations } from '../../quotes/schema.ts';
 import { isSaleTemplate } from '../../quotes/domain/sale-template.ts';
 import {orderLineSources} from '../source-allocation-schema.ts';
-import {checkManualCodes,sameSaleUnit,classifySaleBrand} from './sale-inventory.ts';
+import {checkManualCodes,saleTransaction,sameSaleUnit,classifySaleBrand} from './sale-inventory.ts';
 import {salesLineCosts} from '../line-cost-schema.ts';
 import {products} from '../../catalog/schema.ts';
 import {salesOrderLines,salesContracts, salesOrders, packingSlips, deliveries, orderStockHolds } from '../schema.ts';
@@ -47,7 +47,7 @@ export function registerStockModeRoutes(router: Router<StaffEnv>, loadOrder: Loa
     if(reason.length<5||reason.length>500||typeof body.lineId!=='string'||!Number.isSafeInteger(body.revision))
       throw new AppError(400,'Chọn dòng và ghi lý do từ 5 đến 500 ký tự.');
     const lineId=body.lineId;
-    await c.env.db.transaction(async tx=>{
+    await saleTransaction(c.env.db,true,async (tx,check)=>{
       await lockHolds(tx);
       const [locked]=await tx.select({id:salesOrders.id}).from(salesOrders).where(eq(salesOrders.id,c.params.id!)).for('update');
       const o=await loadOrder(c,c.params.id!,tx);
@@ -62,19 +62,21 @@ export function registerStockModeRoutes(router: Router<StaffEnv>, loadOrder: Loa
       const sku=link && typeof body.catalogSku==='string'?body.catalogSku.trim():l.sku;
       if((!link && body.catalogSku!==undefined) || (link && (typeof body.catalogSku!=='string'||!sku || body.confirmLink!==true)))
         throw new AppError(409,'Nhập và xác nhận mã danh mục cho đúng dòng hàng.','LINE_REVIEW');
-      if(manual)await checkManualCodes(tx,o.quoteId,[{...l,sku}]);
-      if(relink){
-        const [old]=await tx.select().from(products).where(eq(products.sku,l.sku)).for('share');
-        if(old?.active&&old.approvalStatus==='approved'&&old.brand===l.inventoryBrand&&sameSaleUnit(old.unit,l.unit))
-          throw new AppError(409,'Mã đang gắn vẫn hợp lệ. Không đổi mã của dòng này.','LINE_REVIEW');
-      }
+      const [contract]=await tx.select().from(salesContracts).where(eq(salesContracts.orderId,o.id)).for('update');
+      if((contract&&(contract.status!=='draft'||contract.signedDate||JSON.parse(contract.data).packageIssue))||
+        (await tx.select({id:orderStockHolds.id}).from(orderStockHolds).where(eq(orderStockHolds.orderLineId,lineId)).limit(1)).length||
+        (await tx.select({id:orderLineSources.id}).from(orderLineSources).where(eq(orderLineSources.orderLineId,lineId)).limit(1)).length||
+        (await tx.select({id:packingSlips.id}).from(packingSlips).where(eq(packingSlips.orderId,o.id)).limit(1)).length||
+        (await tx.select({id:deliveries.id}).from(deliveries).where(eq(deliveries.orderId,o.id)).limit(1)).length||await hasStockMoves(tx,o.id))
+        throw new AppError(409,'Hồ sơ đã phát sinh chứng từ hoặc giữ hàng.');
+      if(manual)await checkManualCodes(tx,o.quoteId,[{...l,sku}],false);
       let brand:string|null=null;
       if(manual && exempt){
         if(l.inventoryPolicy!=='review'||body.confirmManual!==true||body.confirmOutsideBrands!==true)
           throw new AppError(409,'Xác nhận dòng nhập tay không quản lý tồn.','LINE_REVIEW');
       }else{
         const [product]=await tx.select({brand:products.brand,unit:products.unit}).from(products)
-          .where(and(eq(products.sku,sku),eq(products.active,true),eq(products.approvalStatus,'approved'))).for('share');
+          .where(and(eq(products.sku,sku),eq(products.active,true),eq(products.approvalStatus,'approved')));
         if(!sku||!product)throw new AppError(409,'Chọn mã danh mục đang hoạt động và đã duyệt.','LINE_REVIEW');
         brand=product.brand;
         if(link && !sameSaleUnit(product.unit,l.unit))
@@ -83,15 +85,9 @@ export function registerStockModeRoutes(router: Router<StaffEnv>, loadOrder: Loa
           brand!==l.inventoryBrand||classifySaleBrand(brand)==='managed'))
           throw new AppError(409,'Cần xác minh hãng ngoài nhóm quản lý tồn và đúng dữ liệu danh mục ban đầu.','LINE_REVIEW');
       }
-      const [contract]=await tx.select().from(salesContracts).where(eq(salesContracts.orderId,o.id)).for('update');
-      if((contract&&(contract.status!=='draft'||contract.signedDate||JSON.parse(contract.data).packageIssue))||
-        (await tx.select({id:orderStockHolds.id}).from(orderStockHolds).where(eq(orderStockHolds.orderLineId,lineId)).limit(1)).length||
-        (await tx.select({id:orderLineSources.id}).from(orderLineSources).where(eq(orderLineSources.orderLineId,lineId)).limit(1)).length||
-        (await tx.select({id:packingSlips.id}).from(packingSlips).where(eq(packingSlips.orderId,o.id)).limit(1)).length||
-        (await tx.select({id:deliveries.id}).from(deliveries).where(eq(deliveries.orderId,o.id)).limit(1)).length||await hasStockMoves(tx,o.id))
-        throw new AppError(409,'Hồ sơ đã phát sinh chứng từ hoặc giữ hàng.');
       const at=new Date().toISOString();
       const policy=exempt?'untracked':'managed';
+      await check([{...l,sku,inventoryPolicy:policy,inventoryBrand:brand}],o.quoteId);
       await tx.update(salesOrderLines).set({sku,inventoryPolicy:policy,inventoryBrand:brand}).where(eq(salesOrderLines.id,lineId));
       if(link)await tx.update(salesLineCosts).set({sku,revision:sql`${salesLineCosts.revision}+1`})
         .where(and(eq(salesLineCosts.orderLineId,l.id),eq(salesLineCosts.sku,l.sku)));
@@ -100,6 +96,11 @@ export function registerStockModeRoutes(router: Router<StaffEnv>, loadOrder: Loa
       await tx.update(salesOrders).set({stockMode:tracked?'managed':'untracked',holdsStock:tracked,updatedAt:at,revision:o.revision+1}).where(eq(salesOrders.id,o.id));
       await tx.insert(auditLogs).values({id:crypto.randomUUID(),actorId:m.id,module:'sales',action:exempt?'line-stock-exempt':'line-stock-enable',entityType:'sales_orders',entityId:o.id,
         data:JSON.stringify({lineId,sku,skuBefore:l.sku,manual,link,brandBefore:l.inventoryBrand,brand,from:l.inventoryPolicy,to:policy,confirmOutsideBrands:exempt,reason,revision:o.revision+1}),createdAt:at});
+      if(relink){
+        const [old]=await tx.select().from(products).where(eq(products.sku,l.sku)).for('share',{noWait:true});
+        if(old?.active&&old.approvalStatus==='approved'&&old.brand===l.inventoryBrand&&sameSaleUnit(old.unit,l.unit))
+          throw new AppError(409,'Mã đang gắn vẫn hợp lệ. Không đổi mã của dòng này.','LINE_REVIEW');
+      }
     });
     return json({ok:true});
   };

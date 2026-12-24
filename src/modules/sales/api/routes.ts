@@ -92,7 +92,7 @@ import { closeSlipsOfDeliveredOrders } from './packing-close.ts';
 import { reverseRef, syncSaleMoves, saleMovesPosted } from '../../inventory/api/ledger.ts';
 import { hiddenWarehouseIds, sellableWarehouses, sellersConfigured } from '../../inventory/api/warehouse-access.ts';
 import { readCatalogStock } from '../../catalog/api/stock-source.ts';
-import {classifySaleBrand,verifiedManagedIds} from './sale-inventory.ts';
+import {classifySaleBrand,saleTransaction} from './sale-inventory.ts';
 import { products as inventoryCatalog, warehouses } from '../../catalog/schema.ts';
 import { parsePhotos, photoUrls, savePhotos, WH_PHOTO_MAX, WH_PHOTO_MAX_CHARS } from '../../inventory/api/photos.ts';
 import { DEFAULT_SAPO_BASE } from '../../integrations/api/sapo-client.ts';
@@ -388,7 +388,8 @@ export async function createOrderFromQuote(db: StaffEnv['db'], quote: QuoteRow, 
   if (cust && cust.approvalStatus !== 'approved') throw new AppError(409, `Khách hàng "${cust.name}" đã bị từ chối duyệt, chưa tạo đơn được.`, 'CUSTOMER_REJECTED');
   const customerId = cust ? cust.id : null;
   assertApprovalDebt(await approvalDebt(db, customerId, String(data.customerTaxCode || '')), o.debtWarningAccepted);
-  await db.transaction(async tx => {
+  const byLine=isSaleTemplate(data)&&quote.quoteType==='B2B';
+  await saleTransaction(db,byLine,async (tx,check) => {
     const [source] = await tx.select({revision:quotations.revision}).from(quotations).where(eq(quotations.id,quote.id)).for('share');
     if(source?.revision !== quote.revision) throw new AppError(409,'Báo giá đã thay đổi. Mở lại trước khi tạo chứng từ.');
     await tx.execute(sql`select pg_advisory_xact_lock(hashtext(${'order-number:' + orderDate}))`);
@@ -398,14 +399,13 @@ export async function createOrderFromQuote(db: StaffEnv['db'], quote: QuoteRow, 
     if (duplicateNo) throw new AppError(409, `Số đơn hàng ${orderNo} đã tồn tại. Vui lòng chọn số khác.`, 'ORDER_NO_EXISTS');
     // Báo giá đang giữ hàng: đơn mới (nháp) chưa giữ – phần giữ của báo giá còn hiệu lực tới khi đơn được duyệt
     // (lúc duyệt chuyển thành phần giữ của đơn, order-hold-store.ts) hoặc hết hạn.
-    const byLine=isSaleTemplate(data)&&quote.quoteType==='B2B';
     const skus=[...new Set(lines.map(l=>l.sku).filter(Boolean))].sort();
     const catalog=byLine&&skus.length?await tx.select({sku:inventoryCatalog.sku,brand:inventoryCatalog.brand}).from(inventoryCatalog)
-      .where(and(inArray(inventoryCatalog.sku,skus),eq(inventoryCatalog.active,true))).orderBy(inventoryCatalog.sku).for('share'):[];
+      .where(and(inArray(inventoryCatalog.sku,skus),eq(inventoryCatalog.active,true))).orderBy(inventoryCatalog.sku):[];
     const brands=new Map(catalog.map(p=>[p.sku,p.brand]));
     const prepared=lines.map(l=>({id:crypto.randomUUID(),orderId:id,...l,inventoryManual:byLine&&!l.sku,inventoryBrand:brands.get(l.sku)??null,
       inventoryPolicy:byLine?classifySaleBrand(brands.get(l.sku)):null}));
-    if(byLine && o.status==='confirmed')await verifiedManagedIds(tx,prepared,quote.id);
+    if(byLine && o.status==='confirmed')await check(prepared,quote.id);
     await tx.insert(salesOrders).values({
       id, orderNo, quoteId: quote.id, quoteNo: quote.quoteNo, quoteType: quote.quoteType, customerId,
       receiverName: o.receiverName ?? '', receiverPhone: o.receiverPhone ?? '',
@@ -1152,7 +1152,7 @@ export function registerSalesRoutes(router: Router<StaffEnv>, options: { purchas
       if (!warehouseId) warehouseId = await pickSaleWarehouse(c.env.db, order.ownerId, viewer(c), undefined);
       if (!warehouseId && await sellersConfigured(c.env.db)) throw new AppError(409, 'Chọn kho dự kiến xuất hàng trước khi duyệt.', 'WAREHOUSE_REQUIRED');
     }
-    await c.env.db.transaction(async tx => {
+    await saleTransaction(c.env.db,order.lineInventory&&status==='confirmed',async (tx,check) => {
       // Duyệt có thể giữ hàng tự động: khoá giữ hàng trước khoá đơn (cùng thứ tự với xác nhận xuất kho / POS).
       if (status === 'confirmed' && order.channel === 'crm') await lockHolds(tx);
       // Khoá đơn rồi kiểm lại trong giao dịch: phiếu thu / chuyến giao vừa ghi cùng lúc không lọt qua khi huỷ.
@@ -1161,7 +1161,7 @@ export function registerSalesRoutes(router: Router<StaffEnv>, options: { purchas
       if(order.lineInventory && status==='confirmed'){
         if(locked.revision!==order.revision)throw new AppError(409,'Tải lại chế độ kho vừa thay đổi.');
         const current=await tx.select().from(salesOrderLines).where(eq(salesOrderLines.orderId,order.id)).for('update');
-        const ids=await verifiedManagedIds(tx,current,locked.quoteId);
+        const ids=await check(current,locked.quoteId);
         if((ids.size>0)!==(order.stockMode==='managed')||(ids.size&&!warehouseId))throw new AppError(409,'Kiểm tra kho bán và từng dòng trước khi duyệt.');
       }
       approvalDateChanged = status==='confirmed' && typeof body.deliveryDate==='string' && body.deliveryDate!==locked.expectedDeliveryDate;

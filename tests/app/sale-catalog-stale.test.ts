@@ -62,10 +62,11 @@ test('Sale nhập tay – kiểm lại đơn vị và mã gốc khi duyệt, l�
    ok(await f.call('/packing/'+slip.id+'/send',mgr,'POST',{}));
    const before=await snapshot();
    const issue=()=>f.call('/packing/'+slip.id+'/confirm',mgr,'POST',{photos:[photo],...(linked?{warehouseId:'wlab'}:{})});
-   if(!linked&&process.env.TEST_PG_URL){
-     // Another connection has inserted the catalog entry but has not committed it yet.
+   if(process.env.TEST_PG_URL){
+     // A separate writer has not committed its unit change or manual SKU insert.
      await f.db.transaction(async tx=>{
-       await tx.insert(products).values(product);
+       if(linked)await tx.update(products).set({unit:'Kg'}).where(eq(products.sku,sku));
+       else await tx.insert(products).values(product);
        blocked(await issue());
      });
    }else await change(true);

@@ -27,11 +27,12 @@ function review(message:string):never {
 
 // A row lock cannot protect an absent catalog code. Only for non-empty display
 // codes distinct from the stock SKU, serialize the absence check with inserts.
-export async function checkManualCodes(tx:Tx,quoteId:string|null,lines:readonly Line[]){
+export async function checkManualCodes(tx:Tx,quoteId:string|null,lines:readonly Line[],final:boolean){
   const manual=lines.filter(l=>l.inventoryManual);
   if(!manual.length)return;
   if(!quoteId)review('Thiếu báo giá gốc.');
-  const [source]=await tx.select({data:quotations.data}).from(quotations).where(eq(quotations.id,quoteId)).for('share');
+  const query=tx.select({data:quotations.data}).from(quotations).where(eq(quotations.id,quoteId));
+  const [source]=await (final?query.for('share',{noWait:true}):query);
   const raw=source && JSON.parse(source.data).rows;
   if(!Array.isArray(raw))review('Thiếu dòng báo giá gốc.');
   const rows:QuoteRow[]=raw.filter(r=>String(r.name??'').trim()&&Number(r.qty)>0);
@@ -44,22 +45,16 @@ export async function checkManualCodes(tx:Tx,quoteId:string|null,lines:readonly 
     if(code && code!==l.sku)codes.add(code);
   }
   if(!codes.size)return;
-  try{
-    await tx.execute(sql`lock table ${products} in share mode nowait`);
-  }catch(e){
-    if((e as any)?.cause?.code==='55P03'||(e as any)?.code==='55P03')
-      throw new AppError(409,'Danh mục đang cập nhật. Tải lại và kiểm tra mã hàng trước khi tiếp tục.','LINE_REVIEW');
-    throw e;
-  }
+  if(final)await tx.execute(sql`lock table ${products} in share mode nowait`);
   const [known]=await tx.select({sku:products.sku}).from(products).where(inArray(products.sku,[...codes])).limit(1);
   if(known)review('Mã '+known.sku+' đã có trong danh mục. Cần gắn đúng mã này.');
 }
 
-export async function verifiedManagedIds(tx:Tx,lines:readonly Line[],quoteId:string|null){
+async function verifiedManagedIds(tx:Tx,lines:readonly Line[],quoteId:string|null,final:boolean){
   const ids=managedIds(lines);
-  await checkManualCodes(tx,quoteId,lines);
-  const catalog=await tx.select({sku:products.sku,brand:products.brand,unit:products.unit,active:products.active,status:products.approvalStatus}).from(products)
-    .where(inArray(products.sku,lines.map(l=>l.sku))).orderBy(products.sku).for('share');
+  const query=tx.select({sku:products.sku,brand:products.brand,unit:products.unit,active:products.active,status:products.approvalStatus}).from(products)
+    .where(inArray(products.sku,lines.map(l=>l.sku))).orderBy(products.sku);
+  const catalog=await (final?query.for('share',{noWait:true}):query);
   const bySku=new Map(catalog.map(p=>[p.sku,p]));
   for(const line of lines){
     if(line.inventoryManual && !line.sku && line.inventoryPolicy==='untracked')continue;
@@ -70,5 +65,35 @@ export async function verifiedManagedIds(tx:Tx,lines:readonly Line[],quoteId:str
     if(line.inventoryManual&&!sameSaleUnit(product.unit,line.unit))
       review('Mã '+line.sku+' có đơn vị tính khác dòng nhập tay ('+line.unit+').');
   }
+  await checkManualCodes(tx,quoteId,lines,final);
   return ids;
+}
+
+type Check = (lines:readonly Line[],quoteId:string|null)=>Promise<Set<string>>;
+
+// Keep the early validation for helpful errors, but never lock the catalog until
+// all business writes have finished. A failed final check rolls back those writes.
+// Every caller locks its order and owns/locks the lines before registering a check.
+export async function saleTransaction(db:StaffEnv['db'],enabled:boolean,work:(tx:Tx,check:Check)=>Promise<void>){
+  try{
+    await db.transaction(async tx=>{
+      if(enabled)await tx.execute(sql`set local lock_timeout = '2500ms'`);
+      let finish:(()=>Promise<Set<string>>)|undefined;
+      await work(tx,async (lines,quoteId)=>{
+        if(!enabled||finish)throw new Error('Unexpected Sale inventory validation');
+        finish=()=>verifiedManagedIds(tx,lines,quoteId,true);
+        return verifiedManagedIds(tx,lines,quoteId,false);
+      });
+      if(finish){
+        // Bound even relation-level waits (e.g. concurrent DDL). No more business SQL.
+        await tx.execute(sql`set local lock_timeout = '150ms'`);
+        await finish();
+      }
+    });
+  }catch(error){
+    const e=error as {code?:string;cause?:{code?:string}};
+    if(enabled && [e?.code,e?.cause?.code].some(code=>code==='55P03'||code==='40P01'||code==='40001'))
+      throw new AppError(409,'Hồ sơ hoặc danh mục đang cập nhật. Chưa lưu thay đổi. Tải lại và thử lại.','LINE_REVIEW');
+    throw error;
+  }
 }

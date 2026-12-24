@@ -23,7 +23,7 @@ import { employees, positionPermissions } from '../../staff/schema.ts';
 import { hiddenWarehouseIds } from '../../inventory/api/warehouse-access.ts';
 import { productBarcodes, products, warehouses } from '../../catalog/schema.ts';
 import { stockMoves } from '../../inventory/schema.ts';
-import {managedIds,verifiedManagedIds} from './sale-inventory.ts';
+import {managedIds,saleTransaction} from './sale-inventory.ts';
 import { postMoves, lockLedger, assertWarehousesOpened, saleMovesPosted } from '../../inventory/api/ledger.ts';
 import { customers } from '../../customers/schema.ts';
 import { notify, notifyMany } from '../../notifications/api/routes.ts';
@@ -279,7 +279,7 @@ export function registerPackingRoutes(router: Router<StaffEnv>, options: {
     const earlyItems=items.filter(i=>i.earlyId);
     const sentToWarehouse = !earlyItems.length && body.sendToWarehouse === true && groups.size === 1;
     let deliveryId: string | null = null;
-    await c.env.db.transaction(async tx => {
+    await saleTransaction(c.env.db,order.lineInventory,async (tx,check) => {
       if(earlyItems.length)await tx.execute(sql`select pg_advisory_xact_lock(hashtext('supplier_order_sources'))`);
       if(order.channel==='crm')await tx.execute(sql`select pg_advisory_xact_lock(hashtext('stock_holds'))`);
       if(order.channel==='pos')await cashLock(tx);if(saleFlowOf(order.posSnapshot))await assertPosFlowFulfillable(tx,order.id);
@@ -287,13 +287,14 @@ export function registerPackingRoutes(router: Router<StaffEnv>, options: {
       if (locked) assertNoPendingGhnEdit(locked.posSnapshot);
       if (!locked || ['draft', 'cancelled', 'delivered'].includes(locked.status)) throw new AppError(409, 'Đơn chưa xác nhận, đã huỷ hoặc đã giao xong.');
       const allocatedNow = await allocatedByLine(tx, order.id);
-      const freshLines = await tx.select().from(salesOrderLines).where(eq(salesOrderLines.orderId, order.id));
+      const rows = tx.select().from(salesOrderLines).where(eq(salesOrderLines.orderId, order.id));
+      const freshLines = await (locked.lineInventory?rows.for('update'):rows);
       for (const [id, qty] of want) {
         const line = freshLines.find(l => l.id === id);
         if (!line || qty > line.qty - (allocatedNow.get(id) ?? 0) + EPS) throw new AppError(409, 'Số lượng đóng gói vừa thay đổi. Tải lại đơn rồi thử lại.');
       }
       if(locked.lineInventory){
-        const ids=await verifiedManagedIds(tx,freshLines,locked.quoteId);
+        const ids=await check(freshLines,locked.quoteId);
         if(earlyItems.some(i=>!ids.has(i.line.id)))throw new AppError(409,'Dòng không quản lý tồn không dùng nguồn chờ về.');
       }
       if(locked.channel==='crm' && locked.stockMode!=='untracked'){
@@ -524,7 +525,7 @@ export function registerPackingRoutes(router: Router<StaffEnv>, options: {
       stockWarehouseId = w.id;
     }
     const now = nowIso();
-    await c.env.db.transaction(async tx => {
+    await saleTransaction(c.env.db,order.lineInventory,async (tx,check) => {
       // Same exclusive source gate as receipt creation/reversal, before holds and ledger.
       if(slip.planSource==='incoming')await tx.execute(sql`select pg_advisory_xact_lock(hashtext('supplier_order_sources'))`);
       if(order.channel==='pos')await cashLock(tx);if(saleFlowOf(order.posSnapshot))await assertPosFlowFulfillable(tx,order.id);
@@ -577,7 +578,7 @@ export function registerPackingRoutes(router: Router<StaffEnv>, options: {
       })) throw new AppError(409, 'Hàng trên phiếu vừa thay đổi. Mở lại phiếu và kiểm đếm từng dòng.');
       await tx.insert(packingSlipPhotos).values((photos as string[]).map(dataUrl => ({ id: crypto.randomUUID(), slipId: slip.id, dataUrl, bytes: Math.floor(dataUrl.length * 3 / 4), createdBy: m.id, createdAt: now })));
       const live=order.lineInventory?await tx.select().from(salesOrderLines).where(eq(salesOrderLines.orderId,order.id)).for('update'):[];
-      const active=order.lineInventory?await verifiedManagedIds(tx,live,fresh.quoteId):null;
+      const active=order.lineInventory?await check(live,fresh.quoteId):null;
       if(active&&lines.some(l=>!live.some(r=>r.id===l.orderLineId&&r.sku===l.sku)))throw new AppError(409,'Dòng đóng gói đã thay đổi.');
       const issuedLines=active?lines.filter(l=>active.has(l.orderLineId)):lines;
       if(active&&Boolean(issuedLines.length)!==Boolean(stockWarehouseId))throw new AppError(409,'Kiểm tra lại kho xuất.');
