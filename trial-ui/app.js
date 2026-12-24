@@ -4896,6 +4896,16 @@ $('#discount-form').addEventListener('submit', async e => {
 $('#account-link-copy').addEventListener('click', () => { $('#account-link-url').select(); navigator.clipboard?.writeText($('#account-link-url').value).then(() => toast('Đã chép link.')).catch(() => document.execCommand('copy')); });
 
 let orderLoadRun = 0;
+let packIntent = 0;
+// A tab change cancels an outstanding open even if the user returns before the reply.
+function cancelPackOpen() {
+  packIntent++;
+  const button = $('#order-pack');
+  if (!button.dataset.opening) return;
+  delete button.dataset.opening; button.removeAttribute('aria-busy');
+  if (button.dataset.restoreEnabled) button.disabled = false;
+  delete button.dataset.restoreEnabled;
+}
 const webOrderUi=initWebOrderDocument({root:$('#web-order-content'),api,toast,go,onChanged:d=>openOrder(d.document.id,d),onPrint:(html,no,kind)=>{ $('#print-sheet').innerHTML=html;printSheet({page:{size:'A4 portrait',margin:'20mm 8mm 10mm 8mm'},cls:'web-order-print',title:`${kind}-${no}`.replace(/[^\w.-]+/g,'-')}); }});
 /** Khung yêu cầu huỷ bill POS / đơn web: Manager duyệt hoặc từ chối; nhân viên gửi yêu cầu. Không tự huỷ ở đây. */
 function appendCancelRequest(targetType,targetId,status,isCurrent,reload){
@@ -4933,7 +4943,8 @@ async function openOrder(id, confirmed = null, previewTrip = '') {
   const packButton = $('#order-pack');
   packButton.disabled = true;
   packButton.title = 'Đang tải lại hồ sơ…';
-  delete packButton.dataset.opening;
+  delete packButton.dataset.opening; packButton.removeAttribute('aria-busy');
+  delete packButton.dataset.restoreEnabled;
   const onContracts = location.hash.startsWith('#/contracts/');
   const workCard = $('#order-delivery-card');
   workCard.hidden = true;
@@ -5108,6 +5119,7 @@ async function openOrder(id, confirmed = null, previewTrip = '') {
         loadHolds(true);
         const refresh = dataRefresh.changed();
         if (run === orderLoadRun) {
+          cancelPackOpen();
           sourceBox.disabled = true;
           sourceBox.textContent = 'Đang chờ tải lại hồ sơ. Hãy mở lại đơn trước khi đóng gói.';
           packButton.disabled = true;
@@ -5221,7 +5233,11 @@ $('#order-progress').addEventListener('click', async e => {
   if(quick&&sales.order){
     if(quick.disabled)return;quick.disabled=true;
     try{if(quick.dataset.progressAction==='approve')(document.getElementById('order-confirm')||document.getElementById('order-submit'))?.click();
-      else{if($('#order-pack').disabled)await loadOrderPacking(sales.order.id);if(!$('#order-pack').disabled)$('#order-pack').click();else toast('Mọi dòng đã có phiếu hoặc đơn chưa cho phép lập phiếu.','err');}}
+      else{
+        const view=orderLoadRun, intent=packIntent;
+        if($('#order-pack').disabled)await loadOrderPacking(sales.order.id);
+        if(view!==orderLoadRun || intent!==packIntent)return;
+        if(!$('#order-pack').disabled)$('#order-pack').click();else toast('Mọi dòng đã có phiếu hoặc đơn chưa cho phép lập phiếu.','err');}}
     finally{if(quick.isConnected)quick.disabled=false;}return;
   }
   const b = e.target.closest('[data-progress], [data-progress-undo]'); if (!b || !sales.order) return;
@@ -5334,6 +5350,7 @@ function orderWorkTabs(order){
     }
   }
   function activate(selected){
+    if (card.dataset.section !== selected) cancelPackOpen();
     card.dataset.section=selected;
     for(const key of ['delivery','packing']){
       const btn=$('#work-tab-'+key),panel=$('#work-panel-'+key),active=key===selected;
@@ -5356,6 +5373,7 @@ function orderWorkTabs(order){
 }
 function syncOrderPackingButton(data) {
   const button = $('#order-pack'), full = !data.lines.some(line => line.left > 1e-9);
+  if (button.dataset?.opening) delete button.dataset.restoreEnabled;
   button.disabled = !data.canRequest || full;
   button.title = full ? 'Mọi sản phẩm đã có đủ phiếu đóng gói. Huỷ phiếu cũ nếu cần lập lại.' : 'Lên lịch giao và lập phiếu trong một lần lưu; đơn một nguồn gửi kho ngay.';
 }
@@ -5383,16 +5401,21 @@ const shipText = k => `${k.shipTo === 'workshop' ? '🖨️ Giao về xưởng i
 const packSourceRow = (qty = '', incoming = null) => `<div class="pack-src"><select data-src aria-label="Nguồn hàng">${Object.entries(PACK_SOURCES).filter(([k]) => k !== 'warehouse').map(([k, v]) => `<option value="${k}">${v}</option>`).join('')}<option value="incoming">Hàng đang chờ về${Number(incoming) > 0 ? ` (${fmtNum(Number(incoming))})` : ''}</option></select>
   <input data-src-note maxlength="200" placeholder="Tên cửa hàng / NCC / đại lý" aria-label="Lấy từ đâu"><input class="num-input" inputmode="decimal" data-src-qty value="${qty === '' ? '' : fmtNum(qty)}" placeholder="SL" aria-label="Số lượng">
   <button type="button" class="icon-btn danger" data-src-del title="Bỏ nguồn này" aria-label="Bỏ nguồn này">×</button></div>`;
+// This button owns its pending state. A generic GET unlock could restore a stale disabled flag.
+$('#order-pack').dataset.noBusy = '';
 $('#order-pack').addEventListener('click', () => openPackDialog());
 async function openPackDialog(choice) {
   const run=orderLoadRun, access=state.packingSession?.signal, route=location.hash, session=token;
-  const current=()=>run===orderLoadRun && !access?.aborted && sales.order?.id===o.id && route===location.hash && session===token;
   const o = sales.order; if (!o) return;
   const btn = $('#order-pack');
   // The source shortcut already has its own read. The header button may
   // still be loading. Revalidate the selected line before opening either way.
-  if (btn.hidden || (btn.disabled && !choice) || btn.dataset.opening || $('#pack-dialog').open) return;
-  btn.dataset.opening=String(run);
+  if (btn.hidden || (btn.disabled && !choice) || btn.dataset.opening || $('#pack-dialog').open || $('#delivery-dialog').open) return;
+  const intent=++packIntent;
+  const current=()=>intent===packIntent && !$('#delivery-dialog').open &&
+    run===orderLoadRun && !access?.aborted && sales.order?.id===o.id && route===location.hash && session===token;
+  btn.dataset.opening=String(intent); btn.setAttribute('aria-busy','true');
+  if (!btn.disabled) btn.dataset.restoreEnabled='1';
   const wasDisabled=btn.disabled;
   let checked;
   btn.disabled = true;
@@ -5477,8 +5500,9 @@ async function openPackDialog(choice) {
     $('#pack-dialog').showModal();
   } catch (ex) { if(current()) toast(ex.message, 'err'); }
   finally {
-    if (btn.dataset.opening === String(run)) {
-      delete btn.dataset.opening;
+    if (btn.dataset.opening === String(intent)) {
+      delete btn.dataset.opening; btn.removeAttribute('aria-busy');
+      delete btn.dataset.restoreEnabled;
       if (current()) {
         if (checked) syncOrderPackingButton(checked);
         else btn.disabled = wasDisabled;
@@ -6575,6 +6599,8 @@ $('#contract-form').addEventListener('submit', async e => {
 });
 $('#contract-dialog').addEventListener('close',()=>{contractTarget=null;});
 $('#order-new-delivery').addEventListener('click', () => {
+  if ($('#pack-dialog').open || $('#delivery-dialog').open) return;
+  cancelPackOpen();
   const focusLine=$('#order-new-delivery').dataset.scheduleLine;delete $('#order-new-delivery').dataset.scheduleLine;
   const f = $('#delivery-form'), d = sales.detail, o = d.order; f.reset(); $('#delivery-error').textContent = '';
   $('#delivery-order-no').textContent = o.orderNo; f.plannedDate.value = o.expectedDeliveryDate && o.expectedDeliveryDate >= todayIso() ? o.expectedDeliveryDate : todayIso();
