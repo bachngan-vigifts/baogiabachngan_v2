@@ -5,10 +5,18 @@ import { quoteStockSku, type QuoteRow } from '../../quotes/domain/quote-math.ts'
 import { products } from '../../catalog/schema.ts';
 import { AppError } from '../../../core/errors.ts';
 const tracked = new Set(['minhlong','minhlongi','minhlong1','lys','minhlonglys','healthycook','minhlonghealthycook','sứdưỡngsinh','suduongsinh','minhlongsứdưỡngsinh','minhlongsuduongsinh','lock','locknlock','locklock','lockandlock']);
-// Catalog brand is free text. Approval of a SKU does not verify a stock exemption.
-export function classifySaleBrand(brand?:string|null):'managed'|'review' {
+// Proposed Sale defaults for approved catalog rows only. Do not strip punctuation,
+// accents or internal spaces when matching an exemption.
+const untrackedLabels=new Set([
+  'la fresh','npfood','dalat beco','macafood','biscafun','chivas',
+  'johnnie walker','sakos','elmich','jenniferoom','richy','sunhouse',
+]);
+export function classifySaleBrand(brand?:string|null):'managed'|'review'|'untracked' {
+ const label=(brand??'').normalize('NFC').trim().toLowerCase();
+ if(label==='gốm sứ minh long cần thơ')return 'managed';
  const key=(brand||'').normalize('NFKC').toLowerCase().replace(/[\s_&-]+/gu,'');
- return tracked.has(key) ? 'managed' : 'review';
+ if(tracked.has(key))return 'managed';
+ return untrackedLabels.has(label)?'untracked':'review';
 }
 export function managedIds(lines:readonly {id:string;inventoryPolicy:string|null}[]) {
  if(!lines.length||lines.some(l=>!['managed','untracked'].includes(l.inventoryPolicy||'')))

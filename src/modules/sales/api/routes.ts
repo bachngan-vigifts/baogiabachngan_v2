@@ -401,17 +401,18 @@ export async function createOrderFromQuote(db: StaffEnv['db'], quote: QuoteRow, 
     // (lúc duyệt chuyển thành phần giữ của đơn, order-hold-store.ts) hoặc hết hạn.
     const skus=[...new Set(lines.map(l=>l.sku).filter(Boolean))].sort();
     const catalog=byLine&&skus.length?await tx.select({sku:inventoryCatalog.sku,brand:inventoryCatalog.brand}).from(inventoryCatalog)
-      .where(and(inArray(inventoryCatalog.sku,skus),eq(inventoryCatalog.active,true))).orderBy(inventoryCatalog.sku):[];
+      .where(and(inArray(inventoryCatalog.sku,skus),eq(inventoryCatalog.active,true),eq(inventoryCatalog.approvalStatus,'approved'))).orderBy(inventoryCatalog.sku):[];
     const brands=new Map(catalog.map(p=>[p.sku,p.brand]));
     const prepared=lines.map(l=>({id:crypto.randomUUID(),orderId:id,...l,inventoryManual:byLine&&!l.sku,inventoryBrand:brands.get(l.sku)??null,
       inventoryPolicy:byLine?classifySaleBrand(brands.get(l.sku)):null}));
+    const tracked=prepared.some(l=>l.inventoryPolicy!=='untracked');
     if(byLine && o.status==='confirmed')await check(prepared,quote.id);
     await tx.insert(salesOrders).values({
       id, orderNo, quoteId: quote.id, quoteNo: quote.quoteNo, quoteType: quote.quoteType, customerId,
       receiverName: o.receiverName ?? '', receiverPhone: o.receiverPhone ?? '',
       customerName: text(data.customer) || quote.customer, contact: text(data.contact), phone: text(data.phone, 100), email: text(data.email, 254),
       taxCode: text(data.customerTaxCode, 100), address: o.deliveryAddress === undefined ? text(orderDeliveryAddress(data), 2000) : text(o.deliveryAddress, 2000),
-      ...(byLine ? {lineInventory:true,stockMode:'managed' as const,holdsStock:true}:{}),
+      ...(byLine ? {lineInventory:true,stockMode:tracked?'managed' as const:'untracked' as const,holdsStock:tracked}:{}),
       ownerId: quote.assigneeId ?? quote.creatorId, createdBy: o.createdBy, warehouseId: o.warehouseId ?? null, orderDate,
       expectedDeliveryDate: o.deliveryDate === null ? null : isDate(o.deliveryDate) ? o.deliveryDate : isDate(data.deliveryDate) ? data.deliveryDate : null, status: o.status, approvedAt: o.status === 'confirmed' ? nowIso() : null, submittedAt: o.submitted === false ? null : now, ...t, note: text(o.note ?? orderNotesFromQuote(data), 20000), createdAt: now, updatedAt: now,
     });
