@@ -8,8 +8,10 @@ const isOpen = dialog => dialog.isConnected && dialog.open;
 export function installDialogHistory(win = window) {
   const doc = win.document, history = win.history;
   let stack = [], seq = 0, expected = 0, knownHref = win.location.href;
+  // Đóng form rồi chuyển hồ sơ ngay: không để history.go chạy sau điều hướng mới.
+  let parked = !!history.state?.closedOrderForm;
   const tokenOf = () => history.state?.crmPopup?.token || 0;
-  const stateFor = token => ({ ...(history.state || {}), crmPopup: { token } });
+  const stateFor = token => ({ ...(history.state || {}), crmPopup: { token }, closedOrderForm: false });
 
   // Giống Esc: phát `cancel`; nếu không bị chặn thì đóng. Trả về true khi popup đã đóng.
   function requestClose(dialog) {
@@ -22,10 +24,18 @@ export function installDialogHistory(win = window) {
     let trailing = 0;
     for (let i = stack.length - 1; i >= 0 && !isOpen(stack[i].dialog); i--) trailing++;
     const removedTop = trailing ? stack.at(-1).token : 0;
+    const orderForm = trailing === 1 && stack.length === 1 &&
+      ['pack-dialog','delivery-dialog'].includes(stack[0].dialog.id);
     stack = stack.filter(entry => isOpen(entry.dialog));
     const added = [...doc.querySelectorAll('dialog[open]')].filter(d => isModal(d) && !stack.some(e => e.dialog === d));
     // Popup này đóng và popup khác mở cùng lúc: dùng lại mục history của popup cũ.
     let reuse = trailing === 1 && added.length > 0 && tokenOf() === removedTop;
+    if (orderForm && !added.length && tokenOf() === removedTop) {
+      history.replaceState({...history.state, crmPopup:null, closedOrderForm:true}, '');
+      parked = true;
+      return;
+    }
+    if (added.length && parked && history.state?.closedOrderForm) { reuse = true; parked = false; }
     for (const dialog of added) {
       const token = ++seq;
       if (reuse) { history.replaceState(stateFor(token), ''); reuse = false; trailing = 0; }
@@ -41,6 +51,13 @@ export function installDialogHistory(win = window) {
 
   function onPopState() {
     const before = knownHref; knownHref = win.location.href;
+    const wasParked = parked;
+    parked = !!history.state?.closedOrderForm;
+    // Khi bấm Back từ mục đã đóng, bỏ qua mục gốc cùng URL.
+    if (wasParked && !parked && before === knownHref && !stack.length && !tokenOf()) {
+      history.back();
+      return;
+    }
     const ours = expected > 0; if (ours) expected--;
     const token = tokenOf();
     stack = stack.filter(entry => isOpen(entry.dialog));

@@ -4918,7 +4918,7 @@ async function openOrder(id, confirmed = null, previewTrip = '') {
   id=decodeURIComponent(id);
   const run = ++orderLoadRun, session = token, route = location.hash;
   // Invalidate the old controls before the GET. Only a new render can enable them.
-  const previous = $('#order-deliveries [data-source-order]');
+  const previous = $('#order-source-tools [data-source-order]');
   if (previous) {
     if (previous.dataset.sourceOrder !== id) previous.remove();
     else if (!previous.disabled) {
@@ -4935,6 +4935,12 @@ async function openOrder(id, confirmed = null, previewTrip = '') {
   packButton.title = 'Đang tải lại hồ sơ…';
   delete packButton.dataset.opening;
   const onContracts = location.hash.startsWith('#/contracts/');
+  const workCard = $('#order-delivery-card');
+  workCard.hidden = true;
+  $('#order-packing').replaceChildren();
+  $('#order-deliveries').replaceChildren();
+  $('#order-source-tools')?.replaceChildren();
+  for(const dialog of [$('#pack-dialog'), $('#delivery-dialog')]) if(dialog.open) dialog.close();
   $('#order-production-files').hidden=true;$('#order-production-files').replaceChildren();
   $('#order-holds-card').hidden = true;
   $('#order-holds-card').replaceChildren();
@@ -4948,6 +4954,7 @@ async function openOrder(id, confirmed = null, previewTrip = '') {
   if(d.document){
     sales.order=d.document;sales.detail=d;
     const isCurrent=()=>run===orderLoadRun&&session===token&&route===location.hash;
+    orderWorkTabs(null);
     renderWebOrderDetail({root:$('#view-order'),detail:d,api,toast,isCurrent,renderInvoice,
       onReload:()=>openOrder(id),onPrint:kind=>webOrderUi.print(d,kind),
       onEdit:()=>{webDocumentMode($('#view-order'),$('#web-order-content'),true);webOrderUi.edit(d);}});
@@ -5071,6 +5078,8 @@ async function openOrder(id, confirmed = null, previewTrip = '') {
   if(!o.external)mountContractLiquidation({api,host:$('#order-contract'),contract:k||o,order:!k,compressPhoto:f=>compressImage(f,[[1280,.72],[1024,.68],[800,.62],[640,.6]],450000,'Ảnh hồ sơ quá lớn. Chụp lại rồi thử lại.'),confirmBox,toast,isCurrent:()=>sales.order?.id===o.id&&token===session&&location.hash===route});
   renderInvoice(o); renderProgress(d);
   // Ngày giao dự kiến chỉ xem ở đây; đổi ngày bằng "＋ Lên lịch giao" (ngày của chuyến giao thành ngày giao dự kiến của đơn).
+  workCard.hidden = false;
+  orderWorkTabs(o);
   $('#order-deliveries').innerHTML = (shipDone ? '' : `<div class="expected-row"><span class="muted small">Ngày giao dự kiến</span>
       ${o.expectedDeliveryDate ? duePill(o.expectedDeliveryDate, { fmt: fmtDate }) : '<span class="muted">Chưa có</span>'}<small class="muted">Đổi ngày giao bằng nút "＋ Lên lịch giao".</small></div>`)
     + (d.deliveries.length ? `<ul class="plain-list">${d.deliveries.map(x => `<li><span><b>${fmtDate(x.plannedDate)}</b> ${esc(x.timeSlot)} · <a href="#/deliveries?deliveryId=${encodeURIComponent(x.id)}">${esc(x.deliveryNo)}</a><small>${[ghnTrackingText(x), posCodSettlementText(x), x.lines.map(l => { const line = d.lines.find(y => y.id === l.orderLineId); return `${line?.name || ''}: ${fmtNum(l.qty)}`; }).join(' · ')].filter(Boolean).map(esc).join(' · ')}</small>${deliveryConfirmation(x)}</span>${pill(DELIVERY_STATUS, x.status)}${deliveryPhotos(x)}<span class="row-gap">${deliveryButtons(x)}</span></li>`).join('')}</ul>`
@@ -5081,7 +5090,7 @@ async function openOrder(id, confirmed = null, previewTrip = '') {
   loadOrderPacking(o.id);
   // Giữ hàng theo đơn CRM (order-holds.js): ≤ có thể bán, tự giữ khi duyệt có ngày giao, giữ thêm / huỷ / gia hạn.
   if ((o.channel || 'crm') === 'crm') {
-    const modeBox = document.createElement('div'); $('#order-deliveries').append(modeBox);
+    const modeBox = document.createElement('div'); $('#order-source-tools').append(modeBox);
     showOrderStockMode({ api, toast, root: modeBox, order: o, isManager,
       isCurrent: () => run === orderLoadRun && session === token && sales.order?.id === o.id,
       onChanged: () => openOrder(o.id) });
@@ -5091,7 +5100,7 @@ async function openOrder(id, confirmed = null, previewTrip = '') {
     const sourceBox = document.createElement('fieldset');
     sourceBox.dataset.sourceOrder = o.id;
     sourceBox.style.cssText = 'border:0;padding:0;margin:0;min-width:0';
-    $('#order-deliveries').append(sourceBox);
+    $('#order-source-tools').append(sourceBox);
     showOrderSourcing({ api, toast, root: sourceBox, orderId: o.id, scheduledQty,
       // Consume the pending afterWrite refresh before offering the new stock.
       onReceipt: () => {
@@ -5112,7 +5121,7 @@ async function openOrder(id, confirmed = null, previewTrip = '') {
   }
   if ((o.channel || 'crm') === 'crm' && o.stockMode !== 'untracked' && (isK || ['confirmed', 'delivering'].includes(o.status))) {
     const holdBox = isK ? $('#order-holds-card') : document.createElement('div');
-    if (isK) holdBox.hidden = false; else $('#order-deliveries').append(holdBox);
+    if (isK) holdBox.hidden = false; else $('#order-source-tools').append(holdBox);
     showOrderHolds({ api, toast, root: holdBox, orderId: o.id, isManager,
       title: isK ? 'Giữ hàng HĐKT' : 'Giữ hàng',
       isCurrent: () => run === orderLoadRun && session === token && sales.order?.id === o.id && location.hash.split('?')[0] === want,
@@ -5286,6 +5295,65 @@ const packing = { lines: [], orderId: '', hasSchedule: false };
 const packingSupplierChoices = initPackingSupplierChoices($('#pack-form'));
 const packingEarlyRequest = initPackingEarlyRequest({ root: $('#pack-form'), api, lines: () => packing.lines, parseNum, toast,
   canRequest: () => can('page.purchases') && (isManager() || state.user?.positionId === 'sale-admin') });
+// Reuse the original action nodes, including their handlers and permission checks.
+function orderWorkTabs(order){
+  const card=$('#order-delivery-card');
+  const crm=order && (order.channel||'crm')==='crm';
+  const title=card.querySelector('.card-title');
+  let tabs=card.querySelector('.order-work-tabs');
+  if(!tabs){
+    tabs=document.createElement('div');
+    tabs.className='order-work-tabs';
+    tabs.setAttribute('role','tablist');
+    tabs.setAttribute('aria-label','Giao hàng và đóng gói');
+    title.after(tabs);
+    for(const [key,label] of [['delivery','Giao hàng'],['packing','Đóng gói']]){
+      const button=document.createElement('button');
+      button.type='button';button.id='work-tab-'+key;button.textContent=label;
+      button.setAttribute('role','tab');
+      const panel=document.createElement('div');
+      panel.id='work-panel-'+key;
+      button.setAttribute('aria-controls',panel.id);
+      const action=document.createElement('div');
+      action.className='order-work-action';
+      const list=key==='delivery'?$('#order-deliveries'):$('#order-packing');
+      action.append(key==='delivery'?$('#order-new-delivery'):$('#order-pack'));
+      panel.append(action);
+      if(key==='packing'){
+        const tools=document.createElement('div');tools.id='order-source-tools';panel.append(tools);
+      }
+      panel.append(list);
+      card.append(panel);tabs.append(button);
+      button.onclick=()=>activate(key);
+      button.onkeydown=e=>{
+        if(!['ArrowLeft','ArrowRight','Home','End'].includes(e.key))return;
+        e.preventDefault();
+        const next=e.key==='Home'?'delivery':e.key==='End'?'packing':key==='delivery'?'packing':'delivery';
+        activate(next);$('#work-tab-'+next).focus();
+      };
+    }
+  }
+  function activate(selected){
+    card.dataset.section=selected;
+    for(const key of ['delivery','packing']){
+      const btn=$('#work-tab-'+key),panel=$('#work-panel-'+key),active=key===selected;
+      btn.tabIndex=active?0:-1;
+      btn.setAttribute('aria-selected',String(active));
+      panel.hidden=card.dataset.tabs==='on'&&!active;
+      if(card.dataset.tabs==='on'){
+        panel.setAttribute('role','tabpanel');panel.setAttribute('aria-labelledby',btn.id);
+      }else{
+        panel.removeAttribute('role');panel.removeAttribute('aria-labelledby');
+      }
+    }
+  }
+  const same=crm && card.dataset.order===order.id;
+  card.dataset.order=crm?order.id:'';
+  card.dataset.tabs=crm?'on':'off';
+  title.hidden=!!crm;tabs.hidden=!crm;
+  $('#order-source-tools').replaceChildren();
+  activate(same?card.dataset.section:'delivery');
+}
 function syncOrderPackingButton(data) {
   const button = $('#order-pack'), full = !data.lines.some(line => line.left > 1e-9);
   button.disabled = !data.canRequest || full;
@@ -5404,6 +5472,8 @@ async function openPackDialog(choice) {
           if(ids.has(box.dataset.approved)) box.querySelector('[data-use-approved]').click();
       }
     }
+    $('#pack-form').dataset.view=String(run);
+    $('#pack-form').dataset.openKey=crypto.randomUUID();
     $('#pack-dialog').showModal();
   } catch (ex) { if(current()) toast(ex.message, 'err'); }
   finally {
@@ -5598,6 +5668,10 @@ $('#pack-lines').addEventListener('input', e => {
 });
 $('#pack-form').addEventListener('submit', async e => {
   e.preventDefault();
+  const view=orderLoadRun, route=location.hash;
+  const openKey=e.target.dataset.openKey;
+  const live=()=>openKey===e.target.dataset.openKey && view===orderLoadRun && location.hash===route && $('#pack-form').dataset.view===String(view) && $('#pack-dialog').open;
+  if(!live())return;
   let allocations, delivery; try { allocations = readPackForm(); delivery = readPackShip(); } catch (ex) { $('#pack-error').textContent = ex.message; return; }
   const btn = $('#pack-save'); btn.disabled = true;
   try {
@@ -5608,10 +5682,11 @@ $('#pack-form').addEventListener('submit', async e => {
       address: delivery.to === 'customer' ? delivery.address : order.address,
       carrier: delivery.to === 'customer' ? delivery.carrierName : '', note: f.note.value } : undefined;
     const r = await api(`/orders/${encodeURIComponent(order.id)}/packing`, 'POST', { allocations, delivery, schedule, sendToWarehouse: groups.size === 1 && !allocations.some(x=>x.earlyId), note: f.note.value });
+    if(!live())return;
     $('#pack-dialog').close();
     toast(allocations.some(x=>x.earlyId)?'Đã lưu nháp. Chờ nhận hàng và kiểm tra tồn trước khi gửi kho.':r.sentToWarehouse ? 'Đã lưu và gửi phiếu cho kho đóng hàng.' : `Đã lưu ${r.slips.length} phiếu nháp. Kiểm tra nguồn hàng rồi bấm "Gửi kho".`);
     openOrder(order.id);
-  } catch (ex) { $('#pack-error').textContent = ex.message; } finally { btn.disabled = false; }
+  } catch (ex) { if(live()) $('#pack-error').textContent = ex.message; } finally { btn.disabled = false; }
 });
 async function sendSlip(id) { await api(`/packing/${encodeURIComponent(id)}/send`, 'POST', {}); }
 document.addEventListener('click', async e => {
@@ -5666,6 +5741,10 @@ window.addEventListener('pageshow', e => {
 let packingView = null; // phiếu đang mở ở #/packing/<id> (cho nút in)
 function clearPackingSession() {
   orderLoadRun++;
+  $('#order-delivery-card').hidden=true;
+  delete $('#order-delivery-card').dataset.order;
+  $('#order-deliveries').replaceChildren();
+  $('#order-source-tools')?.replaceChildren();
   sales.order = sales.detail = null;
   Object.assign(packing, {lines:[],orderId:'',hasSchedule:false});
   $('#order-packing').replaceChildren();
@@ -6504,18 +6583,23 @@ $('#order-new-delivery').addEventListener('click', () => {
   $('#delivery-lines').innerHTML = d.lines.map(l => { const left = Math.max(0, l.qty - l.deliveredQty - pending(l.id)); return `<tr><td>${esc(l.name)}<small>${esc(l.unit)}</small></td><td class="right">${fmtNum(left)}</td>
     <td class="right"><input class="num-input" inputmode="decimal" data-line="${esc(l.id)}" value="${left && (!focusLine||focusLine===l.id) ? fmtNum(left) : ''}" ${left ? '' : 'disabled'} aria-label="Số lượng giao ${esc(l.name)}"></td></tr>`; }).join('');
   // Mỗi lần mở form một mã chống gửi lặp: bấm lại / mạng gửi lại cùng nội dung trả chuyến đã tạo, không tạo trùng.
+  $('#delivery-form').dataset.view=String(orderLoadRun);
   $('#delivery-form').dataset.clientKey = crypto.randomUUID();
   $('#delivery-dialog').showModal();
 });
 $('#delivery-form').addEventListener('submit', async e => {
   e.preventDefault(); const f = e.target, err = $('#delivery-error'); err.textContent = '';
+  const key=f.dataset.clientKey, route=location.hash;
+  const live=()=>key===f.dataset.clientKey && route===location.hash && f.dataset.view===String(orderLoadRun) && $('#delivery-dialog').open;
+  if(!live())return;
   const lines = $$('#delivery-lines input[data-line]').map(i => ({ orderLineId: i.dataset.line, qty: parseNum(i.value) })).filter(l => l.qty > 0);
   if (!lines.length) { err.textContent = 'Nhập số lượng giao cho ít nhất một sản phẩm.'; return; }
   try {
     await api('/deliveries', 'POST', { orderId: sales.order.id, plannedDate: f.plannedDate.value, timeSlot: f.timeSlot.value, receiverName: f.receiverName.value, receiverPhone: f.receiverPhone.value,
       address: f.address.value, carrier: f.carrier.value, shippingFee: parseNum(f.shippingFee.value) || 0, note: f.note.value, lines, clientKey: f.dataset.clientKey });
+    if(!live())return;
     $('#delivery-dialog').close(); toast('Đã lên lịch giao.'); openOrder(sales.order.id);
-  } catch (ex) { err.textContent = ex.message; }
+  } catch (ex) { if(live()) err.textContent = ex.message; }
 });
 function updatePaymentCashNote() {
   const cash=$('#payment-form').method.value==='cash' && sales.detail?.canCollectCashWithoutDrawer===true;
