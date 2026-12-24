@@ -202,3 +202,35 @@ test('draft replaces removed SKU with a manual SKU atomically; failed edits pres
  assert.equal((await update([{sku:'031106000',quantity:1}],3)).status,409);
  assert.equal((await f.client.query<{n:number}>('select count(*)::int n from stock_moves')).rows[0]!.n,0);
 });
+
+test('Lưu & gửi NCC một bước: tạo / sửa nháp kèm gửi trong cùng giao dịch, nguồn chưa chốt thì không lưu dở',async()=>{
+ const f=await setupEarly(),c=f.cookies;
+ const good={clientKey:'save-send-0001',pickupDate:'2026-10-25',lines:[{sku:'031106000',quantity:5,sourceOrders:[{orderNo:'PO-a2',quantity:5}]}]};
+ for(const id of ['emp','kho','kt','ncc'])assert.equal((await f.call('/purchase-early-requests',c[id],'POST',{...good,submit:true})).status,403,id);
+ for(const value of ['true',1,null])assert.equal((await f.call('/purchase-early-requests',c.sa,'POST',{...good,clientKey:crypto.randomUUID(),submit:value})).status,400);
+ const sent=await f.call('/purchase-early-requests',c.sa,'POST',{...good,submit:true});
+ assert.equal(sent.status,201,JSON.stringify(sent.data));assert.equal(sent.data.request.requestStatus,'submitted','gửi luôn khi tạo');
+ const again=await f.call('/purchase-early-requests',c.sa,'POST',{...good,submit:true});
+ assert.equal(again.data.id,sent.data.id,'bấm lặp cùng mã trả phiếu cũ');
+ assert.equal((await f.call('/purchase-early-requests',c.sa,'POST',good)).status,409,'cùng mã mà đổi sang lưu nháp là nội dung khác');
+ const audits=await f.client.query<{n:number}>("select count(*)::int n from audit_logs where action='early-request-send' and entity_id=$1",[sent.data.id]);
+ assert.equal(audits.rows[0]!.n,1,'chỉ một lần gửi');
+ // Nguồn chưa chốt / thiếu ngày: không lưu dở (không tạo phiếu nháp).
+ const before=(await f.client.query<{n:number}>('select count(*)::int n from purchase_early_requests')).rows[0]!.n;
+ const unresolved=await f.call('/purchase-early-requests',c.sa,'POST',{clientKey:'save-send-0002',allowUnresolvedSources:true,submit:true,pickupDate:'2026-10-25',lines:[{sku:'031106000',quantity:5,sourceOrders:[{supplierOrderNo:'NOT-YET-BOUND',quantity:5}]}]});
+ assert.ok(unresolved.status>=400,JSON.stringify(unresolved.data));
+ const noDate=await f.call('/purchase-early-requests',c.sa,'POST',{...good,clientKey:'save-send-0003',pickupDate:undefined,allowUnresolvedSources:true,submit:true});
+ assert.ok(noDate.status>=400,JSON.stringify(noDate.data));
+ assert.equal((await f.client.query<{n:number}>('select count(*)::int n from purchase_early_requests')).rows[0]!.n,before,'không có phiếu nháp dở dang');
+ // Nháp có sẵn: Lưu & gửi (PUT submit) – sửa và gửi cùng lúc; lỗi nguồn thì giữ nguyên bản nháp cũ.
+ const draft=await f.call('/purchase-early-requests',c.sa,'POST',{clientKey:'save-send-0004',allowUnresolvedSources:true,pickupDate:'2026-10-26',lines:[{sku:'031106000',quantity:5,sourceOrders:[{supplierOrderNo:'NOT-YET-BOUND',quantity:5}]}]});
+ assert.equal(draft.status,201,JSON.stringify(draft.data));const path='/purchase-early-requests/'+draft.data.id;
+ const bad=await f.call(path,c.sa,'PUT',{revision:draft.data.request.revision,allowUnresolvedSources:true,submit:true,pickupDate:'2026-10-27',lines:[{sku:'031106000',quantity:5,sourceOrders:[{supplierOrderNo:'NOT-YET-BOUND',quantity:5}]}]});
+ assert.ok(bad.status>=400);
+ const [row]=await f.db.select().from(purchaseEarlyRequests).where(eq(purchaseEarlyRequests.id,draft.data.id));
+ assert.equal(row!.status,'draft');assert.equal(row!.pickupDate,'2026-10-26','lỗi khi gửi thì không lưu dở phần sửa');assert.equal(row!.revision,draft.data.request.revision);
+ const ok=await f.call(path,c.sa,'PUT',{revision:draft.data.request.revision,submit:true,pickupDate:'2026-10-27',lines:[{sku:'031106000',quantity:5,sourceOrders:[{orderNo:'PO-a2',quantity:5}]}]});
+ assert.equal(ok.status,200,JSON.stringify(ok.data));assert.equal(ok.data.request.requestStatus,'submitted');
+ assert.equal((await f.call(path,c.sa,'PUT',{revision:ok.data.request.revision,submit:true,pickupDate:'2026-10-28',lines:good.lines})).status,409,'đã gửi thì không sửa như nháp');
+ for(const table of ['stock_moves','supplier_receipts'])assert.equal((await f.client.query<{n:number}>('select count(*)::int n from '+table)).rows[0]!.n,0,'gửi phiếu không nhập kho');
+});

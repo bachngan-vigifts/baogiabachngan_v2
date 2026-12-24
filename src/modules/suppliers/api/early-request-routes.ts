@@ -213,6 +213,24 @@ async function withReceiptAvailability(db:Db, rows:Awaited<ReturnType<typeof ear
   return rows.map(r=>({...r,lines:r.lines.map(l=>({...l,allocations:l.allocations.map(a=>({...a,remainingToReceive:byAllocation.get(a.id)?.remaining??0,receivedQty:byAllocation.get(a.id)?.receivedQty??0,receivedElsewhere:byAllocation.get(a.id)?.receivedElsewhere??0,purchaseRemaining:byAllocation.get(a.id)?.purchaseRemaining??0}))}))}));
 }
 
+/**
+ * Gửi phiếu nháp cho NCC: khoá phiếu, kiểm lại ngày lấy và nguồn (không cho nguồn chưa chốt), đọc lại lượng còn phân bổ được.
+ * Dùng chung cho "Gửi NCC" và "Lưu & gửi NCC" (cùng giao dịch với lưu nháp). Gửi không phải NCC đồng ý, không nhập kho.
+ */
+async function submitEarlyDraft(tx:Tx,m:SessionState['member'],id:string,revision:unknown){
+  const [draft]=await tx.select().from(requests).where(eq(requests.id,id)).for('update');
+  if(!draft) fail(404,'Không tìm thấy phiếu.');
+  if(draft.deletedAt)fail(409,'Phiếu đã xoá.');
+  if(draft.status==='submitted') return {replayed:true};
+  if(revision!==draft.revision) fail(409,'Phiếu đã thay đổi. Vui lòng tải lại trước khi gửi.');
+  if(!isIsoDate(draft.pickupDate)) fail(400,'Vui lòng nhập ngày lấy hợp lệ và lưu nháp trước khi gửi.');
+  const saved=await tx.select().from(lines).where(eq(lines.requestId,id));
+  const input=cleanInput({clientKey:draft.clientKey,scope:JSON.parse(draft.scope),pickupDate:draft.pickupDate,lines:saved.map(l=>({sku:l.sku,quantity:l.quantity}))},JSON.parse(JSON.parse(draft.scope).orderSources||'{}'));
+  await replaceDraftLines(tx,id,input,undefined,false,m);
+  await tx.update(requests).set({status:'submitted',updatedAt:new Date().toISOString(),revision:draft.revision+1}).where(eq(requests.id,id));
+  await audit(tx,m,id,'early-request-send',{lines:input.selected,scope:input.scope,pickupDate:input.pickupDate});
+  return {replayed:false};
+}
 export function registerEarlyRequestRoutes(router:Router<StaffEnv>) {
   router.get('/purchase-early-requests/order-options',async c=>{
     await guard(c);if(!canSendEarlyRequest(me(c)))fail(403,'Bạn chưa được cấp quyền chọn đơn mua.');
@@ -289,10 +307,13 @@ export function registerEarlyRequestRoutes(router:Router<StaffEnv>) {
     await guard(c);const m=me(c);if(!canSendEarlyRequest(m)) fail(403,'Bạn chưa được cấp quyền xin hàng trước.');
     const body=await readJson(c.req,300000),input=cleanInput(body),groupBySupplierOrder=body.groupBySupplierOrder===true,allowUnresolved=allowUnresolvedDraft(body);
     if(body.groupBySupplierOrder!==undefined&&typeof body.groupBySupplierOrder!=='boolean')fail(400,'Tuỳ chọn gom phiếu không hợp lệ.');
+    // "Lưu & gửi NCC": tạo phiếu và gửi luôn trong cùng giao dịch; phiếu gửi phải đủ ngày lấy và nguồn đã chốt.
+    if(body.submit!==undefined&&typeof body.submit!=='boolean')fail(400,'Lựa chọn gửi NCC không hợp lệ.');
+    const submit=body.submit===true;
     const packingLineId=body.packingLineId;
     if(packingLineId!==undefined && (typeof packingLineId!=='string'||!packingLineId||packingLineId.length>128||input.selected.length!==1))fail(400,'Dòng yêu cầu đóng gói không hợp lệ.');
     const origin=packingLineId?{packingLineId}:{};
-    const payloadHash=sha256Hex(JSON.stringify({...origin,lines:input.selected,scope:input.scope,pickupDate:input.pickupDate,...(groupBySupplierOrder?{groupBySupplierOrder:true}:{}),...(allowUnresolved?{allowUnresolvedSources:true}:{})}));
+    const payloadHash=sha256Hex(JSON.stringify({...origin,lines:input.selected,scope:input.scope,pickupDate:input.pickupDate,...(groupBySupplierOrder?{groupBySupplierOrder:true}:{}),...(allowUnresolved?{allowUnresolvedSources:true}:{}),...(submit?{submit:true}:{})}));
     const result=await c.env.db.transaction(async tx=>{
       if(groupBySupplierOrder)await tx.execute(sql`select pg_advisory_xact_lock(hashtext('supplier_order_sources'))`);
       await tx.execute(sql`select pg_advisory_xact_lock(hashtext(${'early-key:'+m.id+':'+input.clientKey}))`);
@@ -313,7 +334,9 @@ export function registerEarlyRequestRoutes(router:Router<StaffEnv>) {
       await replaceDraftLines(tx,id,input,undefined,allowUnresolved,m);
       if(groupBySupplierOrder&&input.scope.unresolvedOrders)fail(409,'Chốt nguồn đơn mua trước khi tách phiếu theo NCC.','EARLY_UNRESOLVED');
       await audit(tx,m,id,'early-request-draft-create',{...context,...origin,lines:input.selected,scope:input.scope,pickupDate:input.pickupDate});
-      return {id,replayed:false,requestIds:groupBySupplierOrder?await splitEarlyRequest(tx,id,m.id):[id]};
+      const requestIds=groupBySupplierOrder?await splitEarlyRequest(tx,id,m.id):[id];
+      if(submit)for(const rid of requestIds){const [row]=await tx.select({revision:requests.revision}).from(requests).where(eq(requests.id,rid));await submitEarlyDraft(tx,m,rid,row!.revision);}
+      return {id,replayed:false,requestIds};
     });
     const requestIds=result.requestIds;
     const saved=await earlyRequestList(c.env.db,null,requestIds);
@@ -322,6 +345,7 @@ export function registerEarlyRequestRoutes(router:Router<StaffEnv>) {
   router.put('/purchase-early-requests/:id',async c=>{
     await guard(c);const m=me(c);if(!canSendEarlyRequest(m)) fail(403,'Bạn chưa được cấp quyền xin hàng trước.');
     const body=await readJson(c.req,300000),id=c.params.id!,allowUnresolved=allowUnresolvedDraft(body);
+    if(body.submit!==undefined&&typeof body.submit!=='boolean')fail(400,'Lựa chọn gửi NCC không hợp lệ.');
     await c.env.db.transaction(async tx=>{
       const [draft]=await tx.select().from(requests).where(eq(requests.id,id)).for('update');
       if(!draft) fail(404,'Không tìm thấy phiếu nháp.');
@@ -332,25 +356,14 @@ export function registerEarlyRequestRoutes(router:Router<StaffEnv>) {
       await replaceDraftLines(tx,id,input,undefined,allowUnresolved,m);
       await tx.update(requests).set({pickupDate:input.pickupDate,scope:JSON.stringify(input.scope),updatedAt:new Date().toISOString(),revision:draft.revision+1}).where(eq(requests.id,id));
       await audit(tx,m,id,'early-request-draft-update',{lines:input.selected,pickupDate:input.pickupDate,revision:draft.revision+1});
+      if(body.submit===true)await submitEarlyDraft(tx,m,id,draft.revision+1);
     });return json({request:(await earlyRequestList(c.env.db,null,id,false,undefined,me(c)))[0]});
   },'business');
   router.post('/purchase-early-requests/:id/submit',async c=>{
     await guard(c);const m=me(c);if(!canSendEarlyRequest(m)) fail(403,'Bạn chưa được cấp quyền xin hàng trước.');
     const body=await readJson(c.req,8000),id=c.params.id!;
-    const result=await c.env.db.transaction(async tx=>{
-      const [draft]=await tx.select().from(requests).where(eq(requests.id,id)).for('update');
-      if(!draft) fail(404,'Không tìm thấy phiếu.');
-      if(draft.deletedAt)fail(409,'Phiếu đã xoá.');
-      if(draft.status==='submitted') return {replayed:true};
-      if(body.revision!==draft.revision) fail(409,'Phiếu đã thay đổi. Vui lòng tải lại trước khi gửi.');
-      if(!isIsoDate(draft.pickupDate)) fail(400,'Vui lòng nhập ngày lấy hợp lệ và lưu nháp trước khi gửi.');
-      const saved=await tx.select().from(lines).where(eq(lines.requestId,id));
-      const input=cleanInput({clientKey:draft.clientKey,scope:JSON.parse(draft.scope),pickupDate:draft.pickupDate,lines:saved.map(l=>({sku:l.sku,quantity:l.quantity}))},JSON.parse(JSON.parse(draft.scope).orderSources||'{}'));
-      await replaceDraftLines(tx,id,input,undefined,false,m);
-      await tx.update(requests).set({status:'submitted',updatedAt:new Date().toISOString(),revision:draft.revision+1}).where(eq(requests.id,id));
-      await audit(tx,m,id,'early-request-send',{lines:input.selected,scope:input.scope,pickupDate:input.pickupDate});
-      return {replayed:false};
-    });return json({...result,request:(await earlyRequestList(c.env.db,null,id,false,undefined,me(c)))[0]});
+    const result=await c.env.db.transaction(tx=>submitEarlyDraft(tx,m,id,body.revision));
+    return json({...result,request:(await earlyRequestList(c.env.db,null,id,false,undefined,me(c)))[0]});
   },'business');
   router.delete('/purchase-early-requests/:id',async c=>{
     await guard(c);if(me(c).role!=='manager')fail(403,'Chỉ Manager được xoá phiếu xin hàng.');

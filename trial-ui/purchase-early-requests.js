@@ -170,7 +170,7 @@ export function initEarlyRequests({api,host,canWrite=()=>false,portal=false,supp
     header.append(el('h2','','Phiếu xin lấy trước — nháp'),btn('Đóng',()=>{if(!busy)dialog.close();}));
     const dateInput=el('input');dateInput.type='date';dateInput.value=initial.pickupDate||'';dateInput.setAttribute('aria-label','Ngày lấy');
     const label=el('label','','Ngày lấy');label.append(dateInput);
-    const hint=el('p','muted small','Lưu nháp để chỉnh sửa. NCC chỉ thấy phiếu sau khi anh/chị bấm Gửi NCC.');
+    const hint=el('p','muted small','Lưu nháp để chỉnh sửa tiếp. Bấm "Lưu & gửi NCC" để lưu và gửi luôn – NCC chỉ thấy phiếu sau khi gửi.');
     const table=el('table','data-table'),head=el('thead'),tr=el('tr');for(const t of ['Mã hàng','Sản phẩm','Đơn lấy hàng / Số đơn NCC','SL cần lấy trước',''])tr.append(el('th','',t));head.append(tr);
     const rows=el('tbody'),fields=[];table.append(head,rows);const wrap=el('div','table-wrap');wrap.append(table);
     const error=el('p','error incoming-validation');error.hidden=true;error.setAttribute('role','alert');
@@ -216,11 +216,11 @@ export function initEarlyRequests({api,host,canWrite=()=>false,portal=false,supp
     const manual=el('div','early-draft-add'),skuInput=el('input');skuInput.type='text';skuInput.maxLength=200;skuInput.placeholder='Nhập mã SKU';skuInput.setAttribute('aria-label','Mã hàng thêm thủ công');
     const add=btn('Thêm mã',addManual,'btn secondary');manual.append(skuInput,add);
     skuInput.addEventListener('keydown',e=>{if(e.key==='Enter'){e.preventDefault();void addManual();}});
-    const save=btn('Lưu nháp',()=>saveDraft(),'btn primary'),send=btn('Gửi NCC',()=>submit(),'btn primary'),state=el('span','muted small');
+    const save=btn('Lưu nháp',()=>saveDraft(),'btn secondary'),send=btn('Lưu & gửi NCC',()=>saveDraft(true),'btn primary'),state=el('span','muted small');
     const back=btn('Đóng',()=>{if(!busy)dialog.close();});foot.append(state,back,save,send);body.append(label,hint,manual,wrap,error);form.append(header,body,foot);dialog.append(form);
     form.addEventListener('submit',e=>{e.preventDefault();saveDraft();});dateInput.addEventListener('input',changed);
     modal.addEventListener('cancel',e=>{if(busy)e.preventDefault();});modal.addEventListener('close',()=>modal.remove(),{once:true});
-    function sync(){const unresolved=Object.keys(JSON.parse(draft?.scope?.unresolvedOrders||'{}')).length>0;save.disabled=busy||adding;add.disabled=busy||adding;skuInput.disabled=busy||adding;dateInput.disabled=busy||adding;for(const f of fields.filter(f=>!f.removed()))for(const control of f.row.querySelectorAll('input,select,button'))control.disabled=busy||adding;send.disabled=busy||adding||!draft||dirty||!dateInput.value||unresolved;send.title=unresolved?'Chốt đơn mua và lưu lại nháp trước khi gửi NCC.':!dateInput.value?'Nhập ngày lấy và lưu nháp trước khi gửi':dirty?'Lưu nháp trước khi gửi':'';state.textContent=draft?`Đã lưu nháp · phiên bản ${draft.revision}`:'Chưa lưu';}
+    function sync(){const unresolved=Object.keys(JSON.parse(draft?.scope?.unresolvedOrders||'{}')).length>0;save.disabled=busy||adding;add.disabled=busy||adding;skuInput.disabled=busy||adding;dateInput.disabled=busy||adding;for(const f of fields.filter(f=>!f.removed()))for(const control of f.row.querySelectorAll('input,select,button'))control.disabled=busy||adding;send.disabled=busy||adding||!dateInput.value||unresolved;send.title=unresolved?'Chốt đơn mua và lưu lại nháp trước khi gửi NCC.':!dateInput.value?'Nhập ngày lấy trước khi gửi':'';state.textContent=draft?`Đã lưu nháp · phiên bản ${draft.revision}`:'Chưa lưu';}
     for(const line of editLines)appendLine(line);
     async function addManual(){
       if(busy||adding)return;fail('');const sku=skuInput.value.trim();
@@ -246,20 +246,19 @@ export function initEarlyRequests({api,host,canWrite=()=>false,portal=false,supp
       }
       if(!groups.size)throw Error('Chọn ít nhất một mã.');return [...groups.values()];
     }
-    async function saveDraft(){if(busy||adding)return;fail('');let items;try{items=values();}catch(e){fail(e.message);return;}
+    // submit=true: lưu và gửi NCC trong một lần gọi (máy chủ kiểm ngày lấy, nguồn đã chốt, lượng còn phân bổ được).
+    async function saveDraft(submit=false){if(busy||adding)return;fail('');let items;try{items=values();}catch(e){fail(e.message);return;}
       busy=true;sync();
       try {
-        const body={lines:items,pickupDate:dateInput.value,scope:initial.scope||{},allowUnresolvedSources:true};
+        const body={lines:items,pickupDate:dateInput.value,scope:initial.scope||{},allowUnresolvedSources:true,...(submit?{submit:true}:{})};
         let result;
         if(draft) result=await api('/purchase-early-requests/'+encodeURIComponent(draft.id),'PUT',{...body,revision:draft.revision});
         else {const fingerprint=JSON.stringify(body);if(lastAttempt?.fingerprint!==fingerprint)lastAttempt={fingerprint,key:crypto.randomUUID()};
           result=await api('/purchase-early-requests','POST',{...body,clientKey:lastAttempt.key});}
-        draft=result.request;dirty=false;onSaved(draft);await load();
-      }catch(e){fail(e.message||'Không lưu được nháp.');}finally{busy=false;sync();}
-    }
-    async function submit(){if(busy||adding||!draft||dirty)return;fail('');busy=true;sync();
-      try{const result=await api('/purchase-early-requests/'+encodeURIComponent(draft.id)+'/submit','POST',{revision:draft.revision});onSaved(result.request);dialog.close();await load();}
-      catch(e){fail(e.message||'Không gửi được NCC.');}finally{busy=false;sync();}
+        draft=result.request;dirty=false;onSaved(draft);
+        if(submit){dialog.close();await load();return;}
+        await load();
+      }catch(e){fail(e.message||(submit?'Không gửi được NCC.':'Không lưu được nháp.'));}finally{busy=false;sync();}
     }
     sync();dialog.showModal();
   }
