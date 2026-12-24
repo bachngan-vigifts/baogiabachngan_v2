@@ -38,8 +38,24 @@ export async function cartPromotion(db:Db,registerId:string,amount:number,rawRea
  const applied=!reason;
  if(applied&&eligible.gifts.some(g=>!g.available))throw new AppError(409,'Có quà khuyến mãi chưa hoạt động/được duyệt. Nhờ Manager kiểm tra chương trình.','POS_GIFT_UNAVAILABLE');
  const promotion={...eligible,revision:config.revision,qualifyingAmount:amount,eligible:true,applied,optOutReason:reason,programs:config.programs,giftSku:eligible.gifts[0]!.sku,giftQty:eligible.gifts[0]!.qty};
- const gifts=applied?eligible.gifts.map(g=>({sku:g.sku,name:g.name+' · Quà tặng',unit:g.unit,...posLine({price:0,qty:g.qty,taxRate,priceIncludesVat:true,vatEnabled:true}),isPromotionGift:true})):[];
+ const gifts=applied?giftLines(eligible.gifts,taxRate):[];
  return {promotion,gifts};
+}
+
+function giftLines(items:{sku:string;qty:number;name:string;unit:string}[],taxRate:number){
+ return items.map(g=>({sku:g.sku,name:g.name+' · Quà tặng',unit:g.unit,...posLine({price:0,qty:g.qty,taxRate,priceIncludesVat:true,vatEnabled:true}),isPromotionGift:true}));
+}
+
+// Only called with the serialized offer authenticated by the QR issuance audit.
+export async function issuedGiftOffer(db:Db,snapshot:string,amount:number,taxRate:number){
+ const promotion=JSON.parse(snapshot) as NonNullable<Awaited<ReturnType<typeof cartPromotion>>['promotion']>;
+ const unavailable=()=>new AppError(409,'Không thể xuất đúng quà trên QR. Giữ khoản chờ, báo quản lý và kế toán. Không thu lại.','POS_GIFT_UNAVAILABLE');
+ if(!promotion?.applied || !('gifts' in promotion) || !promotion.gifts.length || promotion.qualifyingAmount!==amount)throw unavailable();
+ const skus=promotion.gifts.map(g=>g.sku);
+ const active=await db.select({sku:products.sku}).from(products).where(and(inArray(products.sku,skus),
+   eq(products.active,true),eq(products.approvalStatus,'approved'))).orderBy(products.sku).for('share');
+ if(active.length!==new Set(skus).size)throw unavailable();
+ return {promotion,gifts:giftLines(promotion.gifts,taxRate)};
 }
 
 export function registerPosPromotions(router:Router<StaffEnv>){

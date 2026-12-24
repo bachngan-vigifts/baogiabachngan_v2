@@ -1587,3 +1587,8 @@ dialog.pos-return-modal { width:min(700px,calc(100vw - 24px)); }
 .pos-sepay-deposit-option span { grid-column: 2; }
 .pos-modal:has(.pos-sepay-deposit-list) .pos-note:has(>input[type=checkbox]) { display: flex; align-items: flex-start; gap: 8px; margin: 12px 0; }
 .pos-modal:has(.pos-sepay-deposit-list) .pos-note > input[type=checkbox] { flex: 0 0 auto; width: 16px; height: 16px; margin: 2px 0 0; }
+
+.pos-discount-gift { width: min(450px, 94vw); }
+.pos-discount-gift h2 { padding-right: 34px; }
+.pos-discount-gift p { overflow-wrap: anywhere; }
+.pos-discount-gift .btn { display: block; width: 100%; min-height: 44px; margin-top: 10px; }

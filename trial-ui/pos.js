@@ -149,7 +149,7 @@ export function initPos({ api, root, toast, user, confirmBox, go, onCloseShift, 
   const workspace = { mode:'scan', quantity:false, selectedSku:'', recent:[], tendered:'', quickOpen:true, recovery:false, recoveryError:'', draftScope:'', qrTimer:null };
   const scope = () => ({userId:user()?.id,registerId:st.register?.id,shiftId:st.shift?.id});
   let draftStore;try{if(typeof sessionStorage!=='undefined')draftStore=createPosDraftStore(sessionStorage);}catch{}
-  const invoiceDraft=()=>({cart:st.cart.map(({sku,qty,discountType,discountValue,note})=>({sku,qty,discountType,discountValue,note})),customerId:st.customer?.id||'',policy:st.policy,voucher:st.voucher,serviceFees:st.serviceFees,shippingFee:st.shippingFee,note:st.note,promotionOptOutReason:st.promotionOptOutReason,exchangeAllocationId:st.exchangeAllocationId,method:st.method,tendered:workspace.tendered,quantity:workspace.quantity,counterDepositDraft:nodes.counterEditor?.draft()||workspace.counterDepositDraft||null,deliveryDraft:nodes.deliveryEditor?.draft()||workspace.deliveryDraft||null,qr:st.qr?{...st.qr,paid:false}:null});
+  const invoiceDraft=()=>({giftInvoice:st.giftInvoice,giftConsent:st.giftConsent,cart:st.cart.map(({sku,qty,discountType,discountValue,note})=>({sku,qty,discountType,discountValue,note})),customerId:st.customer?.id||'',policy:st.policy,voucher:st.voucher,serviceFees:st.serviceFees,shippingFee:st.shippingFee,note:st.note,promotionOptOutReason:st.promotionOptOutReason,exchangeAllocationId:st.exchangeAllocationId,method:st.method,tendered:workspace.tendered,quantity:workspace.quantity,counterDepositDraft:nodes.counterEditor?.draft()||workspace.counterDepositDraft||null,deliveryDraft:nodes.deliveryEditor?.draft()||workspace.deliveryDraft||null,qr:st.qr?{...st.qr,paid:false}:null});
   function ensureInvoiceBook(){
     const identity=JSON.stringify(scope());if(workspace.bookScope===identity)return true;
     try{let storage;try{storage=sessionStorage;}catch{}if(workspace.bookScope){const error=workspace.recoveryError;resetInvoice();workspace.recoveryError=error;}workspace.invoiceBook=createPosInvoiceBook(storage,scope(),draftStore?.read(scope())||null);workspace.bookScope=identity;return true;}
@@ -159,7 +159,7 @@ export function initPos({ api, root, toast, user, confirmBox, go, onCloseShift, 
   function resetInvoice(){
     resetPrice();++customerPaymentRun;st.resumePaymentAt=0;
     nodes.counterEditor?.dispose();nodes.counterEditor=null;workspace.counterDepositDraft=null;nodes.deliveryEditor=null;workspace.deliveryDraft=null;
-    st.sepayPick=null;st.cart=[];st.customer=null;st.serviceFees=[];st.shippingFee='';st.note='';st.promotionOptOutReason='';st.voucher=emptyVoucher();st.exchangeAllocationId='';st.preview=null;st.qr=null;st.method='cash';st.policy=st.register.pricePolicyId;workspace.tendered='';workspace.draftScope='';workspace.recoveryError='';
+    st.sepayPick=null;st.cart=[];st.customer=null;st.serviceFees=[];st.shippingFee='';st.note='';st.giftInvoice=null;st.giftConsent=null;st.promotionOptOutReason='';st.voucher=emptyVoucher();st.exchangeAllocationId='';st.preview=null;st.qr=null;st.method='cash';st.policy=st.register.pricePolicyId;workspace.tendered='';workspace.draftScope='';workspace.recoveryError='';
   }
   async function selectInvoice(id,create=false){
     if(invoiceLocked())return toast('Hoàn tất giao dịch, QR hoặc tiền đổi hàng hiện tại trước khi chuyển hóa đơn.','err');
@@ -184,7 +184,7 @@ export function initPos({ api, root, toast, user, confirmBox, go, onCloseShift, 
     if(!st.shift||st.pending||workspace.recovery||workspace.recoveryError||workspace.invoiceSwitching)return;
     try{const draft=invoiceDraft();workspace.counterDepositDraft=draft.counterDepositDraft;workspace.deliveryDraft=draft.deliveryDraft;workspace.invoiceBook?.save(draft);if(!st.cart.length){draftStore?.clear(scope());return true;}draftStore?.save(scope(),draft);return true;}catch{if(nodes.draftWarning)nodes.draftWarning.textContent='Chưa lưu được nháp trên máy này. Giữ trang mở khi chưa hoàn tất.';return false;}
   }
-  function clearDraft(){workspace.counterDepositDraft=null;nodes.counterEditor?.dispose();nodes.counterEditor=null;workspace.deliveryDraft=null;nodes.deliveryEditor=null;try{draftStore?.clear(scope());workspace.invoiceBook?.save(null);}catch{}}
+  function clearDraft(){st.giftInvoice=null;st.giftConsent=null;workspace.counterDepositDraft=null;nodes.counterEditor?.dispose();nodes.counterEditor=null;workspace.deliveryDraft=null;nodes.deliveryEditor=null;try{draftStore?.clear(scope());workspace.invoiceBook?.save(null);}catch{}}
   async function recoverDraft(){
     const identity=JSON.stringify(scope());if(workspace.draftScope===identity||st.pending||st.cart.length||!st.shift||!active())return;
     workspace.draftScope=identity;let d;try{d=workspace.invoiceBook?workspace.invoiceBook.current().draft:draftStore?.read(scope());}catch{workspace.recoveryError='Không đọc được nháp. Kiểm tra giao dịch trước khi tạo đơn mới.';return;}
@@ -193,7 +193,7 @@ export function initPos({ api, root, toast, user, confirmBox, go, onCloseShift, 
       const skus=d.cart.map(r=>r.sku);const catalog=d.cart.length?await api('/pos/catalog?registerId='+encodeURIComponent(st.register.id)+'&pricePolicyId='+encodeURIComponent(d.policy||st.policy)+'&skus='+encodeURIComponent(skus.join(','))):{products:[]};
       if(identity!==JSON.stringify(scope()))return;
       if(![st.register.pricePolicyId,st.register.secondPricePolicyId].includes(d.policy))throw Error('Bảng giá của nháp không còn được phép.');
-      st.policy=d.policy;st.cart=d.cart.map(row=>{const item=catalog.products.find(p=>p.sku===row.sku);if(!item)throw Error('Không lấy được mã hàng '+row.sku+' của nháp.');return {...item,qty:row.qty,discountType:row.discountType,discountValue:row.discountValue,note:row.note||''};});
+      st.giftInvoice=d.giftInvoice;st.giftConsent=d.giftConsent;st.policy=d.policy;st.cart=d.cart.map(row=>{const item=catalog.products.find(p=>p.sku===row.sku);if(!item)throw Error('Không lấy được mã hàng '+row.sku+' của nháp.');return {...item,qty:row.qty,discountType:row.discountType,discountValue:row.discountValue,note:row.note||''};});
       if(d.customerId){const found=await api('/pos/customers?id='+encodeURIComponent(d.customerId));if(identity!==JSON.stringify(scope()))return;st.customer=found.customers.find(c=>c.id===d.customerId)||null;if(!st.customer)throw Error('Khách của nháp không còn được phép chọn.');}
       for(const k of ['voucher','serviceFees','shippingFee','note','promotionOptOutReason','exchangeAllocationId','method'])if(d[k]!==undefined)st[k]=d[k];
       workspace.tendered=d.tendered||'';workspace.quantity=!!d.quantity;
@@ -267,7 +267,7 @@ export function initPos({ api, root, toast, user, confirmBox, go, onCloseShift, 
     resetPrice();
     st.cart = [];
     st.customer = null;
-    st.serviceFees = []; st.shippingFee = ''; st.note = ''; st.promotionOptOutReason = ''; st.voucher = emptyVoucher(); st.exchangeAllocationId = '';
+    st.serviceFees = []; st.shippingFee = ''; st.note = ''; st.giftInvoice=null;st.giftConsent=null; st.promotionOptOutReason = ''; st.voucher = emptyVoucher(); st.exchangeAllocationId = '';
     st.preview = null;
     st.pending = null;
     st.method = 'cash';
@@ -301,6 +301,9 @@ export function initPos({ api, root, toast, user, confirmBox, go, onCloseShift, 
     customerId: st.customer?.id || '',
     ...(st.note.trim() ? { note: st.note } : {}),
     ...(st.promotionOptOutReason?{promotionOptOutReason:st.promotionOptOutReason}:{}),
+    ...(st.cart.some(l=>l.discountValue>0)||Number(st.voucher.value)>0 ? {
+      giftInvoice:st.giftInvoice ||= key(), giftConsent:st.giftConsent || undefined,
+    } : {}),
     ...(st.preview?.promotion?{promotionRevision:st.preview.promotion.revision}:{}),
     ...(st.exchangeAllocationId ? {exchangeAllocationId:st.exchangeAllocationId} : {}),
     ...(voucherInput() ? { voucher: voucherInput() } : {}),
@@ -326,7 +329,18 @@ export function initPos({ api, root, toast, user, confirmBox, go, onCloseShift, 
     }
   }
   function priceLabel() { return previewError ? 'Chưa tính được' : 'Đang tính…'; }
+  let pendingDiscount = null, typingDiscount = null;
+  const sameGift = (a,b) => a && b && a.revision===b.revision && a.id===b.id &&
+    JSON.stringify(a.gifts)===JSON.stringify(b.gifts);
+  const giftMissing = d => d.promotion?.applied && !d.giftConsent &&
+    (st.cart.some(l=>l.discountValue>0)||d.voucher?.amount>0);
+  const lineDiscountReason = 'Chỉ áp dụng chiết khấu dòng, không kèm quà tặng';
   function invalidate(delay = 180) {
+    pendingDiscount = typingDiscount = null;
+    st.giftConsent = null;
+    if (!st.cart.length) st.giftInvoice = null;
+    if (st.promotionOptOutReason === lineDiscountReason && !st.cart.some(row => row.discountValue > 0) && !Number(st.voucher.value))
+      st.promotionOptOutReason = '';
     resetPrice();
     if(nodes.checkoutError)nodes.checkoutError.textContent='';
     nodes.counterEditor?.refresh();
@@ -456,7 +470,7 @@ export function initPos({ api, root, toast, user, confirmBox, go, onCloseShift, 
       null;
     if (!st.register || ![st.register.pricePolicyId, st.register.secondPricePolicyId].includes(st.policy))
       st.policy = st.register?.pricePolicyId || '';
-    if(st.cart.length&&previousScope!==JSON.stringify(scope())){const paid=!!st.qr?.paid;resetPrice();st.cart=[];st.customer=null;st.qr=null;st.preview=null;st.serviceFees=[];st.voucher=emptyVoucher();st.shippingFee='';st.note='';st.promotionOptOutReason='';st.exchangeAllocationId='';workspace.tendered='';workspace.recoveryError=paid?'QR ở quầy/ca trước đã nhận tiền; cần đối soát trước khi bán tiếp.':'';toast('Nháp quầy/ca trước được giữ riêng; không chuyển giỏ sang quầy/ca mới.','err');}
+    if(st.cart.length&&previousScope!==JSON.stringify(scope())){const paid=!!st.qr?.paid;resetPrice();st.cart=[];st.customer=null;st.qr=null;st.preview=null;st.serviceFees=[];st.voucher=emptyVoucher();st.shippingFee='';st.note='';st.giftInvoice=null;st.giftConsent=null;st.promotionOptOutReason='';st.exchangeAllocationId='';workspace.tendered='';workspace.recoveryError=paid?'QR ở quầy/ca trước đã nhận tiền; cần đối soát trước khi bán tiếp.':'';toast('Nháp quầy/ca trước được giữ riêng; không chuyển giỏ sang quầy/ca mới.','err');}
     const embeddedStock = d.stockSnapshot?.version === 1;
     stockPreloadSupported = embeddedStock || d.stockSnapshotVersion === 1;
     firstCatalogRead = stockPreloadSupported && !embeddedStock;
@@ -1155,6 +1169,7 @@ export function initPos({ api, root, toast, user, confirmBox, go, onCloseShift, 
     if (b) { b.disabled = true; b.textContent = 'Đang in…'; }
     try {
       const d = await api('/pos/preview', 'POST', payload());
+      if (d.giftChallenge || giftMissing(d)) throw Error('Xác nhận quà tặng trước khi in.');
       // QR đang mở của đúng giỏ (còn hạn, chưa thu) in kèm bill tạm; buildPosPrint còn kiểm lại số tiền.
       const qr = st.qr && !st.qr.paid && Date.now() < Date.parse(st.qr.expiresAt) ? { url: st.qr.url, content: st.qr.content, amount: st.qr.amount } : null;
       try { printPos(qr ? { ...d, qr } : d); }
@@ -1191,7 +1206,7 @@ export function initPos({ api, root, toast, user, confirmBox, go, onCloseShift, 
     }
     clearDraft();workspace.tendered='';workspace.recoveryError='';
     resetPrice();
-    st.cart = []; st.customer = null; st.serviceFees = []; st.shippingFee = ''; st.note = ''; st.promotionOptOutReason = ''; st.voucher = emptyVoucher(); st.exchangeAllocationId = ''; st.preview = null; st.qr = null; st.method = 'cash';
+    st.cart = []; st.customer = null; st.serviceFees = []; st.shippingFee = ''; st.note = ''; st.giftInvoice=null;st.giftConsent=null; st.promotionOptOutReason = ''; st.voucher = emptyVoucher(); st.exchangeAllocationId = ''; st.preview = null; st.qr = null; st.method = 'cash';
     draw(); if (st.register) await search(false);
   }
   async function flowOrders(orderId=''){
@@ -1387,6 +1402,25 @@ export function initPos({ api, root, toast, user, confirmBox, go, onCloseShift, 
     }
     return true;
   }
+  function askDiscountGift(offer, choose, cancel) {
+    const m = modal('Áp dụng đồng thời quà tặng và chiết khấu?');
+    const cart = st.cart, revision = previewSeq;
+    const current = () => cart === st.cart && revision === previewSeq && !st.busy && !st.pending;
+    let decided = false;
+    m.dlg.addEventListener('close', () => { if (!decided && current()) cancel?.(); }, {once:true});
+    const decide = keep => {
+      decided = true;
+      m.close();
+      if (current()) choose(keep);
+    };
+    m.dlg.classList.add('pos-discount-gift');
+    m.body.append(el('p', '', offer.title),
+      el('p', 'pos-note', offer.gifts.map(g => g.qty + ' × ' + (g.name || g.sku)).join(' · ')),
+      el('p', '', 'Lựa chọn áp dụng cho cả hóa đơn. Quà được tính lại theo tiền hàng sau chiết khấu.'),
+      button('Chỉ áp dụng CK', 'btn primary', () => decide(false)),
+      button('Áp dụng cả CK và quà', 'btn secondary', () => decide(true)));
+    m.show();
+  }
   function drawCart() {
     cartResizeObserver?.disconnect();
     for(const menu of nodes.lines?.querySelectorAll('.pos-ref-line-popover:popover-open')||[])menu.hidePopover();
@@ -1464,9 +1498,85 @@ export function initPos({ api, root, toast, user, confirmBox, go, onCloseShift, 
       edit.dataset.discountType = x.discountType;
       disc.placeholder = 'CK'; disc.title = 'Chiết khấu';
       disc.setAttribute('aria-label', 'Chiết khấu ' + x.name);
-      disc.addEventListener('input', () => {
-        x.discountValue = Number(disc.value);
+      let resuming = false;
+      const resumeDiscount = (selectAll=false) => {
+        if (!disc.isConnected || st.busy || st.pending || !st.cart.includes(x)) return;
+        // Chromium can restore focus without a working insertion point after dialog.close().
+        // Re-enter the editor synchronously while the tap still activates the mobile keyboard.
+        resuming = true;
+        const active = document.activeElement;
+        if (active === disc || (active?.dataset?.moneyProxy && active.nextElementSibling === disc)) active.blur();
+        disc.focus({preventScroll:true});
+        if (selectAll) disc.select();
+        resuming = false;
+      };
+      // One decision per edit, including the formatted money input and keyboard entry.
+      let choice;
+      const offer = () => {
+        const p = st.preview?.promotion;
+        return p?.eligible && (p.applied || st.promotionOptOutReason === lineDiscountReason) ? p : null;
+      };
+      disc.addEventListener('blur', () => {
+        if (resuming) return;
+        choice = undefined;
+        if (typingDiscount?.line === x) typingDiscount = null;
+      });
+      // Slow typing can span several previews. Only continue the same edit on the
+      // same row and tier, and always check the final offer again on the server.
+      const intentFor = value => {
+        if (choice?.revision === previewSeq) return choice;
+        if (typingDiscount?.line !== x || value <= x.discountValue ||
+            !String(value).startsWith(String(x.discountValue))) return null;
+        return !st.preview || sameGift(typingDiscount.intent.offer,offer()) ? typingDiscount.intent : null;
+      };
+      const apply = value => {
+        const previous = pendingDiscount?.line === x ? pendingDiscount.previous : {
+          value:x.discountValue, reason:st.promotionOptOutReason, consent:st.giftConsent,
+        };
+        const selected = intentFor(value);
+        choice = undefined;
+        x.discountValue = value;
+        if (value > 0 && selected && (!st.promotionOptOutReason || st.promotionOptOutReason === lineDiscountReason))
+          st.promotionOptOutReason = selected.keep ? '' : lineDiscountReason;
         invalidate();
+        if (value > 0) {
+          pendingDiscount = {line:x, previous, accepted:selected?.keep && selected.offer};
+          if (selected) typingDiscount = {line:x,intent:selected};
+        }
+      };
+      row.addEventListener('click', event => {
+        if (event.target !== disc && !event.target.matches?.('.pos-ref-discount-label') &&
+            !(event.target.dataset?.moneyProxy && event.target.nextElementSibling === disc)) return;
+        const p = offer();
+        if (!p || st.pending || st.busy || st.qr?.paid || choice?.revision === previewSeq) return;
+        choice = undefined;
+        askDiscountGift(p, keep => {
+          if (!st.cart.includes(x)) return;
+          choice = {keep,offer:p,revision:previewSeq};
+          if (x.discountValue > 0 && keep !== p.applied) apply(x.discountValue);
+          resumeDiscount(true);
+        }, () => resumeDiscount(true));
+      });
+      disc.addEventListener('input', () => {
+        const value = Number(disc.value), p = offer();
+        // Stage the input outside the live invoice. Escape/reload must leave the previous
+        // consent, total and QR intact even when replacing a nonzero discount.
+        if (st.qr?.paid || st.busy || st.pending) {
+          disc.value = x.discountValue || '';
+          return;
+        }
+        if (value > 0 && p && !intentFor(value)) {
+          disc.value = x.discountValue || '';
+          askDiscountGift(p, keep => {
+            if (!st.cart.includes(x)) return;
+            choice = {keep,offer:p,revision:previewSeq};
+            disc.value = value;
+            apply(value);
+            resumeDiscount();
+          }, () => resumeDiscount(true));
+          return;
+        }
+        apply(value);
       });
       const mode = select(
         [
@@ -1477,6 +1587,8 @@ export function initPos({ api, root, toast, user, confirmBox, go, onCloseShift, 
       );
       mode.setAttribute('aria-label', 'Loại chiết khấu ' + x.name);
       mode.addEventListener('change', () => {
+        if (st.qr?.paid || st.busy || st.pending) { mode.value=x.discountType; return; }
+        choice = undefined;
         x.discountType = mode.value;
         edit.dataset.discountType = mode.value;
         x.discountValue = 0;
@@ -1737,10 +1849,59 @@ export function initPos({ api, root, toast, user, confirmBox, go, onCloseShift, 
     }
     try {
       const body = payload();
+      const savedDeposit=(nodes.counterEditor?.draft()||workspace.counterDepositDraft)?.depositQr ||
+        (nodes.deliveryEditor?.draft()||workspace.deliveryDraft)?.depositQr;
+      if(savedDeposit?.id && body.giftInvoice){
+        body.depositQrId=savedDeposit.id;
+        body.depositQrAmount=savedDeposit.amount;
+      }
       st.preview = null;
       updateTotals();
       const d = await api('/pos/preview', 'POST', body);
       if (!current()) return;
+      const pending = pendingDiscount;
+      pendingDiscount = null;
+      if (giftMissing(d)) throw Error('API chưa hỗ trợ xác nhận quà cùng CK. Vui lòng tính lại sau.');
+      if (d.giftChallenge) {
+        st.giftConsent = null;
+        saveDraft();
+        const resolve = async keep => {
+          if (!current()) return;
+          if (keep) {
+            try {
+              const accepted = await api('/pos/confirm-discount-gift','POST',{
+                ...body, promotionRevision:d.promotion.revision, giftChallenge:d.giftChallenge, acceptGift:true,
+              });
+              if (!current()) return;
+              if (!accepted.giftConsent) throw Error('Chưa xác nhận được quà tặng.');
+              st.giftConsent = accepted.giftConsent;
+            } catch (e) {
+              if (!current()) return;
+              previewError = e.message || 'Chưa xác nhận được quà. Tính lại để thử tiếp.';
+              updateTotals();
+              toast(previewError,'err');
+              return;
+            }
+          } else st.promotionOptOutReason = lineDiscountReason;
+          saveDraft();
+          await preview();
+        };
+        if (sameGift(pending?.accepted,d.promotion)) return resolve(true);
+        typingDiscount = null;
+        askDiscountGift(d.promotion, resolve, () => {
+          if (!current()) return;
+          if (pending && cart.includes(pending.line)) {
+            pending.line.discountValue = pending.previous.value;
+            st.promotionOptOutReason = pending.previous.reason;
+            st.giftConsent = pending.previous.consent;
+            drawCart();
+            saveDraft();
+            void preview();
+          } else void resolve(false);
+        });
+        return;
+      }
+      st.giftConsent = d.giftConsent || null;
       st.preview = d;
       if(st.qr&&st.qr.amount!==(d.payable??d.total)){workspace.recoveryError='QR không còn khớp số tiền của giỏ; cần kiểm tra giao dịch.';}
       updateTotals();saveDraft();
@@ -2747,6 +2908,8 @@ export function initPos({ api, root, toast, user, confirmBox, go, onCloseShift, 
         const identity=JSON.stringify({cart:payload(),amount:input.value,method:method.value});
         const m=formModal('Kiểm tra tiền cọc tại quầy'),save=el('button','btn primary','Xác nhận lưu đơn cọc');save.type='submit';
         const rejection=el('div','error pos-checkout-error');rejection.setAttribute('role','alert');
+        if(qr.requestId() && st.preview?.giftConsent)
+          m.form.append(el('p','pos-note','Quà theo QR cọc gốc: '+st.preview.promotion.gifts.map(g=>g.sku+' × '+g.qty).join(', ')));
         m.form.append(rejection,el('p','',`Tổng đơn: ${money(total())} · Đã nhận: ${money(Number(input.value))} · Còn lại: ${money(total()-Number(input.value))}`),el('p','pos-note','Đơn giữ hàng để nhận sau. Mở “Đơn cọc đang xử lý” để thu nốt và giao hàng.'),save);
         m.form.addEventListener('submit',async event=>{
           event.preventDefault();if(st.busy||st.pending||!active()||!st.preview||!requireCustomer())return;
@@ -2951,6 +3114,7 @@ export function initPos({ api, root, toast, user, confirmBox, go, onCloseShift, 
         ['Địa chỉ', fullAddress()],
         ['Ngày giao', date.input.value.split('-').reverse().join('/')],
         ['Tổng đơn', money(total)],
+        ...(depositQr.requestId() && st.preview?.giftConsent ? [['Quà theo QR cọc gốc',st.preview.promotion.gifts.map(g=>g.sku+' × '+g.qty).join(', ')]] : []),
         ...(n > 0 ? [['Đã thu trước', money(n) + (chosenSepay() ? ' · SePay '+bankTime(chosenSepay().transactionAt) : method.value === 'transfer' ? ' · chuyển khoản' : ' · tiền mặt')]] : []),
         ...(autoGhn() && !ghnOrderCode.input.value.trim() ? [['Vận đơn GHN', `Tự tạo · ${Number(weight.input.value).toLocaleString('vi-VN')} g · ${requiredLabels[requiredNote.value] || ''}` + (shipNote.input.value.trim() ? ' · ' + shipNote.input.value.trim() : '')],
           ['Phí ship thu khách', shipFee ? money(shipFee) : 'Free ship']] : !manual()&&ghnOrderCode.input.value.trim() ? [['Mã vận đơn GHN', ghnOrderCode.input.value.trim()]] : []),
@@ -3055,9 +3219,9 @@ export function initPos({ api, root, toast, user, confirmBox, go, onCloseShift, 
     if (st.qr?.paid) return toast('QR đã nhận tiền, bấm Thu tiền & in để hoàn tất.', 'err');
     if (st.qr?.id && Date.now() < Date.parse(st.qr.expiresAt)) return toast('Giỏ đang có mã QR chờ khách chuyển. Chờ QR hết hạn rồi mới chọn giao dịch SePay, tránh thu hai lần.', 'err');
     return pickBankCredit(Number(st.preview.payable ?? st.preview.total), counterSepayIdentity, (picked, reason, identity) => {
-      st.sepayPick = {id:picked.id, reason, identity, providerId:picked.providerId, qrOrderNo:picked.qrOrderNo};
+      st.sepayPick = {id:picked.id, reason, identity, providerId:picked.providerId, qrOrderNo:picked.qrOrderNo,giftReview:picked.giftReview};
       nodes.confirm.checked = true;
-      nodes.transferLabel.textContent = 'Đã chọn giao dịch SePay ' + (picked.qrOrderNo ? picked.qrOrderNo+' · ' : '') + money(picked.amount) + ' · ' + new Date(picked.transactionAt).toLocaleString('vi-VN', { timeZone: 'Asia/Ho_Chi_Minh' });
+      nodes.transferLabel.textContent = 'Đã chọn giao dịch SePay ' + (picked.qrOrderNo ? picked.qrOrderNo+' · '+(picked.confirmedGifts?'Quà gốc '+picked.confirmedGifts.map(g=>g.sku+' × '+g.qty).join(', ')+' · ':'') : '') + money(picked.amount) + ' · ' + new Date(picked.transactionAt).toLocaleString('vi-VN', { timeZone: 'Asia/Ho_Chi_Minh' });
       refreshPay();
     });
   }
@@ -3106,7 +3270,9 @@ export function initPos({ api, root, toast, user, confirmBox, go, onCloseShift, 
                 throw Error('Chưa xác minh được giao dịch. Mở lại danh sách.');
               const verify = el('input'); verify.type = 'checkbox';
               const label = el('label');
-              label.append(verify,document.createTextNode(' Tôi đã kiểm tra đúng khách, đã giao hàng, chưa lập đơn, ghi thu hoặc xuất kho cho lần bán này.'));
+              const giftText=data.confirmedGifts?.map(g=>g.sku+' × '+g.qty).join(', ');
+              if(giftText)label.append(el('strong','','Xuất đúng quà gốc trên QR thay cho quà giỏ hiện tại: '+giftText+'. '));
+              label.append(verify,document.createTextNode((giftText?' Tôi xác nhận đã giao đúng quà gốc.':'')+' Tôi đã kiểm tra đúng khách, đã giao hàng, chưa lập đơn, ghi thu hoặc xuất kho cho lần bán này.'));
               const reason = field('Lý do đối soát QR (ít nhất 10 ký tự)','text');
               reason.input.maxLength = 500;
               const use = button('Chọn khoản QR này','btn primary',()=>{
@@ -3170,6 +3336,8 @@ export function initPos({ api, root, toast, user, confirmBox, go, onCloseShift, 
         const time = new Date(data.transactionAt).toLocaleString('vi-VN', {timeZone:'Asia/Ho_Chi_Minh'});
         const lines = data.rows.map(row => row.sku + ' × ' + row.qty).join(', ');
         status.textContent = data.register + ' · ' + data.orderNo;
+        if (data.confirmedGifts?.length) detail.append(el('p','','Quà đã xác nhận cùng CK: ' +
+          data.confirmedGifts.map(g=>g.sku+' × '+g.qty).join(', ')));
         if (previewOnly) {
           detail.append(el('p','',lines),el('p','',money(data.amount)+' · TK …'+data.account+' · '+time),
             el('p','','Chỉ xem. Giỏ hiện tại được giữ nguyên. Để xử lý, mở giỏ trống trong ca gốc rồi chọn Kiểm tra QR đã chuyển tiền và nhập '+data.orderNo+'.'));
@@ -3215,7 +3383,7 @@ export function initPos({ api, root, toast, user, confirmBox, go, onCloseShift, 
       method: st.method,
       tendered: Number(nodes.tender.value || 0),
       confirmed: st.method === 'transfer',
-      ...(sepayPick ? { sepayDeposit: { id: sepayPick.id, reason: sepayPick.reason, confirmed: true, ...(sepayPick.qrOrderNo ? {qrOrderNo:sepayPick.qrOrderNo,providerId:sepayPick.providerId,handoverChecked:true} : {}) } } : {}),
+      ...(sepayPick ? { sepayDeposit: { id: sepayPick.id, reason: sepayPick.reason, confirmed: true, ...(sepayPick.qrOrderNo ? {qrOrderNo:sepayPick.qrOrderNo,providerId:sepayPick.providerId,giftReview:sepayPick.giftReview,handoverChecked:true} : {}) } } : {}),
       // QR đang hiện (chưa hết hạn) luôn đi kèm, kể cả khi thu ngân tự xác nhận trước SePay: đơn giữ đúng số trên nội dung chuyển khoản.
       ...(st.method === 'transfer' && !sepayPick && (qrId || st.qr?.paid || (st.qr?.id && Date.now() < Date.parse(st.qr.expiresAt))) ? { paymentRequestId: qrId || st.qr.id } : {}),
     });
@@ -3241,7 +3409,7 @@ export function initPos({ api, root, toast, user, confirmBox, go, onCloseShift, 
       resetPrice();
       st.cart = [];
       st.customer = null;
-      st.serviceFees = []; st.shippingFee = ''; st.note = ''; st.promotionOptOutReason = ''; st.voucher = emptyVoucher(); st.exchangeAllocationId = '';
+      st.serviceFees = []; st.shippingFee = ''; st.note = ''; st.giftInvoice=null;st.giftConsent=null; st.promotionOptOutReason = ''; st.voucher = emptyVoucher(); st.exchangeAllocationId = '';
       st.preview = null;
       st.qr = null;
       st.policy = st.register.pricePolicyId;
