@@ -587,3 +587,51 @@ test('warehouse cannot receive more against legacy duplicate quote/order purchas
  const allowed=await receive();assert.equal(allowed.status,201,JSON.stringify(allowed.data));
  const replay=await receive();assert.equal(replay.status,200);assert.equal(replay.data.duplicate,true);
 });
+
+test('Duyệt & ghi nhận NCC xác nhận một bước: đủ hai quyền, cùng giao dịch, hai sự kiện lịch sử', async () => {
+  const { db, call, emp, mgr, kt, a } = await setup();
+  const make = async () => { const r = await call('/purchase-orders', emp, 'POST', { orders: [{ supplierId: a, warehouse: '12 Đường Giao Hàng', lines: [{ sku: 'LY1', quantity: 5, sources: [{ type: 'quote', id: 'q1', quantity: 5 }] }] }] }); assert.equal(r.status, 201, JSON.stringify(r.data)); return (r.data.ids?.[0] ?? r.data.id) as string; };
+  const id = await make();
+  let v = (await call(`/purchase-orders/${id}`, mgr)).data;
+  assert.equal(v.canConfirmSupplier, true);
+  const base = (extra: object = {}) => ({ revision: v.revision, internalNo: 'ML-ONE-1', lines: [{ lineId: v.lines[0].id, price: 100 }], payment: { deposit: { mode: 'none' } }, ...extra });
+  const confirmation = { arrivalDate: '2026-10-25', channel: 'zalo', note: 'chị Hoa xác nhận', lines: [{ lineId: v.lines[0].id, promisedDate: '2026-10-24', note: 'giao sáng' }] };
+  // Lỗi ở phần xác nhận → huỷ cả bước duyệt, đơn vẫn là nháp, không có lịch trả.
+  for (const [bad, status] of [[{ ...confirmation, channel: '' }, 400], [{ ...confirmation, channel: 'fax' }, 400], [{ ...confirmation, arrivalDate: '2026-02-31' }, 400],
+    [{ ...confirmation, lines: [{ lineId: v.lines[0].id, promisedDate: 'x' }] }, 400], ['khong-phai-object', 400]] as const) {
+    const r = await call(`/purchase-orders/${id}/approve`, mgr, 'POST', base({ confirmation: bad }));
+    assert.equal(r.status, status, JSON.stringify(r.data));
+    const after = (await call(`/purchase-orders/${id}`, mgr)).data;
+    assert.equal(after.state, 'draft'); assert.equal(after.revision, v.revision); assert.equal(after.schedules.length, 0);
+  }
+  // Minh Long thiếu số đơn NCC → chặn cả hai bước.
+  assert.equal((await call(`/purchase-orders/${id}/approve`, mgr, 'POST', base({ internalNo: '', confirmation }))).status, 400);
+  assert.equal((await call(`/purchase-orders/${id}/approve`, mgr, 'POST', base({ revision: v.revision - 1, confirmation }))).status, 409, 'bản cũ');
+  const done = await call(`/purchase-orders/${id}/approve`, mgr, 'POST', base({ confirmation }));
+  assert.equal(done.status, 200, JSON.stringify(done.data)); v = done.data;
+  assert.equal(v.state, 'confirmed'); assert.equal(v.internalNo, 'ML-ONE-1'); assert.equal(v.arrivalDate, '2026-10-25');
+  assert.equal(v.lines[0].promisedDate, '2026-10-24'); assert.equal(v.lines[0].supplierNote, 'giao sáng');
+  const actions = v.events.map((e: any) => e.action);
+  assert.ok(actions.includes('approve') && actions.includes('confirm'), 'tách hai sự kiện duyệt / ghi nhận NCC');
+  assert.match(v.events.find((e: any) => e.action === 'confirm').summary, /qua Zalo.*hẹn giao 25\/10\/2026.*chị Hoa xác nhận/);
+  const [row] = await db.select().from(incomingShipments).where(eq(incomingShipments.id, id));
+  assert.equal(row!.confirmedOnBehalf, true); assert.equal(row!.supplierConfirmedBy, 'mgr'); assert.equal(row!.approvedBy, 'mgr');
+  assert.equal((await call(`/purchase-orders/${id}/approve`, mgr, 'POST', base({ revision: v.revision, confirmation }))).status, 409, 'bấm lặp sau khi đã duyệt');
+
+  // Người được duyệt giá nhưng KHÔNG có quyền xác nhận thay NCC: chỉ duyệt giá được, gộp bị chặn và không lưu dở.
+  await db.execute(sql`update staff_members set can_approve = true where id = 'kt'`);
+  await db.execute(sql`delete from staff_position_permissions where position_id = 'accounting' and permission = 'purchases.confirm'`);
+  const id2 = await make();
+  let w = (await call(`/purchase-orders/${id2}`, kt)).data;
+  assert.equal(w.canConfirmSupplier, false);
+  const denied = await call(`/purchase-orders/${id2}/approve`, kt, 'POST', { revision: w.revision, internalNo: 'ML-TWO-2', lines: [{ lineId: w.lines[0].id, price: 100 }], confirmation: { ...confirmation, lines: [] } });
+  assert.equal(denied.status, 403, JSON.stringify(denied.data));
+  w = (await call(`/purchase-orders/${id2}`, kt)).data; assert.equal(w.state, 'draft');
+  const only = await call(`/purchase-orders/${id2}/approve`, kt, 'POST', { revision: w.revision, internalNo: 'ML-TWO-2', lines: [{ lineId: w.lines[0].id, price: 100 }] });
+  assert.equal(only.status, 200, JSON.stringify(only.data)); assert.equal(only.data.state, 'awaiting_confirmation');
+  assert.equal((await call(`/purchase-orders/${id2}/confirm`, kt, 'POST', { revision: only.data.revision })).status, 403, 'vẫn không tự ghi nhận NCC');
+  // Bước ghi nhận riêng (Manager) vẫn chạy như cũ; kênh không bắt buộc, sai kênh bị từ chối.
+  assert.equal((await call(`/purchase-orders/${id2}/confirm`, mgr, 'POST', { revision: only.data.revision, channel: 'fax' })).status, 400);
+  const later = await call(`/purchase-orders/${id2}/confirm`, mgr, 'POST', { revision: only.data.revision, arrivalDate: '2026-10-30' });
+  assert.equal(later.status, 200, JSON.stringify(later.data)); assert.equal(later.data.state, 'confirmed');
+});
