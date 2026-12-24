@@ -55,6 +55,8 @@ export interface AutoTask {
 }
 type Db = StaffEnv['db'];
 type Rule = (db: Db, today: string, now?: Date, sourceId?: string) => Promise<AutoTask[]>;
+/** Việc tự động được nâng ưu tiên khi trễ hạn (giai đoạn 4: In mẫu / Sản xuất). */
+const LATE_ESCALATION = /^(print-sample|production):/;
 const day = (iso: string | null | undefined) => (iso ? String(iso).slice(0, 10) : null);
 const fmt = (iso: string | null) => iso ? iso.split('-').reverse().join('/') : '';
 const vnd = (n: number) => new Intl.NumberFormat('vi-VN').format(Math.round(n)) + ' đ';
@@ -502,8 +504,11 @@ export async function reconcileTaskSet(db: Db, wanted: Map<string, AutoTask>, no
     // Mức ưu tiên chỉ đặt lúc tạo (nhân viên có thể nâng / hạ). Việc "chưa giao" / giao cho nhóm mà đã có người nhận (giao tay / bấm Nhận việc) thì giữ người đó.
     const assigneeId = who(warehouseAssigned.get(t.id)?.memberId) ?? w.assigneeId ?? who(t.assigneeId), assigneePosition = assigneeId ? null : (w.assigneePosition ?? null);
     const dueTime = w.dueTime === undefined ? t.dueTime : w.dueTime;
-    if (assigneeId !== t.assigneeId || assigneePosition !== t.assigneePosition || w.dueDate !== t.dueDate || dueTime !== t.dueTime || w.title !== t.title || (w.description ?? '') !== t.description) {
-      await db.update(tasks).set({ assigneeId, assigneePosition, dueDate: w.dueDate, dueTime, title: w.title, description: w.description ?? '', updatedAt: stamp }).where(eq(tasks.id, t.id)); updated++;
+    // Ngoại lệ duy nhất: việc In mẫu / Sản xuất trở nên trễ hạn (quy tắc trả "urgent") mà vẫn ở mức mặc định "high" thì nâng lên khẩn.
+    // Không bao giờ hạ, không đụng việc người dùng đã tự đổi sang mức khác.
+    const escalate = LATE_ESCALATION.test(t.autoKey!) && w.priority === 'urgent' && t.priority === 'high';
+    if (escalate || assigneeId !== t.assigneeId || assigneePosition !== t.assigneePosition || w.dueDate !== t.dueDate || dueTime !== t.dueTime || w.title !== t.title || (w.description ?? '') !== t.description) {
+      await db.update(tasks).set({ assigneeId, assigneePosition, dueDate: w.dueDate, dueTime, title: w.title, description: w.description ?? '', ...(escalate ? { priority: 'urgent' as const } : {}), updatedAt: stamp }).where(eq(tasks.id, t.id)); updated++;
     }
   }
   // `fresh`: việc vừa tự sinh (để đẩy thông báo cho người / nhóm nhận).
