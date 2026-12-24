@@ -47,7 +47,7 @@ export function initPackingEarlyRequest({ root, api, lines, parseNum, canRequest
       if (!Number.isSafeInteger(quantity) || quantity <= 0) throw Error('Số lượng xin giao trước phải là số nguyên dương.');
       if (![need, warehouse, other].every(Number.isFinite) || warehouse < 0 || other < 0 || need > line.left + 1e-9 || quantity + warehouse + other > need + 1e-9)
         throw Error('Số lượng xin giao trước vượt phần hàng còn cần đóng.');
-      const body = { lines: [{ sku: line.sku, quantity }], scope: { status: 'all' } };
+      const body = { packingLineId: line.id, lines: [{ sku: line.sku, quantity }], scope: { status: 'all' } };
       const fingerprint = JSON.stringify(body);
       let attempt = attempts.get(row);
       if (attempt && attempt.fingerprint !== fingerprint && attempt.request)

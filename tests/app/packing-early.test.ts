@@ -1,0 +1,157 @@
+import {memoryFileStore} from '../../src/core/storage/file-store.ts';
+import { test } from 'node:test';
+import assert from 'node:assert/strict';
+import { setupEarly } from '../helpers/purchase-early-fixture.ts';
+import { approveFixtureOrder } from '../helpers/approval-cost-fixture.ts';
+import { products, warehouses } from '../../src/modules/catalog/schema.ts';
+import { postMoves } from '../../src/modules/inventory/api/ledger.ts';
+
+for(const mode of ['đúng dòng','chọn lại phiếu cũ','cùng nguồn vượt hạn mức','cùng nguồn vừa đủ']) test('Đóng gói từ phiếu NCC đồng ý: '+mode,async()=>{
+  const linked=mode!=='chọn lại phiếu cũ', batch=mode.startsWith('cùng nguồn');
+  const {db,call,cookies:c,client}=await setupEarly({files:memoryFileStore()});
+  const sku='031106000', mgr=c.mgr!, emp=c.emp!;
+  await db.insert(products).values({sku,name:'Cốc',unit:'cái',updatedAt:'2026-10-01'});
+  await db.insert(warehouses).values({id:'receive',name:'Kho',kind:'stock'});
+  await postMoves(db,'mgr',[{sku,warehouseId:'receive',qty:2564,kind:'opening',refType:'opening',refId:'opening'}]);
+  const q=await call('/quotes',emp,'POST',{type:'HRC',quoteNo:'HRC_P1',customer:'Khách P',vat:8,rows:[2810,batch?9000:100].map(qty=>({name:'Cốc',sku,unit:'cái',qty,price:10000}))});
+  await call('/quotes/'+q.data.id+'/approve',mgr,'POST',{revision:1});
+  const order=(await call('/orders',emp,'POST',{quoteId:q.data.id})).data.id;
+  await approveFixtureOrder({db,call},'/orders/'+order+'/status',mgr,'PUT',{status:'confirmed',verified:true,costWarningsReviewed:true});
+  const path='/orders/'+order+'/packing';
+  const read=async(cookie=mgr)=>(await call(path+'?early=1',cookie)).data.lines;
+  const [first,second]=await read();
+  const body={clientKey:'packing-early-001',pickupDate:'2026-10-24',lines:[{sku,quantity:1300}],...(linked?{packingLineId:first.id}:{})};
+  const draft=await call('/purchase-early-requests',mgr,'POST',body);
+  assert.equal(draft.status,201,JSON.stringify(draft.data));
+  assert.deepEqual((await read())[0].early,[]);
+  const sent=await call('/purchase-early-requests/'+draft.data.id+'/submit',mgr,'POST',{revision:draft.data.request.revision});
+  assert.equal(sent.status,200,JSON.stringify(sent.data));
+  assert.deepEqual((await read())[0].early,[]);
+  const accepted=await call('/supplier-portal/early-requests/'+sent.data.request.lines[0].id+'/respond',c.ncc,'POST',{status:'accepted'});
+  assert.equal(accepted.status,200,JSON.stringify(accepted.data));
+  if(batch){
+    const secondDraft=await call('/purchase-early-requests',mgr,'POST',{...body,clientKey:'packing-early-002',pickupDate:'2026-10-25'});
+    const submitted=await call('/purchase-early-requests/'+secondDraft.data.id+'/submit',mgr,'POST',{revision:secondDraft.data.request.revision});
+    assert.equal((await call('/supplier-portal/early-requests/'+submitted.data.request.lines[0].id+'/respond',c.ncc,'POST',{status:'accepted'})).status,200);
+    const over=mode.endsWith('vượt hạn mức');
+    const reserve=await call('/orders/'+order+'/sourcing/allocations',mgr,'POST',{clientKey:crypto.randomUUID(),kind:'purchase',
+      orderLineId:second.id,sourceLineId:'line-a1',qty:over?6700:5400});
+    assert.equal(reserve.status,201);
+    const choices=(await read())[0].early;
+    assert.equal(choices.length,2);
+    type Line={ticket:string;purchase:string;id:string;fingerprint:string;qty:number;selectableTogether:boolean};
+    assert.ok(choices.every((x:Line)=>x.selectableTogether===!over));
+    const plan=(items:Line[])=>call(path,mgr,'POST',{allocations:items.map(x=>({orderLineId:first.id,source:'warehouse',
+      sourceNote:'Chờ về · '+x.ticket+' · '+x.purchase,earlyId:x.id,earlyFingerprint:x.fingerprint,qty:x.qty})),schedule:{plannedDate:'2030-01-15'}});
+    const both=await plan(choices);
+    if(over){
+      assert.equal(both.status,409);
+      assert.equal(both.data.code,'SOURCE_OVER_CAPACITY');
+      const untouched=(await call(path,mgr)).data;
+      assert.deepEqual(untouched.slips,[]);
+      assert.deepEqual(untouched.schedules,[]);
+      const tabs=await Promise.all([plan([choices[0]]),plan([choices[1]])]);
+      assert.deepEqual(tabs.map(t=>t.status).sort(),[201,409]);
+    }else assert.equal(both.status,201);
+    const replay=await plan(choices);
+    assert.equal(replay.status,400); // 2600 exceeds the unpacked balance before source validation
+    assert.match(replay.data.error,over?/chỉ còn 1510 /:/chỉ còn 210 /);
+    const after=(await call(path,mgr)).data;
+    assert.equal(after.slips.length,over?1:2);
+    assert.equal(after.schedules.length,1);
+    assert.equal((await read())[0].early.length,0);
+    return;
+  }
+  const [a,b]=await read();
+  assert.equal(a.early.length,1);
+  assert.equal(b.early.length,linked?0:1);
+  assert.deepEqual((await read(emp))[0].early,[]);
+  const x=a.early[0];
+  assert.equal(x.qty,1300);assert.equal(x.linked,linked);
+  const part={orderLineId:first.id,source:'warehouse',sourceNote:'Chờ về · '+x.ticket+' · '+x.purchase,earlyId:x.id,earlyFingerprint:x.fingerprint,qty:1300};
+  const save=(allocations:object[],cookie=mgr)=>call(path,cookie,'POST',{allocations,schedule:{plannedDate:'2030-01-15'},sendToWarehouse:true});
+  assert.equal((await save([part],emp)).status,409);
+  assert.equal((await save([{...part,earlyFingerprint:'stale'}])).status,409);
+  await db.insert(warehouses).values({id:'other',name:'Kho khác',kind:'stock'});
+  await client.query("update incoming_shipments set receiving_warehouse_id='other' where id='a1'");
+  assert.deepEqual((await read())[0].early,[]);
+  assert.equal((await save([part])).status,409);
+  await client.query("update incoming_shipments set receiving_warehouse_id=null where id='a1'");
+  assert.equal((await save([{...part,orderLineId:second.id,qty:10}])).status,409);
+  const free=async()=> (await call('/orders/'+order+'/sourcing',mgr)).data.candidates.find((x:any)=>x.sourceLineId==='line-a1')?.free;
+  assert.equal(await free(),8000);
+  await client.query("update sales_orders set quote_type='VIGIFTS' where id=$1",[order]);
+  if(linked)assert.deepEqual((await read())[0].early,[]);
+  assert.equal((await save([part])).status,409);
+  await client.query("update sales_orders set quote_type='HRC' where id=$1",[order]);
+  const allocations=[part,{orderLineId:first.id,source:'warehouse',qty:1510}];
+  const results=await Promise.all([save(allocations),save(allocations)]);
+  assert.deepEqual(results.map(r=>r.status).sort(),[201,409],JSON.stringify(results));
+  const data=(await call(path+'?early=1',mgr)).data;
+  assert.equal(data.slips.length,2);
+  assert.ok(data.slips.every((s:any)=>s.status==='draft'));
+  assert.equal(data.slips.find((s:any)=>s.planSource==='incoming').totalQty,1300);
+  assert.deepEqual(data.lines[1].early,[]);
+  assert.equal(data.lines[0].left,0);
+  assert.equal((await client.query<{n:number}>("select count(*)::int n from supplier_receipts")).rows[0]!.n,0);
+  const slip=data.slips.find((s:any)=>s.planSource==='incoming');
+  assert.equal(await free(),6700);
+  const overview=await call('/orders/'+order+'/sourcing',mgr);
+  assert.equal(overview.data.lines.find((l:any)=>l.lineId===first.id).pending,1300);
+  const status=overview.data.lines.find((l:any)=>l.lineId===first.id);
+  assert.equal(status.plannedPacking,1510);
+  assert.equal(status.toAdd,0);
+  const reserve=await call('/orders/'+order+'/sourcing/allocations',mgr,'POST',{clientKey:crypto.randomUUID(),kind:'purchase',orderLineId:second.id,sourceLineId:'line-a1',qty:8000});
+  assert.equal(reserve.data.code,'SOURCE_OVER_CAPACITY',JSON.stringify(reserve.data));
+  assert.equal((await call('/packing/'+slip.id+'/send',mgr,'POST',{})).status,200);
+  const photo='data:image/jpeg;base64,'+Buffer.from([255,216,255,224,1,2,3,4,5,6,7,8,9,10,11,12,13,14,15,16]).toString('base64');
+  const confirm=(warehouseId='receive')=>call('/packing/'+slip.id+'/confirm',c.kho,'POST',{warehouseId,photos:[photo],pickedCounts:{[slip.lines[0].id]:1300}});
+  const blocked=await confirm();
+  assert.equal(blocked.data.code,'EARLY_RECEIPT_REQUIRED',JSON.stringify(blocked.data));
+  const balance=async()=>Number((await client.query<{qty:number}>("select qty from stock_balances where warehouse_id='receive'")).rows[0]?.qty);
+  assert.equal(await balance(),2564);
+  if(!linked){
+    assert.equal((await call('/packing/'+slip.id+'/cancel',mgr,'POST',{})).status,200);
+    assert.equal(await free(),8000);
+    assert.equal((await read())[0].early[0].qty,1300);
+  }
+  const received=await call('/purchase-orders/a1/receipts',mgr,'POST',{
+    clientKey:crypto.randomUUID(),earlyRequestId:draft.data.id,createSapo:false,receivedDate:'2026-10-24',warehouse:'Kho',
+    lines:[{lineId:'line-a1',goodQty:300,damagedQty:0}]});
+  assert.equal(received.status,201,JSON.stringify(received.data));
+  if(linked){
+    assert.equal((await confirm()).data.code,'EARLY_RECEIPT_REQUIRED');
+    assert.equal(await balance(),2864);
+    assert.equal(await free(),6700);
+    const rest=await call('/purchase-orders/a1/receipts',mgr,'POST',{
+      clientKey:crypto.randomUUID(),earlyRequestId:draft.data.id,createSapo:false,receivedDate:'2026-10-24',warehouse:'Kho',
+      lines:[{lineId:'line-a1',goodQty:1000,damagedQty:0}]});
+    assert.equal(rest.status,201,JSON.stringify(rest.data));
+
+    assert.equal((await confirm('other')).status,409);
+    const done=await confirm();
+    assert.equal(done.status,200,JSON.stringify(done.data));
+    assert.equal(await balance(),2564);
+    assert.equal((await confirm()).status,409);
+    assert.equal(await free(),6700);
+    assert.equal((await call('/supplier-receipts/'+rest.data.receiptId+'/cancel',mgr,'POST',{reason:'Thử huỷ sau xuất'})).status,409);
+    assert.equal(await balance(),2564);
+    return;
+  }
+  assert.equal((await read())[0].early[0].qty,1000);
+  assert.equal((await save([part])).status,409);
+  assert.equal((await read())[0].left,1300);
+  const undo=await call('/supplier-receipts/'+received.data.receiptId+'/cancel',mgr,'POST',{reason:'Huỷ phiếu nhận thử'});assert.equal(undo.status,200,JSON.stringify(undo.data));
+  assert.equal(await free(),8000);
+  assert.equal((await read())[0].early[0].qty,1300);
+  const q2=await call('/quotes',emp,'POST',{type:'VIGIFTS',quoteNo:'VG_P2',customer:'Khách khác',vat:8,rows:[{name:'Cốc',sku,unit:'cái',qty:8000,price:10000}]});
+  await call('/quotes/'+q2.data.id+'/approve',mgr,'POST',{revision:1});
+  const other=(await call('/orders',emp,'POST',{quoteId:q2.data.id})).data.id;
+  const line=(await call('/orders/'+other+'/packing',mgr)).data.lines[0];
+  const [plan,allocation]=await Promise.all([
+    call(path,mgr,'POST',{allocations:[part]}),
+    call('/orders/'+other+'/sourcing/allocations',mgr,'POST',{clientKey:crypto.randomUUID(),kind:'purchase',orderLineId:line.id,sourceLineId:'line-a1',qty:8000})
+  ]);
+  assert.deepEqual([plan.status,allocation.status].sort(),[201,409],JSON.stringify([plan.data,allocation.data]));
+  assert.equal((await free())??0,plan.status===201?6700:0);
+});

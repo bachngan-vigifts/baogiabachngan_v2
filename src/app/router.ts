@@ -1,3 +1,5 @@
+import { checkEarlyIssue } from '../modules/suppliers/api/packing-early-budget.ts';
+import { packingEarlyChoices } from '../modules/suppliers/api/packing-early.ts';
 import {registerStoreManagerPayroll} from './store-manager-payroll-routes.ts';
 import {registerWarehouseSplit} from './warehouse-split.ts';
 import {storeManagerPayrollOf} from './store-manager-payroll.ts';
@@ -215,7 +217,7 @@ export function createAppRouter() {
   registerPosGhnQuickCancel(router);
   registerPosOrderFlowRoutes(router);
   registerCashRoutes(router);
-  registerPackingRoutes(router, { supplierChoices: packingSupplierChoices });
+  registerPackingRoutes(router, { checkEarlyIssue, earlyChoices: packingEarlyChoices, supplierChoices: packingSupplierChoices });
   registerHoldRoutes(router);
   registerOrderHoldRoutes(router);
   registerProgressRoutes(router);

@@ -48,7 +48,7 @@ export async function showOrderSourcing({ api, toast, root, orderId, isCurrent =
       const card = el('section', 'sourcing-line'), head = el('div', 'sourcing-head');
       head.append(el('b', '', `${l.name} (${l.sku})`), el('span', l.unsecured > 0 ? 'pill warn' : 'pill ok', l.unsecured > 0 ? `Còn thiếu ${num(l.unsecured)} ${l.unit}` : 'Đủ nguồn'));
       const stats = el('dl', 'sourcing-stats');
-      for (const [label, value] of [['Cần giao', l.remaining], ['Đã giữ / đã xuất', l.held + l.issuedPending], ['Điều chuyển đã duyệt', l.transferConfirmed], ['NCC kịp hạn', l.purchaseOnTime], ['Đang chờ', l.pending], ['Cần lập thêm', l.toAdd]]) {
+      for (const [label, value] of [['Cần giao', l.remaining], ['Đã giữ / đã xuất', l.held + l.issuedPending], ['Điều chuyển đã duyệt', l.transferConfirmed], ['NCC kịp hạn', l.purchaseOnTime], ['Đang chờ', l.pending], ...(l.plannedPacking ? [['Đã lập phiếu, chưa giữ', l.plannedPacking]] : []), ['Cần lập thêm', l.toAdd]]) {
         const row = el('div'); row.append(el('dt', '', label), el('dd', '', num(value))); stats.append(row);
       }
       card.append(head, stats);

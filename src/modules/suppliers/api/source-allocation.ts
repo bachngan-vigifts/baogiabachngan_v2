@@ -1,11 +1,12 @@
-import { and, asc, eq, gt, inArray, isNull, ne, or, sql } from 'drizzle-orm';
+import { purchaseUsage } from './packing-early-budget.ts';
+import { and, asc, eq, inArray, isNull, ne, or, sql } from 'drizzle-orm';
 import { AppError } from '../../../core/errors.ts';
 import { auditLogs } from '../../../core/db/schema.ts';
 import { json, readJson, type Router, type RouteContext } from '../../../core/http/router.ts';
 import type { StaffEnv, SessionState } from '../../staff/api/auth-routes.ts';
 import { salesOrders, salesOrderLines, orderStockHolds } from '../../sales/schema.ts';
 import { orderScopeFor } from '../../sales/api/routes.ts';
-import { crmStockFulfilment } from '../../sales/api/crm-stock-lifecycle.ts';
+import { lineDemand } from '../../sales/api/line-demand.ts';
 import { autoHoldExpiry, lockHolds, manualHoldExpiry } from '../../sales/api/order-hold-store.ts';
 import { stockTransfers, stockTransferLines } from '../../inventory/schema.ts';
 import { incomingShipments, incomingShipmentLines } from '../schema.ts';
@@ -54,21 +55,11 @@ async function sourceLines(db: AnyDb, kind: Kind, ids: readonly string[]): Promi
 /** Tổng đã phân bổ (đang mở + đã về) vào từng dòng nguồn, gộp mọi đơn. */
 async function allocatedBySource(db: AnyDb, kind: Kind, ids: readonly string[], exceptId?: string) {
   if (!ids.length) return new Map<string, number>();
+  if(kind==='purchase' && !exceptId)return purchaseUsage(db,ids);
   const rows = await db.select({ id: orderLineSources.sourceLineId, qty: sql<number>`sum(${orderLineSources.qty})`.mapWith(Number) }).from(orderLineSources)
     .where(and(eq(orderLineSources.kind, kind), inArray(orderLineSources.sourceLineId, [...ids]), inArray(orderLineSources.status, [...OPEN]), exceptId ? ne(orderLineSources.id, exceptId) : undefined))
     .groupBy(orderLineSources.sourceLineId);
   return new Map(rows.map(r => [r.id, r3(r.qty)]));
-}
-
-/** Phần đã cam kết của dòng đơn: đã xuất chờ giao + giữ còn hiệu lực + phân bổ chưa về. */
-async function committedByLine(db: AnyDb, orderId: string, now: string) {
-  const [fulfil, holds, open] = await Promise.all([
-    crmStockFulfilment(db, [orderId]),
-    db.select({ lineId: orderStockHolds.orderLineId, qty: sql<number>`sum(${orderStockHolds.qty})`.mapWith(Number) }).from(orderStockHolds)
-      .where(and(eq(orderStockHolds.orderId, orderId), eq(orderStockHolds.status, 'active'), gt(orderStockHolds.expiresAt, now))).groupBy(orderStockHolds.orderLineId),
-    db.select().from(orderLineSources).where(and(eq(orderLineSources.orderId, orderId), eq(orderLineSources.status, 'active'))),
-  ]);
-  return { issued: new Map((fulfil.get(orderId)?.lines ?? []).map(l => [l.lineId, l.issued])), held: new Map(holds.map(h => [h.lineId, r3(h.qty)])), open };
 }
 
 const sourceLock = (tx: Tx, kind: Kind, id: string) => tx.execute(sql`select pg_advisory_xact_lock(hashtext(${'source-line:' + kind + ':' + id}))`);
@@ -147,12 +138,32 @@ export async function fulfilSourceReceipt(tx: Tx, kind: Kind, received: readonly
 /** Huỷ phiếu nhận: huỷ phần giữ hàng còn hiệu lực đã tạo từ phiếu, đưa lại phân bổ về đang mở đúng lượng đó. */
 export async function revertSourceReceipt(tx: Tx, ref: string, by: string) {
   const holds = await tx.select().from(orderStockHolds).where(and(sql`${orderStockHolds.clientKey} like ${'src:%:' + ref}`, eq(orderStockHolds.status, 'active'))).for('update');
+  // Receipt cancellation already holds the supplier and stock gates. Never wait
+  // behind a writer taking these in another order. Roll the whole reversal back.
+  const ids=[...new Set(holds.map(h=>h.orderId))].sort();
+  if(ids.length){
+    const locked=await tx.select({id:salesOrders.id}).from(salesOrders)
+      .where(inArray(salesOrders.id,ids)).orderBy(asc(salesOrders.id)).for('update',{skipLocked:true});
+    if(locked.length!==ids.length)throw new AppError(409,'Đơn đang thay đổi. Tải lại trước khi huỷ nhận.');
+  }
   const at = nowIso();
   for (const h of holds) {
     const allocationId = h.clientKey!.split(':')[1]!;
     await tx.update(orderStockHolds).set({ status: 'released', closedAt: at, closedBy: by }).where(eq(orderStockHolds.id, h.id));
     await tx.update(orderLineSources).set({ fulfilledQty: sql`greatest(0, ${orderLineSources.fulfilledQty} - ${h.qty})`, status: 'active', fulfilledAt: null })
       .where(and(eq(orderLineSources.id, allocationId), ne(orderLineSources.status, 'released')));
+  }
+  // An expired hold may already have been replaced. A regular packing slip
+  // may also depend on the receipt. Neither can coexist with a reopened source.
+  for(const id of ids){
+    const demand=await lineDemand(tx,id,at);
+    const lines=await tx.select().from(salesOrderLines).where(eq(salesOrderLines.orderId,id));
+    for(const line of lines){
+      if(!holds.some(h=>h.orderLineId===line.id))continue;
+      const b=demand.forLine(line);
+      if(b.open+b.early+Math.max(b.regular,b.held)>b.need+.0005)
+        throw new AppError(409,'Huỷ nhận sẽ làm trùng nguồn. Kiểm tra giữ hàng, phiếu đóng gói và phân bổ của dòng đơn.','SOURCE_OVER_NEED');
+    }
   }
   if (holds.length) await audit(tx, by, 'source-revert-receipt', ref, { holds: holds.map(h => h.id) });
 }
@@ -181,6 +192,11 @@ export async function allocateInTx(tx: Tx, m: Parameters<typeof orderScopeFor>[0
   const sourceLineId = typeof input.sourceLineId === 'string' ? input.sourceLineId : '', orderLineId = typeof input.orderLineId === 'string' ? input.orderLineId : '', qty = input.qty;
   if (clientKey.length < 8 || clientKey.length > 200) throw new AppError(400, 'Thiếu mã chống gửi lặp.');
   if (!['purchase', 'transfer'].includes(kind) || !sourceLineId || !orderLineId || !validQty(qty)) throw new AppError(400, 'Nguồn, dòng đơn hoặc số lượng không hợp lệ.');
+  // Take the source gate before the sales order. Otherwise an allocation can
+  // hold the order waiting for a PO line, while receipt reversal waits for
+  // stock holds and a warehouse issue holds those waiting for the order.
+  // Independent allocations still run together; the sorted line lock decides capacity.
+  if(kind==='purchase')await tx.execute(sql`select pg_advisory_xact_lock_shared(hashtext('supplier_order_sources'))`);
   const [o] = await tx.select().from(salesOrders).where(and(eq(salesOrders.id, input.orderId), orderScopeFor(m))).for('update');
   if (!o) throw new AppError(404, 'Không tìm thấy đơn hàng / HĐKT.');
   const [prior] = await tx.select().from(orderLineSources).where(and(eq(orderLineSources.createdBy, m.id), eq(orderLineSources.clientKey, clientKey)));
@@ -206,11 +222,8 @@ export async function allocateInTx(tx: Tx, m: Parameters<typeof orderScopeFor>[0
   }
   const used = (await allocatedBySource(tx, kind, [sourceLineId])).get(sourceLineId) ?? 0;
   if (used + qty > src.capacity + 0.0005) throw new AppError(409, `Nguồn chỉ còn ${r3(Math.max(0, src.capacity - used))} ${line.unit}.`, 'SOURCE_OVER_CAPACITY');
-  const { issued, held, open } = await committedByLine(tx, o.id, nowIso());
-  const remaining = Math.max(0, line.qty - line.deliveredQty);
-  const committed = Math.min(remaining, Math.max(0, (issued.get(line.id) ?? 0) - line.deliveredQty)) + (held.get(line.id) ?? 0)
-    + open.filter(a => a.orderLineId === line.id).reduce((n, a) => n + a.qty - a.fulfilledQty, 0);
-  if (committed + qty > remaining + 0.0005) throw new AppError(409, `"${line.name}" chỉ còn thiếu ${r3(Math.max(0, remaining - committed))} ${line.unit} chưa có nguồn.`, 'SOURCE_OVER_NEED');
+  const {toAdd}= (await lineDemand(tx,o.id)).forLine(line);
+  if (qty>toAdd+0.0005) throw new AppError(409, `"${line.name}" chỉ còn thiếu ${toAdd} ${line.unit} chưa có nguồn.`, 'SOURCE_OVER_NEED');
   const newId = crypto.randomUUID();
   await tx.insert(orderLineSources).values({ id: newId, orderId: o.id, orderLineId: line.id, sku: line.sku, kind, sourceLineId, qty, clientKey, createdBy: m.id, createdAt: nowIso() });
   await audit(tx, m.id, 'source-allocate', newId, { orderId: o.id, orderLineId: line.id, kind, sourceLineId, qty });
@@ -240,7 +253,8 @@ export function registerSourceAllocationRoutes(router: Router<StaffEnv>) {
     const db = c.env.db, o = await loadOrder(c, db, c.params.id!), now = nowIso();
     if (o.stockMode === 'untracked') return json({ orderId: o.id, untracked: true, lines: [], allocations: [], candidates: [] });
     const lines = (await db.select().from(salesOrderLines).where(eq(salesOrderLines.orderId, o.id)).orderBy(asc(salesOrderLines.lineNo))).filter(l => l.sku.trim() && l.qty > 0);
-    const [{ issued, held }, all] = await Promise.all([committedByLine(db, o.id, now), db.select().from(orderLineSources).where(eq(orderLineSources.orderId, o.id)).orderBy(asc(orderLineSources.createdAt))]);
+    const {sources:all,forLine}=await lineDemand(db,o.id,now);
+    all.sort((a,b)=>a.createdAt.localeCompare(b.createdAt));
     const open = all.filter(a => a.status === 'active');
     const ids = (k: Kind) => [...new Set(open.filter(a => a.kind === k).map(a => a.sourceLineId))];
     const [purchases, transfers, pAlloc, tAlloc] = await Promise.all([sourceLines(db, 'purchase', ids('purchase')), sourceLines(db, 'transfer', ids('transfer')),
@@ -253,6 +267,10 @@ export function registerSourceAllocationRoutes(router: Router<StaffEnv>) {
         : transferState({ exists: !!s, status: s?.transferStatus ?? '', overAllocated: over });
     };
     const coverageInput: CoverageAllocation[] = open.map(a => ({ orderLineId: a.orderLineId, open: r3(a.qty - a.fulfilledQty), state: state(a) }));
+    for(const line of lines){
+      const {early}=forLine(line);
+      if(early>0)coverageInput.push({orderLineId:line.id,open:early,state:'purchase_pending'});
+    }
     // Nguồn còn chọn được: dòng đơn mua cùng SKU chưa huỷ, kho nhận trống hoặc = kho bán; điều chuyển về kho bán chưa xong.
     const skus = [...new Set(lines.map(l => l.sku))];
     const [pc, tc] = skus.length ? await Promise.all([
@@ -276,7 +294,12 @@ export function registerSourceAllocationRoutes(router: Router<StaffEnv>) {
     const [own] = o.warehouseId ? await db.select({ name: warehouses.name }).from(warehouses).where(eq(warehouses.id, o.warehouseId)) : [];
     const transferFrom = [...whNames].map(([id, name]) => ({ warehouseId: id, name, stock: Object.fromEntries(stock.filter(r => r.warehouseId === id).map(r => [r.sku, r.quantity])) }));
     return json({ orderId: o.id, untracked: false, warehouseId: o.warehouseId, expectedDeliveryDate: o.expectedDeliveryDate, warehouseName: own?.name ?? '', orderNo: o.orderNo, canPurchase: canPurchaseProjection(who(c)), transferFrom,
-      lines: lines.map(l => ({ name: l.name, sku: l.sku, unit: l.unit, qty: l.qty, ...lineCoverage({ lineId: l.id, qty: l.qty, deliveredQty: l.deliveredQty, issued: issued.get(l.id) ?? 0, held: held.get(l.id) ?? 0 }, coverageInput) })),
+      lines: lines.map(l => {
+        const {issued,held,extraPlan,toAdd}=forLine(l);
+        const coverage=lineCoverage({lineId:l.id,qty:l.qty,deliveredQty:l.deliveredQty,issued,held},coverageInput);
+        // A regular packing plan reserves demand, not supplier stock or a confirmed hold.
+        return {name:l.name,sku:l.sku,unit:l.unit,qty:l.qty,...coverage,plannedPacking:extraPlan,toAdd};
+      }),
       allocations: all.map(a => ({ id: a.id, orderLineId: a.orderLineId, kind: a.kind, sourceLineId: a.sourceLineId, qty: a.qty, fulfilledQty: a.fulfilledQty, status: a.status,
         label: (a.kind === 'purchase' ? purchases : transfers).get(a.sourceLineId)?.label ?? '', state: a.status === 'active' ? state(a) : null, releasedReason: a.releasedReason,
         createdBy: a.createdBy, createdAt: a.createdAt, canRelease: a.status === 'active' && (a.createdBy === who(c).id || who(c).role === 'manager') })),

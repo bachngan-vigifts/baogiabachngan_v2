@@ -1,3 +1,4 @@
+import {lineDemand} from './line-demand.ts';
 import { and, asc, eq, gt, inArray, lte, ne, sql } from 'drizzle-orm';
 import { AppError } from '../../../core/errors.ts';
 import { readCatalogStock } from '../../catalog/api/stock-source.ts';
@@ -33,17 +34,13 @@ export interface HoldLine { lineId: string; sku: string; name: string; remaining
 
 /** Phần chưa giao / chưa xuất của từng dòng có mã + lượng đang giữ còn hạn. */
 export async function orderHoldLines(db: PosDb, order: Pick<Order, 'id'>, now = new Date().toISOString()) {
-  const [lines, state, holds] = await Promise.all([
+  const [lines,demand]=await Promise.all([
     db.select().from(salesOrderLines).where(eq(salesOrderLines.orderId, order.id)).orderBy(asc(salesOrderLines.lineNo)),
-    crmStockFulfilment(db, [order.id]),
-    db.select({ lineId: orderStockHolds.orderLineId, qty: sql<number>`sum(${orderStockHolds.qty})`.mapWith(Number) }).from(orderStockHolds)
-      .where(and(eq(orderStockHolds.orderId, order.id), live(now))).groupBy(orderStockHolds.orderLineId),
+    lineDemand(db,order.id,now)
   ]);
-  const issued = state.get(order.id)?.lines ?? [];
-  return lines.filter(l => l.sku.trim() && l.qty > 0).map(l => {
-    const remaining = round(Math.max(0, l.qty - Math.max(l.deliveredQty, issued.find(x => x.lineId === l.id)?.issued ?? 0)));
-    const held = round(Math.min(remaining, holds.find(h => h.lineId === l.id)?.qty ?? 0));
-    return { lineId: l.id, sku: l.sku, name: l.name, remaining, held };
+  return lines.filter(l=>l.sku.trim()&&l.qty>0).map(l=>{
+    const {need,held,toHold}=demand.forLine(l);
+    return {lineId:l.id,sku:l.sku,name:l.name,remaining:need,held:Math.min(need,held),toHold};
   });
 }
 
@@ -74,7 +71,7 @@ export async function holdOrderStock(db: PosDb, order: Order, actorId: string, o
   const out: HoldLine[] = [], rows: (typeof orderStockHolds.$inferInsert)[] = [];
   const cap = opts.limit ? new Map(opts.limit) : null;
   for (const l of lines) {
-    const want = round(Math.max(0, l.remaining - l.held)), qty = round(Math.min(want, free.get(l.sku) ?? 0, cap ? cap.get(l.sku) ?? 0 : Infinity));
+    const want = l.toHold, qty = round(Math.min(want, free.get(l.sku) ?? 0, cap ? cap.get(l.sku) ?? 0 : Infinity));
     free.set(l.sku, (free.get(l.sku) ?? 0) - qty);
     if (cap) cap.set(l.sku, (cap.get(l.sku) ?? 0) - qty);
     out.push({ ...l, want, qty });
@@ -110,7 +107,7 @@ export async function releaseOrderHolds(db: PosDb, orderId: string, by: string |
 /** Đổi ngày giao: phần giữ tự động theo hạn mới (ngày giao + 3 ngày). */
 export async function retimeAutoHolds(db: PosDb, orderId: string, deliveryDate: string) {
   await db.update(orderStockHolds).set({ expiresAt: autoHoldExpiry(deliveryDate) })
-    .where(and(eq(orderStockHolds.orderId, orderId), eq(orderStockHolds.status, 'active'), eq(orderStockHolds.source, 'auto')));
+    .where(and(eq(orderStockHolds.orderId, orderId), live(new Date().toISOString()), eq(orderStockHolds.source, 'auto')));
 }
 
 /** Đánh dấu hết hạn (lượng hiệu lực đã tự loại theo hạn); trả các đơn vừa hết hạn để báo người phụ trách một lần. */

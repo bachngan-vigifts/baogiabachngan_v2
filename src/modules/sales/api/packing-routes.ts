@@ -1,3 +1,5 @@
+import {lineDemand} from './line-demand.ts';
+import { auditLogs } from '../../../core/db/schema.ts';
 import { DEFAULT_SAPO_BASE } from '../../integrations/api/sapo-client.ts';
 import {adjustPackedQuantities} from './packing-adjustment.ts';
 import {redeliveryByLine} from './crm-redelivery.ts';
@@ -144,6 +146,9 @@ export async function hasDeliverySchedule(db: StaffEnv['db'] | Tx, orderId: stri
 export const NO_SCHEDULE = 'Lên lịch giao trước rồi mới yêu cầu đóng gói / in phiếu đóng gói, phiếu giao hàng.';
 
 export function registerPackingRoutes(router: Router<StaffEnv>, options: {
+  checkEarlyIssue:(tx:Tx,slipId:string,orderId:string,warehouse:string|null)=>Promise<string[]|undefined>;
+  earlyChoices: (db:StaffEnv['db']|Tx, member:SessionState['member'], skus:string[], orderId:string, locks?:string[]) =>
+    Promise<{id:string;ticket:string;purchase:string;pickupDate:string;sku:string;lineId:string;qty:number;fingerprint:string;binding:Record<string,unknown>}[]>;
   supplierChoices: (db: StaffEnv['db']) => Promise<{ id: string; name: string }[]>;
 }) {
   // Only the configured store base is public to signed-in staff. No order identifiers.
@@ -188,12 +193,24 @@ export function registerPackingRoutes(router: Router<StaffEnv>, options: {
         return {sku,warehouseId:order.warehouseId!,onHand,reservedOther,available:Math.max(0,onHand-reservedOther)};
       });
     }
+    const demand=c.url.searchParams.get('early')==='1' && order.channel==='crm' && order.stockMode!=='untracked'
+      ? await lineDemand(db,order.id) : null;
+    const early = demand
+      ? await options.earlyChoices(db,viewer(c),[...new Set(lines.map(l=>l.sku).filter(Boolean))],order.id) : [];
     return json({
       slips: slips.map(s => ({ ...s, sourceLabel: PACKING_SOURCE_LABEL[s.source], photoCount: Number(photos.find(p => p.slipId === s.id)?.n ?? 0),
         lines: slipLines.filter(l => l.slipId === s.id).map(l => ({ ...l, suggestion: packingSuggestion(l.qty, l.unit, { perCarton: l.perCarton, cartonWeight: l.cartonWeight }).text })) })),
       // suggestion / cartonSize / weight: cho bản in phiếu đóng gói cả đơn (chưa chia phiếu).
       lines: lines.map(l => { const packed = allocated.get(l.id) ?? 0, c = cartons.find(x => x.sku === l.sku), s = packingSuggestion(l.qty, l.unit, c);
-        return { id: l.id, sku: l.sku, name: l.name, unit: l.unit, qty: l.qty, delivered: l.deliveredQty, packed, left: Math.max(0, Math.round((l.qty - packed) * 1000) / 1000),
+        const budget=demand?.forLine(l);
+        const candidates=early.filter(a=>a.sku===l.sku && (!a.lineId||a.lineId===l.id));
+        const room=budget?.toAdd??0;
+        return { ...(budget?.open?{packRoom:budget.toPack,pendingSource:budget.open}:{}),
+          blockedEarly:candidates.filter(a=>a.lineId===l.id && a.qty>room+EPS).map(a=>({ticket:a.ticket,qty:a.qty})),
+          ...(budget && candidates.length?{sourceRoom:room}:{}),
+          early:candidates.filter(a=>a.qty<=room+EPS || (!a.lineId && room===l.qty))
+            .map(({lineId,binding,...a})=>({...a,linked:!!lineId})),
+          id: l.id, sku: l.sku, name: l.name, unit: l.unit, qty: l.qty, delivered: l.deliveredQty, packed, left: Math.max(0, Math.round((l.qty - packed) * 1000) / 1000),
           perCarton: c?.perCarton ?? null, cartonWeight: c?.cartonWeight ?? null, suggestion: s.text, cartonSize: s.cartonSize, weight: s.weight }; }),
       supplierChoices, schedules, scheduled: await hasDeliverySchedule(db, order.id),
       canRequest: !['cancelled', 'draft', 'delivered'].includes(order.status),
@@ -229,7 +246,9 @@ export function registerPackingRoutes(router: Router<StaffEnv>, options: {
       const source = x.source as PackingSource, sourceNote = text(x.sourceNote, 200);
       if (source !== 'warehouse' && !sourceNote) throw new AppError(400, `Ghi rõ lấy "${line.name}" từ ${PACKING_SOURCE_LABEL[source].toLowerCase()} nào.`);
       want.set(line.id, (want.get(line.id) ?? 0) + qty);
-      return { line, qty, source, sourceNote };
+      const earlyId=text(x.earlyId,128);
+      if(earlyId && (source!=='warehouse'||order.channel!=='crm')) throw new AppError(400,'Nguồn chờ về không hợp lệ.');
+      return { line, qty, source, sourceNote, earlyId, fingerprint:x.earlyFingerprint, binding:{} as Record<string,unknown> };
     });
     for (const [id, qty] of want) {
       const line = lines.find(l => l.id === id)!, left = line.qty - (allocated.get(id) ?? 0);
@@ -239,11 +258,13 @@ export function registerPackingRoutes(router: Router<StaffEnv>, options: {
     const cartons = skus.length ? await c.env.db.select({ sku: products.sku, perCarton: products.perCarton, cartonWeight: products.cartonWeight, cartonLength: products.cartonLength,
       cartonWidth: products.cartonWidth, cartonHeight: products.cartonHeight }).from(products).where(inArray(products.sku, skus)) : [];
     const groups = new Map<string, typeof items>();
-    for (const i of items) { const k = `${i.source}\u0000${i.sourceNote.toLowerCase()}`; groups.set(k, [...(groups.get(k) ?? []), i]); }
+    for (const i of items) { const k = i.earlyId ? 'early:'+i.earlyId : `${i.source}\u0000${i.sourceNote.toLowerCase()}`; groups.set(k, [...(groups.get(k) ?? []), i]); }
     const today = vietnamDate().iso, now = nowIso(), note = text(body.note, 1000), created: { id: string; slipNo: string }[] = [];
-    const sentToWarehouse = body.sendToWarehouse === true && groups.size === 1;
+    const earlyItems=items.filter(i=>i.earlyId);
+    const sentToWarehouse = !earlyItems.length && body.sendToWarehouse === true && groups.size === 1;
     let deliveryId: string | null = null;
     await c.env.db.transaction(async tx => {
+      if(earlyItems.length)await tx.execute(sql`select pg_advisory_xact_lock(hashtext('supplier_order_sources'))`);
       if(order.channel==='pos')await cashLock(tx);if(saleFlowOf(order.posSnapshot))await assertPosFlowFulfillable(tx,order.id);
       const [locked] = await tx.select().from(salesOrders).where(eq(salesOrders.id, order.id)).limit(1).for('update');
       if (locked) assertNoPendingGhnEdit(locked.posSnapshot);
@@ -253,6 +274,29 @@ export function registerPackingRoutes(router: Router<StaffEnv>, options: {
       for (const [id, qty] of want) {
         const line = freshLines.find(l => l.id === id);
         if (!line || qty > line.qty - (allocatedNow.get(id) ?? 0) + EPS) throw new AppError(409, 'Số lượng đóng gói vừa thay đổi. Tải lại đơn rồi thử lại.');
+      }
+      if(locked.channel==='crm' && locked.stockMode!=='untracked'){
+        const demand=await lineDemand(tx,order.id);
+        for(const [id,qty] of want){
+          const line=freshLines.find(l=>l.id===id)!;
+          const budget=demand.forLine(line);
+          const incoming=earlyItems.filter(i=>i.line.id===id).reduce((n,i)=>n+i.qty,0);
+          if(incoming>budget.toAdd+EPS || ((budget.open || budget.early || incoming) && qty>budget.toPack+EPS))
+            throw new AppError(409,`Dòng ${line.name} chỉ còn ${budget.toAdd} ${line.unit} chưa có nguồn. Kiểm tra phân bổ và lượng giữ trước khi chọn lại.`,'SOURCE_OVER_NEED');
+        }
+      }
+      if(earlyItems.length) {
+        const ids=earlyItems.map(i=>i.earlyId);
+        const choices=await options.earlyChoices(tx,me,skus,locked.id,ids);
+        for(const item of earlyItems){
+          const a=choices.find(x=>x.id===item.earlyId);
+          const current=freshLines.find(l=>l.id===item.line.id);
+          if(!a || !current || item.fingerprint!==a.fingerprint || locked.stockMode==='untracked' || current.sku!==a.sku || item.line.sku!==a.sku ||
+            (a.lineId && a.lineId!==item.line.id) || a.qty!==item.qty || new Set(ids).size!==ids.length ||
+            item.sourceNote!=='Chờ về · '+a.ticket+' · '+a.purchase)
+            throw new AppError(409,'Phiếu xin giao trước đã thay đổi, đã dùng hoặc không đúng dòng. Tải lại đơn để kiểm tra.');
+          item.binding=a.binding;
+        }
       }
       if (body.schedule) {
         const schedule = body.schedule as Record<string, unknown>;
@@ -268,10 +312,12 @@ export function registerPackingRoutes(router: Router<StaffEnv>, options: {
           return { id: crypto.randomUUID(), slipId: id, orderLineId: i.line.id, sku: i.line.sku, name: i.line.name, unit: i.line.unit, qty: i.qty,
             perCarton: s.perCarton, cartonWeight: s.cartonWeight, cartonSize: s.cartonSize, weight: s.weight }; });
         const weights = rows.map(r => r.weight);
-        await tx.insert(packingSlips).values({ id, slipNo, orderId: order.id, source: group[0]!.source, sourceNote: group[0]!.sourceNote, status: sentToWarehouse ? 'sent' : 'draft', sentAt: sentToWarehouse ? now : null, sentBy: sentToWarehouse ? me.id : null, note, ...ship,
+        await tx.insert(packingSlips).values({ id, slipNo, orderId: order.id, planSource:group[0]!.earlyId?'incoming':null, source: group[0]!.source, sourceNote: group[0]!.sourceNote, status: sentToWarehouse ? 'sent' : 'draft', sentAt: sentToWarehouse ? now : null, sentBy: sentToWarehouse ? me.id : null, note, ...ship,
           totalQty: rows.reduce((s, r) => s + r.qty, 0), totalWeight: weights.every(w => w !== null) ? Math.round(weights.reduce((s, w) => s + w!, 0) * 10) / 10 : null,
           createdBy: me.id, createdAt: now, updatedAt: now });
         await tx.insert(packingSlipLines).values(rows);
+        if(group[0]!.earlyId) await tx.insert(auditLogs).values({id,actorId:me.id,module:'sales',action:'packing-early-plan',
+          entityType:'purchase-early-allocations',entityId:group[0]!.earlyId,data:JSON.stringify({...group[0]!.binding,orderId:order.id,orderLineId:group[0]!.line.id,qty:group[0]!.qty,slipNo}),createdAt:now});
         created.push({ id, slipNo });
       }
     });
@@ -377,6 +423,8 @@ export function registerPackingRoutes(router: Router<StaffEnv>, options: {
     if (!(await canManageOrder(c, order.id))) throw new AppError(403, 'Chỉ nhân viên phụ trách đơn hoặc Manager huỷ được phiếu.');
     if (slip.status !== 'draft' && slip.status !== 'sent') throw new AppError(409, 'Phiếu đã đóng hàng hoặc đã huỷ, không huỷ được.');
     await c.env.db.transaction(async tx=>{
+      // Same exclusive source gate as receipt creation/reversal, before holds and ledger.
+      if(slip.planSource==='incoming')await tx.execute(sql`select pg_advisory_xact_lock(hashtext('supplier_order_sources'))`);
       if(order.channel==='pos')await cashLock(tx);
       await tx.select({id:salesOrders.id}).from(salesOrders).where(eq(salesOrders.id,order.id)).for('update');
       const changed=await tx.update(packingSlips).set({status:'cancelled',updatedAt:nowIso(),revision:sql`${packingSlips.revision}+1`})
@@ -423,6 +471,8 @@ export function registerPackingRoutes(router: Router<StaffEnv>, options: {
     }
     const now = nowIso();
     await c.env.db.transaction(async tx => {
+      // Same exclusive source gate as receipt creation/reversal, before holds and ledger.
+      if(slip.planSource==='incoming')await tx.execute(sql`select pg_advisory_xact_lock(hashtext('supplier_order_sources'))`);
       if(order.channel==='pos')await cashLock(tx);if(saleFlowOf(order.posSnapshot))await assertPosFlowFulfillable(tx,order.id);
       // Mọi kênh: khoá giữ hàng trước khi kiểm phần đang giữ cho đơn khác (cùng thứ tự với POS checkout / điều chuyển).
       await tx.execute(sql`select pg_advisory_xact_lock(hashtext('stock_holds'))`);
@@ -438,8 +488,17 @@ export function registerPackingRoutes(router: Router<StaffEnv>, options: {
       const soldAtApproval = order.channel === 'crm' && await saleMovesPosted(tx,order.id);
       const beforeLegacy=soldAtApproval?(await crmStockFulfilment(tx,[order.id])).get(order.id):undefined;
       await assertPosFlowFulfillable(tx,order.id);
+      if (stockWarehouseId) await lockLedger(tx);
+      let earlyIssue=false;
+      if(slip.planSource==='incoming'){
+        const receiptIds=await options.checkEarlyIssue(tx,slip.id,order.id,stockWarehouseId);
+        earlyIssue=!!receiptIds;
+        if(receiptIds) await tx.insert(auditLogs).values(receiptIds.map(receiptId=>({
+          id:crypto.randomUUID(),actorId:m.id,module:'sales',action:'packing-early-issued',entityType:'supplier_receipts',
+          entityId:receiptId,data:JSON.stringify({slipId:slip.id,orderId:order.id}),createdAt:now
+        })));
+      }
       if (stockWarehouseId) {
-        await lockLedger(tx);
         const [active] = await tx.select({ id: warehouses.id }).from(warehouses)
           .where(and(eq(warehouses.id, stockWarehouseId), eq(warehouses.kind, 'stock'), eq(warehouses.active, true))).for('share');
         if (!active || (await hiddenWarehouseIds(tx, m)).has(stockWarehouseId)) {
@@ -473,7 +532,7 @@ export function registerPackingRoutes(router: Router<StaffEnv>, options: {
           context: { module: 'sales', entityType: 'packing_slips', entityId: slip.id, refNo: slip.slipNo } });
         await postMoves(tx, m.id, moves, now);
         // Hàng đã ra khỏi kho: phần giữ của chính đơn chấm dứt đúng lượng đã xuất.
-        await consumeOrderHolds(tx, order.id, lines, now);
+        if(!earlyIssue)await consumeOrderHolds(tx, order.id, lines, now);
       }
     });
     const to = slip.sentBy ?? slip.createdBy;

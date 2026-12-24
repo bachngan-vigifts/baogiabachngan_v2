@@ -50,7 +50,7 @@ export function registerOrderHoldRoutes(router: Router<StaffEnv>) {
       : o.status === 'delivered' ? 'Chứng từ đã giao xong, không giữ thêm hàng.'
       : !o.warehouseId ? 'Chọn kho bán cho đơn hàng / HĐKT trước khi giữ hàng.' : null;
     return json({ holdMode: o.holdMode, lines, holds: rows, manualDays: MANUAL_HOLD_DAYS, blockedReason,
-      canHold: open && !!o.warehouseId && lines.some(l => l.remaining > l.held), canRelease: open && rows.length > 0, canExtend: open && rows.length > 0 && m.role === 'manager' });
+      canHold: open && !!o.warehouseId && lines.some(l => l.toHold > 0), canRelease: open && rows.length > 0, canExtend: open && rows.length > 0 && m.role === 'manager' });
   }, 'business');
 
   /** Giữ hàng / Giữ thêm (khi hàng về): mỗi mã tối đa có thể bán tại kho bán, hạn 5 ngày. Mã chống gửi lặp bắt buộc. */
