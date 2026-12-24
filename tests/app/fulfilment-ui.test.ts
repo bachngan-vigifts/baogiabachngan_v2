@@ -6,11 +6,11 @@ import { runInNewContext } from 'node:vm';
 const source = readFileSync(new URL('../../trial-ui/app.js', import.meta.url), 'utf8');
 
 function fixture(multi = false, existing = false) {
-  const form: any = { createSchedule: { checked: !existing, disabled: false }, plannedDate: { value: '' }, timeSlot: { value: '' }, receiverName: { value: '' }, note: { value: 'Bọc chống sốc' }, addEventListener: (_: string, fn: Function) => { context.submit = fn; } };
+  const form: any = { dataset: { openKey: 'pack-test', view: '1' }, createSchedule: { checked: !existing, disabled: false }, plannedDate: { value: '' }, timeSlot: { value: '' }, receiverName: { value: '' }, note: { value: 'Bọc chống sốc' }, addEventListener: (_: string, fn: Function) => { context.submit = fn; } };
   const inputs = [form.plannedDate, form.timeSlot, form.receiverName];
-  const nodes: any = { '#pack-form': form, '#pack-save': {}, '#pack-error': {}, '#pack-existing-schedule': {}, '#pack-schedule-fields': { querySelectorAll: () => inputs }, '#pack-dialog': { close() {} } };
+  const nodes: any = { '#pack-form': form, '#pack-save': {}, '#pack-error': {}, '#pack-existing-schedule': {}, '#pack-schedule-fields': { querySelectorAll: () => inputs }, '#pack-dialog': { open: true, close() { this.open = false; } } };
   const calls: any[] = [], opened: string[] = [];
-  const context: any = { orderRecipient, $: (id: string) => nodes[id], packing: {}, todayIso: () => '2026-10-16', fmtDate: (x: string) => x,
+  const context: any = { orderLoadRun: 1, location: { hash: '#/orders/order-1' }, orderRecipient, $: (id: string) => nodes[id], packing: {}, todayIso: () => '2026-10-16', fmtDate: (x: string) => x,
     sales: { order: { id: 'order-1', contact: 'Chị Lan', phone: '0901', address: '12 Lê Lợi' } },
     readPackForm: () => multi ? [{ orderLineId: 'l1', qty: 5, source: 'warehouse' }, { orderLineId: 'l1', qty: 5, source: 'agent', sourceNote: 'Đại lý' }] : [{ orderLineId: 'l1', qty: 10, source: 'warehouse' }],
     readPackShip: () => ({ to: 'customer', address: 'Địa chỉ giao riêng', phone: '0902', carrierName: 'Nhà xe' }),
@@ -23,7 +23,7 @@ function fixture(multi = false, existing = false) {
   assert.ok(a >= 0 && b > a);
   runInNewContext(source.slice(a, b), context);
   context.fillPackSchedule(existing ? [{ deliveryNo: 'GH-OLD', plannedDate: '2026-10-20' }] : [], context.sales.order);
-  return { form, nodes, inputs, calls, opened, context, submit: () => context.submit({ preventDefault() {} }) };
+  return { form, nodes, inputs, calls, opened, context, submit: () => context.submit({ target: form, preventDefault() {} }) };
 }
 
 test('luồng gộp: chưa có lịch thì bật lịch mới, gửi đúng địa chỉ/người nhận và tự gửi kho một nguồn', async () => {
@@ -57,4 +57,25 @@ test('lịch kèm đóng gói điền người nhận riêng của đơn, không
   await f.submit();
   assert.equal(f.calls[0].body.schedule.receiverName,'Người nhận riêng');
   assert.equal(f.context.sales.order.contact,'Chị Lan');
+});
+
+test('không gửi phiếu từ lượt mở cũ hoặc hộp thoại đã đóng', async () => {
+  for (const stale of ['view', 'dialog']) {
+    const f = fixture();
+    if (stale === 'view') f.context.orderLoadRun++;
+    else f.nodes['#pack-dialog'].close();
+    await f.submit();
+    assert.equal(f.calls.length, 0);
+    assert.deepEqual(f.opened, []);
+  }
+});
+
+test('phản hồi lưu phiếu cũ không đóng cửa sổ mới hoặc mở lại đơn cũ', async () => {
+  const f = fixture();
+  const pending = f.submit();
+  assert.equal(f.calls.length, 1);
+  f.form.dataset.openKey = 'reopened';
+  await pending;
+  assert.deepEqual(f.opened, []);
+  assert.equal(f.nodes['#pack-dialog'].open, true);
 });

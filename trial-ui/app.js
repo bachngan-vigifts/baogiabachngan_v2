@@ -5336,7 +5336,10 @@ function orderWorkTabs(order){
       action.append(key==='delivery'?$('#order-new-delivery'):$('#order-pack'));
       panel.append(action);
       if(key==='packing'){
-        const tools=document.createElement('div');tools.id='order-source-tools';panel.append(tools);
+        // Older cached templates may not have the source container yet.
+        const tools=$('#order-source-tools') || document.createElement('div');
+        tools.id='order-source-tools';
+        panel.append(tools);
       }
       panel.append(list);
       card.append(panel);tabs.append(button);
