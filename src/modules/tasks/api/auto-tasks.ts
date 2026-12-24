@@ -503,7 +503,7 @@ export async function reconcileTaskSet(db: Db, wanted: Map<string, AutoTask>, no
     .where(and(eq(employees.active, true), isNull(employees.deletedAt), notInArray(employees.role, ['customer', 'supplier'])))).map(e => e.id));
   const who = (id: string | null | undefined) => (id && usable.has(id) ? id : null);
   for (const t of wanted.values()) t.assigneeId = who(t.assigneeId);
-  const existing = await db.select({ id: tasks.id, revision: tasks.revision, autoKey: tasks.autoKey, status: tasks.status, completedBy: tasks.completedBy, assigneeId: tasks.assigneeId, assigneePosition: tasks.assigneePosition, dueDate: tasks.dueDate, dueTime: tasks.dueTime, title: tasks.title, description: tasks.description, priority: tasks.priority })
+  const existing = await db.select({ id: tasks.id, revision: tasks.revision, updatedAt: tasks.updatedAt, autoKey: tasks.autoKey, status: tasks.status, completedBy: tasks.completedBy, assigneeId: tasks.assigneeId, assigneePosition: tasks.assigneePosition, dueDate: tasks.dueDate, dueTime: tasks.dueTime, title: tasks.title, description: tasks.description, priority: tasks.priority })
     // Chỉ việc đang mở + việc đã đóng mà lượt này lại cần (mở lại / không tạo trùng) – không tải toàn bộ lịch sử việc đã xong.
     .from(tasks).where(and(isNotNull(tasks.autoKey), scope, or(inArray(tasks.status, [...OPEN_STATUSES]), ...[...chunks([...wanted.keys()], 1000)].map(keys => inArray(tasks.autoKey, keys)))));
   const byKey = new Map(existing.map(t => [t.autoKey!, t]));
@@ -516,17 +516,28 @@ export async function reconcileTaskSet(db: Db, wanted: Map<string, AutoTask>, no
   let closed = 0, updated = 0, reopened = 0;
   for (const t of existing) {
     const w = wanted.get(t.autoKey!);
+    // Bỏ qua ảnh chụp cũ nếu có thao tác xen giữa SELECT và UPDATE.
+    // Đồng bộ nội dung không tăng revision nên cũng đối chiếu updatedAt.
+    const unchanged = and(eq(tasks.id,t.id), eq(tasks.autoKey,t.autoKey!),
+      eq(tasks.revision,t.revision), eq(tasks.status,t.status), eq(tasks.updatedAt,t.updatedAt));
     if (!isOpen(t.status)) {
       // Hệ thống tự đóng (completedBy null) mà nay lại cần (VD huỷ phiếu thu → lại quá hạn, huỷ chuyến → lại phải lên lịch): mở lại.
       if (w && t.status === 'done' && t.completedBy === null) {
         const sample = t.autoKey?.startsWith('sample-source:') || t.autoKey?.startsWith('print-sample:') || t.autoKey?.startsWith('production:');
-        await db.update(tasks).set({ ...(sample ? {title:w.title,description:w.description,dueDate:w.dueDate,assigneeId:w.assigneeId} : {}), status: 'todo', completedAt: null, updatedAt: stamp, revision: sql`${tasks.revision} + 1` }).where(eq(tasks.id, t.id)); reopened++;
+        const changed = await db.update(tasks).set({ ...(sample ? {title:w.title,description:w.description,dueDate:w.dueDate,assigneeId:w.assigneeId} : {}), status: 'todo', completedAt: null, updatedAt: stamp, revision: sql`${tasks.revision} + 1` })
+        .where(and(unchanged,isNull(tasks.completedBy))).returning({id:tasks.id});
+        reopened += changed.length;
       }
       continue;
     }
     // Quy tắc nào lỗi lượt này thì danh sách "cần" thiếu – không đóng việc nào (tránh đóng nhầm hàng loạt), để lượt sau.
     if (!w && failed) continue;
-    if (!w) { await db.update(tasks).set({ status: 'done', completedAt: stamp, completedBy: null, updatedAt: stamp, revision: sql`${tasks.revision} + 1` }).where(eq(tasks.id, t.id)); closed++; continue; }
+    if (!w) {
+      const changed = await db.update(tasks).set({ status: 'done', completedAt: stamp, completedBy: null, updatedAt: stamp, revision: sql`${tasks.revision} + 1` })
+      .where(unchanged).returning({id:tasks.id});
+      closed += changed.length;
+      continue;
+    }
     // Mức ưu tiên chỉ đặt lúc tạo (nhân viên có thể nâng / hạ). Việc "chưa giao" / giao cho nhóm mà đã có người nhận (giao tay / bấm Nhận việc) thì giữ người đó.
     const assigneeId = t.autoKey?.startsWith('sample-source:') ? w.assigneeId : who(warehouseAssigned.get(t.id)?.memberId) ?? w.assigneeId ?? who(t.assigneeId), assigneePosition = assigneeId ? null : (w.assigneePosition ?? null);
     const dueTime = w.dueTime === undefined ? t.dueTime : w.dueTime;
@@ -535,7 +546,9 @@ export async function reconcileTaskSet(db: Db, wanted: Map<string, AutoTask>, no
     // Không có cờ riêng cho ưu tiên chỉnh tay. Chỉ tự nâng việc còn nguyên bản.
     const escalate = t.revision === 1 && LATE_ESCALATION.test(t.autoKey!) && w.priority === 'urgent' && t.priority === 'high';
     if (escalate || assigneeId !== t.assigneeId || assigneePosition !== t.assigneePosition || w.dueDate !== t.dueDate || dueTime !== t.dueTime || w.title !== t.title || (w.description ?? '') !== t.description) {
-      await db.update(tasks).set({ assigneeId, assigneePosition, dueDate: w.dueDate, dueTime, title: w.title, description: w.description ?? '', ...(escalate ? { priority: sql`case when ${tasks.revision}=1 and ${tasks.priority}='high' then 'urgent' else ${tasks.priority} end` } : {}), updatedAt: stamp }).where(eq(tasks.id, t.id)); updated++;
+      const changed = await db.update(tasks).set({ assigneeId, assigneePosition, dueDate: w.dueDate, dueTime, title: w.title, description: w.description ?? '', ...(escalate ? { priority: sql`case when ${tasks.revision}=1 and ${tasks.priority}='high' then 'urgent' else ${tasks.priority} end` } : {}), updatedAt: stamp })
+      .where(unchanged).returning({id:tasks.id});
+      updated += changed.length;
     }
   }
   // `fresh`: việc vừa tự sinh (để đẩy thông báo cho người / nhóm nhận).

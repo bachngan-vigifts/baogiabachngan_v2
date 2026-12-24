@@ -101,7 +101,8 @@ test('migration chuyển đơn Sale chưa có bút toán kho sang không quản 
 
 import {tasks} from '../../src/modules/tasks/schema.ts';
 import {orderProgressMarks} from '../../src/modules/sales/schema.ts';
-import {reconcileAutoTasks} from '../../src/modules/tasks/api/auto-tasks.ts';
+import {warehouseAssignmentHooks} from '../../src/core/contracts/warehouse-source.ts';
+import {reconcileTaskSet,reconcileAutoTasks} from '../../src/modules/tasks/api/auto-tasks.ts';
 
 test('Sale: task mẫu và sản xuất cũ không vượt chặn kho, hai tab và replay không ghi lại dấu',async()=>{
  const f=await fixture(),c=f.cookies,id=f.order.id,quoteId=await asSale(f);
@@ -132,9 +133,27 @@ test('Sale: task mẫu và sản xuất cũ không vượt chặn kho, hai tab v
   assert.deepEqual(await task('print-sample'),current);
   assert.deepEqual(await marks(),[]);
  } finally {await f.db.execute(sql.raw('ALTER TABLE order_progress_marks DROP CONSTRAINT test_reject_sample'));}
- const attempts=await Promise.all([done(current),done(current)]);
- assert.ok(attempts.some(a=>a.status===200));
- assert.ok(attempts.every(a=>a.status===409 || a.status===200));
+ // Tạm dừng lượt tự đóng sau SELECT, để hai tab hoàn thành qua API rồi mới ghi.
+ const original=warehouseAssignmentHooks.assignees;
+ let recorded:typeof current|undefined;
+ try {
+  warehouseAssignmentHooks.assignees=async(db,ids)=>{
+   if(db===f.db && ids.includes(current.id)){
+    warehouseAssignmentHooks.assignees=original;
+    const attempts=await Promise.all([done(current),done(current)]);
+    assert.ok(attempts.some(a=>a.status===200));
+    assert.ok(attempts.every(a=>a.status===409 || a.status===200));
+    recorded=await task('print-sample');
+    assert.equal(recorded.completedBy,'emp');
+    assert.ok(recorded.completedAt);
+   }
+   return original?.(db,ids)??new Map();
+  };
+  const stale=await reconcileTaskSet(f.db,new Map(),new Date('2026-01-01T00:00:00Z'),eq(tasks.id,current.id));
+  assert.ok(recorded);
+  assert.deepEqual(await task('print-sample'),recorded);
+  assert.equal(stale.closed,0);
+ } finally {warehouseAssignmentHooks.assignees=original;}
  const proof=await marks();assert.deepEqual(proof.map(m=>m.stage),['sample']);
  assert.equal(ok(await done(current)).alreadyApplied,true);
  await reconcileAutoTasks(f.db);

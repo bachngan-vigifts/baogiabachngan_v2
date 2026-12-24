@@ -32,3 +32,59 @@ test('giữ mức high đã chọn tay khi trễ, vẫn cập nhật cảnh báo
  assert.equal(row!.priority,'high');
  assert.equal(row!.description,'Đã trễ hạn');
 });
+
+import {warehouseAssignmentHooks} from '../../src/core/contracts/warehouse-source.ts';
+
+test('refresh đọc trước không được đóng, mở lại hay sửa việc sau thao tác của người dùng',async()=>{
+ const s=await setupEarly(), key='print-sample:race', item=task(key,'high');
+ await sync(s.db,[item]);
+ const read=async()=>{
+  const rows=await s.db.select().from(tasks).where(eq(tasks.autoKey,key));
+  assert.equal(rows.length,1);
+  return rows[0]!;
+ };
+ const change=async(values:Partial<typeof tasks.$inferInsert>)=>{
+  const t=await read();
+  await s.db.update(tasks).set({...values,revision:t.revision+1}).where(eq(tasks.id,t.id));
+ };
+ // Trong PostgreSQL giữ kết nối refresh trong transaction, ghi bằng kết nối khác
+ // ngay sau SELECT. PGlite chỉ có một kết nối nên tuần tự hoá cùng thứ tự.
+ const race=async(list:typeof item[],manual:()=>Promise<void>)=>{
+  const original=warehouseAssignmentHooks.assignees;
+  let saved:typeof tasks.$inferSelect|undefined;
+  const run=async(db:typeof s.db)=>{
+   warehouseAssignmentHooks.assignees=async(conn,ids)=>{
+    if(conn===db){
+     await manual();
+     saved=await read();
+    }
+    return original?.(conn,ids)??new Map();
+   };
+   return sync(db,list);
+  };
+  try {
+   const result=process.env.TEST_PG_URL?await s.db.transaction(tx=>run(tx as unknown as typeof s.db)):await run(s.db);
+   assert.ok(saved);
+   assert.deepEqual(await read(),saved);
+   assert.deepEqual(result,{closed:0,reopened:0,updated:0,created:0,fresh:[]});
+  } finally {warehouseAssignmentHooks.assignees=original;}
+ };
+ const done={status:'done',completedBy:'emp',completedAt:'2026-12-24T01:10:00Z'} as const;
+ await race([],()=>change(done));
+ await sync(s.db,[item]);
+ assert.equal((await read()).completedBy,'emp');
+ await change({status:'todo',completedBy:null,completedAt:null});
+ await race([],async()=>{await change(done);await change({status:'todo',completedBy:null,completedAt:null});});
+ await race([],()=>change({dueDate:'2027-01-03'}));
+ await race([task(key,'urgent','Trễ')],()=>change({priority:'normal',assigneeId:'mgr',dueDate:'2027-01-04'}));
+ assert.equal((await sync(s.db,[])).closed,1);
+ const closed=await read();
+ assert.equal(closed.completedBy,null);
+ assert.equal(closed.completedAt,'2026-12-24T01:00:00.000Z');
+ assert.equal((await sync(s.db,[])).closed,0);
+ assert.deepEqual(await read(),closed);
+ await race([item],()=>change({dueDate:'2027-01-05'}));
+ assert.equal((await sync(s.db,[item])).reopened,1);
+ assert.equal((await sync(s.db,[item])).reopened,0);
+ assert.equal((await read()).priority,'normal');
+});
