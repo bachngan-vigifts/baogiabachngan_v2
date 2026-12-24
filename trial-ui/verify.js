@@ -21,10 +21,11 @@ export function duePill(date, { done = false, fmt = v => v } = {}) {
  * `beforeConfirm(values)` (tuỳ chọn): chờ lưu trước khi đóng; trả thông báo lỗi để giữ form.
  * Trả về object { tên ô: giá trị } khi đồng ý, null khi huỷ.
  */
-export function verifyBox({ title, eyebrow = 'Xác thực thông tin', intro = '', rows = [], checks = [], fields = '', ok = 'Xác nhận', validate,onMount,beforeConfirm,requireValidFields=false, layout = 'dialog', subtitle = '', review = '' } = {}) {
-  const dlg = document.createElement('dialog');
-  const page = layout === 'page';
-  dlg.className = 'modal verify-dialog' + (page ? ' verify-page' : '');
+export function verifyBox({ title, eyebrow = 'Xác thực thông tin', intro = '', rows = [], checks = [], fields = '', ok = 'Xác nhận', validate,onMount,beforeConfirm,requireValidFields=false, layout = 'dialog', subtitle = '', review = '', host = null, back = 'Quay lại kiểm tra' } = {}) {
+  // `host`: vẽ thẳng vào trang (không popup) – dùng cho trang duyệt đơn / HĐKT riêng.
+  const inline = !!host, dlg = document.createElement(inline ? 'div' : 'dialog');
+  const page = layout === 'page' || inline;
+  dlg.className = (inline ? 'verify-route' : 'modal') + ' verify-dialog' + (page ? ' verify-page' : '');
   dlg.setAttribute('aria-label', title);
   const summary = `<dl class="kv verify-summary">${rows.filter(r => r && r[1] !== undefined).map(([k, v]) => `<dt>${esc(k)}</dt><dd>${v === '' || v === null ? '<span class="danger-text">Chưa có</span>' : v}</dd>`).join('')}</dl>`;
   const checklist = `<ul class="verify-checks">${checks.map((c, i) => `<li><label><input type="checkbox" data-check="${i}"> <span>${c}</span></label></li>`).join('')}</ul>`;
@@ -37,16 +38,16 @@ export function verifyBox({ title, eyebrow = 'Xác thực thông tin', intro = '
         <section class="verify-page-card"><h3>Xác nhận trước khi duyệt</h3>${checklist}<p class="error" data-err role="alert"></p></section>
       </aside>` : `${intro ? `<p class="muted small">${intro}</p>` : ''}${summary}${fields}${checklist}<p class="error" data-err role="alert"></p>`}
     </div>
-    <div class="modal-foot"><span class="muted small" data-left></span><button type="button" class="btn secondary" data-x>Quay lại kiểm tra</button><button type="submit" class="btn primary" data-ok disabled>${esc(ok)}</button></div>
+    <div class="modal-foot"><span class="muted small" data-left></span><button type="button" class="btn secondary" data-x>${esc(back)}</button><button type="submit" class="btn primary" data-ok disabled>${esc(ok)}</button></div>
   </form>`;
-  document.body.append(dlg);
+  if (inline) host.replaceChildren(dlg); else document.body.append(dlg);
   const boxes = [...dlg.querySelectorAll('[data-check]')], okBtn = dlg.querySelector('[data-ok]');
   const values=()=>Object.fromEntries([...dlg.querySelectorAll('[name]')].map(i=>[i.name,requireValidFields&&i.type==='checkbox'?String(i.checked):i.value]));
   const sync = () => { const left = boxes.filter(b => !b.checked).length; const invalid=requireValidFields&&(validate?.(values())||!dlg.querySelector('form').checkValidity());okBtn.disabled=left>0||!!invalid; dlg.querySelector('[data-left]').textContent = left ? `Còn ${left} mục cần đánh dấu` : invalid?'Điền đủ thông tin để gửi duyệt':'Đã kiểm tra đủ'; };
   boxes.forEach(b => b.addEventListener('change', sync)); sync();
   return new Promise(resolve => {
     let submitting = false;
-    const done = v => { dlg.close(); dlg.remove(); resolve(v); };
+    const done = v => { if (!inline) dlg.close(); dlg.remove(); resolve(v); };
     dlg.querySelectorAll('[data-x]').forEach(b => b.addEventListener('click', () => { if (!submitting) done(null); }));
     dlg.addEventListener('cancel', e => { e.preventDefault(); if (!submitting) done(null); });
     dlg.querySelector('form').addEventListener('submit', async e => {
@@ -67,7 +68,7 @@ export function verifyBox({ title, eyebrow = 'Xác thực thông tin', intro = '
       }
       done(result);
     });
-    onMount?.(dlg);if(requireValidFields){dlg.addEventListener('input',sync);dlg.addEventListener('change',sync);}sync();dlg.showModal();
+    onMount?.(dlg);if(requireValidFields){dlg.addEventListener('input',sync);dlg.addEventListener('change',sync);}sync();if(!inline)dlg.showModal();
   });
 }
 

@@ -1039,6 +1039,7 @@ window.addEventListener('beforeunload', e => { if (editor.dirty || stocktakeUi?.
 
 let lastRoutedHash = '';
 VIEWS['early-requests'] = 'Lấy hàng trước';
+VIEWS.approve = 'Duyệt đơn / HĐKT';
 /** Thu chi = Sổ thu / chi (tất cả) + Sổ quỹ (két cửa hàng): hai tab ở đầu hai trang cho người được vào cả hai. */
 function thuChiTabs(view) {
   for (const n of $$('.thu-chi-tabs')) n.remove();
@@ -1064,10 +1065,10 @@ function route() {
   if (lastRoutedHash.startsWith('#/packing/') && location.hash !== lastRoutedHash) discardSlipDraft();
   lastRoutedHash = location.hash;
   const [path, query = ''] = location.hash.replace(/^#\/?/, '').split('?');
-  const [page = 'quotes', id] = path.split('/');
+  const [page = 'quotes', id, sub] = path.split('/');
   if(page==='products'&&!id){const legacySku=new URLSearchParams(query).get('sku');if(legacySku){currentHash='#/products/'+encodeURIComponent(legacySku);history.replaceState(null,'',currentHash);return route();}}
   // #/members/<id>?month=YYYY-MM: hồ sơ nhân viên (Manager xem mọi người; nhân viên chỉ xem của mình – máy chủ kiểm tra).
-  let view = VIEWS[page] ? page : page === 'members' && id ? 'member' : 'home';
+  let view = VIEWS[page] && page !== 'approve' ? page : page === 'members' && id ? 'member' : 'home';
   if(view==='home'&&(page!=='home'||isWarehouse())){currentHash=homeHash();history.replaceState(null,'',location.pathname+currentHash);return route();}
   if ((view === 'staff' || view === 'payroll') && !isManager()) { history.replaceState(null, '', homeHash()); return route(); }
   // Trang chức vụ chưa được cấp quyền (link cũ, thông báo…): về trang mở đầu. Báo giá / đơn / khách có mã thì xét theo trang chi tiết.
@@ -1077,10 +1078,12 @@ function route() {
   if (view === 'orders' && id) view = 'order';
   // HĐKT là luồng riêng: #/contracts/<id> mở trang chi tiết HĐKT (dùng chung khung trang với đơn hàng, nội dung theo HĐKT).
   if (view === 'contracts' && id) view = 'order';
+  // #/orders/<id>/approve, #/contracts/<id>/approve: trang duyệt riêng (không popup).
+  if (view === 'order' && sub === 'approve') view = 'approve';
   if (view === 'customers' && id) view = 'customer';
   if (view === 'products' && id) view = 'product';
   for (const v of Object.keys(VIEWS)) $('#view-' + v).hidden = v !== view;
-  const navKey = view === 'packing' ? (id ? 'tasks' : 'packing') : view === 'editor' ? 'quotes' : view === 'order' ? (page === 'contracts' ? 'contracts' : 'orders') : view === 'customer' ? 'customers' : view === 'product' ? 'products' : view === 'member' ? 'staff' : view;
+  const navKey = view === 'packing' ? (id ? 'tasks' : 'packing') : view === 'editor' ? 'quotes' : (view === 'order' || view === 'approve') ? (page === 'contracts' ? 'contracts' : 'orders') : view === 'customer' ? 'customers' : view === 'product' ? 'products' : view === 'member' ? 'staff' : view;
   $$('[data-nav]').forEach(a => {
     const active = a.dataset.nav === navKey;
     a.classList.toggle('active', active);
@@ -1089,7 +1092,7 @@ function route() {
   });
   $$('[data-home-link]').forEach(a => a.classList.toggle('active', view === 'home'));
   const viewTitle = view === 'customers' && new URLSearchParams(query).get('tab') === 'center' ? 'Trung tâm khách hàng' : VIEWS[view];
-  $('#breadcrumb').textContent = view === 'editor' ? (id === 'new' ? 'Tạo báo giá' : 'Sửa báo giá') : view === 'order' && page === 'contracts' ? 'HĐKT' : viewTitle;
+  $('#breadcrumb').textContent = view === 'editor' ? (id === 'new' ? 'Tạo báo giá' : 'Sửa báo giá') : view === 'approve' ? (page === 'contracts' ? 'Duyệt HĐKT' : 'Duyệt đơn') : view === 'order' && page === 'contracts' ? 'HĐKT' : viewTitle;
   pageBack.record();
   document.title = (view === 'editor' ? $('#breadcrumb').textContent : viewTitle) + ' · Bách Ngân';
   window.scrollTo(0, 0); document.querySelector('.main')?.scrollTo(0, 0); // điện thoại: vùng nội dung tự cuộn
@@ -1153,6 +1156,7 @@ function route() {
   // Consume QR intent only on navigation, never on background data refresh.
   const slipMatch = /^deliverySlip=([a-zA-Z0-9_-]+)$/.exec(query);
   if (view === 'order') openOrder(id, null, slipMatch?.[1]);
+  if (view === 'approve') openApproval(decodeURIComponent(id), page);
   if (view === 'customers') customerScreen(query);
   else centerUi?.invalidate();
   if (view === 'customer') customerDetail().open(decodeURIComponent(id));
@@ -5824,7 +5828,7 @@ document.addEventListener('click', async e => {
     rows: wh.warehouses.map(w => [esc(w.name), w.lines.map(l => `${esc(l.sku)}: cần ${fmtNum(l.need)} · tồn ${fmtNum(l.stock)}`).join('<br>') || '—']),
     fields: `<label class="verify-field"><span>Kho bán</span><select name="warehouseId">${wh.warehouses.map(w => `<option value="${esc(w.id)}" ${w.id === wh.warehouseId ? 'selected' : ''}>${esc(w.name)}</option>`).join('')}</select></label>`,
     ok: 'Lưu kho bán' });
-  if (!v) return;
+  if (!v) return false;
   try { await api(`/orders/${encodeURIComponent(o.id)}/warehouse`, 'PUT', { warehouseId: v.warehouseId }); toast('Đã đổi kho bán.'); openOrder(o.id); }
   catch (ex) { toast(ex.message, 'err'); }
 });
@@ -5833,22 +5837,52 @@ document.addEventListener('click', async e => {
  * và kho dự kiến trên cùng một màn. Mọi số liệu điền sẵn từ báo giá / HĐKT / phần nhân viên đã xác nhận khi gửi duyệt; chi phí sửa ở đây
  * được lưu vào báo giá ngay khi bấm Duyệt (trước khi đổi trạng thái).
  */
-async function verifyAndConfirmOrder() {
-  const d = sales.detail, o = d.order;
+/** Phần đọc từ báo giá / phần gửi duyệt: yêu cầu in từng dòng, cách in, ship, ghi chú báo giá (không có giá vốn). */
+function approvalQuoteInfo(info, { costsEditable = false } = {}) {
+  if (!info) return '';
+  const p = info.printing, sh = info.shipping, mode = { sample: 'In mẫu trước, khách duyệt rồi in hàng loạt', bulk: 'In hàng loạt (không cần mẫu)' }[p?.mode] || '';
+  const printRows = (info.printRows || []).map(r => `<tr><td data-label="Sản phẩm"><b>${esc(r.name)}</b><small>${esc(r.sku)}</small></td><td data-label="SL">${fmtNum(r.qty)}</td><td data-label="Nội dung in">${r.printDescription ? esc(r.printDescription) : '<span class="muted">—</span>'}</td><td data-label="Phí in thu khách" class="num-cell">${r.printFee ? money(r.printFee) + '/sp' : '—'}</td></tr>`).join('');
+  const printing = printRows || mode || p?.instructions ? `<section class="verify-page-card"><h3>In ấn</h3>
+    ${mode || p?.sampleDate || p?.instructions ? `<dl class="kv verify-customer">${mode ? `<dt>Cách in</dt><dd>${esc(mode)}</dd>` : ''}${p?.sampleDate ? `<dt>Ngày gửi mẫu</dt><dd>${esc(fmtDate(p.sampleDate))}</dd>` : ''}${p?.instructions ? `<dt>Hướng dẫn in</dt><dd class="pre-line">${esc(p.instructions)}</dd>` : ''}</dl>` : ''}
+    ${printRows ? `<div class="table-wrap"><table class="data-table approval-print-table"><thead><tr><th>Sản phẩm</th><th>SL</th><th>Nội dung in</th><th>Phí in thu khách</th></tr></thead><tbody>${printRows}</tbody></table></div>` : ''}</section>` : '';
+  // Manager đã có khối Vận chuyển để nhập chi phí (điền sẵn từ phần gửi duyệt) → không hiện lặp.
+  const shipping = sh && !costsEditable ? `<section class="verify-page-card"><h3>Vận chuyển</h3><dl class="kv verify-customer"><dt>Bên trả phí giao</dt><dd>${sh.payer === 'sender' ? 'Công ty chịu phí' : 'Khách trả / khách tự nhận'}</dd><dt>Phí giao hàng</dt><dd>${sh.fee == null ? '<span class="muted">Chưa nhập</span>' : money(sh.fee)}</dd></dl></section>` : '';
+  const notes = info.notes?.trim() ? `<section class="verify-page-card"><h3>Ghi chú trên báo giá</h3><p class="verify-note pre-line">${esc(info.notes.trim())}</p></section>` : '';
+  return printing + shipping + notes;
+}
+/** Trang duyệt riêng #/orders/<id>/approve (không popup): tải chi tiết rồi vẽ màn duyệt vào trang. */
+let approvalRun = 0;
+async function openApproval(id, page) {
+  const run = ++approvalRun, hash = location.hash, root = $('#approve-root');
+  root.innerHTML = '<p class="muted">Đang tải thông tin duyệt…</p>';
+  const back = (page === 'contracts' ? '#/contracts/' : '#/orders/') + encodeURIComponent(id);
+  let d;
+  try { d = await api('/orders/' + encodeURIComponent(id), 'GET', undefined, { fresh: true }); }
+  catch (e) { if (run === approvalRun) { toast(e.message, 'err'); go(back); } return; }
+  if (run !== approvalRun || location.hash !== hash) return;
+  if (d.order?.status !== 'draft') { toast(isContractDoc(d) ? 'HĐKT không còn chờ duyệt.' : 'Đơn không còn chờ duyệt.', 'err'); go(back); return; }
+  sales.order = d.order; sales.detail = d;
+  const approved = await verifyAndConfirmOrder(d, root);
+  if (run !== approvalRun || location.hash !== hash) return;
+  go(back);
+  if (approved) toast(isContractDoc(d) ? 'Đã duyệt HĐKT. Báo giá của HĐKT đã được khoá.' : 'Đã duyệt đơn. Báo giá của đơn đã được khoá.');
+}
+async function verifyAndConfirmOrder(d = sales.detail, host = null) {
+  const o = d.order;
   let debtWarningAccepted=false,costQuoteRevision=null,sourcePlan=[],review,costs;
   try {
     review = await api(`/orders/${encodeURIComponent(o.id)}/approval-preflight`);
     sourcePlan=review.sourcePlan||[];
     if (review.debt.total > 0) {
       debtWarningAccepted=await confirmApprovalDebt(review,isContractDoc(d)?'Vẫn duyệt HĐKT':'Vẫn duyệt đơn');
-      if(!debtWarningAccepted)return;
+      if(!debtWarningAccepted)return false;
     }
     costs = await prepareOrderCosts({review,api,isManager:isManager(),esc,toast});
-    if (!costs) return;
-  } catch (ex) { toast(ex.message, 'err'); return; }
+    if (!costs) return false;
+  } catch (ex) { toast(ex.message, 'err'); return false; }
   // Kho bán (đơn CRM): duyệt giữ hàng; phiếu kho xác nhận mới trừ sổ kho. Chỉ kho người phụ trách được bán (Manager: mọi kho) – docs/SO-KHO.md.
   let wh = null;
-  if ((o.channel || 'crm') === 'crm') { try { wh = await api(`/orders/${encodeURIComponent(o.id)}/warehouses`); } catch (ex) { toast(ex.message, 'err'); return; } }
+  if ((o.channel || 'crm') === 'crm') { try { wh = await api(`/orders/${encodeURIComponent(o.id)}/warehouses`); } catch (ex) { toast(ex.message, 'err'); return false; } }
   const whPick = wh?.warehouseId || (wh?.warehouses.length === 1 ? wh.warehouses[0].id : '');
   const whField = wh && wh.warehouses.length ? `<label class="verify-field"><span>Kho dự kiến xuất hàng</span><select name="warehouseId">${wh.configured && !whPick ? '<option value="">Chọn kho</option>' : ''}${wh.warehouses.map(w => `<option value="${esc(w.id)}" ${w.id === whPick ? 'selected' : ''}>${esc(w.name)}</option>`).join('')}</select></label>` : '';
   const label=isContractDoc(d)?'HĐKT':'đơn';
@@ -5862,12 +5896,13 @@ async function verifyAndConfirmOrder() {
   const orderReview = `
     <section class="verify-page-card"><h3>Khách hàng và giao hàng</h3>${kv([['Khách hàng', o.customerName], ['MST', o.taxCode], ['Người nhận / SĐT', t.receiver || [o.contact, o.phone].filter(Boolean).join(' · ')], ['Địa chỉ giao', t.deliveryAddress || o.address]])}</section>
     <section class="verify-page-card"><h3>Điều khoản thanh toán</h3>${kv(termRows)}<p class="muted small">Lấy từ ${t.kind === 'contract' ? 'HĐKT' : 'báo giá'}${t.paymentMethod ? ' và phần nhân viên xác nhận khi gửi duyệt' : ''}.</p></section>
+    ${approvalQuoteInfo(review.quoteInfo, { costsEditable: costs.editable })}
     ${productReview}
     ${costs.html}
     <section class="verify-page-card"><h3>Ghi chú</h3><p class="verify-note">${o.note ? esc(o.note) : '<span class="muted">Không có ghi chú</span>'}</p></section>`;
   const v = await verifyBox({
     title: isContractDoc(d)?'Duyệt HĐKT':'Duyệt đơn', eyebrow: 'Kiểm tra và duyệt trong một bước',
-    subtitle:docNo(d),layout:'page',review:orderReview,
+    subtitle:docNo(d),layout:'page',review:orderReview,host,back:host?(isContractDoc(d)?'Quay lại HĐKT':'Quay lại đơn'):'Quay lại kiểm tra',
     intro: `Thông tin đã lấy sẵn từ báo giá${isContractDoc(d)?' / HĐKT':''} và phần nhân viên xác nhận khi gửi duyệt. Chỉ sửa chỗ sai, đánh dấu đủ các mục rồi bấm duyệt.`,
     fields: approvalDateFields(t.deliveryDate || o.expectedDeliveryDate,esc)+whField,
     onMount: dlg => { mountApprovalDate(dlg); costs.onMount(dlg); },
@@ -5883,11 +5918,15 @@ async function verifyAndConfirmOrder() {
   if (!v) return;
   try {
     await api(`/orders/${encodeURIComponent(o.id)}/status`, 'PUT', { status: 'confirmed', deliveryDate:v.deliveryDate, verified: true, costWarningsReviewed: true, debtWarningAccepted,...(costQuoteRevision!=null?{costQuoteRevision}:{}), ...(v.warehouseId ? { warehouseId: v.warehouseId } : {}) });
-    toast(isContractDoc(d) ? 'Đã duyệt HĐKT. Báo giá của HĐKT đã được khoá.' : 'Đã duyệt đơn. Báo giá của đơn đã được khoá.'); openOrder(o.id);
+    if (host) return true;
+    toast(isContractDoc(d) ? 'Đã duyệt HĐKT. Báo giá của HĐKT đã được khoá.' : 'Đã duyệt đơn. Báo giá của đơn đã được khoá.'); openOrder(o.id); return true;
   } catch (ex) {
     if (ex.code === 'CUSTOMER_DEBT_OVERDUE') {
-      await verifyAndConfirmOrder();
-    } else toast(ex.message, 'err');
+      return verifyAndConfirmOrder(d, host);
+    }
+    toast(ex.message, 'err');
+    // Trang duyệt riêng: giữ người duyệt ở lại trang, tải lại số mới để sửa rồi duyệt tiếp.
+    return host ? verifyAndConfirmOrder(d, host) : false;
   }
 }
 /** Xem trước đơn đặt hàng (mẫu đơn Minh Long), sửa trực tiếp trên phiếu rồi in / lưu PDF hoặc tải Excel. */
@@ -6188,7 +6227,7 @@ document.addEventListener('click', async e => {
     e.stopPropagation();
     try { const d = await api('/orders/' + encodeURIComponent(listDocs.dataset.contractDocsFor)); openContractDocs({ detail: d, api, toast, onSaved: loadContracts }); } catch (ex) { toast(ex.message, 'err'); }
   }
-  if (e.target.closest('#order-confirm')) verifyAndConfirmOrder();
+  if (e.target.closest('#order-confirm')) go((isContractDoc(sales.detail) ? '#/contracts/' : '#/orders/') + encodeURIComponent(sales.detail.order.id) + '/approve');
   const sub = e.target.closest('#order-submit');
   if (sub && sales.detail?.order) {
     const o = sales.detail.order, what = sales.detail.contract ? 'HĐKT' : 'đơn hàng';
