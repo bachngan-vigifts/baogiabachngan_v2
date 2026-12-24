@@ -19,7 +19,7 @@ import { foldSql, matchAllWords, rankFirst, searchRank } from '../../../core/tex
 import type { SessionState, StaffEnv } from '../../staff/api/auth-routes.ts';
 import { employees, positionPermissions } from '../../staff/schema.ts';
 import { hiddenWarehouseIds } from '../../inventory/api/warehouse-access.ts';
-import { products, warehouses } from '../../catalog/schema.ts';
+import { productBarcodes, products, warehouses } from '../../catalog/schema.ts';
 import { stockMoves, stockBalances } from '../../inventory/schema.ts';
 import { postMoves, lockLedger, assertWarehousesOpened, saleMovesPosted } from '../../inventory/api/ledger.ts';
 import { customers } from '../../customers/schema.ts';
@@ -293,6 +293,17 @@ export function registerPackingRoutes(router: Router<StaffEnv>, options: {
       c.env.db.select({ contractNo: salesContracts.contractNo, legalEntity: salesContracts.legalEntity }).from(salesContracts).where(eq(salesContracts.orderId, order.id)).limit(1),
     ]);
     const [cust] = order.customerId ? await c.env.db.select({ code: customers.customerCode }).from(customers).where(eq(customers.id, order.customerId)).limit(1) : [];
+    // Mã vạch theo SKU cho bước quét Lấy hàng: một truy vấn IN cho mọi dòng (chỉ đọc).
+    const lineSkus = [...new Set(lines.map(l => l.sku.trim()).filter(Boolean))];
+    const barcodeRows = lineSkus.length ? await c.env.db.select({ sku: productBarcodes.sku, barcode: productBarcodes.barcode }).from(productBarcodes)
+      .where(inArray(productBarcodes.sku, lineSkus)).orderBy(asc(productBarcodes.barcode)) : [];
+    const barcodesBySku = new Map<string, string[]>();
+    for (const b of barcodeRows) {
+      const code = b.barcode?.trim();
+      if (!code) continue;
+      const list = barcodesBySku.get(b.sku) ?? barcodesBySku.set(b.sku, []).get(b.sku)!;
+      if (!list.includes(code)) list.push(code);
+    }
     const name = (id: string | null) => (id ? people.find(p => p.id === id)?.name ?? '' : '');
     const manage = await canManageOrder(c, order.id);
     // HĐKT dùng kho bán của đơn liên kết, đúng như ràng buộc ở /confirm.
@@ -304,7 +315,7 @@ export function registerPackingRoutes(router: Router<StaffEnv>, options: {
       : [];
     return json({
       slip: { ...slip, sourceLabel: PACKING_SOURCE_LABEL[slip.source], createdByName: name(slip.createdBy), sentByName: name(slip.sentBy), packedByName: name(slip.packedBy) },
-      lines: lines.map(l => ({ ...l, suggestion: packingSuggestion(l.qty, l.unit, { perCarton: l.perCarton, cartonWeight: l.cartonWeight }).text })), photos,
+      lines: lines.map(l => ({ ...l, barcodes: barcodesBySku.get(l.sku.trim()) ?? [], suggestion: packingSuggestion(l.qty, l.unit, { perCarton: l.perCarton, cartonWeight: l.cartonWeight }).text })), photos,
       // Kho không xem được đơn: chỉ đưa thông tin cần để đóng & giao.
       order: { id: order.id, orderNo: order.orderNo,
         ...(manage && order.sapoOrderId ? {sapoOrderUrl: (c.env.sapoAdminBase || DEFAULT_SAPO_BASE).replace(/\/+$/, '') + '/orders/' + encodeURIComponent(order.sapoOrderId)} : {}),

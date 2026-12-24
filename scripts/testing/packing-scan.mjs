@@ -5,11 +5,13 @@ import {readFile, mkdir} from 'node:fs/promises';
 import {fileURLToPath} from 'node:url';
 import {adjustmentFixture} from '../../tests/helpers/packing-adjustment-fixture.ts';
 import {packingSlips,packingSlipLines} from '../../src/modules/sales/schema.ts';
+import {productBarcodes} from '../../src/modules/catalog/schema.ts';
 const {chromium}=await import(process.env.PLAYWRIGHT_MODULE||'playwright');
 const shots=process.env.PACKING_SCAN_SHOTS||'';
 const f=await adjustmentFixture(),at=new Date().toISOString();
 await f.db.insert(packingSlips).values({id:'scan-slip',slipNo:'DG-SCAN',orderId:'adjust-order',status:'sent',totalQty:3,createdBy:'emp',createdAt:at,updatedAt:at,sentBy:'emp',sentAt:at,revision:1});
 await f.db.insert(packingSlipLines).values({id:'scan-line',slipId:'scan-slip',orderLineId:'adjust-line',sku:'PACK-ADJUST',name:'Sản phẩm kiểm thử điều chỉnh',unit:'Bộ',qty:3});
+await f.db.insert(productBarcodes).values({barcode:'8934567890128',sku:'PACK-ADJUST'});
 const root=fileURLToPath(new URL('../../trial-ui/',import.meta.url));
 const server=createServer(async(req,res)=>{try{
  const u=new URL(req.url,'http://localhost');
@@ -45,8 +47,10 @@ try{
   assert.ok((await code.boundingBox()).height>=(width<851?44:42),'Ô nhập mã đúng chiều cao chuẩn (44px mobile)');
   assert.equal(await code.evaluate(e=>getComputedStyle(e).fontSize),'16px');
   if(shots&&width===390)await page.screenshot({path:shots+'/01-truoc-390.png'});
-  // Ba lần: chữ thường, có khoảng trắng, máy quét gõ Enter.
-  for(const raw of ['pack-adjust',' PACK- ADJUST ','Pack-Adjust']){await code.fill(raw);await code.press('Enter');}
+  // Lần đầu quét EAN (mã vạch từ API), rồi SKU chữ thường / có khoảng trắng; máy quét gõ Enter.
+  await code.fill('8934567890128');await code.press('Enter');
+  assert.equal(await count.inputValue(),'1','Quét EAN cộng vào dòng');
+  for(const raw of ['pack-adjust',' PACK- ADJUST ']){await code.fill(raw);await code.press('Enter');}
   assert.equal(await count.inputValue(),'3');
   assert.match(await live.textContent(),/3\/3/);
   assert.ok(await page.locator('.pick-row.picked').count()===1,'Dòng đủ được đánh dấu như khi gõ tay');
