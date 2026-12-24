@@ -1,4 +1,5 @@
-import {and,asc,desc,eq,inArray,isNull} from 'drizzle-orm';
+import {packingClaims} from './packing-early-budget.ts';
+import {sql,and,asc,desc,eq,inArray,isNull} from 'drizzle-orm';
 import {AppError} from '../../../core/errors.ts';
 import {auditLogs} from '../../../core/db/schema.ts';
 import {sha256Hex} from '../../staff/domain/session.ts';
@@ -8,6 +9,8 @@ import type {Db} from './purchase-store.ts';
 type Tx=Parameters<Parameters<Db['transaction']>[0]>[0];
 /** Header lock serializes edit/delete/split; purchase locks serialize with receiving. */
 async function snapshot(tx:Tx,id:string){
+ // Same order as receiving and packing. A child cannot replace an active packing proof.
+ await tx.execute(sql`select pg_advisory_xact_lock(hashtext('supplier_order_sources'))`);
  const [request]=await tx.select().from(requests).where(eq(requests.id,id)).for('update');
  if(!request)throw new AppError(404,'Không tìm thấy phiếu xin hàng.');
  const saved=await tx.select().from(lines).where(eq(lines.requestId,id)).orderBy(asc(lines.id)).for('update');
@@ -30,8 +33,14 @@ export async function splitResult(tx:Tx|Db,id:string){
  const [entry]=await tx.select({data:auditLogs.data}).from(auditLogs).where(and(eq(auditLogs.entityType,'purchase-early-requests'),eq(auditLogs.entityId,id),eq(auditLogs.action,'early-request-split'))).orderBy(desc(auditLogs.createdAt)).limit(1);
  return entry?JSON.parse(entry.data).childIds as string[]:null;
 }
+async function assertReplaceable(tx:Tx, details:Awaited<ReturnType<typeof snapshot>>['details']){
+ const claims=await packingClaims(tx,details.map(d=>d.a.purchaseLineId));
+ if(claims.some(c=>details.some(d=>d.a.id===c.part)))
+   throw new AppError(409,'Nguồn đã gắn phiếu đóng gói. Kiểm tra và huỷ phiếu đóng gói trước khi đổi nguồn.','EARLY_PACKING_ACTIVE');
+}
 export async function deleteEarlyRequest(tx:Tx,id:string,actorId:string){
  const s=await snapshot(tx,id);if(s.receivedOrders.size)throw new AppError(409,'Phiếu đã phát sinh nhận hàng; không được xoá. Giữ phiếu để đối soát kho.');if(s.request.deletedAt)return {replayed:true};
+ await assertReplaceable(tx,s.details);
  await tx.update(requests).set({deletedAt:new Date().toISOString(),deletedBy:actorId}).where(eq(requests.id,id));
  await record(tx,id,actorId,'early-request-delete',s);return {replayed:false};
 }
@@ -44,6 +53,7 @@ export async function splitEarlyRequest(tx:Tx,id:string,actorId:string){
  if(groups.size<=1){if(s.receivedOrders.size)throw new AppError(409,'Phiếu đã phát sinh nhận hàng; không còn nhóm chưa nhận để tách.');return [id];}
  const retained=[...groups.values()].flatMap(group=>group.some(d=>s.receivedOrders.has(d.order.id))?group:[]);
  if(retained.length===s.details.length)throw new AppError(409,'Các phiếu NCC đều đã phát sinh nhận hàng; giữ nguyên để đối soát.');
+ await assertReplaceable(tx,s.details.filter(d=>!retained.includes(d)));
  const childIds:string[]=retained.length?[id]:[],now=new Date().toISOString();
  for(const [key,group] of groups){
   if(group.some(d=>s.receivedOrders.has(d.order.id)))continue;

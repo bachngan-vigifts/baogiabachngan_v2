@@ -1,0 +1,186 @@
+import {stockMoves} from '../../inventory/schema.ts';
+import {and,eq,inArray,isNull,ne,sql} from 'drizzle-orm';
+import {auditLogs} from '../../../core/db/schema.ts';
+import {AppError} from '../../../core/errors.ts';
+import {packingSlips,packingSlipLines,salesContracts,salesOrders,salesOrderLines} from '../../sales/schema.ts';
+import {purchaseEarlyRequestAllocations as parts,purchaseEarlyRequestLines as lines,purchaseEarlyRequests as requests} from '../early-request-schema.ts';
+import {incomingShipmentLines,incomingShipments,supplierReceipts,supplierReceiptLines,supplierOrderEvents} from '../schema.ts';
+import {orderLineSources} from '../source-allocation-schema.ts';
+import type {Db} from './purchase-store.ts';
+
+type Tx=Parameters<Parameters<Db['transaction']>[0]>[0];
+type Reader=Db|Tx;
+export async function packingOwner(db:Reader,orderId:string){
+ const [o]=await db.select({id:salesOrders.id,warehouse:salesOrders.warehouseId,quoteId:salesOrders.quoteId,
+   type:salesOrders.quoteType,legal:salesContracts.legalEntity})
+   .from(salesOrders).leftJoin(salesContracts,eq(salesContracts.orderId,salesOrders.id)).where(eq(salesOrders.id,orderId));
+ if(!o)throw new AppError(409,'Không còn đơn để lập phiếu.');
+ return {...o,entity:o.legal||(o.type==='VIGIFTS'?'VG':'BN')};
+}
+
+// Use the same line lock as sourcing/allocations. Never rely on the dialog's snapshot.
+export async function lockPackingSources(tx:Tx,ids:string[]){
+ for(const id of [...new Set(ids)].sort())
+   await tx.execute(sql`select pg_advisory_xact_lock(hashtext(${'source-line:purchase:'+id}))`);
+}
+
+export async function packingClaims(db:Reader,ids:readonly string[]){
+ if(!ids.length)return [];
+ return db.select({poLine:parts.purchaseLineId,requestId:lines.requestId,qty:packingSlips.totalQty,
+    orderId:packingSlips.orderId,part:parts.id,slip:packingSlips.id,data:auditLogs.data})
+  .from(auditLogs).innerJoin(packingSlips,eq(packingSlips.id,auditLogs.id))
+  .innerJoin(salesOrders,eq(salesOrders.id,packingSlips.orderId))
+  .innerJoin(parts,eq(parts.id,auditLogs.entityId)).innerJoin(lines,eq(lines.id,parts.requestLineId))
+  .where(and(eq(auditLogs.action,'packing-early-plan'),ne(packingSlips.status,'cancelled'),
+    ne(salesOrders.status,'cancelled'),inArray(parts.purchaseLineId,[...ids])));
+}
+
+// One receipt line counts once, even on event replay. Ordinary receipts never prove early pickup.
+async function receipts(db:Reader,ids:readonly string[]){
+ const items=await db.select({line:supplierReceiptLines.lineId,
+   id:supplierReceipts.id,po:supplierReceipts.shipmentId,sku:supplierReceiptLines.sku,
+   qty:sql<number>`${supplierReceiptLines.goodQty}-${supplierReceiptLines.returnedGoodQty}`.mapWith(Number)})
+   .from(supplierReceiptLines).innerJoin(supplierReceipts,eq(supplierReceipts.id,supplierReceiptLines.receiptId))
+   .where(and(inArray(supplierReceiptLines.lineId,[...ids]),isNull(supplierReceipts.cancelledAt)));
+ const moves=items.length?await db.select({id:stockMoves.refId,sku:stockMoves.sku,warehouse:stockMoves.warehouseId,qty:stockMoves.qty})
+   .from(stockMoves).where(and(eq(stockMoves.kind,'receipt'),eq(stockMoves.refType,'supplier_receipt'),
+     inArray(stockMoves.refId,[...new Set(items.map(i=>i.id))]))):[];
+ const events=items.length?await db.select({po:supplierOrderEvents.shipmentId,data:supplierOrderEvents.data})
+   .from(supplierOrderEvents).where(and(eq(supplierOrderEvents.action,'receive'),inArray(supplierOrderEvents.shipmentId,[...new Set(items.map(i=>i.po))]))):[];
+ const proof=new Map<string,Set<string>>();
+ for(const event of events){
+   let data;try{data=JSON.parse(event.data);}catch{continue;}
+   if(!data?.receiptId)continue;
+   const key=event.po+':'+data.receiptId, set=proof.get(key)??new Set<string>();
+   set.add(data.earlyRequestId||'');proof.set(key,set);
+ }
+ return items.map(i=>{
+   const ids=proof.get(i.po+':'+i.id);
+   const booked=moves.filter(m=>m.id===i.id && m.sku===i.sku);
+   const warehouse=booked.length===1 && booked[0]!.qty>=i.qty?booked[0]!.warehouse:null;
+   return {...i,warehouse,request:ids?.size===1?[...ids][0]:null};
+ });
+}
+
+export const destinationWarning='Kho nhận không khớp nguồn đóng gói. Chọn đúng kho của đơn. Nếu ghi nhầm, nhờ Manager đối chiếu và hủy phiếu nhận sai trước khi nhận lại. Nếu hàng thực ở kho khác, lập phiếu điều chuyển về kho đích và đối chiếu chứng từ với kho trước khi lập lại kế hoạch. Không nhập lại hàng đã nhận.';
+
+// Only net posted receipts for this request and PO line establish the physical destination.
+// With no warehouse on the order, the first verified receipt fixes the destination.
+function consistentDestination(goods:Awaited<ReturnType<typeof receipts>>,request:string,line:string,sku:string,warehouse:string|null,received?:number){
+ const rows=goods.filter(g=>g.request===request&&g.line===line&&g.qty>0);
+ const target=warehouse??rows[0]?.warehouse;
+ return rows.every(g=>g.sku===sku&&!!g.warehouse&&g.warehouse===target) &&
+   (received===undefined || Math.abs(rows.reduce((n,r)=>n+r.qty,0)-received)<0.0005);
+}
+export async function receiptScope(db:Reader,ids:string[]){
+ const goods=await receipts(db,ids);
+ return (request:string,line:string,sku:string,warehouse:string|null,received?:number)=>
+   consistentDestination(goods,request,line,sku,warehouse,received);
+}
+
+type Claim = Awaited<ReturnType<typeof packingClaims>>[number];
+type Arrival = Awaited<ReturnType<typeof receipts>>[number];
+
+// Only the receipt's explicit request + PO line can discharge a packing claim.
+// A reversal of goods already received before planning must also leave room
+// to restore those goods before the planned quantity can be issued.
+function outstanding(p:Claim,goods:Arrival[]){
+ const saved=JSON.parse(p.data);
+ const before=Number(saved.receivedBefore??0);
+ const own=goods.filter(g=>g.line===p.poLine && g.request===p.requestId && g.po===saved.po)
+   .reduce((n,g)=>n+g.qty,0);
+ return Math.max(0,before+p.qty-own);
+}
+
+// Called with supplier_order_sources and PO line locks, after replay validation.
+// Incoming quantities are good units only. Damaged units are still owed.
+export async function checkReceiptCapacity(tx:Tx,linesIn:readonly {lineId:string;goodQty:number}[],
+  progress:readonly {lineId:string;missing:number;sku:string}[],request:string|undefined,warehouse:string){
+ const ids=linesIn.map(l=>l.lineId);
+ const plans=await packingClaims(tx,ids);
+ if(!plans.length)return plans;
+ const goods=await receipts(tx,ids);
+ for(const line of progress){
+   const row=linesIn.find(l=>l.lineId===line.lineId);
+   if(!row?.goodQty)continue;
+   let reserved=0;
+   for(const p of plans.filter(p=>p.poLine===line.lineId)){
+     if(p.requestId!==request){reserved+=outstanding(p,goods);continue;}
+     const saved=JSON.parse(p.data);
+     const owner=await packingOwner(tx,p.orderId);
+     const [po]=await tx.select({warehouse:incomingShipments.receivingWarehouseId,supplier:incomingShipments.supplierId})
+       .from(incomingShipments).where(eq(incomingShipments.id,saved.po));
+     if(!po || po.supplier!==saved.supplier || saved.entity!==owner.entity || saved.warehouse!==owner.warehouse ||
+        (po.warehouse && po.warehouse!==warehouse) || (owner.warehouse && owner.warehouse!==warehouse) ||
+        goods.some(g=>g.line===line.lineId && g.request===request && g.qty>0 && g.warehouse!==warehouse))
+       throw new AppError(409,'Kho hoặc nguồn hàng khác phiếu đóng gói. Kiểm tra lại phiếu xin lấy trước.','EARLY_RECEIPT_SCOPE');
+   }
+   const room=Math.max(0,Math.round((line.missing-reserved)*1000)/1000);
+   if(row.goodQty>room+0.0005)throw new AppError(409,
+     `${line.sku}: chỉ được nhận ${room} hàng đạt trên phiếu này. Còn ${Math.round(reserved*1000)/1000} dành cho phiếu đóng gói. Mở đúng phiếu xin lấy trước để nhận phần đã dành.`,
+     'EARLY_RECEIPT_RESERVED');
+ }
+ return plans;
+}
+
+// Recheck the resulting net quantities in the same transaction, including
+// other allocations that could not be fulfilled at this warehouse.
+export async function assertPackingCapacity(tx:Tx,ids:string[]){
+ const claimed=[...new Set((await packingClaims(tx,ids)).map(p=>p.poLine))];
+ if(!claimed.length)return;
+ const used=await purchaseUsage(tx,claimed);
+ const rows=await tx.select().from(incomingShipmentLines).where(inArray(incomingShipmentLines.id,claimed));
+ if(rows.length!==claimed.length || rows.some(l=>(used.get(l.id)??0)>l.quantity-l.creditedQty+0.0005))
+   throw new AppError(409,'Không đủ hàng cho các nguồn đã phân bổ. Kiểm tra phiếu đóng gói và phân bổ trước khi tiếp tục.','EARLY_RECEIPT_RESERVED');
+}
+
+// Already received goods consume PO capacity. Do not count them twice as both
+// a fulfilled allocation and a receipt. Pending packing plans consume the balance.
+export async function purchaseUsage(db:Reader,ids:readonly string[]){
+ const totals=new Map<string,number>();
+ if(!ids.length)return totals;
+ const orders=await db.select().from(orderLineSources).where(and(eq(orderLineSources.kind,'purchase'),
+   inArray(orderLineSources.sourceLineId,[...ids]),inArray(orderLineSources.status,['active','fulfilled'])));
+ const plans=await packingClaims(db,ids), goods=await receipts(db,ids);
+ for(const id of new Set(ids)){
+   const rows=orders.filter(o=>o.sourceLineId===id), arrived=goods.filter(g=>g.line===id);
+   let pending=0,matched=0;
+   for(const p of plans.filter(p=>p.poLine===id)){
+     const left=outstanding(p,arrived);
+     pending+=left;
+     matched+=Math.max(0,p.qty-left);
+   }
+   const fulfilled=rows.reduce((n,o)=>n+o.fulfilledQty,0);
+   const open=rows.reduce((n,o)=>n+o.qty-o.fulfilledQty,0);
+   totals.set(id,open+pending+Math.max(fulfilled+matched,arrived.reduce((n,g)=>n+g.qty,0)));
+ }
+ return totals;
+}
+
+export async function checkEarlyIssue(tx:Tx,slipId:string,orderId:string,warehouse:string|null){
+ const [proof]=await tx.select().from(auditLogs).where(and(eq(auditLogs.id,slipId),eq(auditLogs.action,'packing-early-plan')));
+ if(!proof)return; // unrelated warehouse plans have no early pickup
+ const saved=JSON.parse(proof.data), owner=await packingOwner(tx,orderId);
+ const [row]=await tx.select({sku:lines.sku,request:requests.id,po:incomingShipments.id,poLine:parts.purchaseLineId,
+   supplier:parts.supplierId,warehouse:incomingShipments.receivingWarehouseId,qty:parts.quantity})
+   .from(parts).innerJoin(lines,eq(lines.id,parts.requestLineId)).innerJoin(requests,eq(requests.id,lines.requestId))
+   .innerJoin(incomingShipmentLines,eq(incomingShipmentLines.id,parts.purchaseLineId))
+   .innerJoin(incomingShipments,eq(incomingShipments.id,incomingShipmentLines.shipmentId))
+   .where(and(eq(parts.id,proof.entityId),eq(parts.status,'accepted'),eq(requests.status,'submitted'),isNull(requests.deletedAt),
+     eq(incomingShipmentLines.sku,lines.sku),eq(incomingShipments.supplierId,parts.supplierId),eq(incomingShipments.approvalStatus,'approved'),isNull(incomingShipments.cancelledAt)));
+ const packed=await tx.select({qty:packingSlipLines.qty,line:salesOrderLines.id,sku:salesOrderLines.sku})
+   .from(packingSlipLines).innerJoin(salesOrderLines,eq(salesOrderLines.id,packingSlipLines.orderLineId))
+   .where(and(eq(packingSlipLines.slipId,slipId),eq(salesOrderLines.orderId,orderId),eq(salesOrderLines.sku,packingSlipLines.sku)));
+ if(!row || !warehouse || saved.orderId!==orderId || saved.entity!==owner.entity || saved.warehouse!==owner.warehouse ||
+   (owner.warehouse && owner.warehouse!==warehouse) || (row.warehouse && row.warehouse!==warehouse) ||
+   saved.request!==row.request || saved.po!==row.po || saved.poLine!==row.poLine || saved.supplier!==row.supplier ||
+   packed.length!==1 || packed[0]?.line!==saved.orderLineId || packed[0]?.sku!==row.sku || packed[0]?.qty!==saved.qty ||
+   row.qty<saved.receivedBefore+saved.qty) throw new AppError(409,'Nguồn giao trước không còn khớp đơn hoặc kho. Kiểm tra lại trước khi xuất.');
+ const goods=await receipts(tx,[row.poLine]);
+ if(!consistentDestination(goods,row.request,row.poLine,row.sku,warehouse))
+   throw new AppError(409,destinationWarning,'EARLY_RECEIPT_SCOPE');
+ const matched=goods.filter(r=>r.po===row.po&&r.request===row.request&&r.sku===row.sku&&r.warehouse===warehouse&&r.qty>0);
+ const net=matched.reduce((sum,r)=>sum+r.qty,0);
+ if(!(net>=saved.receivedBefore+saved.qty)) throw new AppError(409,'Chưa nhận đủ hàng theo phiếu xin giao trước tại kho xuất. Chưa thể xác nhận đóng hàng.','EARLY_RECEIPT_REQUIRED');
+ return matched.map(m=>m.id);
+}

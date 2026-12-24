@@ -1,3 +1,5 @@
+import { assertEarlyDestination } from './packing-early.ts';
+import { checkReceiptCapacity,assertPackingCapacity,lockPackingSources } from './packing-early-budget.ts';
 import { allocateInTx, fulfilSourceReceipt, prepareSourceReceipt, releaseSourceLines, revertSourceReceipt } from './source-allocation.ts';
 import { mailState, reconcileMail, orderMailId } from './purchase-mail-review.ts';
 import { matchingOrders, sameReference, warnDuplicates } from './purchase-duplicates.ts';
@@ -794,7 +796,11 @@ export function registerPurchaseRoutes(router: Router<StaffEnv>) {
       const whName = str(body.warehouse, 120);
       const whId = await stockWarehouseByName(tx as unknown as Db, whName);
       if (!whId) throw new AppError(400, 'Chọn kho nhận hàng là kho thật đang hoạt động trong danh sách kho.');
-      await prepareSourceReceipt(tx, 'purchase', v.lines.map(l => l.lineId));
+      await lockPackingSources(tx,v.lines.map(l=>l.lineId));
+      if(earlyRequestId)await assertEarlyDestination(tx,earlyRequestId,id,v.lines.map(l=>l.lineId),whId);
+      const plans=await checkReceiptCapacity(tx,v.lines,p.raw.progress.lines,earlyRequestId,whId);
+      const regular=v.lines.filter(l=>!plans.some(p=>p.poLine===l.lineId&&p.requestId===earlyRequestId));
+      await prepareSourceReceipt(tx, 'purchase', regular.map(l => l.lineId));
       await lockLedger(tx);
       await assertWarehousesOpened(tx, [whId]);
       await tx.insert(supplierReceipts).values({ id: receiptId, receiptNo: no, shipmentId: id, receivedDate: v.receivedDate, receivedBy: m.id, warehouse: whName,
@@ -804,7 +810,7 @@ export function registerPurchaseRoutes(router: Router<StaffEnv>) {
       // Sổ kho: hàng đạt cộng vào kho nhận (Sapo vẫn là nguồn chính – sổ kho chạy song song để đối chiếu).
       await postMoves(tx as unknown as Db, m.id, v.lines.map(l => ({ sku: l.sku, warehouseId: whId, qty: l.goodQty, kind: 'receipt' as const, refType: 'supplier_receipt' as const, refId: receiptId, refNo: no, note: `${p.raw.order.ticketNumber} · ${p.raw.order.supplierName ?? ''}` })));
       // Hàng về đúng kho bán: tự giữ cho dòng đơn đã phân bổ nguồn (anh Thái chốt 23/12/2026).
-      await fulfilSourceReceipt(tx, 'purchase', v.lines.map(l => ({ sourceLineId: l.lineId, qty: l.goodQty })), whId, 'receipt:' + receiptId, m.id);
+      await fulfilSourceReceipt(tx, 'purchase', regular.map(l => ({ sourceLineId: l.lineId, qty: l.goodQty })), whId, 'receipt:' + receiptId, m.id);
 
       const after = p.raw.progress.missing - v.lines.reduce((s, l) => s + l.goodQty, 0);
       // Nhận đủ: đánh dấu đơn đã nhận (cột cũ dùng cho cổng NCC / luật đóng băng).
@@ -818,6 +824,7 @@ export function registerPurchaseRoutes(router: Router<StaffEnv>) {
       }));
       // Keep provenance compact: the event size cap must never truncate the request/receipt link. Lines already live in supplier_receipt_lines.
       await event(tx, id, m.id, 'receive', `Nhận hàng ${no}${earlyRequestId?' theo phiếu xin lấy trước':''}: ` + v.lines.map(l => `${l.sku} đạt ${l.goodQty}${l.damagedQty ? `, hỏng ${l.damagedQty}` : ''}`).slice(0, 8).join('; ') + (after > 0 ? ` · còn thiếu ${after}` : ' · đã nhận đủ'), { receiptId,createSapo, ...(earlyRequestId?{earlyRequestId}:{lines:v.lines}) });
+      if(plans.length)await assertPackingCapacity(tx,v.lines.map(l=>l.lineId));
       const [supplier] = p.raw.order.supplierId ? await tx.select().from(suppliers).where(eq(suppliers.id,p.raw.order.supplierId)).limit(1) : [];
       const payload = {
         schema_version: 1, action: 'create_purchase_receipt', source: 'crm_supplier_receipt', idempotency_key: receiptId,
@@ -880,11 +887,14 @@ export function registerPurchaseRoutes(router: Router<StaffEnv>) {
     if (reason.length < 3) fail(400, 'Nhập lý do huỷ phiếu nhận.');
     let shipmentId = '';
     await db.transaction(async tx => {
+      // Serialize with packing before reading receipt/proof. lockLedger only
+      // guards inventory opening and is shared between ordinary stock writers.
+      await lockSources(tx);
       const r = await lockReceiptForWrite(tx,c.params.id!);
       if (!r) fail(404, 'Không tìm thấy phiếu nhận.');
       shipmentId = r!.shipmentId;
       if (r!.cancelledAt) return;
-      const returned = await tx.select({qty:supplierReceiptLines.returnedGoodQty}).from(supplierReceiptLines).where(eq(supplierReceiptLines.receiptId,r!.id));
+      const returned = await tx.select({lineId:supplierReceiptLines.lineId,qty:supplierReceiptLines.returnedGoodQty}).from(supplierReceiptLines).where(eq(supplierReceiptLines.receiptId,r!.id));
       if(returned.some(l=>l.qty>0))fail(409,'Phiếu đã có trả hàng NCC. Không hoàn tác phiếu gốc để tránh trừ kho lần hai.');
       if (r!.sapoStatus === 'done' || r!.sapoVerifiedAt || r!.sapoReceiptId || r!.sapoPurchaseOrderId || r!.sapoReceiptCode || r!.sapoReceiptUrl)
         fail(409, 'Phiếu đã có liên kết Sapo – hoàn tác trên Sapo và đối soát trước.');
@@ -902,10 +912,17 @@ export function registerPurchaseRoutes(router: Router<StaffEnv>) {
         await tx.update(receiptJobs).set({leaseToken:null,leaseUntil:null,dispatchToken:null,dispatchUntil:null,status:'needs_review',lastError:'Manager xác nhận chưa nhập Sapo; đã hoàn tác phiếu CRM. Không gửi lại.',updatedAt:nowIso()}).where(eq(receiptJobs.receiptId,r!.id));
         await event(tx,shipmentId,m.id,'resolve_no_sapo_before_cancel',`Manager xác nhận chưa nhập Sapo trước khi hoàn tác ${r!.receiptNo}`,{receiptId:r!.id,reason,expected});
       }
+      await lockPackingSources(tx,returned.map(l=>l.lineId));
+      await tx.execute(sql`select pg_advisory_xact_lock(hashtext('stock_holds'))`);
+      await lockLedger(tx);
+      const [issued]=await tx.select({id:auditLogs.id}).from(auditLogs).where(and(eq(auditLogs.entityId,r!.id),
+        eq(auditLogs.entityType,'supplier_receipts'),eq(auditLogs.action,'packing-early-issued'))).limit(1);
+      if(issued)fail(409,'Hàng nhận đã xuất theo phiếu đóng gói. Đối chiếu phiếu xuất trước khi huỷ nhận.');
       await tx.update(supplierReceipts).set({ cancelledAt: nowIso(), cancelledBy: m.id, cancelReason: reason }).where(eq(supplierReceipts.id, r!.id));
       await reverseRef(tx as unknown as Db, m.id, 'supplier_receipt', r!.id, `Huỷ phiếu nhận ${r!.receiptNo}: ${reason}`);
       await removeMovements(tx, `receipt:${r!.id}:`);
       await revertSourceReceipt(tx, 'receipt:' + r!.id, m.id);
+      await assertPackingCapacity(tx,returned.map(l=>l.lineId));
       await tx.update(incomingShipments).set({ receivedAt: null, receivedBy: null }).where(eq(incomingShipments.id, shipmentId));
       await event(tx, shipmentId, m.id, 'cancel_receipt', `Huỷ phiếu nhận ${r!.receiptNo} – ${reason}`);
     });

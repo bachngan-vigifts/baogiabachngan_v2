@@ -1,3 +1,4 @@
+import {lineDemand} from './line-demand.ts';
 import {and,eq,inArray,ne,sql} from 'drizzle-orm';
 import type {RouteContext} from '../../../core/http/router.ts';
 import {AppError} from '../../../core/errors.ts';
@@ -52,10 +53,18 @@ export async function adjustPackedQuantities(c:RouteContext<StaffEnv>,slipId:str
   const shipped=await tx.select({lineId:deliveryLines.orderLineId,qty:deliveryLines.qty}).from(deliveryLines).innerJoin(deliveries,eq(deliveries.id,deliveryLines.deliveryId)).where(and(eq(deliveries.orderId,orderId),inArray(deliveries.status,['in_transit','delivered','failed'])));
   const deltaByLine=new Map<string,number>(),beforeSku=new Map<string,number>(),deltaSku=new Map<string,number>();
   for(const l of lines){if(orderLines.find(ol=>ol.id===l.orderLineId)?.sku!==l.sku)fail('Sản phẩm trong đơn vừa thay đổi; cần đối soát phiếu cũ trước.');const delta=round(wanted.get(l.id)!-l.qty);deltaByLine.set(l.orderLineId,(deltaByLine.get(l.orderLineId)??0)+delta);if(l.sku.trim()){beforeSku.set(l.sku,(beforeSku.get(l.sku)??0)+l.qty);deltaSku.set(l.sku,(deltaSku.get(l.sku)??0)-delta);}}
+  if(slip.planSource==='incoming' && [...deltaByLine.values()].some(q=>q>0)){
+   const [plan]=await tx.select({id:auditLogs.id}).from(auditLogs).where(and(eq(auditLogs.id,slip.id),eq(auditLogs.action,'packing-early-plan')));
+   if(plan)fail('Không tăng số lượng đã xuất từ phiếu xin giao trước. Lập phiếu riêng cho phần tăng.');
+  }
+  const demand=[...deltaByLine.values()].some(q=>q>0) ? await lineDemand(tx,orderId) : null;
   for(const [id,delta]of deltaByLine){
    const line=orderLines.find(l=>l.id===id);if(!line)throw new AppError(409,'Dòng hàng không còn thuộc đơn.');
    const total=allocated.filter(l=>l.lineId===id).reduce((n,l)=>n+l.qty,0)+delta;
    if(total>line.qty+.0005)fail(`Số lượng đóng gói vượt số đặt của ${line.name}.`);
+   const budget=demand?.forLine(line);
+   if(budget && (budget.open || budget.early) && delta>budget.toPack+.0005)
+     fail('Phần tăng đã có nguồn khác. Kiểm tra phân bổ trước khi điều chỉnh.');
    const packed=allocated.filter(l=>l.lineId===id&&l.status==='packed').reduce((n,l)=>n+l.qty,0)+delta;
    const dispatched=shipped.filter(l=>l.lineId===id).reduce((n,l)=>n+l.qty,0);
    if(packed+.0005<Math.max(line.deliveredQty,dispatched))fail(`Không giảm ${line.name} xuống dưới số đã bàn giao/giao khách. Đối soát chuyến giao trước.`);

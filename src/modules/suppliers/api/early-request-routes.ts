@@ -1,3 +1,6 @@
+import { packingOwner } from './packing-early-budget.ts';
+import { orderScopeFor } from '../../sales/api/routes.ts';
+import { salesOrderLines, salesOrders } from '../../sales/schema.ts';
 import {receivingContext} from './purchase-receiving.ts';
 import {isWarehouseStaff} from '../domain/purchasing.ts';
 import {employees} from '../../staff/schema.ts';
@@ -145,6 +148,12 @@ async function replaceDraftLines(tx:Tx,id:string,input:ReturnType<typeof cleanIn
   if(!orderIds.length&&!allowUnresolved) fail(409,'Các mã đã chọn không còn hàng đang về.');
   if(orderIds.length)await tx.select({id:incomingShipments.id}).from(incomingShipments).where(inArray(incomingShipments.id,orderIds)).orderBy(asc(incomingShipments.id)).for('update');
   const current=await incomingBySku(asDb(tx),q,vietnamDate().iso,false,member);
+  // Rebuilding draft line IDs must not change a split child's supplier, PO line or share.
+  const [child]=await tx.select({id:auditLogs.id}).from(auditLogs).where(and(eq(auditLogs.entityId,id),eq(auditLogs.action,'early-request-split-child')));
+  const shares=async()=>JSON.stringify((await tx.select({sku:lines.sku,supplier:allocations.supplierId,poLine:allocations.purchaseLineId,qty:allocations.quantity})
+    .from(lines).leftJoin(allocations,eq(lines.id,allocations.requestLineId)).where(eq(lines.requestId,id)))
+    .map(r=>JSON.stringify(r)).sort());
+  const before=child?await shares():null;
   const oldLines=await tx.select({id:lines.id}).from(lines).where(eq(lines.requestId,id));
   if(oldLines.length) await tx.delete(allocations).where(inArray(allocations.requestLineId,oldLines.map(l=>l.id)));
   await tx.delete(lines).where(eq(lines.requestId,id));
@@ -166,6 +175,7 @@ async function replaceDraftLines(tx:Tx,id:string,input:ReturnType<typeof cleanIn
       await tx.insert(allocations).values({id:crypto.randomUUID(),requestLineId:lineId,purchaseLineId:order.lineId,supplierId:order.supplierId,quantity,status:'pending'});
     }
   }
+  if(before!==null && before!==await shares())fail(409,'Phiếu tách phải giữ đúng nguồn và số lượng ban đầu. Hãy huỷ phiếu và lập lại nếu cần đổi nguồn.');
   if(Object.keys(resolvedSources).length){
     if(Object.values(resolvedSources).reduce((n,s)=>n+s.length,0)>300)fail(400,'Phân bổ vượt 300 nguồn đơn mua; tách thành phiếu nhỏ hơn.');
     input.scope.orderSources=JSON.stringify(resolvedSources);
@@ -279,16 +289,30 @@ export function registerEarlyRequestRoutes(router:Router<StaffEnv>) {
     await guard(c);const m=me(c);if(!canSendEarlyRequest(m)) fail(403,'Bạn chưa được cấp quyền xin hàng trước.');
     const body=await readJson(c.req,300000),input=cleanInput(body),groupBySupplierOrder=body.groupBySupplierOrder===true,allowUnresolved=allowUnresolvedDraft(body);
     if(body.groupBySupplierOrder!==undefined&&typeof body.groupBySupplierOrder!=='boolean')fail(400,'Tuỳ chọn gom phiếu không hợp lệ.');
-    const payloadHash=sha256Hex(JSON.stringify({lines:input.selected,scope:input.scope,pickupDate:input.pickupDate,...(groupBySupplierOrder?{groupBySupplierOrder:true}:{}),...(allowUnresolved?{allowUnresolvedSources:true}:{})}));
+    const packingLineId=body.packingLineId;
+    if(packingLineId!==undefined && (typeof packingLineId!=='string'||!packingLineId||packingLineId.length>128||input.selected.length!==1))fail(400,'Dòng yêu cầu đóng gói không hợp lệ.');
+    const origin=packingLineId?{packingLineId}:{};
+    const payloadHash=sha256Hex(JSON.stringify({...origin,lines:input.selected,scope:input.scope,pickupDate:input.pickupDate,...(groupBySupplierOrder?{groupBySupplierOrder:true}:{}),...(allowUnresolved?{allowUnresolvedSources:true}:{})}));
     const result=await c.env.db.transaction(async tx=>{
+      if(groupBySupplierOrder)await tx.execute(sql`select pg_advisory_xact_lock(hashtext('supplier_order_sources'))`);
       await tx.execute(sql`select pg_advisory_xact_lock(hashtext(${'early-key:'+m.id+':'+input.clientKey}))`);
       const [old]=await tx.select().from(requests).where(and(eq(requests.createdBy,m.id),eq(requests.clientKey,input.clientKey))).limit(1);
       if(old) { if(old.payloadHash!==payloadHash) fail(409,'Khóa gửi đã được dùng cho nội dung khác.','IDEMPOTENCY_CONFLICT');if(old.deletedAt&&!await splitResult(tx,old.id))fail(409,'Phiếu đã xoá, không tạo lại bằng lần gửi cũ.');return {id:old.id,replayed:true,requestIds:await splitResult(tx,old.id)||[old.id]}; }
       const now=new Date().toISOString(),id=crypto.randomUUID();
       await tx.insert(requests).values({id,clientKey:input.clientKey,payloadHash,createdBy:m.id,createdAt:now,status:'draft',pickupDate:input.pickupDate,scope:JSON.stringify(input.scope),updatedAt:now});
+      let context={};
+      if(typeof packingLineId==='string'){
+        const [line]=await tx.select({id:salesOrderLines.id,orderId:salesOrders.id}).from(salesOrderLines)
+          .innerJoin(salesOrders,eq(salesOrders.id,salesOrderLines.orderId))
+          .where(and(orderScopeFor(m),eq(salesOrderLines.id,packingLineId),eq(salesOrderLines.sku,input.selected[0]!.sku),
+            eq(salesOrders.channel,'crm'),inArray(salesOrders.status,['confirmed','delivering'])));
+        if(!line)throw new AppError(409,'Không tìm thấy dòng đơn được phép lập phiếu. Tải lại đơn để kiểm tra.');
+        const owner=await packingOwner(tx,line.orderId);
+        context={packingOrderId:line.orderId,packingEntity:owner.entity,packingWarehouse:owner.warehouse};
+      }
       await replaceDraftLines(tx,id,input,undefined,allowUnresolved,m);
       if(groupBySupplierOrder&&input.scope.unresolvedOrders)fail(409,'Chốt nguồn đơn mua trước khi tách phiếu theo NCC.','EARLY_UNRESOLVED');
-      await audit(tx,m,id,'early-request-draft-create',{lines:input.selected,scope:input.scope,pickupDate:input.pickupDate});
+      await audit(tx,m,id,'early-request-draft-create',{...context,...origin,lines:input.selected,scope:input.scope,pickupDate:input.pickupDate});
       return {id,replayed:false,requestIds:groupBySupplierOrder?await splitEarlyRequest(tx,id,m.id):[id]};
     });
     const requestIds=result.requestIds;

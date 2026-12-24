@@ -5260,14 +5260,15 @@ $('#order-pack').addEventListener('click', async () => {
   const o = sales.order; if (!o) return;
   const btn = $('#order-pack'); btn.disabled = true;
   try {
-    const d = await api(`/orders/${encodeURIComponent(o.id)}/packing`); packing.lines = d.lines;
+    const d = await api(`/orders/${encodeURIComponent(o.id)}/packing?early=1`); if(sales.order?.id!==o.id)return; packing.lines = d.lines;
     syncOrderPackingButton(d);
     if (!d.canRequest) return toast('Đơn chưa xác nhận, đã huỷ hoặc đã giao xong.', 'err');
-    const todo = d.lines.filter(l => l.left > 1e-9);
+    const todo = d.lines.filter(l => l.left > 1e-9).map(l=>({...l,left:Math.min(l.left,l.packRoom??l.left)}));
     if (!todo.length) return toast('Mọi dòng hàng đã có phiếu đóng gói. Huỷ phiếu cũ nếu cần lập lại.', 'err');
     // Tồn khả dụng của kho (như trang Khách hỏi tồn): mặc định lấy từ kho tối đa bằng tồn, phần thiếu bắt buộc nhập nguồn khác.
     const skus = [...new Set(todo.map(l => l.sku).filter(Boolean))], stock = new Map();
     try { for (let i = 0; i < skus.length; i += 200) { const r = await api('/products?skus=' + encodeURIComponent(skus.slice(i, i + 200).join(','))); applyCatalogMeta(r); for (const p of r.products) stock.set(p.sku, p); } } catch { /* không có số liệu tồn: để kho = đủ */ }
+    if(sales.order?.id!==o.id)return;
     $('#pack-order').textContent = `${docNo()} · ${o.customerName}`; $('#pack-error').textContent = ''; $('#pack-form').note.value = '';
     // Đơn CRM đã trừ kho bán lúc duyệt: số dư kho bán đã trừ phần của chính đơn → cộng lại phần chưa đóng gói, chỉ tính kho bán.
     const soldWh = d.soldWarehouseId || '', ownLeft = new Map();
@@ -5282,16 +5283,34 @@ $('#order-pack').addEventListener('click', async () => {
       return `<div class="pack-line${ok ? ' is-ok' : ''}" data-line="${esc(l.id)}" data-av="${av ?? ''}" data-incoming="${incoming ?? ''}">
         <div class="pack-head"><b>${esc(l.name)}</b><small>${esc(l.sku || 'Chưa có mã')} · ${esc(l.unit || '')} · đơn ${fmtNum(l.qty)}${l.packed ? ` · đã có phiếu ${fmtNum(l.packed)}` : ''}</small></div>
         ${ok ? `<p class="pack-ok" data-wh-name="${esc(o.warehouseName || 'kho')}"><span>Lấy từ ${esc(o.warehouseName || 'kho')} ${fmtNum(fromStock)}/${fmtNum(l.left)} ✓${av === null ? ' · chưa có số tồn' : ''}</span><button type="button" class="btn ghost small" data-pack-edit aria-expanded="false">Sửa</button></p>` : ''}
+        ${l.earlyWarning ? `<p class="pack-incoming-hint" role="alert">${esc(l.earlyWarning)}</p>` : ''}
+        ${l.pendingSource ? `<p class="pack-incoming-hint">Đã phân bổ ${fmtNum(l.pendingSource)} ${esc(l.unit)} đang chờ nhận. Chỉ lập phiếu cho phần còn lại.</p>` : ''}
+        ${(l.blockedEarly||[]).map(a=>`<p class="pack-incoming-hint">NCC đã duyệt ${esc(a.ticket)} · ${fmtNum(a.qty)} ${esc(l.unit)}. Chỉ còn ${fmtNum(l.sourceRoom)} chưa có nguồn. Kiểm tra giữ hàng và phân bổ trước khi đổi nguồn.</p>`).join('')}
+        ${!l.blockedEarly?.length && l.sourceRoom!==undefined && l.sourceRoom<l.left ? `<p class="pack-incoming-hint">Còn ${fmtNum(l.sourceRoom)} ${esc(l.unit)} chưa có nguồn. Kiểm tra phần đã giữ hoặc phân bổ trước khi đổi nguồn.</p>` : ''}
+        ${(l.early||[]).map(a=>`<div class="pack-incoming-hint" data-approved="${esc(a.id)}">
+          <b>NCC đã đồng ý giao trước · ${esc(a.ticket)} · ${fmtNum(a.qty)} ${esc(l.unit)}</b>
+          <small>${esc(a.purchase)}${a.pickupDate?' · Ngày lấy '+esc(a.pickupDate.split('-').reverse().join('/')):''} · ${a.linked?(a.selectableTogether===false?'Cùng nguồn, không đủ cho tất cả phiếu. Chọn phiếu cần dùng.':'Đã xin từ dòng này'):'Chưa gắn với dòng đơn. Kiểm tra đúng phiếu trước khi chọn.'}</small>
+          <button type="button" class="btn secondary small" data-use-approved>Dùng phiếu này</button>
+          <small data-approved-info hidden>Đã chọn · Chỉ lưu nháp, chưa nhập kho và không thay đổi lượng giữ.</small></div>`).join('')}
         <div class="pack-edit"${ok ? ' hidden' : ''}><div class="pack-grid"><label>Cần đóng<input class="num-input" inputmode="decimal" data-need value="${fmtNum(l.left)}"></label>
           <label>${soldWh ? `<span title="Tồn ${esc(o.warehouseName || 'kho bán')} + phần đơn này đã trừ lúc duyệt mà chưa đóng gói">Tồn kho bán</span>` : scoped?`<span title="Tồn ${fmtNum(scoped.onHand)} − giữ cho đơn khác ${fmtNum(scoped.reservedOther)}; không trừ phần giữ của chính đơn này">Khả dụng · ${esc(o.warehouseName || 'kho bán')}</span>`:'Tồn kho'}<span class="pack-av ${av !== null && av < l.left ? 'danger-text' : ''}">${av === null ? '—' : fmtNum(av)}</span></label>
           <label>Lấy từ kho<input class="num-input" inputmode="decimal" data-wh value="${fmtNum(fromStock)}"></label></div>
         <p class="pack-warn" ${short > 1e-9 ? '' : 'hidden'}>⚠️ Kho không đủ – nhập phần còn lại lấy từ đâu.</p>
-        ${incoming > 0 ? `<p class="pack-incoming-hint" role="note"><b>Có hàng đang chờ về: ${fmtNum(incoming)} ${esc(p?.unit || l.unit || '')}</b><small>Tổng hàng chưa nhận từ các đơn mua NCC. Chọn “Hàng đang chờ về” rồi bấm “Xin giao trước” để lập phiếu nháp.</small></p>` : ''}
+        ${incoming > 0 && !l.earlyWarning && !l.early?.length ? `<p class="pack-incoming-hint" role="note"><b>Có hàng đang chờ về: ${fmtNum(incoming)} ${esc(p?.unit || l.unit || '')}</b><small>Tổng hàng chưa nhận từ các đơn mua NCC. Chọn “Hàng đang chờ về” rồi bấm “Xin giao trước” để lập phiếu nháp.</small></p>` : ''}
         <div data-srcs>${short > 1e-9 ? packSourceRow(short, incoming) : ''}</div>
         <button type="button" class="btn ghost small" data-src-add>＋ Thêm nguồn hàng</button></div></div>`;
     }).join('');
     packingSupplierChoices.setSuppliers(d.supplierChoices || []);
     fillPackShip(d.delivery); fillPackSchedule(d.schedules || [], o);
+    for(const row of $$('.pack-line',$('#pack-lines'))){
+      const line=todo.find(l=>l.id===row.dataset.line);
+      const linked=(line.early||[]).filter(a=>a.linked && a.selectableTogether!==false);
+      if(linked.length && linked.reduce((sum,a)=>sum+a.qty,0)<=Math.min(line.left,line.sourceRoom??line.left)){
+        const ids=new Set(linked.map(a=>a.id));
+        for(const box of $$('[data-approved]',row))
+          if(ids.has(box.dataset.approved)) box.querySelector('[data-use-approved]').click();
+      }
+    }
     $('#pack-dialog').showModal();
   } catch (ex) { toast(ex.message, 'err'); } finally { if (sales.order?.id === o.id) btn.disabled = !packing.lines.some(l => l.left > 1e-9); }
 });
@@ -5352,6 +5371,7 @@ function readPackForm() {
     if (av !== null && wh > av + 1e-9 && !confirm(`"${name}": lấy từ kho ${fmtNum(wh)} nhưng tồn kho chỉ ${fmtNum(av)}. Vẫn lưu?`)) throw new Error('Sửa lại số lấy từ kho.');
     const srcs = $$('.pack-src', row).map(r => ({ source: r.querySelector('[data-src]').value, sourceNote: r.querySelector('[data-src-note]').value.trim(), qty: parseNum(r.querySelector('[data-src-qty]').value || '0') })).filter(x => x.qty > 0);
     if (srcs.some(x => x.source === 'incoming')) throw new Error(`"${name}": bấm "Xin giao trước" để lưu phiếu nháp. Khi hàng đã sẵn sàng, chọn lại nguồn thực tế trước khi gửi kho đóng gói.`);
+    for(const a of chosenEarly(row)) srcs.push({source:'warehouse',earlyId:a.id,earlyFingerprint:a.fingerprint,sourceNote:'Chờ về · '+a.ticket+' · '+a.purchase,qty:a.qty});
     const total = wh + srcs.reduce((t, x) => t + x.qty, 0);
     if (Math.abs(total - need) > 1e-9) throw new Error(`"${name}": kho ${fmtNum(wh)} + nguồn khác ${fmtNum(total - wh)} = ${fmtNum(total)}, chưa khớp số cần đóng ${fmtNum(need)}.`);
     const missing = srcs.find(x => !x.sourceNote); if (missing) throw new Error(`"${name}": ghi rõ ${PACK_SOURCES[missing.source].toLowerCase()} nào.`);
@@ -5363,19 +5383,50 @@ function readPackForm() {
 }
 $('#pack-lines').addEventListener('click', e => {
   const row = e.target.closest('.pack-line'); if (!row) return;
+  const button=e.target.closest('[data-use-approved]');
+  if(button){
+    if(packingEarlyRequest.isBusy())return;
+    const box=button.closest('[data-approved]'), selected=box.dataset.chosen==='1';
+    const line=packing.lines.find(l=>l.id===row.dataset.line);
+    const a=line?.early?.find(x=>x.id===box.dataset.approved);
+    const need=parseNum(row.querySelector('[data-need]').value||'0');
+    const srcs=row.querySelector('[data-srcs]');
+    const used=chosenEarly(row).reduce((sum,x)=>sum+x.qty,0);
+    const remaining=need-used+(selected?a?.qty:-a?.qty);
+    if(!a || !Number.isFinite(remaining) || remaining<0) return toast('Số lượng trên phiếu vượt phần cần đóng. Kiểm tra lại số lượng.','err');
+    if(!selected && $$('#pack-lines [data-chosen="1"]').some(b=>b.dataset.approved===a.id))return toast('Đã chọn phiếu này ở dòng khác.','err');
+    if(srcs.querySelector('[data-early-result]')?.textContent) return toast('Kiểm tra phiếu xin giao trước vừa lập trước khi đổi nguồn.','err');
+    if([...srcs.querySelectorAll('[data-src-note]')].some(n=>n.value.trim()) || srcs.children.length>1 || srcs.querySelector('[data-src]')?.selectedIndex>0)
+      if(!confirm('Tính lại lượng lấy từ kho và thay các nguồn nhập tay của dòng này?')) return;
+    if(row.querySelector('.pack-edit').hidden) row.querySelector('[data-pack-edit]').click();
+    box.dataset.chosen=selected?'0':'1';
+    box.querySelector('[data-approved-info]').hidden=selected;
+    button.textContent=selected?'Dùng phiếu này':'Bỏ chọn';
+    srcs.replaceChildren();
+    const wh=row.querySelector('[data-wh]');
+    wh.value=fmtNum(Math.min(remaining,row.dataset.av===''?parseNum(wh.value):Number(row.dataset.av)));
+    wh.dispatchEvent(new Event('input',{bubbles:true}));
+    $('#pack-error').textContent='';
+    return;
+  }
   const edit = e.target.closest('[data-pack-edit]');
   if (edit) { const box = row.querySelector('.pack-edit'), open = box.hidden; box.hidden = !open; edit.setAttribute('aria-expanded', String(open)); edit.textContent = open ? 'Thu gọn' : 'Sửa'; if (open) box.querySelector('[data-need]').focus(); return; }
   if (e.target.closest('[data-src-add]')) { row.querySelector('[data-srcs]').insertAdjacentHTML('beforeend', packSourceRow('', Number(row.dataset.incoming))); row.querySelector('.pack-src:last-child [data-src-note]').focus(); }
   if (e.target.closest('[data-src-del]')) e.target.closest('.pack-src').remove();
 });
+function chosenEarly(row){
+  const choices=packing.lines.find(l=>l.id===row.dataset.line)?.early||[];
+  return choices.filter(a=>$$('[data-chosen="1"]',row).some(b=>b.dataset.approved===a.id));
+}
 $('#pack-lines').addEventListener('input', e => {
   // Đổi số cần đóng / lấy từ kho → cảnh báo khi kho không đủ.
   const row = e.target.closest('.pack-line'); if (!row || !e.target.matches('[data-need], [data-wh]')) return;
   const need = parseNum(row.querySelector('[data-need]').value || '0'), wh = parseNum(row.querySelector('[data-wh]').value || '0');
-  row.querySelector('.pack-warn').hidden = !(wh < need - 1e-9);
+  const gap=need-wh-chosenEarly(row).reduce((sum,a)=>sum+a.qty,0);
+  row.querySelector('.pack-warn').hidden = gap<=1e-9;
   const ok = row.querySelector('.pack-ok'); if (ok) ok.firstElementChild.textContent = `Lấy từ ${ok.dataset.whName} ${fmtNum(wh)}/${fmtNum(need)}${Math.abs(wh - need) <= 1e-9 ? ' ✓' : ''}`;
   // Kho thiếu mà chưa có dòng nguồn khác → thêm sẵn một dòng với phần còn lại.
-  if (wh < need - 1e-9 && !row.querySelector('.pack-src')) row.querySelector('[data-srcs]').insertAdjacentHTML('beforeend', packSourceRow(need - wh, Number(row.dataset.incoming)));
+  if (gap > 1e-9 && !row.querySelector('.pack-src')) row.querySelector('[data-srcs]').insertAdjacentHTML('beforeend', packSourceRow(gap, Number(row.dataset.incoming)));
 });
 $('#pack-form').addEventListener('submit', async e => {
   e.preventDefault();
@@ -5388,9 +5439,9 @@ $('#pack-form').addEventListener('submit', async e => {
       receiverName: f.receiverName.value, receiverPhone: delivery.to === 'customer' ? delivery.phone : orderRecipient(order).receiverPhone,
       address: delivery.to === 'customer' ? delivery.address : order.address,
       carrier: delivery.to === 'customer' ? delivery.carrierName : '', note: f.note.value } : undefined;
-    const r = await api(`/orders/${encodeURIComponent(order.id)}/packing`, 'POST', { allocations, delivery, schedule, sendToWarehouse: groups.size === 1, note: f.note.value });
+    const r = await api(`/orders/${encodeURIComponent(order.id)}/packing`, 'POST', { allocations, delivery, schedule, sendToWarehouse: groups.size === 1 && !allocations.some(x=>x.earlyId), note: f.note.value });
     $('#pack-dialog').close();
-    toast(r.sentToWarehouse ? 'Đã lưu và gửi phiếu cho kho đóng hàng.' : `Đã lưu ${r.slips.length} phiếu nháp. Kiểm tra nguồn hàng rồi bấm "Gửi kho".`);
+    toast(allocations.some(x=>x.earlyId)?'Đã lưu nháp. Chờ nhận hàng và kiểm tra tồn trước khi gửi kho.':r.sentToWarehouse ? 'Đã lưu và gửi phiếu cho kho đóng hàng.' : `Đã lưu ${r.slips.length} phiếu nháp. Kiểm tra nguồn hàng rồi bấm "Gửi kho".`);
     openOrder(order.id);
   } catch (ex) { $('#pack-error').textContent = ex.message; } finally { btn.disabled = false; }
 });
