@@ -22,6 +22,17 @@ export function openGoodsReturn({api,order,onChanged}){
  grid.append(field('Cách xử lý',mode),receiptField,field('Ngày trả / huỷ',date),field('Lý do bắt buộc',reason));
  const checkLabel=field('Tôi đã đối soát trên Sapo đúng phiếu gốc, kho, mã và số lượng trả',checked);
  sapo.append(el('p','pur-note','Đã nhập Sapo: lập/kiểm tra phiếu trả trên Sapo trước. CRM chỉ ghi nhận kết quả đối soát thủ công; không tự gửi thêm lệnh trả.'),field('ID phiếu trả Sapo',sapoId),field('Mã phiếu trả Sapo',sapoCode),field('Ghi chú / số chứng từ đối soát',evidence),checkLabel);
+ // Tiền NCC hoàn ngay (chỉ trả giảm công nợ, chỉ người được ghi thanh toán NCC): ghi cùng phiếu, vẫn là chứng từ hoàn riêng.
+ // Chỉ tích khi tiền đã thực về; hạn mức là số NCC còn phải hoàn SAU khi trả (máy chủ kiểm trong bản xem trước).
+ const refundKey=crypto.randomUUID(),refundBox=el('div','pgr-refund'),refundOn=input('checkbox'),refundFields=el('div','pgr-grid');
+ const rAmount=input('number'),rDate=input('date',localDate()),rMethod=el('select'),rRef=input('text'),rNote=el('textarea'),rReceived=input('checkbox');
+ rAmount.min='1';rAmount.step='1';rRef.maxLength=120;
+ for(const [value,label]of[['transfer','Chuyển khoản'],['cash','Tiền mặt'],['other','Khác']]){const o=el('option','',label);o.value=value;rMethod.append(o);}
+ refundFields.append(field('Số tiền NCC đã hoàn',rAmount),field('Ngày thực nhận',rDate),field('Phương thức',rMethod),field('Số chứng từ / tham chiếu bắt buộc',rRef),field('Ghi chú',rNote),field('Tôi đã kiểm tra tiền đã thực về (sao kê / phiếu thu)',rReceived));
+ refundFields.hidden=true;refundBox.append(field('NCC đã hoàn tiền – ghi nhận luôn cùng phiếu trả',refundOn),refundFields);
+ refundBox.hidden=!order.canRefund;
+ refundOn.addEventListener('change',()=>{refundFields.hidden=!refundOn.checked;});
+ const refundPayload=()=>!order.canRefund||mode.value!=='credit'||!refundOn.checked?null:{clientKey:refundKey,amount:Number(rAmount.value),receivedDate:rDate.value,method:rMethod.value,reference:rRef.value,note:rNote.value,confirmReceived:rReceived.checked};
  const verification=el('div','pgr-verification');verification.append(field('Nhập đúng số phiếu trong bản xem trước',confirmation),field('Tôi xác nhận hàng trả / phần huỷ và NCC đã đồng ý cách xử lý, số tiền đối soát',confirm));
  const post=button('Ghi sổ',async()=>{
   if(!previewPayload||!previewResult)return;
@@ -39,13 +50,17 @@ export function openGoodsReturn({api,order,onChanged}){
    const payload={clientKey:key,revision:order.revision,mode:mode.value,receiptId:mode.value==='close'?null:receipt.value,returnedDate:date.value,reason:reason.value,
     lines:mode.value==='close'?[]:rows.filter(r=>Number(r.input.value)>0).map(r=>({lineId:r.lineId,quantity:Number(r.input.value)})),
     ...(linked&&mode.value!=='close'?{sapoReturnId:sapoId.value,sapoReturnCode:sapoCode.value,evidenceNote:evidence.value,sapoChecked:checked.checked}:{})};
+   const refund=refundPayload();
+   if(refund&&(!refund.confirmReceived||refund.reference.trim().length<3||!Number.isSafeInteger(refund.amount)||refund.amount<=0||!refund.receivedDate||refund.receivedDate>localDate())){error.textContent='Tiền NCC hoàn: nhập số tiền nguyên, ngày, số chứng từ và xác nhận tiền đã thực về.';setBusy(false);return;}
+   if(refund)payload.refund=refund;
    const r=await api(`/purchase-orders/${encodeURIComponent(order.id)}/returns/preview`,'POST',payload);previewPayload=payload;previewResult=r;
    result.replaceChildren(el('h3','','Bản đối soát trước khi ghi sổ'));
    for(const l of r.items)result.append(el('p','',`${l.sku} · ${qty(l.quantity)} ${l.unit||''}${r.mode==='replacement'?' · NCC cần giao bù':` · giảm ${money(l.creditAmount)}`}`));
    for(const l of r.items)for(const source of l.releasedSources||[])result.append(el('small','sup-sub',`Giải phóng phần đã đặt: ${source.no||'Nguồn thủ công'} · ${qty(source.quantity)} ${l.sku}`));
    if(r.warehouse)result.append(el('p','',`Kho xuất trả: ${r.warehouse}`));
    result.append(el('p','',`Xuất trả kho: ${qty(r.stockOut)} · Giảm công nợ: ${money(r.creditAmount)}`),el('p','',`Tổng đơn sau xử lý (gồm VAT): ${money(r.totalAfter)} · Còn phải trả: ${money(r.balanceAfter)}`),el('p','',`Đã trả NCC: ${money(r.paid)} · Đã nhận hoàn: ${money(r.refunded)} · NCC còn phải hoàn: ${money(r.supplierCreditAfter)}`),el('b','',`Xác nhận số phiếu: ${r.confirmation}`));
-   result.append(el('p','muted small','Giá, CK, VAT và phí in theo đơn đã duyệt. Tiền hoàn không được ghi nhận tự động; kế toán xác nhận khi thực nhận.'));
+   if(r.refundAmount)result.append(el('p','',`Ghi nhận NCC đã hoàn: ${money(r.refundAmount)} · NCC còn phải hoàn sau đó: ${money(r.supplierCreditAfterRefund)}`));
+   result.append(el('p','muted small',r.refundAmount?'Phiếu trả và khoản hoàn là hai chứng từ riêng, ghi cùng lúc.':'Giá, CK, VAT và phí in theo đơn đã duyệt. Tiền hoàn không được ghi nhận tự động; kế toán xác nhận khi thực nhận.'));
    verification.hidden=false;post.disabled=false;
   }catch(e){error.textContent=e.message||'Không xem trước được.';previewResult=null;post.disabled=true;}
   finally{setBusy(false);}
@@ -53,13 +68,13 @@ export function openGoodsReturn({api,order,onChanged}){
  function setBusy(busy){d.dataset.busy=String(busy);for(const n of d.querySelectorAll('input,textarea,select,button'))n.disabled=busy||(attempted&&n!==post&&!n.closest('.pgr-head'));post.disabled=busy||!previewResult;}
  function invalidate(){if(attempted)return;confirm.checked=false;confirmation.value='';previewResult=null;previewPayload=null;result.replaceChildren();post.disabled=true;verification.hidden=true;}
  function renderLines(){
-  invalidate();lines.replaceChildren();rows=[];const isClose=mode.value==='close',r=order.receipts.find(r=>r.id===receipt.value);receiptField.hidden=isClose;sapo.hidden=isClose||!r?.sapoVerifiedAt;
+  invalidate();lines.replaceChildren();rows=[];const isClose=mode.value==='close',r=order.receipts.find(r=>r.id===receipt.value);receiptField.hidden=isClose;sapo.hidden=isClose||!r?.sapoVerifiedAt;refundBox.hidden=!order.canRefund||mode.value!=='credit';
   hint.textContent=isClose?'Chỉ huỷ phần chưa nhận, giữ nguyên hàng đã nhận và các khoản thanh toán. Khoản trả trước dư trở thành tiền NCC còn phải hoàn.':'Số lượng trả chỉ lấy từ hàng đạt còn lại trên phiếu nhận. Hàng đã dùng hoặc đang giữ cho đơn khác sẽ bị chặn.';
   const pending=isClose?order.lines.filter(l=>l.missing>0):r?.lines.filter(l=>l.goodQty-(l.returnedGoodQty||0)>0)||[];
   for(const l of pending){const n=input('number','0');n.min='0';n.step='0.001';n.max=String(l.goodQty-(l.returnedGoodQty||0));const row=el('div','pgr-line');row.append(el('span','',`${l.sku} · ${order.lines.find(x=>x.id===(l.lineId||l.id))?.name||''}`));
    if(isClose)row.append(el('b','',`${qty(l.missing)} ${l.unit||''}`));else{row.append(field(`Còn có thể trả ${qty(n.max)}`,n));rows.push({lineId:l.lineId,input:n});}lines.append(row);}
  }
- body.append(el('p','muted small','Chỉ Manager ghi sổ. Phiếu gốc và lịch sử thanh toán được giữ nguyên.'),grid,hint,lines,sapo,result,verification,error);foot.append(preview,post);post.disabled=true;verification.hidden=true;
+ body.append(el('p','muted small','Chỉ Manager ghi sổ. Phiếu gốc và lịch sử thanh toán được giữ nguyên.'),grid,hint,lines,sapo,refundBox,result,verification,error);foot.append(preview,post);post.disabled=true;verification.hidden=true;
  mode.addEventListener('change',renderLines);receipt.addEventListener('change',renderLines);body.addEventListener('input',e=>{if(!verification.contains(e.target))invalidate();});renderLines();
 }
 export function openSupplierRefund({api,order,onChanged}){

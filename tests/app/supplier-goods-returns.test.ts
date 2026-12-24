@@ -163,3 +163,33 @@ test('Warehouse rename/name reuse cannot redirect the return away from the origi
  const stock=await f.balance(),body=await f.request(),p=await f.preview(body);assert.equal(p.status,200,JSON.stringify(p.data));assert.equal(p.data.warehouseId,'pos-wh');assert.equal(p.data.warehouse,'Kho gốc đã đổi tên');
  assert.equal((await f.submit(body)).status,201);assert.equal(await f.balance(),stock-2);const [other]=await f.db.select().from(stockBalances).where(and(eq(stockBalances.sku,'00123'),eq(stockBalances.warehouseId,'reused-name')));assert.equal(other!.qty,100);const history=await f.call('/products/00123/history',f.mgr);const returned=history.data.history.find((r:any)=>r.kind==='supplier_return');assert.equal(returned.location,'Kho gốc đã đổi tên');assert.equal(returned.link,'#/purchases/'+f.id);
 });
+
+test('Trả hàng kèm tiền NCC hoàn trong một lần ghi: hạn mức tính sau khi trả, hai chứng từ, chống lặp và chứng từ trùng',async()=>{
+ const f=await fixture(10,true),stock=await f.balance();
+ const refund=(extra:Record<string,unknown>={})=>({clientKey:crypto.randomUUID(),amount:173,receivedDate:today(),method:'transfer',reference:'BANK-ONE-STEP',note:'Đối chiếu sao kê',confirmReceived:true,...extra});
+ // Sai chế độ / thiếu xác nhận thực nhận / số tiền lẻ → 400; vượt hạn mức sau trả (173 đ) dù chỉ 1 đồng → 409. Không ghi gì.
+ assert.equal((await f.preview({...await f.request('replacement',2),refund:refund()})).status,400);
+ assert.equal((await f.preview({...await f.request(),refund:refund({confirmReceived:false})})).status,400);
+ assert.equal((await f.preview({...await f.request(),refund:refund({amount:10.5})})).status,400);
+ const over=await f.preview({...await f.request(),refund:refund({amount:174})});
+ assert.equal(over.status,409,JSON.stringify(over.data));assert.match(over.data.error,/173/);
+ assert.equal((await f.db.select().from(supplierGoodsReturns)).length,0);assert.equal((await f.db.select().from(supplierRefunds)).length,0);close(await f.balance(),stock);
+ // Đúng hạn mức: xem trước báo số hoàn và phần còn lại, ghi sổ tạo 2 chứng từ.
+ const body={...await f.request(),refund:refund()};
+ const p=await f.preview(body);assert.equal(p.status,200,JSON.stringify(p.data));assert.equal(p.data.refundAmount,173);assert.equal(p.data.supplierCreditAfterRefund,0);
+ const post={...body,previewToken:p.data.previewToken,confirm:true,confirmation:p.data.confirmation};
+ const r=await f.call(`/purchase-orders/${f.id}/returns`,f.mgr,'POST',post);assert.equal(r.status,201,JSON.stringify(r.data));
+ let v=await f.get();assert.equal(v.debt.paid,864);assert.equal(v.debt.refunded,173);assert.equal(v.debt.supplierCredit,0);close(await f.balance(),stock-2);
+ const actions=v.events.map((e:any)=>e.action);assert.ok(actions.includes('goods_return')&&actions.includes('supplier_refund'),'hai sự kiện riêng');
+ // Mất phản hồi, gửi lại đúng như cũ → không ghi thêm.
+ const again=await f.call(`/purchase-orders/${f.id}/returns`,f.mgr,'POST',post);assert.equal(again.status,200,JSON.stringify(again.data));assert.equal(again.data.duplicate,true);
+ assert.equal((await f.db.select().from(supplierGoodsReturns)).length,1);assert.equal((await f.db.select().from(supplierRefunds)).length,1);
+ // Cùng mã phiếu nhưng bỏ phần hoàn → nội dung khác.
+ const {refund:_r,...withoutRefund}=body;assert.equal((await f.preview(withoutRefund)).status,409);
+ // Chứng từ hoàn đã dùng không ghi lại ở bước hoàn riêng.
+ assert.equal((await f.call(`/purchase-orders/${f.id}/refunds`,f.mgr,'POST',{...refund(),amount:1})).status,409);
+ // Đơn chưa trả NCC đồng nào: trả hàng không sinh tiền phải hoàn → không cho ghi hoàn.
+ const g=await fixture(10,false);
+ const none=await g.preview({...await g.request(),refund:refund({clientKey:crypto.randomUUID(),amount:1})});assert.equal(none.status,409,JSON.stringify(none.data));
+ v=await f.get();assert.equal(v.debt.refunded,173);
+});

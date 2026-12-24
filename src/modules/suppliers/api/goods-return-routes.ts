@@ -40,6 +40,18 @@ export function normalizeGoodsReturn(body:Record<string,unknown>){
  return{mode:mode as 'credit'|'replacement'|'close',receiptId:mode==='close'?null:text(body.receiptId,100),reason,returnedDate:date(body.returnedDate),lines,
   sapoReturnId:text(body.sapoReturnId,100)||null,sapoReturnCode:text(body.sapoReturnCode,100),evidenceNote:text(body.evidenceNote,1000),sapoChecked:body.sapoChecked===true};
 }
+/**
+ * Tiền NCC hoàn ngay khi trả hàng (chỉ chế độ giảm công nợ): cùng kiểm tra như "Ghi nhận tiền NCC hoàn".
+ * Là chứng từ riêng (supplier_refunds) nhưng ghi trong cùng giao dịch với phiếu trả; chỉ ghi khi người dùng xác nhận đã thực nhận.
+ */
+export function normalizeReturnRefund(raw:unknown){
+ if(raw===undefined||raw===null)return null;
+ if(typeof raw!=='object'||Array.isArray(raw))bad(400,'Thông tin tiền NCC hoàn không hợp lệ.');
+ const r=raw as Record<string,unknown>,amount=r.amount,method=text(r.method,20),reference=text(r.reference,120),note=text(r.note,1000);
+ if(typeof amount!=='number'||!Number.isSafeInteger(amount)||amount<=0||amount>1e13||!['cash','transfer','other'].includes(method)||reference.length<3||r.confirmReceived!==true)
+  bad(400,'Tiền NCC hoàn: nhập số tiền nguyên dương, phương thức, số chứng từ và xác nhận đã thực nhận.');
+ return{clientKey:key(r),amount:amount as number,receivedDate:date(r.receivedDate),method:method as 'cash'|'transfer'|'other',reference,note};
+}
 /** No remote write is performed here. Sapo-linked receipts require explicit, audited manual reconciliation. */
 // A financial preview must not fetch design-image blobs, receipt photos or payment attachments.
 type ReturnOrder=Pick<typeof incomingShipments.$inferSelect,'id'|'depositRate'|'refundedAmount'>;
@@ -59,7 +71,11 @@ export function registerGoodsReturnRoutes(router:Router<StaffEnv>){
   if(c.env.supplierReturnsDisabled)bad(503,'Đang tạm dừng ghi trả hàng/hoàn tiền NCC để đối soát.');
   const m=member(c),actor=asActor(m);
   if(!actor.active||actor.role!=='manager'||!canSeePurchasePrices(actor,{approvalStatus:'approved'}))bad(403,'Chỉ Manager được duyệt trả hàng / huỷ phần chưa nhận.');
-  const body=await readJson(c.req,60000),input=normalizeGoodsReturn(body),clientKey=key(body),hash=sha256Hex(JSON.stringify(input)),orderId=c.params.id!;
+  const body=await readJson(c.req,60000),input=normalizeGoodsReturn(body),clientKey=key(body),orderId=c.params.id!,refund=normalizeReturnRefund(body.refund);
+  if(refund&&input.mode!=='credit')bad(400,'Chỉ ghi tiền NCC hoàn khi trả hàng giảm công nợ.');
+  if(refund&&!canPay(actor))bad(403,'Chỉ người được ghi thanh toán NCC được xác nhận tiền hoàn.');
+  // Phiếu có kèm tiền hoàn là nội dung khác phiếu không kèm (mã chống trùng không dùng lẫn); phiếu cũ giữ nguyên băm.
+  const hash=sha256Hex(JSON.stringify(refund?{...input,refund}:input));
   const result=await c.env.db.transaction(async tx=>{
    // Shared source lock also serializes client-key use across different purchases.
    await tx.execute(sql`select pg_advisory_xact_lock(hashtext('supplier_order_sources'))`);
@@ -138,7 +154,17 @@ export function registerGoodsReturnRoutes(router:Router<StaffEnv>){
     paid:p.raw.debt.paid,refunded:p.raw.debt.refunded,balanceAfter:pricesComplete?Math.max(0,Math.round(netTotal-p.raw.debt.netPaid)):null,supplierCreditAfter:pricesComplete?Math.max(0,Math.round(p.raw.debt.netPaid-netTotal)):null,
     sapoResolution:receipt?.sapoVerifiedAt?'manual_reconciliation':'not_needed',confirmation:receipt?.receiptNo??o!.ticketNumber};
    const previewToken=sha256Hex(JSON.stringify({hash,revision:o!.revision,summary,receipt:receipt?[receipt.id,receipt.sapoUpdatedAt,receipt.sapoVerifiedAt]:null,job:job?.updatedAt??null}));
-   if(preview)return{preview:true,...summary,previewToken};
+   if(refund){
+    // Hạn mức tính SAU khi trả: số NCC thực sự còn phải hoàn (đã trả − giá trị đơn sau trả − đã nhận hoàn trước đó).
+    const limit=summary.supplierCreditAfter??0;
+    if(refund.amount>limit)bad(409,`Tiền hoàn vượt số NCC còn phải hoàn sau khi trả (${Math.round(limit).toLocaleString('vi-VN')} đ).`);
+    const [usedKey]=await tx.select({id:supplierRefunds.id}).from(supplierRefunds).where(eq(supplierRefunds.clientKey,refund.clientKey));
+    if(usedKey)bad(409,'Mã chống bấm lặp của khoản hoàn đã dùng. Tải lại đơn để kiểm tra trước khi ghi.');
+    const [usedReference]=await tx.select({id:supplierRefunds.id}).from(supplierRefunds).where(and(eq(supplierRefunds.shipmentId,orderId),eq(supplierRefunds.method,refund.method),sql`lower(trim(${supplierRefunds.reference}))=lower(trim(${refund.reference}))`)).limit(1);
+    if(usedReference)bad(409,'Số chứng từ hoàn tiền này đã ghi nhận trên đơn. Đối soát, không ghi thêm lần nữa.');
+   }
+   const refundSummary=refund?{refundAmount:refund.amount,supplierCreditAfterRefund:Math.max(0,Math.round((summary.supplierCreditAfter??0)-refund.amount))}:{};
+   if(preview)return{preview:true,...summary,...refundSummary,previewToken};
    if(body.previewToken!==previewToken)bad(409,'Số liệu đã đổi hoặc chưa xem trước. Tải lại bản đối soát trước khi ghi sổ.');
    if(text(body.confirmation,100)!==summary.confirmation||body.confirm!==true)bad(400,'Xác nhận đúng số phiếu và số liệu trước khi ghi sổ.');
    const id=crypto.randomUUID(),stamp=now();
@@ -166,6 +192,13 @@ export function registerGoodsReturnRoutes(router:Router<StaffEnv>){
    // For manually reconciled Sapo returns, the Sapo import owns the product-history record.
    if(warehouseId&&!input.sapoReturnId)await recordMovements(tx,items.map(l=>({refKey:`supplier-return:${id}:${l.lineId}`,sku:l.sku,kind:'supplier_return',name:l.name,qty:l.quantity,unit:l.unit,unitPrice:l.unitCost,partner:o!.supplierName,location:warehouseName!,link:'#/purchases/'+orderId,refCode:summary.confirmation,status:'posted',note:input.reason,occurredAt:stamp})));
    await tx.insert(supplierOrderEvents).values({id:crypto.randomUUID(),shipmentId:orderId,actorId:m.id,at:stamp,action:'goods_return',summary:`${input.mode==='close'?'Huỷ phần chưa nhận':input.mode==='replacement'?'Trả NCC giao bù':'Trả NCC giảm công nợ'} · ${items.length} mã · giảm ${Math.round(creditAmount).toLocaleString('vi-VN')} đ · ${input.reason}`,data:JSON.stringify({returnId:id,manualSapo:!!input.sapoReturnId})});
+   if(refund){
+    const refundId=crypto.randomUUID();
+    await tx.insert(supplierRefunds).values({id:refundId,shipmentId:orderId,amount:refund.amount,receivedDate:refund.receivedDate,method:refund.method,reference:refund.reference,note:refund.note,clientKey:refund.clientKey,
+     requestHash:sha256Hex(JSON.stringify({amount:refund.amount,receivedDate:refund.receivedDate,method:refund.method,reference:refund.reference,note:refund.note})),createdBy:m.id,createdAt:stamp});
+    await tx.update(incomingShipments).set({refundedAmount:sql`${incomingShipments.refundedAmount}+${refund.amount}`,updatedAt:stamp,updatedBy:m.id}).where(eq(incomingShipments.id,orderId));
+    await tx.insert(supplierOrderEvents).values({id:crypto.randomUUID(),shipmentId:orderId,actorId:m.id,at:stamp,action:'supplier_refund',summary:`Đã nhận NCC hoàn ${refund.amount.toLocaleString('vi-VN')} đ · ${refund.reference}`,data:JSON.stringify({refundId,goodsReturnId:id})});
+   }
    await syncIncomingStock(tx as unknown as Db,items.map(l=>l.sku));
    return{returnId:id,duplicate:false};
   });
