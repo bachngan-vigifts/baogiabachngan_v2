@@ -588,6 +588,51 @@ test('warehouse cannot receive more against legacy duplicate quote/order purchas
  const replay=await receive();assert.equal(replay.status,200);assert.equal(replay.data.duplicate,true);
 });
 
+test('Tạo & gửi duyệt / Lưu & gửi duyệt một bước: chống bấm lặp, đổi lựa chọn cùng mã bị chặn, báo Manager một lần', async () => {
+  const { call, emp, mgr, kt, a } = await setup();
+  const order = (qty = 2) => [{ supplierId: a, warehouse: '12 Đường Giao Hàng', lines: [{ sku: 'LY1', quantity: qty, sources: [{ type: 'quote', id: 'q1', quantity: qty }] }] }];
+  const pending = async () => ((await call('/notifications', mgr)).data.notifications as { eventType: string }[]).filter(x => x.eventType === 'purchase_pending').length;
+  assert.equal((await call('/purchase-orders', emp, 'POST', { orders: order(), submit: 'yes' })).status, 400);
+  const before = await pending();
+  const key = 'submit-key-0001', body = { clientKey: key, orders: order(), submit: true };
+  const first = await call('/purchase-orders', emp, 'POST', body);
+  assert.equal(first.status, 201, JSON.stringify(first.data));
+  const id = first.data.ids[0];
+  let v = (await call(`/purchase-orders/${id}`, emp)).data;
+  assert.equal(v.state, 'draft'); assert.ok(v.submittedAt, 'đã vào hàng chờ duyệt'); assert.ok(!v.actions.includes('submit'), 'không còn nút Gửi duyệt');
+  assert.deepEqual(v.events.map((e: any) => e.action).sort(), ['create', 'submit']);
+  assert.equal(await pending(), before + 1, 'Manager nhận một thông báo');
+  // Mất phản hồi rồi gửi lại đúng như cũ → trả đơn cũ, không tạo thêm, không báo thêm.
+  const again = await call('/purchase-orders', emp, 'POST', body);
+  assert.equal(again.status, 200); assert.deepEqual(again.data.ids, [id]); assert.equal(again.data.replayed, true);
+  assert.equal(await pending(), before + 1);
+  // Cùng mã nhưng đổi sang Lưu nháp → nội dung khác.
+  assert.equal((await call('/purchase-orders', emp, 'POST', { clientKey: key, orders: order() })).status, 409);
+  // Manager lập: vốn đã vào hàng chờ duyệt, cờ submit không tạo thêm sự kiện.
+  const byMgr = await call('/purchase-orders', mgr, 'POST', { orders: order(1), submit: true });
+  assert.equal(byMgr.status, 201, JSON.stringify(byMgr.data));
+  assert.deepEqual((await call(`/purchase-orders/${byMgr.data.ids[0]}`, mgr)).data.events.map((e: any) => e.action), ['create']);
+
+  // Nháp cũ: Lưu & gửi duyệt khi sửa (người tạo); lần sau chỉ lưu, không gửi lại.
+  const draft = await call('/purchase-orders', emp, 'POST', { orders: order(1) });
+  const did = draft.data.ids[0];
+  let d = (await call(`/purchase-orders/${did}`, emp)).data; assert.equal(d.submittedAt, null);
+  const edit = (extra: object) => ({ revision: d.revision, supplierId: a, warehouse: '12 Đường Giao Hàng', lines: [{ lineId: d.lines[0].id, sku: 'LY1', quantity: 1, sources: [{ type: 'quote', id: 'q1', quantity: 1 }] }], ...extra });
+  assert.equal((await call(`/purchase-orders/${did}`, emp, 'PUT', edit({ submit: 1 }))).status, 400);
+  assert.equal((await call(`/purchase-orders/${did}`, kt, 'PUT', edit({ submit: true }))).status, 403, 'người khác không sửa / gửi nháp');
+  const mid = await pending();
+  const saved = await call(`/purchase-orders/${did}`, emp, 'PUT', edit({ submit: true }));
+  assert.equal(saved.status, 200, JSON.stringify(saved.data)); d = saved.data;
+  assert.ok(d.submittedAt); assert.ok(d.events.some((e: any) => e.action === 'submit'));
+  assert.equal(await pending(), mid + 1);
+  const resave = await call(`/purchase-orders/${did}`, emp, 'PUT', edit({ submit: true }));
+  assert.equal(resave.status, 200); assert.equal(resave.data.events.filter((e: any) => e.action === 'submit').length, 1, 'không gửi duyệt lặp');
+  assert.equal(await pending(), mid + 1);
+  // Client cũ (không gửi cờ) giữ nguyên hành vi: nháp chưa gửi.
+  const legacy = await call('/purchase-orders', emp, 'POST', { orders: order(1) });
+  assert.equal((await call(`/purchase-orders/${legacy.data.ids[0]}`, emp)).data.submittedAt, null);
+});
+
 test('Duyệt & ghi nhận NCC xác nhận một bước: đủ hai quyền, cùng giao dịch, hai sự kiện lịch sử', async () => {
   const { db, call, emp, mgr, kt, a } = await setup();
   const make = async () => { const r = await call('/purchase-orders', emp, 'POST', { orders: [{ supplierId: a, warehouse: '12 Đường Giao Hàng', lines: [{ sku: 'LY1', quantity: 5, sources: [{ type: 'quote', id: 'q1', quantity: 5 }] }] }] }); assert.equal(r.status, 201, JSON.stringify(r.data)); return (r.data.ids?.[0] ?? r.data.id) as string; };
