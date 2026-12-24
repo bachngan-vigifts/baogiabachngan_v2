@@ -1062,7 +1062,14 @@ export function registerSalesRoutes(router: Router<StaffEnv>, options: { purchas
       deliveryDate:order.expectedDeliveryDate??submitted?.deliveryDate??null,
       deliveryAddress:order.address||submitted?.deliveryAddress||'',
       receiver:[order.receiverName||submitted?.receiverName,order.receiverPhone||submitted?.receiverPhone].filter(Boolean).join(' · ')};
-    return json({ customerName: order.customerName, asOf: vietnamDate().iso, terms,
+    // Nội dung khách thấy trên báo giá (không có giá vốn / NCC): ghi chú, yêu cầu in từng dòng, phần in & ship nhân viên đã xác nhận khi gửi duyệt.
+    const sourceRows=Array.isArray(quoteDoc?.rows)?quoteDoc.rows as Record<string,unknown>[]:[];
+    const quoteInfo={notes:typeof quoteDoc?.notes==='string'?quoteDoc.notes:'',
+      printRows:sourceRows.filter(r=>Number(r.qty)>0&&(Number(r.printFee)>0||typeof r.printDescription==='string'&&r.printDescription.trim()))
+        .map(r=>({name:String(r.name||r.sku||''),sku:String(r.sku||''),qty:Number(r.qty),printFee:Number(r.printFee)||0,printDescription:typeof r.printDescription==='string'?r.printDescription:''})),
+      printing:submitted?{mode:submitted.printMode,instructions:submitted.printInstructions,sampleDate:submitted.sampleDate||null}:null,
+      shipping:submitted?{payer:submitted.shippingPayer,fee:submitted.shippingFee??null}:null};
+    return json({ customerName: order.customerName, asOf: vietnamDate().iso, terms, quoteInfo,
       ...(viewer(c).role==='manager'&&costReview?{purchaseCosts:costReview.purchaseCosts}:{}),
       debt: await approvalDebt(c.env.db, order.customerId, order.taxCode, order.id),
       costs: costReview?{...costReview.costs,missingShipping:costReview.costs.missingShipping||!!requestedPayer&&JSON.parse(quote!.data).shipping?.payer!==requestedPayer}:{missingSource:true},

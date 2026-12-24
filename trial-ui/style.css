@@ -3585,3 +3585,23 @@ body.chat-fab-tucked .reminder-launcher { transform:translateY(calc(100% + 120px
 .progress-due.late { color: var(--red); font-weight: 600; }
 .sample-notice { display:block; margin-top:6px; padding:6px 9px; border-left:3px solid #bd7600; background:#fff8e7; color:#674607; line-height:1.45; overflow-wrap:anywhere }
 .sample-notice.danger b { color:#ae231c }
+
+/* Trang duyệt đơn / HĐKT riêng (#/orders/<id>/approve): cùng bố cục màn duyệt nhưng nằm trong trang, không popup. */
+.verify-route { background: transparent; }
+.verify-route > form { display: block; height: auto; }
+.verify-route .modal-head { border: 1px solid var(--line); border-radius: var(--radius); margin-bottom: 18px; }
+.verify-route .modal-head [data-x].icon-btn { display: none; }
+.verify-route .modal-body { padding: 0; overflow: visible; }
+.verify-route .verify-page-confirm { position: sticky; top: 12px; }
+.verify-route .modal-foot { position: sticky; bottom: 0; z-index: 5; margin-top: 18px; border: 1px solid var(--line); border-radius: var(--radius); box-shadow: var(--shadow); align-items: center; }
+.pre-line { white-space: pre-line; }
+.approval-supplier { display: block; margin-top: 4px; color: var(--brand-navy); font-weight: 600; }
+.approval-print-table td small { display: block; color: var(--muted); }
+@media (max-width: 900px) {
+  .verify-route .verify-page-body { grid-template-columns: minmax(0, 1fr); }
+  .verify-route .verify-page-confirm { position: static; }
+}
+/* Khối chi phí trong màn duyệt dạng trang: cùng kiểu thẻ với các khối đối chiếu khác. */
+.verify-page .approval-costs { display: grid; gap: 18px; }
+.verify-page .approval-costs .approval-cost-section { margin: 0; padding: 20px; background: var(--surface); border: 1px solid var(--line); border-radius: var(--radius); box-shadow: var(--shadow); }
+.verify-page .approval-costs .approval-cost-section h3 { color: var(--brand-navy); }

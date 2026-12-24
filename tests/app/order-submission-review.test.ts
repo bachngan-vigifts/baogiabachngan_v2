@@ -141,3 +141,15 @@ test('new submission requires fee at API boundary; legacy records can retry and 
  const after=ok(await f.call(f.path,f.mgr));assert.equal(after.order.total,before.order.total);
  assert.equal((await f.db.select().from(auditLogs).where(and(eq(auditLogs.entityId,f.id),eq(auditLogs.action,'submission-review')))).length,1);
 });
+
+test('Màn duyệt đọc sẵn từ báo giá: yêu cầu in, cách in, ship, ghi chú; không lộ NCC / giá vốn',async()=>{
+ const f=await fixture(true,true,'SALE');
+ const review=complete({shippingPayer:'sender',shippingFee:150000,printMode:'sample',printInstructions:'Logo một màu',sampleDate:'2026-12-19',confirmations:{products:true,delivery:true,payment:true,printing:true}});
+ ok(await f.send(review));
+ const info=ok(await f.call(f.path+'/approval-preflight',f.mgr)).quoteInfo;
+ assert.deepEqual(info.printing,{mode:'sample',instructions:'Logo một màu',sampleDate:'2026-12-19'});
+ assert.deepEqual(info.shipping,{payer:'sender',fee:150000});
+ assert.equal(info.printRows.length,1);assert.equal(info.printRows[0].printDescription,'In logo miễn phí');
+ assert.equal(typeof info.notes,'string');
+ const raw=JSON.stringify(info);assert.ok(!raw.includes('NCC kiểm thử')&&!raw.includes('costPrice'),'không lộ NCC / giá vốn trong phần đọc chung');
+});
