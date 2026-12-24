@@ -184,3 +184,18 @@ export async function checkEarlyIssue(tx:Tx,slipId:string,orderId:string,warehou
  if(!(net>=saved.receivedBefore+saved.qty)) throw new AppError(409,'Chưa nhận đủ hàng theo phiếu xin giao trước tại kho xuất. Chưa thể xác nhận đóng hàng.','EARLY_RECEIPT_REQUIRED');
  return matched.map(m=>m.id);
 }
+
+// Only goods actually booked after a plan consume the shared physical budget.
+export async function plannedReceipts(db:Reader,plans:{warehouseId:string;id:string;sku:string;qty:number;data:string|null}[]){
+ const saved=plans.flatMap(p=>{
+   let a;try{a=JSON.parse(p.data??'');}catch{return [];}
+   if(!a?.poLine || !a.request || !Number.isFinite(a.receivedBefore) || a.receivedBefore<0)return [];
+   return [{...p,line:String(a.poLine),request:String(a.request),before:Number(a.receivedBefore)}];
+ });
+ const goods=saved.length?await receipts(db,[...new Set(saved.map(p=>p.line))]):[];
+ return new Map(saved.map(p=>{
+   const received=goods.filter(r=>r.warehouse===p.warehouseId&&r.line===p.line&&r.request===p.request&&r.sku===p.sku)
+     .reduce((sum,r)=>sum+r.qty,0);
+   return [p.id,Math.min(p.qty,Math.max(0,received-p.before))];
+ }));
+}

@@ -12,7 +12,7 @@ import {posReturns} from '../return-schema.ts';
 import {packingSuggestion} from '../domain/packing.ts';
 import {assertPosFlowFulfillable} from './pos-order-flow-guards.ts';
 import {assertFreeStock} from './stock-free.ts';
-import {consumeOrderHolds} from './order-hold-store.ts';
+import {consumeOrderHolds,protectedLineHolds} from './order-hold-store.ts';
 import {assertCrmDispatch,assertCrmOrderCompletion} from './crm-stock-lifecycle.ts';
 
 const round=(v:number)=>Math.round(v*1000)/1000;
@@ -76,13 +76,15 @@ export async function adjustPackedQuantities(c:RouteContext<StaffEnv>,slipId:str
    const recorded=await tx.select({sku:stockMoves.sku,wh:stockMoves.warehouseId,qty:stockMoves.qty}).from(stockMoves).where(and(eq(stockMoves.refType,'packing_slip'),sql`split_part(${stockMoves.refId},'#',1)=${slipId}`));
    if(recorded.some(r=>r.wh!==slip.stockWarehouseId||!beforeSku.has(r.sku))||[...beforeSku].some(([sku,qty])=>Math.abs(qty+recorded.filter(r=>r.sku===sku).reduce((n,r)=>n+r.qty,0))>.0005))fail('Số lượng phiếu và sổ kho chưa khớp; cần đối soát trước khi điều chỉnh.');
    await lockLedger(tx);await assertWarehousesOpened(tx,[slip.stockWarehouseId!]);
-   await assertFreeStock(tx,slip.stockWarehouseId!,[...deltaSku].map(([sku,qty])=>({sku,qty:-qty})),{exceptOrderId:orderId,actor,context:{module:'sales',entityType:'packing_slips',entityId:slipId,refNo:slip.slipNo}});
+   const protectedQty=await protectedLineHolds(tx,orderId,slip.stockWarehouseId!,
+     [...deltaByLine].map(([orderLineId,qty])=>({orderLineId,sku:orderLines.find(l=>l.id===orderLineId)!.sku,qty})));
+   await assertFreeStock(tx,slip.stockWarehouseId!,[...deltaSku].map(([sku,qty])=>({sku,qty:-qty})),{exceptOrderId:orderId,protectedQty,actor,context:{module:'sales',entityType:'packing_slips',entityId:slipId,refNo:slip.slipNo}});
    await postMoves(tx,actor.id,[...deltaSku].map(([sku,qty])=>({sku,qty:round(qty),warehouseId:slip.stockWarehouseId!,kind:'adjust' as const,refType:'packing_slip' as const,refId:slipId+'#adjust-'+(slip.revision+1),refNo:slip.slipNo,note:('Điều chỉnh SL phiếu đã đóng: '+reason).slice(0,500)})),now);
   }
   let totalQty=0,totalWeight:number|null=0;
   for(const l of lines){const qty=wanted.get(l.id)!,weight=packingSuggestion(qty,l.unit,l).weight;totalQty+=qty;totalWeight=totalWeight===null||weight===null?null:totalWeight+weight;await tx.update(packingSlipLines).set({qty,weight}).where(eq(packingSlipLines.id,l.id));}
   await tx.update(packingSlips).set({totalQty:round(totalQty),totalWeight:totalWeight===null?null:Math.round(totalWeight*10)/10,revision:slip.revision+1,updatedAt:now}).where(eq(packingSlips.id,slipId));
-  await consumeOrderHolds(tx,orderId,[...deltaByLine].filter(([,qty])=>qty>0).map(([orderLineId,qty])=>({orderLineId,qty})),now);
+  if(slip.stockWarehouseId)await consumeOrderHolds(tx,orderId,[...deltaByLine].filter(([,qty])=>qty>0).map(([orderLineId,qty])=>({orderLineId,qty})),now,slip.stockWarehouseId);
   const dispatched=await tx.select({id:deliveries.id}).from(deliveries).where(and(eq(deliveries.orderId,orderId),inArray(deliveries.status,['in_transit','delivered','failed']))).limit(1);
   if(dispatched[0])await assertCrmDispatch(tx,orderId,dispatched[0].id);
   if(order.status==='delivered')await assertCrmOrderCompletion(tx,orderId);

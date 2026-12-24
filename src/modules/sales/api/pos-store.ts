@@ -1,3 +1,4 @@
+import {packingCommitments,type Commitment,type LineHold} from './packing-commitments.ts';
 import { auditLogs } from '../../../core/db/schema.ts';
 import {checkConfirmedQr} from './pos-qr-credit.ts';
 import {sepayPaidDate} from "../../integrations/domain/sepay-payment.ts";
@@ -299,7 +300,7 @@ export async function calculateCart(db: PosDb, b: Record<string, unknown>, check
   };
 }
 /** Phần giữ không gắn kho (báo giá, đơn chưa chọn kho) rơi vào `warehouseId`: tổng giữ trừ tồn trống ở các kho thật khác (tồn − hàng đơn đang giữ ở kho đó). */
-export async function quoteHoldShare(db: PosDb, quotes: { sku: string; qty: number }[], warehouseId: string, knownHere?: Awaited<ReturnType<typeof orderHolds>>) {
+export async function quoteHoldShare(db: PosDb, quotes: { sku: string; qty: number }[], warehouseId: string, knownHere?: Awaited<ReturnType<typeof orderHolds>>, plans:Commitment[]=[]) {
   const skus = quotes.map(q => q.sku), wanted = new Set(skus);
   // `knownHere`: hàng đơn giữ ở kho này cho tập mã rộng hơn (reservedBySku vừa đọc, cùng tham số) – lọc lại theo mã, khỏi đọc lần hai.
   const [stock, whs, allOrders, hereOrders] = await Promise.all([
@@ -313,13 +314,24 @@ export async function quoteHoldShare(db: PosDb, quotes: { sku: string; qty: numb
   // Đơn giữ ở kho khác (đơn chưa gắn kho đã tính vào kho này – nằm trong cả hai danh sách nên tự triệt tiêu).
   for (const r of allOrders) free.set(r.sku, (free.get(r.sku) ?? 0) - r.qty);
   for (const r of hereOrders) free.set(r.sku, (free.get(r.sku) ?? 0) + r.qty);
+  // A global hold can only use the remainder in other warehouses, net of open plans.
+  for(const p of plans)if(others.has(p.warehouseId)&&wanted.has(p.sku))
+    free.set(p.sku,(free.get(p.sku)??0)-p.extra);
   return new Map(quotes.map(q => [q.sku, Math.max(0, q.qty - Math.max(0, free.get(q.sku) ?? 0))]));
 }
 /**
  * Hàng đang giữ theo mã. `skus` bỏ trống = mọi mã (snapshot POS đọc cả danh mục): không gửi danh sách hàng nghìn mã vào từng truy vấn
  * giữ hàng – CSDL tốn công phân tích / lập kế hoạch cho danh sách dài, trong khi số dòng giữ hàng thật chỉ vài trăm.
  */
-export async function reservedBySku(db: PosDb, skus: string[] | undefined, warehouseId?: string, exceptOrderId?: string) {
+export async function plannedBudget(db:PosDb,skus:string[],warehouseId:string,orderId:string){
+  const details:LineHold[]=[];
+  const holds=await orderHolds(db,skus,undefined,undefined,true,details);
+  const plans=await packingCommitments(db,skus,holds,details);
+  const reserved=await reservedBySku(db,skus,warehouseId,orderId,plans);
+  return {reserved,plans,ownHolds:details.filter(h=>h.orderId===orderId&&h.warehouseId===warehouseId)};
+}
+
+export async function reservedBySku(db: PosDb, skus: string[] | undefined, warehouseId?: string, exceptOrderId?: string, plans:Commitment[]=[]) {
   const now = posNow();
   const [quotes, allOrders] = await Promise.all([
     db
@@ -335,13 +347,15 @@ export async function reservedBySku(db: PosDb, skus: string[] | undefined, wareh
   // phần mà tồn trống ở các kho khác không đủ che: hàng giữ cho khách sỉ ở kho VIGIFTS không làm kho cửa hàng hiện "Hết hàng" (23/10/2026).
   const global = new Map(quotes.map(r => [r.sku, r.qty]));
   for (const r of orders) if (r.unassigned) global.set(r.sku, (global.get(r.sku) ?? 0) + r.qty);
-  const share = warehouseId && global.size ? await quoteHoldShare(db, [...global].map(([sku, qty]) => ({ sku, qty })), warehouseId, allOrders) : global;
+  const share = warehouseId && global.size ? await quoteHoldShare(db, [...global].map(([sku, qty]) => ({ sku, qty })), warehouseId, allOrders, plans) : global;
   for (const [sku, qty] of share) if (qty > 0) out.set(sku, (out.get(sku) ?? 0) + qty);
   for (const r of orders) {
     if (r.unassigned) continue;
     const quantity = r.qty; // orderHolds already removes quantities issued by packing or POS delivery.
     out.set(r.sku, (out.get(r.sku) ?? 0) + quantity);
   }
+  for(const p of plans)if(p.warehouseId===warehouseId && p.orderId!==exceptOrderId && p.extra>0)
+    out.set(p.sku,(out.get(p.sku)??0)+p.extra);
   return out;
 }
 export async function shiftReport(db: PosDb, s: typeof posShifts.$inferSelect, cutoff = posNow()) {

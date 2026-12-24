@@ -38,6 +38,7 @@ async function setup(){
 
 test('điều chuyển: chỉ chuyển phần không giữ; lấy phần đang giữ cần Manager + lý do, có nhật ký',async()=>{
  const f=await setup(),c=f.cookies;
+ const planned=await f.pack(0); // plan before the override removes the goods
  const all=await f.transfer(5),denied=await f.done(all);
  assert.equal(denied.status,409);assert.equal(denied.data.code,'HELD_FOR_OTHER_ORDER');assert.match(denied.data.error,/đang giữ cho đơn khác 5 \(/);assert.match(denied.data.error,new RegExp(f.order.orderNo));
  assert.equal(await f.balance(),5);assert.equal((await f.db.select().from(stockTransfers).where(eq(stockTransfers.id,all.id)))[0]!.status,'approved');
@@ -46,12 +47,16 @@ test('điều chuyển: chỉ chuyển phần không giữ; lấy phần đang g
  assert.equal((await f.done(all,c.kho,{reason:'Gấp cho khách khác'})).status,403,'kho không được lấy hàng giữ');
  assert.equal((await f.done(all,c.mgr,{reason:'ab'})).data.code,'HELD_OVERRIDE_REASON');
  ok(await f.done(all,c.mgr,{reason:'Khách A dời lịch, ưu tiên khách khác'}));assert.equal(await f.balance(),0);assert.equal(await f.overrides(),1);
- assert.equal((await f.confirm((await f.pack(0)).id)).data.code,'STOCK_SHORT','đơn A thiếu hàng thật – báo đúng thiếu tồn');
+ assert.equal((await f.confirm(planned.id)).data.code,'STOCK_SHORT','đơn A thiếu hàng thật – báo đúng thiếu tồn');
 });
 
 test('xác nhận xuất: đơn B không lấy phần giữ của đơn A; phần giữ của chính đơn được dùng; Manager xuất vượt có lý do',async()=>{
  const f=await setup(),c=f.cookies;
- const b=await f.orderB(5),denied=await f.confirm(b.slip.id);
+ // Plan B while stock is free. Lose the free balance before issue to exercise the same hold override.
+ await postMoves(f.db,'mgr',[{sku,warehouseId:'vig',qty:5,kind:'adjust',refType:'adjustment',refId:'before-plan'}]);
+ const b=await f.orderB(5);
+ await postMoves(f.db,'mgr',[{sku,warehouseId:'vig',qty:-5,kind:'adjust',refType:'adjustment',refId:'after-plan'}]);
+ const denied=await f.confirm(b.slip.id);
  assert.equal(denied.data.code,'HELD_FOR_OTHER_ORDER');assert.equal(await f.balance(),5);
  assert.equal((await f.db.select().from(stockMoves).where(eq(stockMoves.refId,b.slip.id))).length,0,'bị chặn: không ghi sổ');
  assert.equal((await f.confirm(b.slip.id,c.kho,{reason:'Xuất gấp cho B'})).status,403);

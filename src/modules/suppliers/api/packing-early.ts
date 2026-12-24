@@ -1,3 +1,5 @@
+import {lineDemand, quickOffers, type QuickPickup} from '../../sales/api/line-demand.ts';
+import {orderScopeFor} from "../../sales/api/routes.ts";
 import { AppError } from '../../../core/errors.ts';
 import {receiptScope,destinationWarning,packingOwner,lockPackingSources,purchaseUsage} from './packing-early-budget.ts';
 import {supplierOrderSources} from '../schema.ts';
@@ -8,12 +10,12 @@ import { packingSlips, salesOrderLines, salesOrders } from '../../sales/schema.t
 import { purchaseEarlyRequests as requests, purchaseEarlyRequestLines as lines, purchaseEarlyRequestAllocations as parts } from '../early-request-schema.ts';
 import { incomingShipmentLines as poLines, incomingShipments as orders } from '../schema.ts';
 import { orderLineSources } from '../source-allocation-schema.ts';
-import { canUsePurchasing, canViewEarlyRequests, canSendEarlyRequest } from '../domain/purchasing.ts';
+import { canReceive, canUsePurchasing, canViewEarlyRequests, canSendEarlyRequest } from '../domain/purchasing.ts';
 import { earlyPurchaseScope, purchaseScope, type Db, type Member } from './purchase-store.ts';
 import { earlyReceiptAvailability } from './early-receiving.ts';
 
 type Tx = Parameters<Parameters<Db['transaction']>[0]>[0];
-export type EarlyChoice = { selectableTogether:boolean; id:string; ticket:string; purchase:string; pickupDate:string; sku:string; lineId:string; qty:number; fingerprint:string; binding:Record<string,unknown> };
+export type EarlyChoice = { receivedQty:number; selectableTogether:boolean; id:string; ticket:string; purchase:string; pickupDate:string; sku:string; lineId:string; qty:number; fingerprint:string; binding:Record<string,unknown> };
 
 // Follow server audit records, including children split before this release.
 // A split is valid only if both sides agree. Never infer an owner from SKU.
@@ -95,7 +97,7 @@ export async function assertEarlyDestination(tx:Tx,requestId:string,poId:string,
 }
 
 // Planning only. A confirmed early pickup is neither a receipt nor a release of stock holds.
-export async function packingEarlyChoices(db:Db|Tx, member:Member, skus:string[], orderId:string, lockIds?:string[],warnings?:Map<string,string>):Promise<EarlyChoice[]> {
+export async function packingEarlyChoices(db:Db|Tx, member:Member, skus:string[], orderId:string, lockIds?:string[],warnings?:Map<string,string>,progress?:Map<string,{ticket:string;qty:number;received:number}[]>,quick?:QuickPickup[]):Promise<EarlyChoice[]> {
   if (!skus.length || !canUsePurchasing(member) || !canViewEarlyRequests(member) || !canSendEarlyRequest(member)) return [];
   const owner=await packingOwner(db,orderId);
   const warehouse=owner.warehouse;
@@ -116,7 +118,7 @@ export async function packingEarlyChoices(db:Db|Tx, member:Member, skus:string[]
   const ids = [...new Set(rows.map(r=>r.requestId))];
   const available = await earlyReceiptAvailability(db,ids);
   const originFor=await packingOrigins(db,ids);
-  const used = await db.select({id:auditLogs.entityId}).from(auditLogs).innerJoin(packingSlips,eq(packingSlips.id,auditLogs.id))
+  const used = await db.select({id:auditLogs.entityId,orderId:packingSlips.orderId,status:packingSlips.status,data:auditLogs.data}).from(auditLogs).innerJoin(packingSlips,eq(packingSlips.id,auditLogs.id))
     .where(and(eq(auditLogs.action,'packing-early-plan'),inArray(auditLogs.entityId,rows.map(r=>r.id)),ne(packingSlips.status,'cancelled')));
   const reserved = await db.select().from(orderLineSources).where(and(eq(orderLineSources.kind,'purchase'),
     eq(orderLineSources.status,'active'),inArray(orderLineSources.sourceLineId,rows.map(r=>r.poLine))));
@@ -129,9 +131,10 @@ export async function packingEarlyChoices(db:Db|Tx, member:Member, skus:string[]
   const budgets=new Map<string,{free:number;total:number;items:EarlyChoice[]}>();
   const choices:EarlyChoice[]=[];
   for(const r of rows) {
-    if (used.some(u=>u.id===r.id)) continue;
+    const claims=used.filter(u=>u.id===r.id);
+    if(claims.length && (!progress || claims.length!==1 || claims[0]!.orderId!==orderId))continue;
     const a=available.find(x=>x.allocationId===r.id);
-    if (!a || a.remaining<=0) continue;
+    if (!a || (!claims.length && a.remaining<=0)) continue;
     const data=originFor(r,a.orderId);
     if(!data)continue;
     const lineId:string=data.packingLineId||'';
@@ -142,9 +145,37 @@ export async function packingEarlyChoices(db:Db|Tx, member:Member, skus:string[]
       if(lineId)warnings?.set(lineId,destinationWarning);
       continue;
     }
+    // A saved packing plan owns only goods received AFTER that plan, never the whole PO.
+    if(claims.length){
+      const claim=claims[0]!;
+      if(!progress || !['draft','sent'].includes(claim.status))continue;
+      let saved;
+      try{saved=JSON.parse(claim.data);}catch{continue;}
+      if(!saved?.orderLineId || (lineId && saved.orderLineId!==lineId) || saved.orderId!==orderId ||
+         saved.entity!==owner.entity || saved.warehouse!==warehouse || saved.request!==r.requestId ||
+         saved.po!==a.orderId || saved.poLine!==r.poLine || saved.supplier!==r.supplier ||
+         !Number.isFinite(saved.receivedBefore) || !(saved.qty>0))continue;
+      const list=progress.get(saved.orderLineId)??[];
+      list.push({ticket:r.ticket,qty:saved.qty,received:Math.max(0,Math.min(saved.qty,a.receivedQty-saved.receivedBefore))});
+      progress.set(saved.orderLineId,list);
+      continue;
+    }
     const refs=links.filter(l=>l.lineId===r.poLine && l.quantity>l.cancelledQuantity && l.sourceType!=='manual');
     if(refs.some(l=>l.sku!==r.sku || l.shipmentId!==a.orderId ||
       !(l.sourceType==='order'&&l.sourceId===orderId || l.sourceType==='quote'&&owner.quoteId&&l.sourceId===owner.quoteId)))continue;
+    // Receiving an already earmarked PO fulfils the existing allocation. It
+    // must never appear as a second source. Do not guess FIFO across lines.
+    if(quick && warehouse && canReceive(member)){
+      const active=reserved.filter(s=>s.sourceLineId===r.poLine);
+      const target=active[0]?.orderLineId||lineId;
+      const compatible=active.every(s=>s.orderId===orderId && s.orderLineId===target && s.sku===r.sku);
+      const left=active.reduce((n,s)=>n+s.qty-s.fulfilledQty,0);
+      const qty=active.length?Math.min(left,a.remaining):a.remaining;
+      if(compatible && (!lineId||target===lineId) && qty>0 && available.filter(x=>x.requestId===r.requestId && x.purchaseLineId===r.poLine).length===1){
+        const fingerprint=sha256Hex(JSON.stringify([orderId,owner.entity,warehouse,r.id,r.requestId,a.orderId,r.poLine,r.supplier,r.sku,target,qty,a.receivedQty,a.remaining,active.map(s=>[s.id,s.qty,s.fulfilledQty]).sort()]));
+        quick.push({requestId:r.requestId,po:a.orderId,poLine:r.poLine,ticket:r.ticket,purchase:a.ticketNumber,qty,received:a.receivedQty,sku:r.sku,lineId:target,fingerprint,allocated:!!active.length});
+      }
+    }
     // A plan must not reuse the same units already allocated to the order.
     if(reserved.some(s=>s.sourceLineId===r.poLine && s.orderId===orderId && (!lineId || s.orderLineId===lineId)))continue;
     const limit=refs.length?refs.reduce((sum,l)=>sum+l.quantity-l.cancelledQuantity,0):a.ordered;
@@ -152,7 +183,7 @@ export async function packingEarlyChoices(db:Db|Tx, member:Member, skus:string[]
     if(!(a.remaining<=free+0.0005))continue;
     const binding={entity:owner.entity,warehouse,request:r.requestId,po:a.orderId,poLine:r.poLine,supplier:r.supplier,receivedBefore:a.receivedQty};
     const fingerprint=sha256Hex(JSON.stringify({orderId,lineId,part:r.id,sku:r.sku,qty:a.remaining,date:r.pickupDate,...binding}));
-    const item={id:r.id,ticket:r.ticket,pickupDate:r.pickupDate,purchase:a.ticketNumber,sku:r.sku,lineId,qty:a.remaining,binding,fingerprint,selectableTogether:true};
+    const item={receivedQty:a.receivedQty,id:r.id,ticket:r.ticket,pickupDate:r.pickupDate,purchase:a.ticketNumber,sku:r.sku,lineId,qty:a.remaining,binding,fingerprint,selectableTogether:true};
     choices.push(item);
     const budget=budgets.get(r.poLine)??{free,total:0,items:[] as EarlyChoice[]};
     budget.total+=item.qty;
@@ -165,4 +196,26 @@ export async function packingEarlyChoices(db:Db|Tx, member:Member, skus:string[]
     for(const item of budget.items)item.selectableTogether=false;
   }
   return choices;
+}
+
+// Recheck the same scoped offer under the receipt transaction's source lock.
+export async function checkQuickPickup(tx:Tx,m:Member,raw:unknown,requestId:string|undefined,po:string,wh:string,items:{lineId:string;goodQty:number;damagedQty:number}[]){
+ const q=raw as {orderId:string;lineId:string;fingerprint:string};
+ const changed=()=>new AppError(409,'Nguồn hàng đã thay đổi. Tải lại đơn và chọn đúng phiếu xin hàng trước.','QUICK_PICKUP_CHANGED');
+ if(!requestId||items.length!==1||!q||typeof q.orderId!=='string'||typeof q.lineId!=='string'||typeof q.fingerprint!=='string')throw changed();
+ const [line]=await tx.select({id:salesOrderLines.id,sku:salesOrderLines.sku,qty:salesOrderLines.qty,deliveredQty:salesOrderLines.deliveredQty,revision:salesOrders.revision}).from(salesOrderLines)
+   .innerJoin(salesOrders,eq(salesOrders.id,salesOrderLines.orderId))
+   .where(and(orderScopeFor(m),eq(salesOrderLines.id,q.lineId),eq(salesOrders.id,q.orderId),eq(salesOrders.warehouseId,wh),
+    eq(salesOrders.channel,'crm'),eq(salesOrders.stockMode,'managed'),inArray(salesOrders.status,['confirmed','delivering'])))
+   .for('update',{skipLocked:true});
+ if(!line?.sku)throw changed();
+ const list:QuickPickup[]=[];
+ const sameSku=await tx.select({id:salesOrderLines.id}).from(salesOrderLines)
+   .where(and(eq(salesOrderLines.orderId,q.orderId),eq(salesOrderLines.sku,line.sku))).limit(2);
+ const budget=(await lineDemand(tx,q.orderId)).forLine(line);
+ const choices=await packingEarlyChoices(tx,m,[line.sku],q.orderId,undefined,undefined,undefined,list);
+ const offers=quickOffers(line,line.revision,sameSku.length===1,budget,choices,list);
+ const l=items[0]!;
+ if(!offers.some(x=>x.fingerprint===q.fingerprint && x.requestId===requestId && x.po===po && x.poLine===l.lineId &&
+    (!x.lineId||x.lineId===q.lineId) && l.goodQty+l.damagedQty<=x.qty+0.0005))throw changed();
 }
