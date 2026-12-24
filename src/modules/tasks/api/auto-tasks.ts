@@ -306,7 +306,7 @@ export const RULES: Record<string, Rule> = {
       const step = p.sampleReminder ? 'sample' : p.current;
       if (step !== 'sample' && step !== 'production') return [];
       const due = stepDue(step, o.expectedDeliveryDate);
-      const base = { sourceId:o.id, source:'order' as const, link:ref.link, assigneeId:o.ownerId, priority:'high' as const, dueDate:due };
+      const base = { sourceId:o.id, source:'order' as const, link:ref.link, assigneeId:o.ownerId, priority:!p.sampleReminder && isLate(due,today) ? 'urgent' as const : 'high' as const, dueDate:due };
       const deadline = due ? (isLate(due,today) ? ' Đã trễ hạn' : ' Hạn') +
         (step==='sample' ? ' duyệt mẫu' : ' sản xuất') + ' ' + fmt(due) + '.' : ' Cần kiểm tra ngày giao để tính hạn.';
       if (p.sampleReminder) return [{ ...base, autoKey: `sample-source:${o.id}`, title: `Phối hợp nguồn mẫu ${ref.label} – ${o.customerName}`,
@@ -503,7 +503,7 @@ export async function reconcileTaskSet(db: Db, wanted: Map<string, AutoTask>, no
     .where(and(eq(employees.active, true), isNull(employees.deletedAt), notInArray(employees.role, ['customer', 'supplier'])))).map(e => e.id));
   const who = (id: string | null | undefined) => (id && usable.has(id) ? id : null);
   for (const t of wanted.values()) t.assigneeId = who(t.assigneeId);
-  const existing = await db.select({ id: tasks.id, autoKey: tasks.autoKey, status: tasks.status, completedBy: tasks.completedBy, assigneeId: tasks.assigneeId, assigneePosition: tasks.assigneePosition, dueDate: tasks.dueDate, dueTime: tasks.dueTime, title: tasks.title, description: tasks.description, priority: tasks.priority })
+  const existing = await db.select({ id: tasks.id, revision: tasks.revision, autoKey: tasks.autoKey, status: tasks.status, completedBy: tasks.completedBy, assigneeId: tasks.assigneeId, assigneePosition: tasks.assigneePosition, dueDate: tasks.dueDate, dueTime: tasks.dueTime, title: tasks.title, description: tasks.description, priority: tasks.priority })
     // Chỉ việc đang mở + việc đã đóng mà lượt này lại cần (mở lại / không tạo trùng) – không tải toàn bộ lịch sử việc đã xong.
     .from(tasks).where(and(isNotNull(tasks.autoKey), scope, or(inArray(tasks.status, [...OPEN_STATUSES]), ...[...chunks([...wanted.keys()], 1000)].map(keys => inArray(tasks.autoKey, keys)))));
   const byKey = new Map(existing.map(t => [t.autoKey!, t]));
@@ -532,9 +532,10 @@ export async function reconcileTaskSet(db: Db, wanted: Map<string, AutoTask>, no
     const dueTime = w.dueTime === undefined ? t.dueTime : w.dueTime;
     // Ngoại lệ duy nhất: việc In mẫu / Sản xuất trở nên trễ hạn (quy tắc trả "urgent") mà vẫn ở mức mặc định "high" thì nâng lên khẩn.
     // Không bao giờ hạ, không đụng việc người dùng đã tự đổi sang mức khác.
-    const escalate = LATE_ESCALATION.test(t.autoKey!) && w.priority === 'urgent' && t.priority === 'high';
+    // Không có cờ riêng cho ưu tiên chỉnh tay. Chỉ tự nâng việc còn nguyên bản.
+    const escalate = t.revision === 1 && LATE_ESCALATION.test(t.autoKey!) && w.priority === 'urgent' && t.priority === 'high';
     if (escalate || assigneeId !== t.assigneeId || assigneePosition !== t.assigneePosition || w.dueDate !== t.dueDate || dueTime !== t.dueTime || w.title !== t.title || (w.description ?? '') !== t.description) {
-      await db.update(tasks).set({ assigneeId, assigneePosition, dueDate: w.dueDate, dueTime, title: w.title, description: w.description ?? '', ...(escalate ? { priority: 'urgent' as const } : {}), updatedAt: stamp }).where(eq(tasks.id, t.id)); updated++;
+      await db.update(tasks).set({ assigneeId, assigneePosition, dueDate: w.dueDate, dueTime, title: w.title, description: w.description ?? '', ...(escalate ? { priority: sql`case when ${tasks.revision}=1 and ${tasks.priority}='high' then 'urgent' else ${tasks.priority} end` } : {}), updatedAt: stamp }).where(eq(tasks.id, t.id)); updated++;
     }
   }
   // `fresh`: việc vừa tự sinh (để đẩy thông báo cho người / nhóm nhận).

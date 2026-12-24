@@ -22,3 +22,13 @@ test('việc In mẫu / Sản xuất trở nên trễ: nâng high → urgent; kh
  await sync(s.db,[task('print-sample:a','high'),task('production:b','high'),task('production:c','high'),task('debt-overdue:d','high')]);
  assert.equal(await pri(s.db,'print-sample:a'),'urgent','không tự hạ lại');
 });
+
+test('giữ mức high đã chọn tay khi trễ, vẫn cập nhật cảnh báo',async()=>{
+ const s=await setupEarly(),key='print-sample:manual';
+ await sync(s.db,[task(key,'high')]);
+ await s.db.update(tasks).set({priority:'high',revision:2}).where(eq(tasks.autoKey,key));
+ await sync(s.db,[task(key,'urgent','Đã trễ hạn')]);
+ const [row]=await s.db.select().from(tasks).where(eq(tasks.autoKey,key));
+ assert.equal(row!.priority,'high');
+ assert.equal(row!.description,'Đã trễ hạn');
+});
