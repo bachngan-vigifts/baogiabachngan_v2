@@ -9,6 +9,7 @@ import { quotations } from '../../quotes/schema.ts';
 import { isSaleTemplate } from '../../quotes/domain/sale-template.ts';
 import {orderLineSources} from '../source-allocation-schema.ts';
 import {classifySaleBrand} from './sale-inventory.ts';
+import {salesLineCosts} from '../line-cost-schema.ts';
 import {products} from '../../catalog/schema.ts';
 import {salesOrderLines,salesContracts, salesOrders, packingSlips, deliveries, orderStockHolds } from '../schema.ts';
 import { posReturns } from '../return-schema.ts';
@@ -53,14 +54,43 @@ export function registerStockModeRoutes(router: Router<StaffEnv>, loadOrder: Loa
       if(!locked||o.channel!=='crm'||!o.lineInventory||o.status!=='draft'||o.approvedAt||o.revision!==body.revision||!o.warehouseId||o.sapoOrderId||o.sapoOrderCode||o.sapoPushedAt)
         throw new AppError(409,'Chỉ chọn trên bản nháp mới có kho bán. Tải lại để kiểm tra.');
       const [l]=await tx.select().from(salesOrderLines).where(and(eq(salesOrderLines.orderId,o.id),eq(salesOrderLines.id,lineId))).for('update');
-      if(!l || !['untracked','review'].includes(l.inventoryPolicy??'') || l.deliveredQty || !l.sku.trim())
+      if(!l || !['untracked','review'].includes(l.inventoryPolicy??'') || l.deliveredQty)
         throw new AppError(409,'Kiểm tra mã hàng và trạng thái dòng.');
-      const [product]=await tx.select({brand:products.brand}).from(products)
-        .where(and(eq(products.sku,l.sku),eq(products.active,true),eq(products.approvalStatus,'approved'))).for('share');
-      if(!product) throw new AppError(409,'Mã hàng chưa duyệt hoặc ngừng hoạt động.','LINE_REVIEW');
-      if(exempt && (l.inventoryPolicy!=='review' || body.confirmOutsideBrands!==true ||
-        product.brand!==l.inventoryBrand || classifySaleBrand(product.brand)==='managed'))
-        throw new AppError(409,'Cần xác minh hãng ngoài nhóm quản lý tồn và đúng dữ liệu danh mục ban đầu.','LINE_REVIEW');
+      const manual=l.inventoryManual && !l.sku;
+      const link=manual && !exempt;
+      const sku=link && typeof body.catalogSku==='string'?body.catalogSku.trim():l.sku;
+      if((!link && body.catalogSku!==undefined) || (link && (!sku || body.confirmLink!==true)))
+        throw new AppError(409,'Nhập và xác nhận mã danh mục cho đúng dòng hàng.','LINE_REVIEW');
+      if(manual){
+        // A display code on a manual quote row is not automatically a stock SKU.
+        // If it does identify a catalog item, do not bypass its controls.
+        const [source]=await tx.select({data:quotations.data}).from(quotations)
+          .where(eq(quotations.id,o.quoteId!)).for('share');
+        const rows=source && JSON.parse(source.data).rows;
+        const raw=Array.isArray(rows) && rows.filter(r=>String(r.name??'').trim()&&Number(r.qty)>0)[l.lineNo-1];
+        if(!raw || String(raw.name).trim()!==l.name || Number(raw.qty)!==l.qty)
+          throw new AppError(409,'Dòng báo giá đã thay đổi. Mở lại hồ sơ.','LINE_REVIEW');
+        const code=String(raw.sku??'').trim();
+        if(code && code!==sku){
+          const [known]=await tx.select({sku:products.sku}).from(products).where(eq(products.sku,code)).for('share');
+          if(known)throw new AppError(409,'Mã '+code+' có trong danh mục. Gắn đúng mã này để quản lý tồn.','LINE_REVIEW');
+        }
+      }
+      let brand:string|null=null;
+      if(manual && exempt){
+        if(l.inventoryPolicy!=='review'||body.confirmManual!==true||body.confirmOutsideBrands!==true)
+          throw new AppError(409,'Xác nhận dòng nhập tay không quản lý tồn.','LINE_REVIEW');
+      }else{
+        const [product]=await tx.select({brand:products.brand,unit:products.unit}).from(products)
+          .where(and(eq(products.sku,sku),eq(products.active,true),eq(products.approvalStatus,'approved'))).for('share');
+        if(!sku||!product)throw new AppError(409,'Chọn mã danh mục đang hoạt động và đã duyệt.','LINE_REVIEW');
+        brand=product.brand;
+        if(link && (!product.unit.trim()||product.unit.trim().toLowerCase()!==l.unit.trim().toLowerCase()))
+          throw new AppError(409,'Đơn vị tính của mã kho phải khớp với dòng nhập tay.','LINE_REVIEW');
+        if(exempt && (l.inventoryPolicy!=='review'||body.confirmOutsideBrands!==true||
+          brand!==l.inventoryBrand||classifySaleBrand(brand)==='managed'))
+          throw new AppError(409,'Cần xác minh hãng ngoài nhóm quản lý tồn và đúng dữ liệu danh mục ban đầu.','LINE_REVIEW');
+      }
       const [contract]=await tx.select().from(salesContracts).where(eq(salesContracts.orderId,o.id)).for('update');
       if((contract&&(contract.status!=='draft'||contract.signedDate||JSON.parse(contract.data).packageIssue))||
         (await tx.select({id:orderStockHolds.id}).from(orderStockHolds).where(eq(orderStockHolds.orderLineId,lineId)).limit(1)).length||
@@ -70,12 +100,14 @@ export function registerStockModeRoutes(router: Router<StaffEnv>, loadOrder: Loa
         throw new AppError(409,'Hồ sơ đã phát sinh chứng từ hoặc giữ hàng.');
       const at=new Date().toISOString();
       const policy=exempt?'untracked':'managed';
-      await tx.update(salesOrderLines).set({inventoryPolicy:policy,inventoryBrand:product.brand}).where(eq(salesOrderLines.id,lineId));
+      await tx.update(salesOrderLines).set({sku,inventoryPolicy:policy,inventoryBrand:brand}).where(eq(salesOrderLines.id,lineId));
+      if(link)await tx.update(salesLineCosts).set({sku,revision:sql`${salesLineCosts.revision}+1`})
+        .where(and(eq(salesLineCosts.orderLineId,l.id),eq(salesLineCosts.sku,'')));
       const lines=await tx.select({policy:salesOrderLines.inventoryPolicy}).from(salesOrderLines).where(eq(salesOrderLines.orderId,o.id));
       const tracked=lines.some(row=>row.policy!=='untracked');
       await tx.update(salesOrders).set({stockMode:tracked?'managed':'untracked',holdsStock:tracked,updatedAt:at,revision:o.revision+1}).where(eq(salesOrders.id,o.id));
       await tx.insert(auditLogs).values({id:crypto.randomUUID(),actorId:m.id,module:'sales',action:exempt?'line-stock-exempt':'line-stock-enable',entityType:'sales_orders',entityId:o.id,
-        data:JSON.stringify({lineId,sku:l.sku,brandBefore:l.inventoryBrand,brand:product.brand,from:l.inventoryPolicy,to:policy,confirmOutsideBrands:exempt,reason,revision:o.revision+1}),createdAt:at});
+        data:JSON.stringify({lineId,sku,skuBefore:l.sku,manual,link,brandBefore:l.inventoryBrand,brand,from:l.inventoryPolicy,to:policy,confirmOutsideBrands:exempt,reason,revision:o.revision+1}),createdAt:at});
     });
     return json({ok:true});
   };

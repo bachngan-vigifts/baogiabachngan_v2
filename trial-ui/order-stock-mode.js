@@ -16,10 +16,12 @@ export function showOrderStockMode({ api, toast, root, order, lines = [], isMana
         el('div','muted small',[line.sku,line.inventoryBrand||'Chưa rõ hãng',line.qty+' '+line.unit].filter(Boolean).join(' · ')),
         el('span',review?'pill warn':managed?'pill ok':'pill muted',review?'Cần kiểm tra thương hiệu':managed?'Quản lý tồn':'Không quản lý tồn'));
       if (isManager()&&!managed&&order.status==='draft'&&!order.approvedAt) {
-        const open=el('button','btn secondary small','Bật quản lý tồn');
+        const manual=line.inventoryManual&&!line.sku;
+        if(manual)row.append(el('p','small','Dòng nhập tay chưa có mã kho. Gắn mã đã duyệt cùng đơn vị tính để giữ và xuất hàng, hoặc xác nhận không quản lý tồn.'));
+        const open=el('button','btn secondary small',manual?'Gắn mã để quản lý tồn':'Bật quản lý tồn');
         open.type='button';
-        open.disabled=!order.warehouseId||!line.sku;
-        const exempt=el('button','btn secondary small','Xác minh ngoài nhóm');
+        open.disabled=!order.warehouseId||(!manual&&!line.sku);
+        const exempt=el('button','btn secondary small',manual?'Không quản lý tồn':'Xác minh ngoài nhóm');
         exempt.type='button';exempt.disabled=open.disabled;
         row.append(open);
         if(review)row.append(exempt);
@@ -32,14 +34,24 @@ export function showOrderStockMode({ api, toast, root, order, lines = [], isMana
           const form=el('div','sale-stock-confirm'),reason=el('input'),cancel=el('button','btn secondary small','Huỷ'),ok=el('button','btn primary small',outside?'Xác nhận không quản lý tồn':'Xác nhận bật');
           ok.type=cancel.type='button';reason.maxLength=500;reason.placeholder=outside?'Hãng thực tế và căn cứ xác minh':'Lý do bật quản lý tồn';reason.setAttribute('aria-label',reason.placeholder);
           const confirm=el('input');confirm.type='checkbox';
-          if(outside){
+          const sku=el('input');
+          if(manual&&!outside){
+            sku.placeholder='Mã hàng trong danh mục';
+            sku.setAttribute('aria-label',sku.placeholder);
+            const label=el('label');
+            label.append(confirm,' Tôi đã kiểm tra mã hàng và đơn vị tính của dòng '+line.lineNo+' · '+line.name+'.');
+            form.append(sku,label);
+            ok.disabled=true;
+            sku.oninput=()=>{confirm.checked=false;ok.disabled=true;};
+            confirm.onchange=()=>{ok.disabled=!confirm.checked||!sku.value.trim();};
+          }else if(outside){
             const label=el('label');
             label.append(confirm,' Tôi đã kiểm tra hàng không thuộc Minh Long, LYS, HealthyCook hoặc Lock. Dòng này sẽ không giữ, trừ hay nhập lại tồn khi trả.');
             form.append(label);ok.disabled=true;
             confirm.onchange=()=>{ok.disabled=!confirm.checked;};
           }else form.append(el('p','small','Dòng này sẽ giữ và xuất kho khi xử lý. Không tự đổi các dòng cùng mã.'));
           form.append(reason,cancel,ok);
-          row.append(form);reason.focus();
+          row.append(form);(manual&&!outside?sku:reason).focus();
           cancel.onclick=()=>{form.remove();open.hidden=exempt.hidden=false;};
           ok.onclick=async()=>{
             if(!isCurrent()||ok.disabled)return;
@@ -47,7 +59,7 @@ export function showOrderStockMode({ api, toast, root, order, lines = [], isMana
             if(outside&&!confirm.checked)return;
             ok.disabled=cancel.disabled=confirm.disabled=true;
             try{
-              await api('/orders/'+encodeURIComponent(order.id)+(outside?'/exempt-line-stock':'/enable-line-stock'),'POST',{lineId:line.id,revision:order.revision,reason:reason.value.trim(),...(outside?{confirmOutsideBrands:true}:{})});
+              await api('/orders/'+encodeURIComponent(order.id)+(outside?'/exempt-line-stock':'/enable-line-stock'),'POST',{lineId:line.id,revision:order.revision,reason:reason.value.trim(),...(outside?{confirmOutsideBrands:true,...(manual?{confirmManual:true}:{})}:manual?{catalogSku:sku.value.trim(),confirmLink:true}:{})});
               if(isCurrent())onChanged();
             }catch(e){if(isCurrent()){toast(e.message,'err');ok.disabled=cancel.disabled=confirm.disabled=false;}}
           };

@@ -403,7 +403,7 @@ export async function createOrderFromQuote(db: StaffEnv['db'], quote: QuoteRow, 
     const catalog=byLine&&skus.length?await tx.select({sku:inventoryCatalog.sku,brand:inventoryCatalog.brand}).from(inventoryCatalog)
       .where(and(inArray(inventoryCatalog.sku,skus),eq(inventoryCatalog.active,true))).orderBy(inventoryCatalog.sku).for('share'):[];
     const brands=new Map(catalog.map(p=>[p.sku,p.brand]));
-    const prepared=lines.map(l=>({id:crypto.randomUUID(),orderId:id,...l,inventoryBrand:brands.get(l.sku)??null,
+    const prepared=lines.map(l=>({id:crypto.randomUUID(),orderId:id,...l,inventoryManual:byLine&&!l.sku,inventoryBrand:brands.get(l.sku)??null,
       inventoryPolicy:byLine?classifySaleBrand(brands.get(l.sku)):null}));
     if(byLine && o.status==='confirmed')await verifiedManagedIds(tx,prepared);
     await tx.insert(salesOrders).values({
@@ -488,12 +488,17 @@ export async function syncDraftOrderFromQuote(tx: Tx, quote: QuoteRow, member: {
     // A quote row has no durable order-line link. Never move an exemption between duplicate SKUs.
     const designs=(doc:{rows?:Record<string,unknown>[]})=>(doc.rows||[])
       .filter(r=>String(r.name??'').trim()&&Number(r.qty)>0)
-      .map(r=>[r.designImageKey||r.image||null,r.pattern,r.manualDescription,r.costPrice,r.supplierInfo]);
+      .map(r=>[r.designImageKey||r.image||null,r.manualLine,r.sku,r.pattern,r.manualDescription,r.costPrice,r.supplierInfo]);
     if(!previous||previous.id!==quote.id||JSON.stringify(designs(JSON.parse(previous.data)))!==JSON.stringify(designs(data)))
       throw new AppError(409,'Kiểm tra mẫu in, giá vốn và nguồn dòng Sale gốc trước khi sửa.','SALE_LINE_AMEND');
     const changed=(old:typeof oldLines[number],next:typeof lines[number])=>
       old.qty!==next.qty||old.unitPrice!==next.unitPrice||old.taxRate!==next.taxRate||
       old.listUnitPrice!==next.listUnitPrice||old.discountType!==next.discountType||old.discountValue!==next.discountValue;
+    // A linked stock SKU is local to this order. Never write it back to the quote.
+    for(const old of oldLines)if(old.inventoryManual && old.sku){
+      const next=lines.find(l=>l.lineNo===old.lineNo);
+      if(next && !next.sku)next.sku=old.sku;
+    }
     const identityChanged=!isSaleTemplate(data)||oldLines.length!==lines.length||oldLines.some(old=>{
       const next=lines.find(l=>l.lineNo===old.lineNo);
       if(!next||old.sku!==next.sku||old.unit!==next.unit||old.name!==next.name)return true;
@@ -1622,12 +1627,13 @@ export function registerSalesRoutes(router: Router<StaffEnv>, options: { purchas
         }
         const used=new Set<number>();
         const mapped=lines.map(line=>{
-          const exact=rows.filter(r=>identity(r)===identity(line));
+          const original=line.inventoryManual?{...line,sku:''}:line;
+          const exact=rows.filter(r=>identity(r)===identity(original));
           const explicit=selected.has(line.id);
           const row=explicit?raw[selected.get(line.id)!]:exact.length===1?exact[0]:null;
           // Renamed rows can be confirmed only for the same non-empty SKU and unit.
-          if(!row || !rows.includes(row) || (identity(row)!==identity(line) &&
-            (!explicit || !line.sku || row.manualLine || String(row.sku||'').trim()!==line.sku.trim() || norm(row.unit)!==norm(line.unit))))throw ambiguous();
+          if(!row || !rows.includes(row) || (identity(row)!==identity(original) &&
+            (!explicit || !original.sku || row.manualLine || String(row.sku||'').trim()!==line.sku.trim() || norm(row.unit)!==norm(line.unit))))throw ambiguous();
           const index=raw.indexOf(row);
           if(used.has(index))throw ambiguous();
           used.add(index);selected.delete(line.id);

@@ -118,6 +118,7 @@ export const salesOrders = pgTable('sales_orders', {
 /** Dòng hàng của đơn: giá sau chiết khấu (đã cộng phí in), chưa VAT; `delivered_qty` cộng dồn từ các lần giao thành công. */
 export const salesOrderLines = pgTable('sales_order_lines', {
   inventoryPolicy: text('inventory_policy', {enum:['managed','untracked','review']}),
+  inventoryManual: boolean('inventory_manual').notNull().default(false),
   inventoryBrand: text('inventory_brand'),
   id: text('id').primaryKey(),
   orderId: text('order_id').notNull().references(() => salesOrders.id, { onDelete: 'cascade' }),

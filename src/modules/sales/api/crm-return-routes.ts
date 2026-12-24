@@ -185,7 +185,7 @@ export function registerCrmReturnRoutes(router: Router<StaffEnv>, loadOrder: Loa
       const id = crypto.randomUUID(), at = now();
       const lines = b.lines.map((x: any) => {
         const l = old.find(l => l.id === x?.orderLineId);
-        if (!l || !l.sku.trim() || !(l.deliveredQty > 0) || !['restock', 'damaged'].includes(x.disposition)) throw new AppError(400, 'Chọn mã đã giao và tình trạng hàng hợp lệ.');
+        if (!l || (!l.sku.trim() && !(o.lineInventory && l.inventoryManual && l.inventoryPolicy==='untracked')) || !(l.deliveredQty > 0) || !['restock', 'damaged'].includes(x.disposition)) throw new AppError(400, 'Chọn mã đã giao và tình trạng hàng hợp lệ.');
         const prev = claimed.filter(p => p.orderLineId === l.id), qty = prev.reduce((n, p) => n + p.requestedQty, 0);
         returnPortion(0, l.deliveredQty, qty, x.qty, 0);
         const amount = amounts.get(l.id)!;

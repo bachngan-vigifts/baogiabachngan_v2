@@ -15,7 +15,7 @@ export function managedIds(lines:readonly {id:string;inventoryPolicy:string|null
 }
 
 type Tx = Parameters<Parameters<StaffEnv['db']['transaction']>[0]>[0];
-type Line = {id:string;sku:string;inventoryPolicy:string|null;inventoryBrand:string|null};
+type Line = {id:string;inventoryManual:boolean;sku:string;inventoryPolicy:string|null;inventoryBrand:string|null};
 
 // A Manager decision is scoped to one line and its exact catalog snapshot.
 export async function verifiedManagedIds(tx:Tx, lines:readonly Line[]) {
@@ -25,6 +25,7 @@ export async function verifiedManagedIds(tx:Tx, lines:readonly Line[]) {
     .orderBy(products.sku).for('share');
   const brands=new Map(catalog.map(p=>[p.sku,p.brand]));
   for(const line of lines){
+    if(line.inventoryManual && !line.sku && line.inventoryPolicy==='untracked')continue;
     const brand=brands.get(line.sku);
     if(brand===undefined || (!ids.has(line.id) &&
       (brand!==line.inventoryBrand || classifySaleBrand(brand)==='managed')))
