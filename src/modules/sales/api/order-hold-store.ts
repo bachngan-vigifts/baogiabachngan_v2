@@ -3,6 +3,7 @@ import type {LineHold} from './packing-commitments.ts';
 import {lineDemand} from './line-demand.ts';
 import { and, asc, eq, gt, inArray, lte, ne, sql } from 'drizzle-orm';
 import { AppError } from '../../../core/errors.ts';
+import { auditLogs } from '../../../core/db/schema.ts';
 import { readCatalogStock } from '../../catalog/api/stock-source.ts';
 import { productStock, warehouses } from '../../catalog/schema.ts';
 import { orderStockHolds, salesContracts, salesOrderLines, salesOrders } from '../schema.ts';
@@ -10,11 +11,12 @@ import { crmStockFulfilment } from './crm-stock-lifecycle.ts';
 import { plannedBudget, type PosDb } from './pos-store.ts';
 
 /**
- * GIỮ HÀNG THEO ĐƠN HÀNG / HĐKT CRM (quyết định Anh Thái 28/10/2026, docs/SO-KHO.md › Giữ hàng theo đơn).
+ * GIỮ HÀNG THEO ĐƠN HÀNG / HĐKT CRM (docs/SO-KHO.md › Giữ hàng theo đơn; anh chốt lại 25/12/2026: giữ tới khi giao / huỷ).
  *  - Mỗi lần giữ tối đa = CÓ THỂ BÁN tại kho bán = tồn sổ kho − hàng đang giữ cho đơn / báo giá khác (reservedBySku, như POS).
- *  - Tự động lúc duyệt khi đơn có ngày giao dự kiến: hạn = hết ngày giao + 3 ngày. Không có ngày giao → không tự giữ.
- *  - Thủ công "Giữ hàng / Giữ thêm" (khi hàng về): hạn 5 ngày. Manager gia hạn thêm 5 ngày.
- *  - Chấm dứt: xuất kho (tiêu hao đúng lượng xuất), giao xong, hết hạn, bấm huỷ giữ, huỷ đơn.
+ *  - Tự động lúc duyệt (có hay không ngày giao), "Giữ hàng / Giữ thêm", hàng về theo nguồn đã phân bổ, hàng về bù phần thiếu:
+ *    đều KHÔNG hết hạn (`OPEN_ENDED_HOLD`) cho tới khi xuất kho / giao xong / huỷ giữ / huỷ đơn.
+ *  - Dòng giữ cũ còn hạn của đơn đã duyệt: tới hạn thì chuyển sang giữ tới khi giao (không nhả) – xem expireOrderHolds.
+ *  - Chấm dứt: xuất kho (tiêu hao đúng lượng xuất), giao xong, bấm huỷ giữ, huỷ đơn.
  * Lượng giữ hiệu lực = min(tổng dòng giữ còn hạn, phần chưa giao / chưa xuất của đơn). Gọi trong giao dịch, sau khoá `stock_holds`.
  */
 export const AUTO_HOLD_GRACE_DAYS = 3;
@@ -27,6 +29,10 @@ export function autoHoldExpiry(deliveryDate: string) {
   return new Date(Date.parse(deliveryDate + 'T23:59:59+07:00') + AUTO_HOLD_GRACE_DAYS * DAY).toISOString();
 }
 export const manualHoldExpiry = (now = Date.now()) => new Date(now + MANUAL_HOLD_DAYS * DAY).toISOString();
+/** Giữ của đơn / HĐKT đã duyệt: không hết hạn, chấm dứt theo vòng đời đơn. */
+export const OPEN_ENDED_HOLD = '9999-12-31T23:59:59.999Z';
+export const isOpenEndedHold = (expiresAt: string) => expiresAt >= '9999-01-01';
+const HOLDING_STATUSES = ['draft', 'confirmed', 'delivering'] as const;
 
 export const lockHolds = (db: PosDb) => db.execute(sql`select pg_advisory_xact_lock(hashtext('stock_holds'))`);
 const live = (now: string) => and(eq(orderStockHolds.status, 'active'), gt(orderStockHolds.expiresAt, now));
@@ -94,6 +100,41 @@ export async function holdOrderStock(db: PosDb, order: Order, actorId: string, o
   return { replayed: false, lines: out };
 }
 
+/**
+ * HÀNG VỀ KHO BÙ PHẦN THIẾU (anh chốt 25/12/2026): hàng nhận NCC / điều chuyển về kho bán, phần chưa gắn cho dòng đơn nào,
+ * tự giữ cho đơn / HĐKT đã duyệt còn thiếu hàng – đơn duyệt sớm trước. Mỗi mã tối đa lượng vừa về (không quét tồn trống có sẵn).
+ * Caller đã khoá `stock_holds` trước sổ kho. Đơn đang bị thao tác khác khoá thì bỏ qua (người phụ trách bấm "Giữ thêm" sau).
+ */
+/** Khoá giữ bù theo chứng từ hàng về: gửi lại không giữ hai lần; huỷ phiếu nhận thì nhả đúng phần này. */
+export const arrivalHoldKey = (ref: string) => 'arr:' + ref;
+export async function topUpWaitingOrders(db: PosDb, warehouseId: string, arrived: ReadonlyMap<string, number>, by: string, ref: string) {
+  const left = new Map([...arrived].filter(([, q]) => q > 0.0005));
+  const out: { orderId: string; orderNo: string; ownerId: string; lines: { sku: string; qty: number }[] }[] = [];
+  if (!left.size) return out;
+  const waiting = await db.selectDistinct({ id: salesOrders.id, approvedAt: salesOrders.approvedAt, createdAt: salesOrders.createdAt }).from(salesOrders)
+    .innerJoin(salesOrderLines, eq(salesOrderLines.orderId, salesOrders.id))
+    .where(and(eq(salesOrders.channel, 'crm'), eq(salesOrders.holdMode, 'capped'), ne(salesOrders.stockMode, 'untracked'), inArray(salesOrders.status, ['confirmed', 'delivering']),
+      eq(salesOrders.warehouseId, warehouseId), eq(salesOrders.holdsStock, true), inArray(salesOrderLines.sku, [...left.keys()]), sql`${salesOrderLines.qty} > ${salesOrderLines.deliveredQty}`))
+    .orderBy(asc(salesOrders.approvedAt), asc(salesOrders.createdAt), asc(salesOrders.id)).limit(200);
+  for (const w of waiting) {
+    if (![...left.values()].some(q => q > 0.0005)) break;
+    const [o] = await db.select().from(salesOrders).where(eq(salesOrders.id, w.id)).for('update', { skipLocked: true });
+    if (!o) continue;
+    let r: Awaited<ReturnType<typeof holdOrderStock>>;
+    try { r = await holdOrderStock(db, o, by, { source: 'auto', expiresAt: OPEN_ENDED_HOLD, limit: left, clientKey: arrivalHoldKey(ref) }); }
+    catch (e) { if (e instanceof AppError) continue; throw e; }
+    if (r.replayed) continue;
+    const got = r.lines.filter(l => l.qty > 0.0005);
+    if (!got.length) continue;
+    for (const l of got) left.set(l.sku, round((left.get(l.sku) ?? 0) - l.qty));
+    const lines = [...got.reduce((m, l) => m.set(l.sku, round((m.get(l.sku) ?? 0) + l.qty)), new Map<string, number>())].map(([sku, qty]) => ({ sku, qty }));
+    await db.insert(auditLogs).values({ id: crypto.randomUUID(), actorId: by, module: 'sales', action: 'order-hold-arrival', entityType: 'sales_orders', entityId: o.id,
+      data: JSON.stringify({ ref, warehouseId, lines }), createdAt: new Date().toISOString() });
+    out.push({ orderId: o.id, orderNo: o.orderNo, ownerId: o.ownerId, lines });
+  }
+  return out;
+}
+
 /** Xuất kho theo phiếu: tiêu hao phần giữ đúng dòng đơn của phiếu, đúng lượng đã xuất (dòng giữ cũ trước). */
 export async function consumeOrderHolds(db: PosDb, orderId: string, issued: readonly { orderLineId: string | null; qty: number }[], now:string,warehouseId:string) {
   for (const { orderLineId, qty } of issued) {
@@ -116,14 +157,18 @@ export async function releaseOrderHolds(db: PosDb, orderId: string, by: string |
     .where(and(eq(orderStockHolds.orderId, orderId), eq(orderStockHolds.status, 'active'))).returning({ id: orderStockHolds.id })).length;
 }
 
-/** Đổi ngày giao: phần giữ tự động theo hạn mới (ngày giao + 3 ngày). */
-export async function retimeAutoHolds(db: PosDb, orderId: string, deliveryDate: string) {
-  await db.update(orderStockHolds).set({ expiresAt: autoHoldExpiry(deliveryDate) })
-    .where(and(eq(orderStockHolds.orderId, orderId), live(new Date().toISOString()), eq(orderStockHolds.source, 'auto')));
+/** Đơn đã duyệt: mọi dòng giữ còn hiệu lực chuyển sang giữ tới khi giao / huỷ (dòng cũ có hạn theo ngày giao / 5 ngày). */
+export async function openEndOrderHolds(db: PosDb, orderId: string) {
+  await db.update(orderStockHolds).set({ expiresAt: OPEN_ENDED_HOLD })
+    .where(and(eq(orderStockHolds.orderId, orderId), live(new Date().toISOString())));
 }
 
 /** Đánh dấu hết hạn (lượng hiệu lực đã tự loại theo hạn); trả các đơn vừa hết hạn để báo người phụ trách một lần. */
 export async function expireOrderHolds(db: PosDb, now = new Date().toISOString()) {
+  // Đơn / HĐKT còn hiệu lực: dòng giữ cũ tới hạn thì giữ tiếp tới khi giao / huỷ, không nhả cho đơn khác.
+  await db.update(orderStockHolds).set({ expiresAt: OPEN_ENDED_HOLD })
+    .where(and(eq(orderStockHolds.status, 'active'), lte(orderStockHolds.expiresAt, now), sql`exists (select 1 from ${salesOrders} o where o.id = ${orderStockHolds.orderId}
+      and o.status in ('draft','confirmed','delivering') and o.channel = 'crm' and o.hold_mode = 'capped' and o.stock_mode <> 'untracked')`));
   const done = await db.update(orderStockHolds).set({ status: 'expired', closedAt: now, notifiedAt: now })
     .where(and(eq(orderStockHolds.status, 'active'), lte(orderStockHolds.expiresAt, now))).returning({ orderId: orderStockHolds.orderId, sku: orderStockHolds.sku });
   return [...new Set(done.map(d => d.orderId))];
@@ -135,7 +180,7 @@ export async function cappedOrderHolds(db: PosDb, skus: readonly string[] | unde
   const rows = await db.select({ orderId: orderStockHolds.orderId, lineId: orderStockHolds.orderLineId, sku: orderStockHolds.sku, warehouseId: orderStockHolds.warehouseId,
     qty: sql<number>`sum(${orderStockHolds.qty})`.mapWith(Number) }).from(orderStockHolds)
     .innerJoin(salesOrders, eq(salesOrders.id, orderStockHolds.orderId))
-    .where(and(live(now), eq(salesOrders.channel, 'crm'), eq(salesOrders.holdMode, 'capped'), inArray(salesOrders.status, ['confirmed', 'delivering']), eq(salesOrders.holdsStock, true),
+    .where(and(live(now), eq(salesOrders.channel, 'crm'), eq(salesOrders.holdMode, 'capped'), inArray(salesOrders.status, [...HOLDING_STATUSES]), eq(salesOrders.holdsStock, true),
       // Đã đẩy Sapo và tồn Sapo của mã cập nhật sau lúc đẩy: tồn nguồn đã trừ đơn – thôi giữ (như đơn kiểu cũ, hold-routes.ts › orderHolds).
       sql`NOT (${salesOrders.sapoOrderId} IS NOT NULL AND (${salesOrders.sapoPushedAt} IS NULL OR EXISTS (SELECT 1 FROM ${productStock} ps JOIN ${warehouses} w ON w.id = ps.warehouse_id
         WHERE ps.sku = ${orderStockHolds.sku} AND w.kind = 'stock' AND ps.updated_at > ${salesOrders.sapoPushedAt})))`,

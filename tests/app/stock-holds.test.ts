@@ -97,7 +97,7 @@ test('giữ hàng: lập đơn (nháp) vẫn giữ theo báo giá; duyệt thì 
   assert.equal((await call('/notifications', emp)).data.notifications.filter((n: any) => n.title === 'Hết hạn giữ hàng').length, 1, 'chỉ báo một lần');
 });
 
-test('đơn / HĐKT giữ theo đơn: duyệt có ngày giao thì giữ ≤ có thể bán; giao bớt giữ phần còn lại; huỷ thì bỏ; đã đẩy Sapo thì thôi giữ khi tồn Sapo cập nhật sau lúc đẩy', async () => {
+test('đơn / HĐKT giữ theo đơn: duyệt thì giữ ≤ có thể bán tới khi giao; giao bớt giữ phần còn lại; huỷ thì bỏ; đã đẩy Sapo thì thôi giữ khi tồn Sapo cập nhật sau lúc đẩy', async () => {
   const { db, call, emp, mgr } = await setup();
   const a = await quote(call, emp, mgr, 'BG_F', [{ name: 'Ly sứ', sku: 'LY1', unit: 'cái', qty: 30, price: 1000 }, { name: 'Hộp', qty: 3, price: 5 }]);
   assert.equal((await call(`/quotes/${a}/hold`, emp, 'POST', {})).status, 201);
@@ -111,7 +111,7 @@ test('đơn / HĐKT giữ theo đơn: duyệt có ngày giao thì giữ ≤ có 
   const row = (await call('/stock-holds', emp)).data.holds[0];
   assert.deepEqual([row.orderId, row.quoteId, row.customer, row.expiresAt], [orderId, a, 'Khách BG_F', null]);
   const view = (await call(`/orders/${orderId}/holds`, emp)).data;
-  assert.deepEqual(view.holds.map((h: any) => [h.sku, h.qty, h.source, h.expiresAt]), [['LY1', 30, 'auto', '2026-11-08T16:59:59.000Z']], 'hạn = hết ngày giao + 3 ngày (giờ VN)');
+  assert.deepEqual(view.holds.map((h: any) => [h.sku, h.qty, h.source, h.untilDelivered]), [['LY1', 30, 'auto', true]], 'giữ tới khi giao / huỷ');
   // Báo giá khác giữ: khả dụng = 100 − 30 (đơn) → giữ được 70 / 80.
   const b = await quote(call, emp, mgr, 'BG_G', [{ name: 'Ly sứ', sku: 'LY1', unit: 'cái', qty: 80, price: 1000 }]);
   const hb = (await call(`/quotes/${b}/hold`, emp, 'POST', {})).data;

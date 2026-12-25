@@ -19,6 +19,8 @@ for (const mode of ["linked","legacy","receive","hold","otherPO","smallerRoom"])
   await call('/quotes/'+q.data.id+'/approve',mgr,'POST',{revision:1});
   const created=await call('/orders',mgr,'POST',{quoteId:q.data.id,warehouseId:'receive'});assert.equal(created.status,201,JSON.stringify(created.data));const order=created.data.id;
   await approveFixtureOrder({db,call},'/orders/'+order+'/status',mgr,'PUT',{status:'confirmed',verified:true,costWarningsReviewed:true});
+  // Duyệt là tự giữ tới khi giao (25/12/2026); kịch bản cũ bắt đầu khi đơn chưa giữ: huỷ giữ để đi tiếp đúng luồng lấy trước.
+  if(stale)assert.equal((await call('/orders/'+order+'/holds/release',mgr,'POST',{reason:'Kiểm thử luồng lấy trước'})).status,200);
   await db.insert(warehouses).values({id:'other',name:'Kho khác',kind:'stock'});
   await postMoves(db,'mgr',[{sku,warehouseId:'other',qty:1,kind:'opening',refType:'opening',refId:'opening-other'}]);
   assert.equal((await call('/orders/'+order,mgr)).data.order.warehouseId,'receive');

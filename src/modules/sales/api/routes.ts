@@ -46,7 +46,7 @@ import { deliveryCostInput } from '../domain/delivery-cost.ts';
 import { resolveAreas } from '../../customers/api/address-areas.ts';
 import { assertCrmOrderCompletion } from './crm-stock-lifecycle.ts';
 import { sha256Hex } from '../../staff/domain/session.ts';
-import { autoHoldExpiry, holdOrderStock, lockHolds, releaseOrderHolds, retimeAutoHolds } from './order-hold-store.ts';
+import { holdOrderStock, lockHolds, releaseOrderHolds, openEndOrderHolds, OPEN_ENDED_HOLD } from './order-hold-store.ts';
 import { ensurePackingSchedule } from './delivery-store.ts';
 import { saveQuoteStockPlan, assertPlannedDispatch } from './quote-sourcing-routes.ts';
 import { documentNumberPatterns } from '../../../core/document-number.ts';
@@ -272,10 +272,10 @@ export async function writeDeliveryDate(tx:Tx,c:Ctx,order:typeof salesOrders.$in
   }
   await tx.update(salesOrders).set({ expectedDeliveryDate: date, updatedAt: nowIso(), revision: sql`${salesOrders.revision} + 1` }).where(eq(salesOrders.id, order.id));
   if (order.channel !== 'crm' || order.holdMode !== 'capped' || order.stockMode === 'untracked' || !['confirmed', 'delivering'].includes(order.status)) return;
-  // Phần giữ tự động theo hạn mới; đơn duyệt khi chưa có ngày giao (chưa giữ) thì giữ tự động từ lúc có ngày giao.
-  await retimeAutoHolds(tx, order.id, date);
-  if (order.warehouseId && !(await tx.select({ id: orderStockHolds.id }).from(orderStockHolds).where(eq(orderStockHolds.orderId, order.id)).limit(1)).length)
-    await holdOrderStock(tx, { ...order, expectedDeliveryDate: date }, viewer(c).id, { source: 'auto', expiresAt: autoHoldExpiry(date) });
+  // Giữ của đơn đã duyệt không theo ngày giao (giữ tới khi giao / huỷ): đổi ngày chỉ chuyển dòng cũ có hạn sang giữ tới khi giao, rồi giữ thêm phần còn thiếu nếu có hàng.
+  await openEndOrderHolds(tx, order.id);
+  if (order.warehouseId)
+    await holdOrderStock(tx, { ...order, expectedDeliveryDate: date }, viewer(c).id, { source: 'auto', expiresAt: OPEN_ENDED_HOLD }).catch(e => { if (!(e instanceof AppError)) throw e; });
 }
 export async function setExpectedDeliveryDate(c: Ctx, order: typeof salesOrders.$inferSelect, date: string, alreadyWritten=false) {
   if (order.expectedDeliveryDate === date || (order.status !== 'draft' && viewer(c).role !== 'manager')) return;
@@ -1279,17 +1279,15 @@ export function registerSalesRoutes(router: Router<StaffEnv>, options: { purchas
       if (status === 'confirmed') {const firstTrip=await ensurePackingSchedule(tx,order.id,viewer(c).id);if(firstTrip)order.expectedDeliveryDate=firstTrip.plannedDate;else if(typeof body.deliveryDate==='string')order.expectedDeliveryDate=body.deliveryDate;}
       // Explicit approval date is the overall promise; source trip dates and their stock-hold timing remain unchanged.
       if(status==='confirmed'&&typeof body.deliveryDate==='string')await tx.update(salesOrders).set({expectedDeliveryDate:body.deliveryDate}).where(eq(salesOrders.id,order.id));
-      // Giữ hàng tự động lúc duyệt: chỉ khi có ngày giao dự kiến, tối đa có thể bán, hạn ngày giao + 3 ngày (order-hold-store.ts).
+      // Giữ hàng tự động lúc duyệt (anh chốt 25/12/2026): luôn giữ phần chưa giao, tối đa có thể bán, tới khi giao / huỷ – có hay không ngày giao.
       if (status === 'confirmed' && order.channel === 'crm' && order.holdMode === 'capped' && order.stockMode !== 'untracked') {
         // Phần giữ của báo giá gốc chuyển sang đơn: đóng trước rồi mới tính có thể bán (không đếm hai lần).
-        const quoteHolds = order.quoteId && warehouseId ? await tx.update(stockHolds).set({ status: 'converted', closedAt: nowIso(), closedBy: viewer(c).id })
-          .where(and(eq(stockHolds.quoteId, order.quoteId), eq(stockHolds.status, 'active'), sql`${stockHolds.expiresAt} > ${nowIso()}`)).returning({ expiresAt: stockHolds.expiresAt, sku: stockHolds.sku, qty: stockHolds.qty }) : [];
-        const quoteUntil = quoteHolds.map(h => h.expiresAt).sort().at(-1);
-        // Có ngày giao: giữ tự động tới ngày giao + 3 ngày. Không có ngày giao: chỉ giữ tiếp phần báo giá đã giữ, theo hạn của báo giá.
-        const expiresAt = order.expectedDeliveryDate ? autoHoldExpiry(order.expectedDeliveryDate) : quoteUntil;
-        if (expiresAt && expiresAt > nowIso() && warehouseId)
-          held.lines = (await holdOrderStock(tx, { ...order, status: 'confirmed', warehouseId }, viewer(c).id, { source: order.expectedDeliveryDate ? 'auto' : 'manual', expiresAt,
-            ...(order.expectedDeliveryDate ? {} : { limit: quoteHolds.reduce((m, h) => m.set(h.sku, (m.get(h.sku) ?? 0) + h.qty), new Map<string, number>()) }) })).lines;
+        if (order.quoteId && warehouseId) await tx.update(stockHolds).set({ status: 'converted', closedAt: nowIso(), closedBy: viewer(c).id })
+          .where(and(eq(stockHolds.quoteId, order.quoteId), eq(stockHolds.status, 'active'), sql`${stockHolds.expiresAt} > ${nowIso()}`));
+        if (warehouseId) {
+          await openEndOrderHolds(tx, order.id); // giữ có từ lúc nháp (hàng nguồn đã về) / lần duyệt trước
+          held.lines = (await holdOrderStock(tx, { ...order, status: 'confirmed', warehouseId }, viewer(c).id, { source: 'auto', expiresAt: OPEN_ENDED_HOLD })).lines;
+        }
       }
       // Huỷ: dọn việc còn treo của đơn – phiếu đóng gói chưa đóng / chuyến giao chưa giao huỷ theo (việc kho / giao tự đóng);
       // phiếu kho đã đóng (đã ghi xuất sổ kho) thì ghi dòng đảo – hàng về lại kho – rồi huỷ phiếu.
