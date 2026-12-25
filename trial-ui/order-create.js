@@ -21,12 +21,19 @@ function configureSapoChoice(form, sale) {
 export function initOrderCreate({ api, $, todayIso, chooseSapo, confirmBox, createSourcing, createProductionFiles }) {
   const dialog = $('#order-create-dialog'), form = $('#order-create-form'), submit = $('#order-create-submit');
   const status = $('#order-create-status'), error = $('#order-create-error');
+  const choices = form.querySelector?.('fieldset.sapo-push-choice');
   let current = null;
   dialog.addEventListener('close', () => { const c = current; current = null; c?.resolve(null); });
   async function choose(ref, run) {
     current?.resolve(null);
     const me = current = { ref, run, busy: false, ready: false, resolve: () => {} };
     const result = new Promise(resolve => { me.resolve = resolve; });
+    submit.textContent = 'Sinh đơn hàng';
+    if (choices) {
+      choices.disabled = true;
+      choices.setAttribute('aria-busy','true');
+      choices.querySelector('[data-sale-choice]')?.remove();
+    }
     form.reset(); form.elements.orderDate.value = todayIso(); form.elements.orderNo.dataset.auto = ''; error.textContent = '';
     $('#order-create-quote').textContent = ref.quoteNo || 'báo giá'; status.textContent = 'Đang lấy thông tin báo giá…'; submit.disabled = true;
     if (!dialog.open) dialog.showModal();
@@ -52,6 +59,10 @@ export function initOrderCreate({ api, $, todayIso, chooseSapo, confirmBox, crea
       const [sourcing,production] = await Promise.all([createSourcing ? createSourcing({host:$('#order-create-sourcing'),quoteId:ref.quoteId,isCurrent:()=>current===me}) : null, createProductionFiles?createProductionFiles({host:$('#order-create-production-files'),quoteId:ref.quoteId,isCurrent:()=>current===me}):null, previewOrderNo(me)]);
       if (sourcing) me.sourcing = sourcing; me.production=production;
       if(current!==me)return result;
+      if (choices) {
+        choices.disabled = false;
+        choices.removeAttribute('aria-busy');
+      }
       me.ready = true; submit.disabled = false; status.textContent = '';
     } catch (e) { if (current === me) { error.textContent = e.message; status.textContent = ''; } }
     return result;
@@ -80,6 +91,8 @@ export function initOrderCreate({ api, $, todayIso, chooseSapo, confirmBox, crea
     let sourcing;try{sourcing=me.sourcing?.read()||{};}catch(ex){error.textContent=ex.message;return;}
     if (!await confirmBox(`Xác nhận sinh đơn hàng?\n\nSố đơn: ${orderNo}\nKhách hàng: ${customerName}`, { title: 'Xác nhận sinh đơn hàng', ok: 'Xác nhận sinh đơn' })) return;
     if (me !== current || me.busy) return;
+    const push = form.elements.pushSapo.value === 'yes';
+    if (choices) choices.disabled = true;
     me.busy = true; submit.disabled = true; error.textContent = '';
     const fields = { orderNo, receiverName: form.elements.receiverName.value, receiverPhone: form.elements.receiverPhone.value, orderDate: form.elements.orderDate.value, deliveryDate: form.elements.deliveryDate.value, deliveryAddress: form.elements.deliveryAddress.value, note: form.elements.note.value };
     try {
@@ -87,14 +100,14 @@ export function initOrderCreate({ api, $, todayIso, chooseSapo, confirmBox, crea
       if(me.production)Object.assign(fields,await me.production.prepare());
       if(current!==me)return;
       Object.assign(fields,sourcing,{note:[fields.note,sourcing.note].filter(Boolean).join('\n\n')});
-      const push = form.elements.pushSapo.value === 'yes'; submit.textContent = push && !me.sale ? 'Đang sinh đơn hàng + đơn Sapo…' : 'Đang sinh đơn hàng…';
+      submit.textContent = push && !me.sale ? 'Đang sinh đơn hàng + đơn Sapo…' : 'Đang sinh đơn hàng…';
       if (me.sale) fields.saleChoiceOnly = true;
       const r = push && !me.sale ? await chooseSapo({ quoteId: me.ref.quoteId }, { title: 'Sinh đơn hàng', action: 'Sinh đơn hàng + đơn Sapo', pushSapo: true, isCurrent: () => current === me, run: (loc, enabled) => me.run(fields, loc, enabled) })
         : await me.run(fields, null, push);
       if (current !== me || !r) return;
       current = null; dialog.close(); me.resolve(r);
     } catch (e) { if (current === me) error.textContent = e.message; }
-    finally { if (current === me) { me.busy = false; submit.disabled = false; } submit.textContent = 'Sinh đơn hàng'; }
+    finally { if (current === me) { me.busy = false; submit.disabled = false; if (choices) choices.disabled = false; submit.textContent = 'Sinh đơn hàng'; } }
   });
   return { choose, configureSapoChoice };
 }

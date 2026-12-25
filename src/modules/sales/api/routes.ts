@@ -410,7 +410,7 @@ export async function createOrderFromQuote(db: StaffEnv['db'], quote: QuoteRow, 
       inventoryPolicy:byLine?classifySaleBrand(brands.get(l.sku)):null}));
     const tracked=prepared.some(l=>l.inventoryPolicy!=='untracked');
     if(byLine && o.status==='confirmed')await check(prepared,quote.id);
-    await tx.insert(salesOrders).values({
+    const [created] = await tx.insert(salesOrders).values({
       id, orderNo, quoteId: quote.id, quoteNo: quote.quoteNo, quoteType: quote.quoteType, customerId,
       saleSapoChoice:byLine ? o.saleSapoChoice ?? false : null,
       receiverName: o.receiverName ?? '', receiverPhone: o.receiverPhone ?? '',
@@ -419,7 +419,12 @@ export async function createOrderFromQuote(db: StaffEnv['db'], quote: QuoteRow, 
       ...(byLine ? {lineInventory:true,stockMode:tracked?'managed' as const:'untracked' as const,holdsStock:tracked}:{}),
       ownerId: quote.assigneeId ?? quote.creatorId, createdBy: o.createdBy, warehouseId: o.warehouseId ?? null, orderDate,
       expectedDeliveryDate: o.deliveryDate === null ? null : isDate(o.deliveryDate) ? o.deliveryDate : isDate(data.deliveryDate) ? data.deliveryDate : null, status: o.status, approvedAt: o.status === 'confirmed' ? nowIso() : null, submittedAt: o.submitted === false ? null : now, ...t, note: text(o.note ?? orderNotesFromQuote(data), 20000), createdAt: now, updatedAt: now,
-    });
+    }).onConflictDoNothing({
+      // Match only idx_sales_orders_quote_active. Never reuse another submitter's choice.
+      target: salesOrders.quoteId,
+      where: sql`quote_id IS NOT NULL AND status <> 'cancelled'`,
+    }).returning({id:salesOrders.id});
+    if (!created) throw new AppError(409, 'Báo giá đã được tạo đơn hoặc HĐKT. Mở lại hồ sơ để kiểm tra lựa chọn Sapo.', 'ORDER_EXISTS');
     if (byLine) await tx.insert(auditLogs).values({
       id:crypto.randomUUID(), actorId:o.createdBy, module:'sales', action:'sale-sapo-choice',
       entityType:'sales_orders', entityId:id, createdAt:now,
@@ -1607,11 +1612,15 @@ export function registerSalesRoutes(router: Router<StaffEnv>, options: { purchas
         if (plans.length) await tx.insert(paymentSchedules).values(plans.map(p => ({ id: crypto.randomUUID(), orderId: oid, contractId: id, ...p, createdAt: now })));
       } });
     } catch (e) {
-      const pg = e as { code?: string; constraint?: string; cause?: { code?: string; constraint?: string } };
-      if ((pg.code ?? pg.cause?.code) === '23505') {
-        if (/contracts_no/.test(pg.constraint ?? pg.cause?.constraint ?? '') || (customNo && /contracts_no/.test(String((e as Error).message) + String((pg.cause as Error | undefined)?.message))))
+      type UniqueError = {code?:string; constraint?:string; constraint_name?:string};
+      const outer = e as UniqueError & {cause?:UniqueError};
+      const pg = outer.cause?.code === '23505' ? outer.cause : outer;
+      if (pg.code === '23505') {
+        const index = pg.constraint_name ?? pg.constraint;
+        if (index === 'idx_sales_contracts_no')
           throw new AppError(409, `Số HĐKT ${contractNo} đã dùng cho HĐKT khác. Vui lòng đổi số.`, 'CONTRACT_NO_EXISTS');
-        throw new AppError(409, 'Báo giá này đã có HĐKT.', 'CONTRACT_EXISTS');
+        if (index === 'idx_sales_contracts_order')
+          throw new AppError(409, 'Báo giá này đã có HĐKT.', 'CONTRACT_EXISTS');
       }
       throw e;
     }

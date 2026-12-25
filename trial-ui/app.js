@@ -6548,6 +6548,10 @@ async function openContractForm(t) {
   f.contractNo.value = ''; f.contractNo.dataset.auto = '';
   const choicePanel = f.elements.pushSapo[0].closest('fieldset');
   choicePanel.disabled = true;
+  choicePanel.setAttribute('aria-busy','true');
+  choicePanel.querySelector('[data-sale-choice]')?.remove();
+  const legend = choicePanel.querySelector('legend');
+  legend.textContent = 'Đang tải lựa chọn Sapo…';
   $('#contract-dialog').showModal();
   const submit=f.querySelector('.modal-foot .btn.primary');submit.disabled=true;t.sourcing=null;
   previewContractNo();
@@ -6555,8 +6559,10 @@ async function openContractForm(t) {
     if(contractTarget!==t)return;
     t.sale = quote.data.template === 'sale';
     orderCreate().configureSapoChoice(f,t.sale);
+    legend.textContent = 'Tạo đơn trên Sapo?';
+    choicePanel.removeAttribute('aria-busy');
     choicePanel.disabled = false;
-    t.sourcing=sourcing;t.production=production;submit.disabled=false;}catch(ex){if(contractTarget===t)$('#contract-error').textContent=ex.message;}
+    t.sourcing=sourcing;t.production=production;submit.disabled=false;}catch(ex){if(contractTarget===t){legend.textContent='Chưa tải được lựa chọn Sapo';choicePanel.removeAttribute('aria-busy');$('#contract-error').textContent=ex.message;}}
 }
 /** Điền số HĐKT tự sinh (theo pháp nhân); người dùng đã sửa số thì giữ số đã sửa. */
 async function previewContractNo() {
@@ -6586,6 +6592,8 @@ $('#contract-form').addEventListener('submit', async e => {
     return;
   }
   const target = contractTarget; if (!target?.sourcing || target.busy) return;
+  const choicePanel = f.elements.pushSapo[0].closest('fieldset');
+  const pushSapo = f.elements.pushSapo.value === 'yes';
   // Ô trống = theo báo giá (máy chủ tự lấy); nhập sai thì báo, không tự thành 0.
   const rateText = f.depositRate.value.trim(), daysText = f.paymentDays.value.trim(), rate = rateText ? parseNum(rateText) : undefined;
   if (rateText && !(rate >= 0 && rate <= 100)) { err.textContent = 'Tỷ lệ đặt cọc phải từ 0 đến 100%.'; return; }
@@ -6596,20 +6604,27 @@ $('#contract-form').addEventListener('submit', async e => {
   const no = f.contractNo.value.trim();
   if (no && no !== f.contractNo.dataset.auto) body.contractNo = no;
   try {
-    Object.assign(body,target.sourcing.read());target.busy=true;f.querySelector('.modal-foot .btn.primary').disabled=true;
+    Object.assign(body,target.sourcing.read());target.busy=true;choicePanel.disabled=true;f.querySelector('.modal-foot .btn.primary').disabled=true;
     Object.assign(body,await target.sourcing.prepare());
     if(target.production)Object.assign(body,await target.production.prepare());
     if(contractTarget!==target)return;
     // Use the form's choice once; only a direct Sapo connection may still need a warehouse.
     const r = target.sale
-      ? await api('/contracts','POST',{...body,saleChoiceOnly:true,pushSapo:f.elements.pushSapo.value==='yes'})
+      ? await api('/contracts','POST',{...body,saleChoiceOnly:true,pushSapo})
       : await sapoPush().choose({ quoteId: target.quoteId }, { title: 'Lập HĐKT', action: 'Lập HĐKT + đơn Sapo',
-      pushSapo: f.elements.pushSapo.value === 'yes', isCurrent: () => contractTarget === target,
+      pushSapo, isCurrent: () => contractTarget === target,
       run: (loc, push) => api('/contracts', 'POST', { ...body, ...(loc ? { sapoLocationId: loc } : {}), pushSapo: push === true }) });
     if (!r || contractTarget!==target) return;
     $('#contract-dialog').close(); contractTarget = null; toast('Đã lập HĐKT ' + r.contractNo); sapoToast(r.sapo); loadHolds(true); // HĐKT giữ hàng thay báo giá
     await handoffCreatedDocument(r.orderId,r.contractNo);target.done?.(); go('#/contracts/' + encodeURIComponent(r.orderId));
-  } catch (ex) { err.textContent = ex.message; }finally{target.busy=false;f.querySelector('.modal-foot .btn.primary').disabled=false;}
+  } catch (ex) { if (contractTarget===target) err.textContent = ex.message; }
+  finally {
+    target.busy=false;
+    if (contractTarget===target) {
+      choicePanel.disabled=false;
+      f.querySelector('.modal-foot .btn.primary').disabled=false;
+    }
+  }
 });
 $('#contract-dialog').addEventListener('close',()=>{contractTarget=null;});
 $('#order-new-delivery').addEventListener('click', () => {
@@ -6771,7 +6786,7 @@ async function createOrderForQuote(quoteId, quoteNo, debtWarningAccepted = false
   const post = async (fields, loc, push) => {
     try { return await api('/orders', 'POST', { quoteId, ...fields, debtWarningAccepted, ...(loc ? { sapoLocationId: loc } : {}), pushSapo: push === true }); }
     catch (ex) {
-      if (ex.code !== 'ORDER_EXISTS') throw ex;
+      if (ex.code !== 'ORDER_EXISTS' || fields.saleChoiceOnly) throw ex;
       const found = (await api('/orders?q=' + encodeURIComponent(quoteNo))).orders.find(o => o.quoteId === quoteId && o.status !== 'cancelled');
       if (!found) throw ex; // báo giá đã lập HĐKT: báo lỗi rõ ("Báo giá này đã có HĐKT …"), không mở đơn
       existed = found; return { id: found.id };
