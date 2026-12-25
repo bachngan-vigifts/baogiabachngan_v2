@@ -15,7 +15,7 @@ export async function outstandingLines(db: Db, skus?: readonly string[], catalog
     imported: sql<boolean>`exists(select 1 from ${supplierOrderEvents} where ${supplierOrderEvents.shipmentId}=${incomingShipments.id} and ${supplierOrderEvents.action}='import')`,
     missingSource: sql<boolean>`not exists(select 1 from ${supplierOrderSources} where ${supplierOrderSources.shipmentId}=${incomingShipments.id} and ${supplierOrderSources.sourceType}<>'manual' and ${supplierOrderSources.sourceId}<>'')`,
     createdAt: incomingShipments.createdAt, orderId: incomingShipments.id, ticketNumber: incomingShipments.ticketNumber, supplierName: incomingShipments.supplierName,
-    internalNo: incomingShipments.supplierInternalOrderNumber, arrivalDate: incomingShipments.arrivalDate })
+    internalNo: incomingShipments.supplierInternalOrderNumber, arrivalDate: incomingShipments.arrivalDate, receivingWarehouseId: incomingShipments.receivingWarehouseId })
     .from(incomingShipmentLines).innerJoin(incomingShipments, eq(incomingShipments.id, incomingShipmentLines.shipmentId))
     .leftJoin(products, eq(products.sku, incomingShipmentLines.sku))
     .where(and(eq(incomingShipments.source, 'supplier-order'), eq(incomingShipments.approvalStatus, 'approved'), isNull(incomingShipments.cancelledAt),
