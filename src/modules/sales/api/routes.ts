@@ -100,7 +100,7 @@ import { assertSapoClawReady, sapoPreview, sapoPushRequired, sendOrderToClaw, se
 import { amendmentLines, amendmentSchedules } from '../domain/amendments.ts';
 import { CONTRACT_STATUSES, DELIVERY_STATUSES, LEGAL_ENTITIES, ORDER_STATUSES, PAYMENT_METHODS, TRANSFER_SEPAY_ONLY } from '../domain/statuses.ts';
 import {
-  addDays, compactCode, contractNumber, debtAging, debtCounts, contractSchedules, legalCode, nextDocNo, orderLinesFromQuote, orderStatusFromLines,
+  addDays, compactCode, contractNumber, debtAging, debtCounts, contractSchedules, orderSchedules, DEPOSIT_GRACE_DAYS, legalCode, nextDocNo, orderLinesFromQuote, orderStatusFromLines,
   orderTotals, receivable, vietnamDate, type OrderStatus,
 } from '../domain/sales.ts';
 
@@ -418,8 +418,10 @@ export async function createOrderFromQuote(db: StaffEnv['db'], quote: QuoteRow, 
     });
     await tx.insert(salesOrderLines).values(prepared);
     await ensureLineCosts(tx, id, 'create', o.createdBy); // giá vốn lúc bán (snapshot)
-    // Chưa có HĐKT: phải thu toàn bộ, hạn khi giao xong.
-    await tx.insert(paymentSchedules).values({ id: crypto.randomUUID(), orderId: id, kind: 'balance', amount: t.total, dueDate: null, note: 'Thanh toán khi giao hàng', createdAt: now });
+    // Chưa có HĐKT: cọc theo % trên báo giá (nếu có) + phần còn lại thu khi giao; không ghi cọc thì thu toàn bộ khi giao.
+    // Hạn cọc tính từ ngày duyệt đơn (đơn nháp chưa có hạn).
+    const plans = orderSchedules(t.total, contractTermsFromQuote(data).depositRate, o.status === 'confirmed' ? orderDate : null);
+    await tx.insert(paymentSchedules).values(plans.map(p => ({ id: crypto.randomUUID(), orderId: id, ...p, createdAt: now })));
     // Khách chưa có nhân viên phụ trách: người phụ trách đơn đầu tiên thành người phụ trách khách.
     if (customerId) await tx.execute(sql`INSERT INTO ${customerStaff} (customer_id, member_id, role, created_by, created_at)
       SELECT ${customerId}, ${quote.assigneeId ?? quote.creatorId}, 'owner', ${o.createdBy}, ${now}
@@ -581,7 +583,7 @@ export async function syncDraftOrderFromQuote(tx: Tx, quote: QuoteRow, member: {
   }
   if (!k || t.total !== order.total || (financialTerms.depositRate ?? k.depositRate) !== k.depositRate ||
       (financialTerms.paymentDays ?? k.paymentDays) !== k.paymentDays)
-    await syncPaymentSchedules(tx, { ...order, ...t, status: orderStatusFromLines(order.status, plan.updates) }, k ? { ...k, ...financialTerms } : undefined);
+    await syncPaymentSchedules(tx, { ...order, ...t, status: orderStatusFromLines(order.status, plan.updates) }, k ? { ...k, ...financialTerms } : undefined, false, k ? undefined : contractTermsFromQuote(data).depositRate ?? 0);
   if (order.status !== 'draft') {
     await refreshOrderStatus(tx, order.id, null);
     // Sửa chứng từ không xuất kho; chỉ hoàn các dòng trừ kiểu cũ nếu chứng từ đã huỷ.
@@ -591,10 +593,19 @@ export async function syncDraftOrderFromQuote(tx: Tx, quote: QuoteRow, member: {
   }
 }
 /** Không nhân đôi kỳ đã thu; giữ liên kết phiếu thu và tính lại hạn phần còn lại khi đã giao xong. */
-async function syncPaymentSchedules(tx: Tx, order: typeof salesOrders.$inferSelect, contract?: typeof salesContracts.$inferSelect, resolvingDate=false) {
+/** % cọc đang áp dụng của đơn hàng, đọc lại từ ghi chú kỳ cọc ("Đặt cọc 30% theo báo giá"). */
+function depositRateOf(schedules: readonly { kind: string; note: string }[]) {
+  const m = /Đặt cọc (\d+(?:[.,]\d+)?)%/.exec(schedules.find(s => s.kind === 'deposit')?.note || '');
+  return m ? Number(m[1]!.replace(',', '.')) : 0;
+}
+async function syncPaymentSchedules(tx: Tx, order: typeof salesOrders.$inferSelect, contract?: typeof salesContracts.$inferSelect, resolvingDate=false, orderDepositRate?: number) {
   const schedules = await tx.select().from(paymentSchedules).where(eq(paymentSchedules.orderId, order.id));
   const payments = await tx.select({ id: customerPayments.scheduleId, amount: customerPayments.amount }).from(customerPayments).where(and(eq(customerPayments.orderId, order.id), isNull(customerPayments.voidedAt)));
+  // Đơn hàng: chỉ đơn đã lập theo lịch có cọc mới tính lại cọc theo % báo giá; đơn cũ (một kỳ thu khi giao) giữ nguyên cấu trúc.
+  const depositPlan = !contract && schedules.some(s => s.kind === 'deposit');
+  const approvedDay = order.approvedAt ? vnDay(order.approvedAt) : null;
   const plans = contract ? contractSchedules(order.total, contract.depositRate, requireContractDate(contract))
+    : depositPlan ? orderSchedules(order.total, orderDepositRate ?? depositRateOf(schedules), approvedDay)
     : [{ kind: 'balance' as const, amount: order.total, dueDate: null as string | null, note: 'Thanh toán khi giao hàng' }];
   const [latest] = await tx.select({ date: deliveries.deliveredAt }).from(deliveries)
     .where(and(eq(deliveries.orderId, order.id), eq(deliveries.status, 'delivered'))).orderBy(desc(deliveries.deliveredAt)).limit(1);
@@ -1100,10 +1111,13 @@ export function registerSalesRoutes(router: Router<StaffEnv>, options: { purchas
     // Một màn duyệt: điều khoản thanh toán + thông tin giao hàng lấy sẵn từ báo giá / HĐKT / phần nhân viên đã xác nhận khi gửi duyệt.
     const submitted=readSubmissionRecord(order.submissionReview);
     const [contract]=await c.env.db.select().from(salesContracts).where(and(eq(salesContracts.orderId,order.id),ne(salesContracts.status,'cancelled'))).limit(1);
-    const quoteDoc=quote?JSON.parse(quote.data):null,quoteRate=Number(quoteDoc?.paymentTerms?.depositRate);
+    const quoteDoc=quote?JSON.parse(quote.data):null,quoteRate=quoteDoc?contractTermsFromQuote(quoteDoc).depositRate:undefined;
+    // Đơn hàng: số cọc đang phải thu theo lịch (cọc theo % báo giá); đơn cũ không có kỳ cọc → thu toàn bộ khi giao.
+    const [orderDeposit]=contract?[]:await c.env.db.select({amount:paymentSchedules.amount,note:paymentSchedules.note}).from(paymentSchedules).where(and(eq(paymentSchedules.orderId,order.id),eq(paymentSchedules.kind,'deposit'))).limit(1);
     const terms={kind:contract?'contract' as const:'order' as const,
-      depositRate:contract?contract.depositRate:Number.isFinite(quoteRate)?quoteRate:null,
-      depositAmount:contract?contract.depositAmount:null,
+      depositRate:contract?contract.depositRate:orderDeposit?depositRateOf([{kind:'deposit',note:orderDeposit.note}]):quoteRate??null,
+      depositAmount:contract?contract.depositAmount:orderDeposit?.amount??null,
+      depositScheduled:contract?true:!!orderDeposit,
       balanceDays:await balancePaymentDays(c.env.db,order,contract??null),
       paymentMethod:submitted?submissionPaymentLabel(submitted):null,
       deliveryDate:order.expectedDeliveryDate??submitted?.deliveryDate??null,
@@ -1212,6 +1226,9 @@ export function registerSalesRoutes(router: Router<StaffEnv>, options: { purchas
       if (status === 'confirmed' && order.quoteId)
         await tx.update(quotations).set({ approvalStatus: 'approved', approvedAt: nowIso(), approvedBy: viewer(c).id })
           .where(and(eq(quotations.id, order.quoteId), inArray(quotations.approvalStatus, ['draft', 'pending'])));
+      // Đơn hàng có cọc theo báo giá: hạn cọc bắt đầu từ ngày duyệt (+ DEPOSIT_GRACE_DAYS). HĐKT tính theo ngày ký riêng.
+      if (status === 'confirmed') await tx.update(paymentSchedules).set({ dueDate: addDays(vietnamDate().iso, DEPOSIT_GRACE_DAYS) })
+        .where(and(eq(paymentSchedules.orderId, order.id), eq(paymentSchedules.kind, 'deposit'), isNull(paymentSchedules.dueDate), isNull(paymentSchedules.contractId)));
     });
     // Huỷ đơn Ship COD quầy Lock đã có vận đơn: huỷ luôn vận đơn trên GHN (lỗi thì trả lý do, đơn CRM vẫn đã huỷ).
     const ghnCancel = status === 'cancelled' ? await cancelGhnShipments(c.env, ghnDeliveryIds) : null;
