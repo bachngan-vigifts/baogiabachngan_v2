@@ -22,6 +22,7 @@ import {warehouseBonusOf,assertWarehousePayrollOpen} from './warehouse-payroll.t
 import {catalogueCustomerLinks,registerCatalogueCustomers,reassignCatalogueCustomer} from './catalogue-customer-links.ts';
 import {registerHomeStockValue} from './home-stock-value.ts';
 import {registerSapoFallbackQueue} from './sapo-fallback-queue.ts';
+import {registerReceiptSapoAutoReconcile} from './receipt-sapo-auto-reconcile.ts';
 import {registerWarehouseWorkspace,assertWarehouseTaskMutable} from '../modules/warehouse-workspace/routes.ts';
 import {customerMergeHooks} from '../core/contracts/customer-merge.ts';
 import {reassignCustodyCustomer,registerCustodyRoutes} from '../modules/product-custody/api/routes.ts';
@@ -199,6 +200,7 @@ export function createAppRouter() {
   registerCatalogueCustomers(router);
   registerSapoSyncRoutes(router);
   registerSapoFallbackQueue(router);
+  registerReceiptSapoAutoReconcile(router);
   registerSepayPaymentRoutes(router);
   registerSepayPageRoutes(router);
   registerSepayAllocationRoutes(router);
