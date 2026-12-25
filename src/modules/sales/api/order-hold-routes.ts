@@ -7,10 +7,10 @@ import { auditLogs } from '../../../core/db/schema.ts';
 import type { SessionState, StaffEnv } from '../../staff/api/auth-routes.ts';
 import { orderStockHolds, salesOrders } from '../schema.ts';
 import { orderScopeFor } from './routes.ts';
-import { holdOrderStock, lockHolds, manualHoldExpiry, MANUAL_HOLD_DAYS, orderHoldLines, releaseOrderHolds } from './order-hold-store.ts';
+import { holdOrderStock, isOpenEndedHold, lockHolds, OPEN_ENDED_HOLD, openEndOrderHolds, orderHoldLines, releaseOrderHolds } from './order-hold-store.ts';
 import { applyHoldConversion, previewHoldConversion } from './order-hold-conversion.ts';
 
-/** Giữ hàng trên chi tiết đơn CRM (order-hold-store.ts): xem, Giữ hàng / Giữ thêm (5 ngày), huỷ giữ, Manager gia hạn. */
+/** Giữ hàng trên chi tiết đơn CRM (order-hold-store.ts): xem, Giữ hàng / Giữ thêm (giữ tới khi giao / huỷ), huỷ giữ; Manager chuyển dòng giữ cũ có hạn sang giữ tới khi giao. */
 type Ctx = RouteContext<StaffEnv>;
 const viewer = (c: Ctx) => (c.state.session as SessionState).member;
 const nowIso = () => new Date().toISOString();
@@ -50,18 +50,20 @@ export function registerOrderHoldRoutes(router: Router<StaffEnv>) {
       : o.status === 'cancelled' ? 'Chứng từ đã huỷ, không giữ hàng.'
       : o.status === 'delivered' ? 'Chứng từ đã giao xong, không giữ thêm hàng.'
       : !o.warehouseId ? 'Chọn kho bán cho đơn hàng / HĐKT trước khi giữ hàng.' : null;
-    return json({ holdMode: o.holdMode, lines, holds: rows, manualDays: MANUAL_HOLD_DAYS, blockedReason,
-      canHold: open && !!o.warehouseId && lines.some(l => l.toHold > 0), canRelease: open && rows.length > 0, canExtend: open && rows.length > 0 && m.role === 'manager' });
+    const holds = rows.map(r => ({ ...r, untilDelivered: isOpenEndedHold(r.expiresAt) }));
+    return json({ holdMode: o.holdMode, lines, holds, untilDelivered: true, blockedReason,
+      canHold: open && !!o.warehouseId && lines.some(l => l.toHold > 0), canRelease: open && rows.length > 0,
+      canExtend: open && m.role === 'manager' && holds.some(h => !h.untilDelivered) });
   }, 'business');
 
-  /** Giữ hàng / Giữ thêm (khi hàng về): mỗi mã tối đa có thể bán tại kho bán, hạn 5 ngày. Mã chống gửi lặp bắt buộc. */
+  /** Giữ hàng / Giữ thêm (khi hàng về): mỗi mã tối đa có thể bán tại kho bán, giữ tới khi giao / huỷ. Mã chống gửi lặp bắt buộc. */
   router.post('/orders/:id/holds', async c => {
     const b = await readJson(c.req, 1_000), key = String(b.clientKey ?? '');
     if (!/^[a-zA-Z0-9_-]{8,100}$/.test(key)) throw new AppError(400, 'Thiếu mã chống gửi lặp – tải lại trang rồi thử lại.');
     const result = await c.env.db.transaction(async tx => {
       // Thứ tự khoá chung: stock_holds → đơn (như xác nhận xuất kho / POS) – tránh khoá chéo.
       await lockHolds(tx); const o = await load(c, tx, true);
-      const r = await holdOrderStock(tx, o, viewer(c).id, { source: 'manual', expiresAt: manualHoldExpiry(), clientKey: key });
+      const r = await holdOrderStock(tx, o, viewer(c).id, { source: 'manual', expiresAt: OPEN_ENDED_HOLD, clientKey: key });
       if (!r.replayed) await audit(tx, c, o.id, 'order-hold', { clientKey: key, lines: r.lines.filter(l => l.qty > 0).map(l => ({ sku: l.sku, qty: l.qty })) });
       return r;
     });
@@ -80,7 +82,7 @@ export function registerOrderHoldRoutes(router: Router<StaffEnv>) {
     return json({ ok: true, released });
   }, 'business');
 
-  /** Manager gia hạn mọi dòng giữ còn hiệu lực thêm 5 ngày (tính từ hạn hiện tại, không lùi về trước hôm nay). */
+  /** Manager: dòng giữ cũ còn hạn (trước khi đổi sang giữ tới khi giao) chuyển sang giữ tới khi giao / huỷ. */
   router.post('/orders/:id/holds/extend', async c => {
     if (viewer(c).role !== 'manager') throw new AppError(403, 'Chỉ Manager gia hạn giữ hàng.');
     const extended = await c.env.db.transaction(async tx => {
@@ -89,9 +91,10 @@ export function registerOrderHoldRoutes(router: Router<StaffEnv>) {
         .where(and(eq(orderStockHolds.orderId, o.id), eq(orderStockHolds.status, 'active'), gt(orderStockHolds.expiresAt, now)));
       if (!rows.length) throw new AppError(409, 'Đơn không còn giữ hàng – bấm "Giữ hàng" lại.');
       await lockSaleCatalog(tx,o);
-      for (const r of rows) await tx.update(orderStockHolds).set({ expiresAt: manualHoldExpiry(Math.max(Date.now(), Date.parse(r.expiresAt))) }).where(eq(orderStockHolds.id, r.id));
-      await audit(tx, c, o.id, 'order-hold-extend', { rows: rows.length, days: MANUAL_HOLD_DAYS });
-      return rows.length;
+      await openEndOrderHolds(tx, o.id);
+      const changed = rows.filter(r => !isOpenEndedHold(r.expiresAt)).length;
+      await audit(tx, c, o.id, 'order-hold-extend', { rows: changed, untilDelivered: true });
+      return changed;
     });
     return json({ ok: true, extended });
   }, 'business');

@@ -42,8 +42,9 @@ export async function showOrderHolds({ api, toast, root, orderId, isManager = ()
       list.append(li);
     }
     if (d.lines.length) box.append(list);
-    if (d.holds.length) box.append(el('p', 'muted small', 'Hạn giữ: ' + [...new Set(d.holds.map(h => when(h.expiresAt)))].join(', ') + ' · hết hạn tự nhả cho đơn khác.'));
-    else box.append(el('p', 'muted small', d.blockedReason || 'Chưa giữ hàng. Chứng từ có ngày giao thì tự giữ lúc duyệt; hàng về bấm "Giữ hàng" (giữ ' + d.manualDays + ' ngày, tối đa có thể bán).'));
+    if (d.holds.length) box.append(el('p', 'muted small', d.holds.every(h => h.untilDelivered) ? 'Giữ tới khi giao xong hoặc huỷ – nhân viên khác không bán được phần này.'
+      : 'Hạn giữ: ' + [...new Set(d.holds.map(h => h.untilDelivered ? 'tới khi giao' : when(h.expiresAt)))].join(', ') + '.'));
+    else box.append(el('p', 'muted small', d.blockedReason || 'Chưa giữ được hàng (kho bán đang hết). Hàng về kho sẽ tự giữ cho chứng từ duyệt trước; có hàng thì bấm "Giữ hàng" (giữ tới khi giao, tối đa có thể bán).'));
     const acts = el('div', 'row-gap');
     acts.dataset.mobileActions = 'off';
     if (d.canHold) acts.append(button(d.holds.length ? 'Giữ thêm' : 'Giữ hàng', 'btn primary small', async () => {
@@ -52,7 +53,7 @@ export async function showOrderHolds({ api, toast, root, orderId, isManager = ()
       toast(got > 0 ? `Đã giữ thêm ${num(got)}.` + (short.length ? ' Thiếu: ' + short.map(l => `${l.sku} ${num(l.want - l.qty)}`).join(', ') + ' (chờ hàng về).' : '') : 'Không còn hàng có thể bán để giữ.', got > 0 ? undefined : 'err');
       onChanged();
     }));
-    if (d.canExtend) acts.append(button('Gia hạn ' + d.manualDays + ' ngày', 'btn secondary small', async () => { await api(base + '/extend', 'POST', {}); toast('Đã gia hạn giữ hàng.'); }));
+    if (d.canExtend) acts.append(button('Giữ tới khi giao', 'btn secondary small', async () => { await api(base + '/extend', 'POST', {}); toast('Đã chuyển sang giữ tới khi giao.'); onChanged(); }));
     if (d.canRelease) acts.append(button('Huỷ giữ', 'btn ghost small', async () => {
       const reason = prompt('Lý do huỷ giữ hàng (hàng nhả cho đơn khác):', ''); if (!reason) return;
       await api(base + '/release', 'POST', { reason }); toast('Đã huỷ giữ hàng.'); onChanged();

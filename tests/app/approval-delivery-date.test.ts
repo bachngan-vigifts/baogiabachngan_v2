@@ -29,7 +29,7 @@ test('customer date notice is sent only after committed approval, never rollback
  assert.equal((await f.call('/orders/'+f.id+'/status',f.mgr,'PUT',body)).status,409);assert.equal((await notices()).length,1);
 });
 
-test('past approval creates no expired hold; later source send preserves explicit date and retry creates no trip',async(t)=>{
+test('past approval holds until delivery (never an already-expired hold); later source send preserves explicit date and retry creates no trip',async(t)=>{
  t.mock.timers.enable({apis:['Date'],now:new Date('2026-12-08T01:30:00+07:00')});
  const {packingSlips,orderStockHolds}=await import('../../src/modules/sales/schema.ts');
  const {reservedBySku}=await import('../../src/modules/sales/api/pos-store.ts');
@@ -43,9 +43,12 @@ test('past approval creates no expired hold; later source send preserves explici
   await f.db.update(salesOrders).set({expectedDeliveryDate:'2026-11-30',holdMode:'capped'}).where(eq(salesOrders.id,f.id));
   const before=await reservedBySku(f.db,['00123'],'pos-wh');
   const result=await approveFixtureOrder(f,'/orders/'+f.id+'/status',f.mgr,'PUT',{status:'confirmed',verified:true,costWarningsReviewed:true,...(explicit?{deliveryDate:'2026-11-30'}:{})});
-  assert.equal(result.status,200,JSON.stringify(result.data));assert.equal(result.data.hold,undefined);
-  assert.equal((await f.db.select().from(orderStockHolds).where(eq(orderStockHolds.orderId,f.id))).length,0);
-  assert.deepEqual(await reservedBySku(f.db,['00123'],'pos-wh'),before);
+  assert.equal(result.status,200,JSON.stringify(result.data));
+  // Ngày giao đã qua: giữ lúc duyệt vẫn hiệu lực tới khi giao / huỷ (không tạo dòng giữ đã hết hạn).
+  const holds=await f.db.select().from(orderStockHolds).where(eq(orderStockHolds.orderId,f.id));
+  assert.ok(holds.length>0&&holds.every(h=>h.status==='active'&&h.expiresAt==='9999-12-31T23:59:59.999Z'),JSON.stringify(holds));
+  const held=holds.reduce((n,h)=>n+h.qty,0);
+  assert.equal(Math.round(((await reservedBySku(f.db,['00123'],'pos-wh')).get('00123')??0)-(before.get('00123')??0)),Math.round(held),'giữ được tính vào hàng đang giữ');
   assert.equal((await f.db.select().from(deliveries).where(eq(deliveries.orderId,f.id))).length,0);
   assert.equal((await f.db.select().from(salesOrders).where(eq(salesOrders.id,f.id)))[0]!.expectedDeliveryDate,'2026-11-30');
   await f.db.update(packingSlips).set({plannedDeliveryDate:'2026-12-10'}).where(eq(packingSlips.orderId,f.id));

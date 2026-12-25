@@ -39,7 +39,7 @@ const empty = {
   holdMode: 'capped',
   lines: [{ sku: 'TEA', remaining: 5, held: 0 }],
   holds: [],
-  manualDays: 5,
+  untilDelivered: true,
   canHold: true,
   canRelease: false,
   canExtend: false,
@@ -119,7 +119,7 @@ test('HĐKT hiển thị nút theo API, gửi cùng orderId và chống bấm gi
     assert.equal(changed, 1);
     assert.deepEqual(
       root.querySelectorAll('button').map((b) => b.textContent),
-      ['Gia hạn 5 ngày', 'Huỷ giữ'],
+      ['Giữ tới khi giao', 'Huỷ giữ'],
     );
     assert.match(text(root), /giữ 5 \/ còn giao 5/);
   }));
