@@ -6546,9 +6546,11 @@ async function openContractForm(t) {
   f.contractNo.value = ''; f.contractNo.dataset.auto = '';
   orderCreate().lockSapoForSale(f, /^SALE/i.test(String(t.quoteNo || '')));
   $('#contract-dialog').showModal();
-  const submit=f.querySelector('.modal-foot .btn.primary');submit.disabled=true;t.sourcing=null;
+  // Nhân viên: "Lập HĐKT & gửi duyệt" (nút chính) – lập xong mở luôn phần gửi duyệt. Manager lập thì duyệt trực tiếp.
+  const send=f.querySelector('[data-contract-send]');send.hidden=isManager();f.querySelector('[data-contract-create]').className=send.hidden?'btn primary':'btn secondary';
+  f.querySelectorAll('[data-contract-create],[data-contract-send]').forEach(b=>b.disabled=true);t.sourcing=null;
   previewContractNo();
-  try{const [sourcing,production]=await Promise.all([initQuoteSourcing({api,confirmBox,host:$('#contract-sourcing'),quoteId:t.quoteId,isCurrent:()=>contractTarget===t}),productionForm({host:$('#contract-production-files'),quoteId:t.quoteId,isCurrent:()=>contractTarget===t})]);if(contractTarget!==t)return;t.sourcing=sourcing;t.production=production;submit.disabled=false;}catch(ex){if(contractTarget===t)$('#contract-error').textContent=ex.message;}
+  try{const [sourcing,production]=await Promise.all([initQuoteSourcing({api,confirmBox,host:$('#contract-sourcing'),quoteId:t.quoteId,isCurrent:()=>contractTarget===t}),productionForm({host:$('#contract-production-files'),quoteId:t.quoteId,isCurrent:()=>contractTarget===t})]);if(contractTarget!==t)return;t.sourcing=sourcing;t.production=production;f.querySelectorAll('[data-contract-create],[data-contract-send]').forEach(b=>b.disabled=false);}catch(ex){if(contractTarget===t)$('#contract-error').textContent=ex.message;}
 }
 /** Điền số HĐKT tự sinh (theo pháp nhân); người dùng đã sửa số thì giữ số đã sửa. */
 async function previewContractNo() {
@@ -6572,6 +6574,7 @@ $('#contract-form').deliveryAddress.addEventListener('input',()=>{if(contractTar
 $('#contract-form').legalEntity.addEventListener('change', previewContractNo);
 $('#contract-form').addEventListener('submit', async e => {
   e.preventDefault(); const f = e.target, err = $('#contract-error'); err.textContent = '';
+  const submitNow = !isManager() && !!e.submitter?.matches?.('[data-contract-send]');
   if (!validContractDate(f.signedDate.value)) {
     err.textContent = 'Ngày dự kiến ký không hợp lệ. Vui lòng chọn lại ngày.';
     f.signedDate.focus();
@@ -6588,7 +6591,7 @@ $('#contract-form').addEventListener('submit', async e => {
   const no = f.contractNo.value.trim();
   if (no && no !== f.contractNo.dataset.auto) body.contractNo = no;
   try {
-    Object.assign(body,target.sourcing.read());target.busy=true;f.querySelector('.modal-foot .btn.primary').disabled=true;
+    Object.assign(body,target.sourcing.read());target.busy=true;f.querySelectorAll('[data-contract-create],[data-contract-send]').forEach(b=>b.disabled=true);
     Object.assign(body,await target.sourcing.prepare());
     if(target.production)Object.assign(body,await target.production.prepare());
     if(contractTarget!==target)return;
@@ -6598,8 +6601,9 @@ $('#contract-form').addEventListener('submit', async e => {
       run: (loc, push) => api('/contracts', 'POST', { ...body, ...(loc ? { sapoLocationId: loc } : {}), pushSapo: push === true }) });
     if (!r) return;
     $('#contract-dialog').close(); contractTarget = null; toast('Đã lập HĐKT ' + r.contractNo); sapoToast(r.sapo); loadHolds(true); // HĐKT giữ hàng thay báo giá
+    if (submitNow) await submitCreatedDocument(r.orderId, 'HĐKT ' + r.contractNo, false);
     await handoffCreatedDocument(r.orderId,r.contractNo);target.done?.(); go('#/contracts/' + encodeURIComponent(r.orderId));
-  } catch (ex) { err.textContent = ex.message; }finally{target.busy=false;f.querySelector('.modal-foot .btn.primary').disabled=false;}
+  } catch (ex) { err.textContent = ex.message; }finally{target.busy=false;f.querySelectorAll('[data-contract-create],[data-contract-send]').forEach(b=>b.disabled=false);}
 });
 $('#contract-dialog').addEventListener('close',()=>{contractTarget=null;});
 $('#order-new-delivery').addEventListener('click', () => {
@@ -6754,8 +6758,15 @@ async function productionTransfer(path,file){
 }
 const productionForm=opts=>{const session=token;return createProductionFiles({api,transfer:productionTransfer,esc,...opts,isCurrent:()=>session===token&&opts.isCurrent()});};
 var orderCreateUi = null;
-const orderCreate = () => orderCreateUi ||= initOrderCreate({ api, $, todayIso, confirmBox, createProductionFiles:productionForm, createSourcing:opts=>initQuoteSourcing({api,confirmBox,...opts}), chooseSapo: (ref, opts) => sapoPush().choose(ref, opts) });
+const orderCreate = () => orderCreateUi ||= initOrderCreate({ api, $, todayIso, confirmBox, canSubmitForApproval: () => !isManager(), createProductionFiles:productionForm, createSourcing:opts=>initQuoteSourcing({api,confirmBox,...opts}), chooseSapo: (ref, opts) => sapoPush().choose(ref, opts) });
 async function handoffCreatedDocument(orderId,documentNo){const session=token;try{await openSaleAdminHandoff({api,orderId,documentNo,created:true,isCurrent:()=>token===session});}catch(ex){if(token===session)toast('Chứng từ đã tạo. Mở Sale Admin xử lý trên hồ sơ để giao sau.','err');}}
+/** Sinh đơn / lập HĐKT xong (nút "… & gửi duyệt"): mở ngay phần gửi duyệt. Bỏ ngang thì chứng từ vẫn là nháp, gửi sau như cũ. */
+async function submitCreatedDocument(orderId, label, deliveryEntered) {
+  try {
+    if (await requestOrderApproval({ id: orderId, api, verifyBox, esc, deliveryEntered })) toast(`Đã gửi Manager duyệt ${label.trim()}.`);
+    else toast(`Đã lưu ${label.trim()} ở dạng nháp – mở lại để gửi duyệt khi đủ thông tin.`);
+  } catch (ex) { toast(`Đã lưu ${label.trim()} nhưng chưa gửi duyệt được: ${ex.message || 'lỗi không rõ'}. Mở lại để gửi duyệt.`, 'err'); }
+}
 async function createOrderForQuote(quoteId, quoteNo, debtWarningAccepted = false) {
   let existed = null;
   const post = async (fields, loc, push) => {
@@ -6770,7 +6781,7 @@ async function createOrderForQuote(quoteId, quoteNo, debtWarningAccepted = false
   const r = await orderCreate().choose({ quoteId, quoteNo }, post);
   if (!r) return null;
   if (existed) toast('Báo giá này đã có đơn hàng – mở đơn đó.');
-  else { toast('Đã sinh đơn đặt hàng.'); sapoToast(r.sapo); await handoffCreatedDocument(r.id,r.orderNo||quoteNo); }
+  else { toast('Đã sinh đơn đặt hàng.'); sapoToast(r.sapo); if (r.submitNow) await submitCreatedDocument(r.id, 'đơn ' + (r.orderNo || ''), true); await handoffCreatedDocument(r.id,r.orderNo||quoteNo); }
   if (typeof refreshQuoteHold === 'function' && typeof editor !== 'undefined' && editor.id) { refreshQuoteHold(editor.id); loadHolds(true); } // lập đơn từ báo giá → tự bỏ treo
   return r.id;
 }
