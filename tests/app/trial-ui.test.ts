@@ -42,7 +42,16 @@ test('trang dùng thử: mọi id mà app.js tra cứu đều có trong index.ht
   const ids = new Set([...html.matchAll(/\sid="([^"]+)"/g)].map(m => m[1]));
   const used = [...app.matchAll(/\$\('#([\w-]+)'\)/g)].map(m => m[1]!);
   assert.ok(used.length > 50);
-  assert.deepEqual(used.filter(id => !ids.has(id)), []);
+  // work tabs are created by orderWorkTabs() and reuse the existing action nodes.
+  // Validate exactly those dynamic IDs rather than exempting arbitrary missing DOM nodes.
+  const workTabs=app.slice(app.indexOf('function orderWorkTabs('),app.indexOf('function syncOrderPackingButton('));
+  assert.match(workTabs,/\[\['delivery','Giao hàng'\],\['packing','Đóng gói'\]\]/);
+  assert.match(workTabs,/button\.id='work-tab-'\+key/);
+  assert.match(workTabs,/panel\.id='work-panel-'\+key/);
+  assert.match(workTabs,/card\.append\(panel\);tabs\.append\(button\)/);
+  const dynamicIds=new Set(['work-tab-delivery','work-tab-packing','work-panel-delivery','work-panel-packing']);
+  assert.deepEqual(used.filter(id => !ids.has(id)&&!dynamicIds.has(id)), []);
+  assert.equal([...dynamicIds].some(id=>ids.has(id)),false,'IDs of dynamic tabs must not be duplicated in static markup');
   // Chuyển trang nằm ở file riêng (CSP không cho script nội tuyến).
   assert.match(readFileSync(join(ui, 'login.html'), 'utf8'), /<script src="login-redirect\.js"><\/script>/);
   assert.match(readFileSync(join(ui, 'login-redirect.js'), 'utf8'), /location\.replace\('index\.html' \+ location\.hash\)/);
