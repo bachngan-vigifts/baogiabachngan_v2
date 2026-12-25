@@ -1,3 +1,4 @@
+import {lockSaleCatalog,sameSaleUnit} from './sale-inventory.ts';
 import {lineDemand} from './line-demand.ts';
 import {and,eq,inArray,ne,sql} from 'drizzle-orm';
 import type {RouteContext} from '../../../core/http/router.ts';
@@ -51,6 +52,9 @@ export async function adjustPackedQuantities(c:RouteContext<StaffEnv>,slipId:str
   const orderLines=await tx.select().from(salesOrderLines).where(eq(salesOrderLines.orderId,orderId));
   const allocated=await tx.select({lineId:packingSlipLines.orderLineId,qty:packingSlipLines.qty,status:packingSlips.status}).from(packingSlipLines).innerJoin(packingSlips,eq(packingSlips.id,packingSlipLines.slipId)).where(and(eq(packingSlips.orderId,orderId),ne(packingSlips.status,'cancelled')));
   const shipped=await tx.select({lineId:deliveryLines.orderLineId,qty:deliveryLines.qty}).from(deliveryLines).innerJoin(deliveries,eq(deliveries.id,deliveryLines.deliveryId)).where(and(eq(deliveries.orderId,orderId),inArray(deliveries.status,['in_transit','delivered','failed'])));
+  const managed=await lockSaleCatalog(tx,order);
+  if(managed&&lines.some(l=>!managed.has(l.orderLineId)||!orderLines.some(o=>o.id===l.orderLineId&&sameSaleUnit(o.unit,l.unit))))
+    fail('Chỉ điều chỉnh phiếu xuất đúng mã, đơn vị và dòng quản lý tồn. Nhờ Manager đối chiếu.');
   const deltaByLine=new Map<string,number>(),beforeSku=new Map<string,number>(),deltaSku=new Map<string,number>();
   for(const l of lines){if(orderLines.find(ol=>ol.id===l.orderLineId)?.sku!==l.sku)fail('Sản phẩm trong đơn vừa thay đổi; cần đối soát phiếu cũ trước.');const delta=round(wanted.get(l.id)!-l.qty);deltaByLine.set(l.orderLineId,(deltaByLine.get(l.orderLineId)??0)+delta);if(l.sku.trim()){beforeSku.set(l.sku,(beforeSku.get(l.sku)??0)+l.qty);deltaSku.set(l.sku,(deltaSku.get(l.sku)??0)-delta);}}
   if(slip.planSource==='incoming' && [...deltaByLine.values()].some(q=>q>0)){

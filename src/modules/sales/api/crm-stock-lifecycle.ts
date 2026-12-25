@@ -1,3 +1,4 @@
+import {lockSaleCatalog} from './sale-inventory.ts';
 import {and,eq,inArray,sql} from 'drizzle-orm';
 import {redeliveryByLine} from './crm-redelivery.ts';
 import {AppError} from '../../../core/errors.ts';
@@ -62,6 +63,8 @@ export async function crmStockFulfilment(db:ReadDb,ids:readonly string[],options
  * Caller holds the order lock and commits delivery/quantities/status in one transaction.
  */
 export async function assertCrmOrderCompletion(db:ReadDb,orderId:string){
+ const [sale]=await db.select().from(salesOrders).where(and(eq(salesOrders.id,orderId),eq(salesOrders.lineInventory,true))).for('update');
+ if(sale)await lockSaleCatalog(db,sale);
  const state=(await crmStockFulfilment(db,[orderId])).get(orderId);
  if(!state?.lines.length)return;
  if(['draft','cancelled'].includes(state.status))throw new AppError(409,'Duyệt đơn / HĐKT trước khi hoàn thành giao hàng.','ORDER_NOT_APPROVED');

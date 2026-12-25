@@ -1,3 +1,4 @@
+import {lockSaleCatalog} from './sale-inventory.ts';
 import { refundDebitEvidence, refundEvidenceOptions } from './refund-debit-evidence.ts';
 import type {CrmReturnRestockSnapshot,CrmReturnRefundPreview} from '../../../core/contracts/crm-return.ts';
 import {restockPortion} from '../domain/crm-return-restock.ts';
@@ -231,6 +232,7 @@ export function registerCrmReturnRoutes(router: Router<StaffEnv>, loadOrder: Loa
       const untracked=o.stockMode==='untracked'||original?.inventoryPolicy==='untracked';
       return {line:l,untracked,restock:untracked?0:restockPortion(l,damaged[l.orderLineId])};
     });
+    if(quantities.some(x=>x.restock>0))await lockSaleCatalog(tx,o);
     await postMoves(tx,who(c).id,quantities.filter(x=>x.restock>0).map(({line:l,restock})=>({sku:l.sku,warehouseId:r.warehouseId,qty:restock,kind:'customer_return' as const,refType:'pos_return' as const,refId:r.id,refNo:r.returnNo,note:r.reason})),at);
     await recordMovements(tx,quantities.flatMap(({line:l,restock,untracked})=>[
       {qty:restock,status:'Đã nhập lại kho',suffix:'restock'},

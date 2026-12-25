@@ -1,3 +1,4 @@
+import {guardLegacy} from './stock-mode-routes.ts';
 import {lineDemand, quickOffers, type QuickPickup} from './line-demand.ts';
 import { auditLogs } from '../../../core/db/schema.ts';
 import { DEFAULT_SAPO_BASE } from '../../integrations/api/sapo-client.ts';
@@ -23,7 +24,7 @@ import { employees, positionPermissions } from '../../staff/schema.ts';
 import { hiddenWarehouseIds } from '../../inventory/api/warehouse-access.ts';
 import { productBarcodes, products, warehouses } from '../../catalog/schema.ts';
 import { stockMoves } from '../../inventory/schema.ts';
-import {managedIds,saleTransaction} from './sale-inventory.ts';
+import {managedIds,saleTransaction,sameSaleUnit} from './sale-inventory.ts';
 import { postMoves, lockLedger, assertWarehousesOpened, saleMovesPosted } from '../../inventory/api/ledger.ts';
 import { customers } from '../../customers/schema.ts';
 import { notify, notifyMany } from '../../notifications/api/routes.ts';
@@ -35,7 +36,7 @@ import { PACKING_SOURCES, PACKING_STATUSES } from '../domain/statuses.ts';
 import { PACKING_SOURCE_LABEL, packingSuggestion, type PackingSource } from '../domain/packing.ts';
 import { nextDocNo, vietnamDate } from '../domain/sales.ts';
 import { docRef } from '../domain/doc-ref.ts';
-import { orderScopeFor, setExpectedDeliveryDate } from './routes.ts';
+import { orderScopeFor, setExpectedDeliveryDate, writeDeliveryDate } from './routes.ts';
 import { closeSlipsOfDeliveredOrders } from './packing-close.ts';
 import { crmStockFulfilment } from './crm-stock-lifecycle.ts';
 import { assertFreeStock } from './stock-free.ts';
@@ -286,11 +287,15 @@ export function registerPackingRoutes(router: Router<StaffEnv>, options: {
       const [locked] = await tx.select().from(salesOrders).where(eq(salesOrders.id, order.id)).limit(1).for('update');
       if (locked) assertNoPendingGhnEdit(locked.posSnapshot);
       if (!locked || ['draft', 'cancelled', 'delivered'].includes(locked.status)) throw new AppError(409, 'Đơn chưa xác nhận, đã huỷ hoặc đã giao xong.');
+      if(locked.lineInventory!==order.lineInventory||(locked.lineInventory&&locked.revision!==order.revision))throw new AppError(409,'Chế độ kho vừa đổi. Tải lại đơn.');
+      await guardLegacy(tx,locked);
       const allocatedNow = await allocatedByLine(tx, order.id);
       const rows = tx.select().from(salesOrderLines).where(eq(salesOrderLines.orderId, order.id));
       const freshLines = await (locked.lineInventory?rows.for('update'):rows);
       for (const [id, qty] of want) {
         const line = freshLines.find(l => l.id === id);
+        if(locked.lineInventory&&items.some(i=>i.line.id===id&&(i.line.sku!==line?.sku||!sameSaleUnit(i.line.unit,line.unit))))
+          throw new AppError(409,'Mã hoặc đơn vị vừa thay đổi. Nhờ Manager đối chiếu.','LINE_REVIEW');
         if (!line || qty > line.qty - (allocatedNow.get(id) ?? 0) + EPS) throw new AppError(409, 'Số lượng đóng gói vừa thay đổi. Tải lại đơn rồi thử lại.');
       }
       if(locked.lineInventory){
@@ -373,8 +378,10 @@ export function registerPackingRoutes(router: Router<StaffEnv>, options: {
           entityType:'purchase-early-allocations',entityId:group[0]!.earlyId,data:JSON.stringify({...group[0]!.binding,orderId:order.id,orderLineId:group[0]!.line.id,qty:group[0]!.qty,slipNo}),createdAt:now});
         created.push({ id, slipNo });
       }
+      if(locked.lineInventory&&deliveryId&&body.schedule)
+        await writeDeliveryDate(tx,c,locked,(body.schedule as Record<string,unknown>).plannedDate as string);
     });
-    if (deliveryId && body.schedule) await setExpectedDeliveryDate(c, order, (body.schedule as Record<string, unknown>).plannedDate as string);
+    if (deliveryId && body.schedule) await setExpectedDeliveryDate(c, order, (body.schedule as Record<string, unknown>).plannedDate as string,order.lineInventory);
     if (sentToWarehouse) for (const slip of created) await notifyWarehouse(c, 'Kho: yêu cầu đóng gói', `${slip.slipNo} · ${order.customerName}`, `/index.html#/packing/${slip.id}`);
     return json({ slips: created, sentToWarehouse, deliveryId }, 201);
   }, 'business');
@@ -415,7 +422,7 @@ export function registerPackingRoutes(router: Router<StaffEnv>, options: {
       : [];
     return json({
       slip: { ...slip, sourceLabel: PACKING_SOURCE_LABEL[slip.source], createdByName: name(slip.createdBy), sentByName: name(slip.sentBy), packedByName: name(slip.packedBy) },
-      lines: lines.map(l => ({ ...l, barcodes: barcodesBySku.get(l.sku.trim()) ?? [], suggestion: packingSuggestion(l.qty, l.unit, { perCarton: l.perCarton, cartonWeight: l.cartonWeight }).text })), photos,
+      lines: lines.map(l => ({ ...l, ...(tracked?{inventoryPolicy:tracked.has(l.orderLineId)?'managed':'untracked'}:{}), barcodes: barcodesBySku.get(l.sku.trim()) ?? [], suggestion: packingSuggestion(l.qty, l.unit, { perCarton: l.perCarton, cartonWeight: l.cartonWeight }).text })), photos,
       // Kho không xem được đơn: chỉ đưa thông tin cần để đóng & giao.
       order: { id: order.id, orderNo: order.orderNo,
         ...(manage && order.sapoOrderId ? {sapoOrderUrl: (c.env.sapoAdminBase || DEFAULT_SAPO_BASE).replace(/\/+$/, '') + '/orders/' + encodeURIComponent(order.sapoOrderId)} : {}),
@@ -503,7 +510,7 @@ export function registerPackingRoutes(router: Router<StaffEnv>, options: {
     if (photos.length < PHOTO_MIN || photos.length > PHOTO_MAX) throw new AppError(400, `Chụp ${PHOTO_MIN}–${PHOTO_MAX} ảnh hàng đã đóng trước khi xác nhận.`);
     for (const p of photos) if (typeof p !== 'string' || p.length > PHOTO_MAX_CHARS || !PHOTO_RE.test(p)) throw new AppError(400, 'Ảnh không hợp lệ hoặc quá lớn. Chụp lại rồi thử lại.');
     // NCC/đại lý/điều chuyển chỉ là nguồn bổ sung: mọi hàng có SKU phải thực nhập rồi xuất từ kho thật.
-    const columns = { id: packingSlipLines.id, orderLineId: packingSlipLines.orderLineId, sku: packingSlipLines.sku, qty: packingSlipLines.qty };
+    const columns = { unit:packingSlipLines.unit, id: packingSlipLines.id, orderLineId: packingSlipLines.orderLineId, sku: packingSlipLines.sku, qty: packingSlipLines.qty };
     const slipLines=await c.env.db.select(columns).from(packingSlipLines).where(eq(packingSlipLines.slipId,slip.id));
     // Client cũ chưa gửi số đếm. Khi có, đối chiếu toàn bộ theo ID dòng trước khi xuất kho.
     if (body.pickedCounts !== undefined || body.expectedRevision !== undefined) {
@@ -537,6 +544,7 @@ export function registerPackingRoutes(router: Router<StaffEnv>, options: {
       }
       const [fresh] = await tx.select({status:salesOrders.status,quoteId:salesOrders.quoteId,warehouseId:salesOrders.warehouseId,stockMode:salesOrders.stockMode}).from(salesOrders).where(eq(salesOrders.id,order.id)).for('update');
       if (!fresh || ['draft','cancelled'].includes(fresh.status) || fresh.warehouseId !== order.warehouseId || fresh.stockMode !== order.stockMode) throw new AppError(409,'Đơn hàng vừa thay đổi. Mở lại phiếu trước khi xác nhận.');
+      await guardLegacy(tx,order);
       if (order.channel === 'crm' && body.expectedWarehouseId !== undefined && body.expectedWarehouseId !== fresh.warehouseId) {
         throw new AppError(409, 'Kho bán vừa thay đổi. Mở lại phiếu trước khi xác nhận.');
       }
@@ -564,11 +572,7 @@ export function registerPackingRoutes(router: Router<StaffEnv>, options: {
       // Read before the status transition, while fulfilment still reflects prior issues only.
       const protectedQty=stockWarehouseId && order.channel==='crm' && !soldAtApproval
         ? await protectedLineHolds(tx,order.id,stockWarehouseId,slipLines.filter(l=>!tracked||tracked.has(l.orderLineId)),earlyIssue):undefined;
-      const done = await tx.update(packingSlips).set({ status: 'packed', packedAt: now, packedBy: m.id, packedNote: text(body.note, 1000), stockWarehouseId, updatedAt: now, revision: sql`${packingSlips.revision} + 1` })
-        .where(and(eq(packingSlips.id, slip.id), eq(packingSlips.status, 'sent'), eq(packingSlips.revision, slip.revision))).returning({ id: packingSlips.id });
-      if (!done.length || (body.expectedRevision !== undefined && body.expectedRevision !== slip.revision)) {
-        throw new AppError(409, 'Phiếu đã thay đổi hoặc đã được xác nhận. Vui lòng mở lại phiếu.');
-      }
+      await tx.select({id:packingSlips.id}).from(packingSlips).where(eq(packingSlips.id,slip.id)).for('update');
       // Khoá và dùng cùng tập dòng cho cả kiểm đếm, xuất kho và giải phóng giữ hàng.
       const lines = await tx.select(columns).from(packingSlipLines).where(eq(packingSlipLines.slipId, slip.id)).for('update');
       const initial = new Map(slipLines.map(line => [line.id, line]));
@@ -576,12 +580,17 @@ export function registerPackingRoutes(router: Router<StaffEnv>, options: {
         const old = initial.get(line.id);
         return !old || old.qty !== line.qty || old.sku !== line.sku || old.orderLineId !== line.orderLineId;
       })) throw new AppError(409, 'Hàng trên phiếu vừa thay đổi. Mở lại phiếu và kiểm đếm từng dòng.');
-      await tx.insert(packingSlipPhotos).values((photos as string[]).map(dataUrl => ({ id: crypto.randomUUID(), slipId: slip.id, dataUrl, bytes: Math.floor(dataUrl.length * 3 / 4), createdBy: m.id, createdAt: now })));
       const live=order.lineInventory?await tx.select().from(salesOrderLines).where(eq(salesOrderLines.orderId,order.id)).for('update'):[];
-      const active=order.lineInventory?await check(live,fresh.quoteId):null;
-      if(active&&lines.some(l=>!live.some(r=>r.id===l.orderLineId&&r.sku===l.sku)))throw new AppError(409,'Dòng đóng gói đã thay đổi.');
+      const active=order.lineInventory?await check(live,fresh.quoteId,true):null;
+      if(active&&lines.some(l=>!live.some(r=>r.id===l.orderLineId&&r.sku===l.sku&&sameSaleUnit(r.unit,l.unit))))throw new AppError(409,'Mã hoặc đơn vị trên phiếu khác đơn hàng. Nhờ Manager đối chiếu.','LINE_REVIEW');
       const issuedLines=active?lines.filter(l=>active.has(l.orderLineId)):lines;
       if(active&&Boolean(issuedLines.length)!==Boolean(stockWarehouseId))throw new AppError(409,'Kiểm tra lại kho xuất.');
+      const done = await tx.update(packingSlips).set({ status: 'packed', packedAt: now, packedBy: m.id, packedNote: text(body.note, 1000), stockWarehouseId, updatedAt: now, revision: sql`${packingSlips.revision} + 1` })
+        .where(and(eq(packingSlips.id, slip.id), eq(packingSlips.status, 'sent'), eq(packingSlips.revision, slip.revision))).returning({ id: packingSlips.id });
+      if (!done.length || (body.expectedRevision !== undefined && body.expectedRevision !== slip.revision)) {
+        throw new AppError(409, 'Phiếu đã thay đổi hoặc đã được xác nhận. Vui lòng mở lại phiếu.');
+      }
+      await tx.insert(packingSlipPhotos).values((photos as string[]).map(dataUrl => ({ id: crypto.randomUUID(), slipId: slip.id, dataUrl, bytes: Math.floor(dataUrl.length * 3 / 4), createdBy: m.id, createdAt: now })));
       if (stockWarehouseId) {
         // A legacy approval may have issued only part of the order. Consume exactly its
         // newly covered quantities; an arbitrary old sales_order move cannot exempt this whole slip.

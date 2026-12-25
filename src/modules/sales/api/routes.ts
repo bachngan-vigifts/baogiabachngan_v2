@@ -5,7 +5,7 @@ import {orderPaymentQr} from '../domain/order-payment-qr.ts';
 import {registerOrderLiquidationRoutes,assertNoOrderLiquidationHistory} from './order-liquidation.ts';
 import {assertSalePurchasing,isSaleTemplate,missingSalePurchasing} from '../../quotes/domain/sale-template.ts';
 import {registerContractSourceRoutes} from './contract-template-sources.ts';
-import {registerStockModeRoutes} from './stock-mode-routes.ts';
+import {legacyPreview,registerStockModeRoutes} from './stock-mode-routes.ts';
 import {returnBalance} from '../domain/pos-return-money.ts';
 import {redeliveryByLine} from './crm-redelivery.ts';
 import {assignedNext,validSchedule,verifiedDelivery} from '../domain/assigned-next.ts';
@@ -92,7 +92,7 @@ import { closeSlipsOfDeliveredOrders } from './packing-close.ts';
 import { reverseRef, syncSaleMoves, saleMovesPosted } from '../../inventory/api/ledger.ts';
 import { hiddenWarehouseIds, sellableWarehouses, sellersConfigured } from '../../inventory/api/warehouse-access.ts';
 import { readCatalogStock } from '../../catalog/api/stock-source.ts';
-import {classifySaleBrand,saleTransaction} from './sale-inventory.ts';
+import {classifySaleBrand,saleTransaction,lockSaleCatalog} from './sale-inventory.ts';
 import { products as inventoryCatalog, warehouses } from '../../catalog/schema.ts';
 import { parsePhotos, photoUrls, savePhotos, WH_PHOTO_MAX, WH_PHOTO_MAX_CHARS } from '../../inventory/api/photos.ts';
 import { DEFAULT_SAPO_BASE } from '../../integrations/api/sapo-client.ts';
@@ -259,16 +259,26 @@ export async function recordSaleMovements(db: StaffEnv['db'] | Tx, orderId: stri
 }
 /** Ghi ngày giao dự kiến mới cho đơn; đơn do khách đặt thì báo khách ngày mới. */
 /** Ngày giao dự kiến: đơn nháp hoặc Manager (đơn đã duyệt nhân viên lên lịch chuyến không đổi ngày đã chốt với khách). */
-export async function setExpectedDeliveryDate(c: Ctx, order: typeof salesOrders.$inferSelect, date: string) {
+export async function writeDeliveryDate(tx:Tx,c:Ctx,order:typeof salesOrders.$inferSelect,date:string){
   if (order.expectedDeliveryDate === date || (order.status !== 'draft' && viewer(c).role !== 'manager')) return;
-  await c.env.db.transaction(async tx => {
+  if(order.lineInventory&&order.status!=='draft'){
+    const [fresh]=await tx.select().from(salesOrders).where(eq(salesOrders.id,order.id)).for('update');
+    if(!fresh||fresh.revision!==order.revision||fresh.status!==order.status||fresh.warehouseId!==order.warehouseId)
+      throw new AppError(409,'Đơn vừa thay đổi. Tải lại và kiểm tra trước khi lập lịch.');
+    await lockSaleCatalog(tx,fresh);
+  }
+  await tx.update(salesOrders).set({ expectedDeliveryDate: date, updatedAt: nowIso(), revision: sql`${salesOrders.revision} + 1` }).where(eq(salesOrders.id, order.id));
+  if (order.channel !== 'crm' || order.holdMode !== 'capped' || order.stockMode === 'untracked' || !['confirmed', 'delivering'].includes(order.status)) return;
+  // Phần giữ tự động theo hạn mới; đơn duyệt khi chưa có ngày giao (chưa giữ) thì giữ tự động từ lúc có ngày giao.
+  await retimeAutoHolds(tx, order.id, date);
+  if (order.warehouseId && !(await tx.select({ id: orderStockHolds.id }).from(orderStockHolds).where(eq(orderStockHolds.orderId, order.id)).limit(1)).length)
+    await holdOrderStock(tx, { ...order, expectedDeliveryDate: date }, viewer(c).id, { source: 'auto', expiresAt: autoHoldExpiry(date) });
+}
+export async function setExpectedDeliveryDate(c: Ctx, order: typeof salesOrders.$inferSelect, date: string, alreadyWritten=false) {
+  if (order.expectedDeliveryDate === date || (order.status !== 'draft' && viewer(c).role !== 'manager')) return;
+  if(!alreadyWritten)await c.env.db.transaction(async tx=>{
     await lockHolds(tx);
-    await tx.update(salesOrders).set({ expectedDeliveryDate: date, updatedAt: nowIso(), revision: sql`${salesOrders.revision} + 1` }).where(eq(salesOrders.id, order.id));
-    if (order.channel !== 'crm' || order.holdMode !== 'capped' || order.stockMode === 'untracked' || !['confirmed', 'delivering'].includes(order.status)) return;
-    // Phần giữ tự động theo hạn mới; đơn duyệt khi chưa có ngày giao (chưa giữ) thì giữ tự động từ lúc có ngày giao.
-    await retimeAutoHolds(tx, order.id, date);
-    if (order.warehouseId && !(await tx.select({ id: orderStockHolds.id }).from(orderStockHolds).where(eq(orderStockHolds.orderId, order.id)).limit(1)).length)
-      await holdOrderStock(tx, { ...order, expectedDeliveryDate: date }, viewer(c).id, { source: 'auto', expiresAt: autoHoldExpiry(date) });
+    await writeDeliveryDate(tx,c,order,date);
   });
   const [by] = await c.env.db.select({ role: employees.role }).from(employees).where(eq(employees.id, order.createdBy)).limit(1);
   if (by?.role === 'customer') await notify(c.env, { eventType: 'order_delivery_date', targetMemberId: order.createdBy, actorId: viewer(c).id, title: 'Đổi ngày giao dự kiến',
@@ -679,7 +689,7 @@ export function registerSalesRoutes(router: Router<StaffEnv>, options: { purchas
   registerSaleAdminHandoff(router,orderScopeFor);
   registerProductionFiles(router,loadOrder,assertCanEditOrder);
   registerCrmReturnRoutes(router, loadOrder);
-  registerStockModeRoutes(router, loadOrder);
+  registerStockModeRoutes(router, loadOrder,pickSaleWarehouse);
   registerCashCollectionRoutes(router,loadOrder,async(db,id)=>(await receivableOf(db,[id])).get(id)?.balance||0);
   registerContractLiquidationRoutes(router,loadOrder);
   registerOrderLiquidationRoutes(router,loadOrder);
@@ -968,6 +978,7 @@ export function registerSalesRoutes(router: Router<StaffEnv>, options: { purchas
       order: { ...order, warehouseName: order.warehouseId ? (await db.select({ name: warehouses.name }).from(warehouses).where(eq(warehouses.id, order.warehouseId)).limit(1))[0]?.name ?? '' : '', posFees: order.channel === 'pos' ? snapshotPosFees(JSON.parse(order.posSnapshot || '{}')) : null, customerCode: cust?.code ?? '', customerEmail: cust?.email ?? '', ownerName: person(order.ownerId)?.name ?? '', ownerPhone: person(order.ownerId)?.phone ?? '',
         createdByName: person(order.createdBy)?.name ?? '', createdByCustomer: person(order.createdBy)?.role === 'customer',
         invoiceRequestedByName: order.invoiceRequestedBy ? person(order.invoiceRequestedBy)?.name ?? '' : '', invoiceIssuedByName: order.invoiceIssuedBy ? person(order.invoiceIssuedBy)?.name ?? '' : '',
+        legacyStock:await legacyPreview(db,order),
         canEditSapoChoice:choiceOpen(order) && editable,
         canIssueInvoice: canIssueInvoice(viewer(c)), canCreateSapo: !order.lineInventory && !order.sapoOrderId && order.stockMode !== 'untracked' && (canSalesCreateSapo(viewer(c), order) || editable), canEdit: editable, canCancel:cancellable,
         // Đơn Sapo đã đẩy (mã đang giữ chỗ "pending:…" khi đang đẩy thì chưa tính).
@@ -1974,6 +1985,7 @@ export function registerSalesRoutes(router: Router<StaffEnv>, options: { purchas
     if (clientKey !== null && !/^[a-zA-Z0-9_-]{8,100}$/.test(clientKey)) throw new AppError(400, 'Mã chống gửi lặp không hợp lệ – tải lại trang rồi thử lại.');
     const requestHash = clientKey ? deliveryRequestHash(body) : null;
     const made = await c.env.db.transaction(async tx => {
+      if(order.lineInventory)await lockHolds(tx);
       if (clientKey) {
         await tx.select({ id: salesOrders.id }).from(salesOrders).where(eq(salesOrders.id, order.id)).for('update');
         const [prior] = await tx.select({ id: deliveries.id, plannedDate: deliveries.plannedDate, hash: deliveries.requestHash }).from(deliveries)
@@ -1983,11 +1995,19 @@ export function registerSalesRoutes(router: Router<StaffEnv>, options: { purchas
           return { id: prior.id, plannedDate: prior.plannedDate, replayed: true };
         }
       }
-      return { ...await createScheduledDelivery(tx, order.id, body, me.id, clientKey ? { clientKey, requestHash: requestHash! } : undefined), replayed: false };
+      if(body.expectedLineInventory!==undefined&&body.expectedLineInventory!==order.lineInventory)
+        throw new AppError(409,'Chế độ kho vừa đổi. Tải lại đơn.');
+      if(order.stockMode==='untracked'&&!order.lineInventory){
+        const [fresh]=await tx.select().from(salesOrders).where(eq(salesOrders.id,order.id)).for('update');
+        if(!fresh||fresh.lineInventory||fresh.revision!==order.revision)throw new AppError(409,'Chế độ kho vừa đổi. Tải lại đơn.');
+      }
+      const trip=await createScheduledDelivery(tx, order.id, body, me.id, clientKey ? { clientKey, requestHash: requestHash! } : undefined,true);
+      if(order.lineInventory)await writeDeliveryDate(tx,c,order,trip.plannedDate);
+      return {...trip,replayed:false};
     });
     if (made.replayed) return json({ id: made.id, replayed: true });
     // Ngày lên lịch giao trở thành ngày giao dự kiến của đơn (đơn của khách cũng cập nhật theo).
-    await setExpectedDeliveryDate(c, order, made.plannedDate);
+    await setExpectedDeliveryDate(c, order, made.plannedDate,order.lineInventory);
     return json({ id: made.id }, 201);
   }, 'business');
 
@@ -2021,13 +2041,14 @@ export function registerSalesRoutes(router: Router<StaffEnv>, options: { purchas
         await tx.select({id:salesOrders.id}).from(salesOrders).where(eq(salesOrders.id,row.d.orderId)).for('update');
         await assertPlannedDispatch(tx,row.d.orderId,row.d.id);
       }
-      const [freshDeliveryOrder]=await tx.select({status:salesOrders.status,ownerId:salesOrders.ownerId,createdBy:salesOrders.createdBy,posSnapshot:salesOrders.posSnapshot}).from(salesOrders).where(eq(salesOrders.id,row.d.orderId)).for('update');
+      const [freshDeliveryOrder]=await tx.select().from(salesOrders).where(eq(salesOrders.id,row.d.orderId)).for('update');
       if (!freshDeliveryOrder || (freshDeliveryOrder.status==='cancelled' && status!=='cancelled')) throw new AppError(409,'Đơn đã huỷ, không giao được.');
       assertNoPendingGhnEdit(freshDeliveryOrder.posSnapshot);
       if(!canConfirmDelivery(me,freshDeliveryOrder))throw new AppError(403,'Quyền phụ trách chuyến giao vừa thay đổi.');
       const [carrierDelivery] = await tx.select().from(deliveries).where(eq(deliveries.id,row.d.id)).for('update');
       if (flowOrder?.channel === 'pos' && carrierDelivery && isGhnTracked(carrierDelivery) && status !== 'cancelled')
         throw new AppError(409,'Vận đơn GHN tự cập nhật theo hãng vận chuyển. Bấm Đồng bộ GHN để lấy trạng thái mới nhất; không đánh dấu giao hàng thủ công.','GHN_STATUS_MANAGED');
+      if(status==='in_transit'||status==='delivered')await lockSaleCatalog(tx,freshDeliveryOrder);
       if(status==='cancelled') await assertNotDispatched(tx,row.d.orderId,row.d.id);
       // "Đã giao" bắt buộc ghi ai chở và chi phí thực tế (trừ vận đơn GHN): dùng cho lợi nhuận và kế hoạch gom chuyến.
       const cost = status === 'delivered' && carrierDelivery && !isGhnTracked(carrierDelivery) ? deliveryCostInput(body, carrierDelivery) : {};

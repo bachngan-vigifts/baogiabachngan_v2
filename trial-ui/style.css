@@ -3620,3 +3620,6 @@ body.chat-fab-tucked .reminder-launcher { transform:translateY(calc(100% + 120px
 .sale-stock-line .pill{margin:6px 8px 6px 0}
 .sale-stock-confirm input{width:100%;margin-bottom:8px}
 .sale-stock-confirm .btn{margin:0 6px 4px 0}
+.legacy-sale-review{display:grid;gap:10px;grid-template-columns:minmax(0,1fr);max-width:660px}
+.legacy-sale-review select,.legacy-sale-review input:not([type=checkbox]){width:100%;min-width:0;min-height:42px}
+.legacy-sale-review small{display:block;margin-top:4px}

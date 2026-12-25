@@ -6,6 +6,70 @@
 const el = (tag, cls, text) => { const n = document.createElement(tag); if (cls) n.className = cls; if (text != null) n.textContent = String(text); return n; };
 
 export function showOrderStockMode({ api, toast, root, order, lines = [], isManager = () => false, onChanged = () => {}, isCurrent = () => true }) {
+  if(order.legacyStock){
+    const {blocked,message,rows}=order.legacyStock;
+    const box=el('div','order-stock-mode');
+    root.hidden=false;root.replaceChildren(box);
+    box.append(el('h2','card-title','Kiểm tra tồn kho theo dòng'),el('p','warn',message));
+    if(blocked||!isManager())return;
+    const open=el('button','btn secondary','Xem trước và phân loại');
+    open.type='button';box.append(open);
+    open.onclick=async()=>{
+      open.disabled=true;
+      let data;
+      try{data=await api('/orders/'+encodeURIComponent(order.id)+'/warehouses')}
+      catch(e){if(isCurrent()){toast(e.message,'err');open.disabled=false}return}
+      if(!isCurrent()||!root.isConnected)return;
+      open.hidden=true;
+      const panel=el('div','legacy-sale-review'),warehouse=el('select'),reason=el('input'),confirmed=el('input');
+      warehouse.setAttribute('aria-label','Kho bán cho dòng quản lý tồn');
+      warehouse.add(new Option('Chọn kho bán',''));
+      for(const wh of data.warehouses)warehouse.add(new Option(wh.name,wh.id));
+      panel.append(el('b','','Kho bán'),warehouse);
+      const inputs=rows.map(row=>{
+        const line=el('div','sale-stock-line'),select=el('select'),stock=el('small','muted');
+        select.setAttribute('aria-label','Chế độ kho dòng '+row.lineNo);
+        select.add(new Option('Cần kiểm tra · Chọn chế độ',''));
+        if(row.sku)select.add(new Option('Quản lý tồn','managed'));
+        if(row.policy!=='managed')select.add(new Option('Không quản lý tồn','untracked'));
+        select.value=row.policy==='review'?'':row.policy;
+        select.disabled=row.policy==='managed';
+        line.append(el('b','',row.lineNo+'. '+row.name),el('p','muted small',[row.sku||'Nhập tay',row.brand||'Chưa rõ hãng',row.qty+' '+row.unit].join(' · ')),select,stock);
+        panel.append(line);
+        return {select,row,stock};
+      });
+      confirmed.type='checkbox';
+      const ack=el('label'),save=el('button','btn primary','Xác nhận chuyển từng dòng'),cancel=el('button','btn secondary','Huỷ'),error=el('p','warn');
+      save.type=cancel.type='button';
+      reason.placeholder='Lý do và căn cứ xác minh các hãng chưa rõ';reason.maxLength=500;
+      ack.append(confirmed,' Tôi đã kiểm tra kho, từng mã và xác minh các dòng không quản lý tồn nằm ngoài nhóm bắt buộc.');
+      panel.append(reason,ack,el('p','small','Chỉ đổi cách quản lý tồn. Chưa giữ hàng, trừ kho hay lập lịch. Sau khi xác nhận không thể chuyển lại chế độ cũ.'),error,save,cancel);
+      box.append(panel);
+      panel.oninput=e=>{
+        if(e.target!==confirmed)confirmed.checked=false;
+        const wh=data.warehouses.find(w=>w.id===warehouse.value);
+        for(const {select,row,stock} of inputs){
+          const item=wh?.lines.find(l=>l.sku===row.sku);
+          stock.textContent=item&&select.value==='managed'?'Tồn tại kho: '+item.stock+' '+row.unit+' · Kiểm tra lại khi lập phiếu':'';
+        }
+      };
+      cancel.onclick=()=>{panel.remove();open.hidden=false;open.disabled=false};
+      save.onclick=async()=>{
+        if(!isCurrent()||save.disabled)return;
+        if(!warehouse.value||inputs.some(x=>!x.select.value)||reason.value.trim().length<5||!confirmed.checked){
+          error.textContent='Chọn kho, kiểm tra từng dòng, ghi lý do từ 5 ký tự và tick xác nhận.';return;
+        }
+        const choices=inputs.map(({row,select})=>({id:row.id,sku:row.sku,qty:row.qty,unit:row.unit,name:row.name,brand:row.brand,policy:select.value}));
+        const controls=panel.querySelectorAll('input,button,select:not(:disabled)');
+        controls.forEach(n=>n.disabled=true);
+        try{
+          await api('/orders/'+encodeURIComponent(order.id)+'/legacy-line-stock','POST',{choices,revision:order.revision,warehouseId:warehouse.value,reason:reason.value.trim(),confirm:true});
+          if(isCurrent()){toast('Đã chuyển quản lý tồn theo dòng. Chưa ghi xuất kho.');onChanged()}
+        }catch(e){if(isCurrent()){error.textContent=e.message;controls.forEach(n=>n.disabled=false)}}
+      };
+    };
+    return;
+  }
   if (order.lineInventory) {
     const box = el('div','order-stock-mode');box.dataset.inventoryOrder=order.id;
     box.append(el('h2','card-title','Quản lý tồn theo từng dòng'));

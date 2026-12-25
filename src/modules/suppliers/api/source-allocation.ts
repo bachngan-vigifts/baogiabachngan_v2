@@ -1,3 +1,4 @@
+import {lockSaleCatalog} from '../../sales/api/sale-inventory.ts';
 import { purchaseUsage } from './packing-early-budget.ts';
 import { and, asc, eq, inArray, isNull, ne, or, sql } from 'drizzle-orm';
 import { AppError } from '../../../core/errors.ts';
@@ -123,6 +124,7 @@ export async function fulfilSourceReceipt(tx: Tx, kind: Kind, received: readonly
       if (left <= 0.0005) break;
       if (o.warehouseId !== warehouseId || o.channel !== 'crm' || o.stockMode !== 'managed' || o.holdMode !== 'capped' || !['confirmed', 'delivering'].includes(o.status)) continue;
       if(o.lineInventory){
+        await lockSaleCatalog(tx,o);
         const [target]=await tx.select({id:salesOrderLines.id}).from(salesOrderLines).where(and(eq(salesOrderLines.id,a.orderLineId),eq(salesOrderLines.orderId,o.id),eq(salesOrderLines.sku,a.sku),eq(salesOrderLines.inventoryPolicy,'managed')));
         if(!target)throw new AppError(409,'Kiểm tra dòng nhận nguồn trước khi giữ hàng.');
       }
