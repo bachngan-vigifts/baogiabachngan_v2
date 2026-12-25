@@ -5458,7 +5458,7 @@ async function openPackDialog(choice) {
       const p = l.sku ? stock.get(l.sku) : null, scoped=scopedStock.get(l.sku),av = o.stockMode==='untracked' ? null : scoped?scoped.available:p ? packAv(p) : null, fromStock = av === null ? l.left : Math.min(l.left, av), short = l.left - fromStock, incoming = p ? kindStock(p, 'incoming') : null;
       // Đủ tồn: chỉ hiện "Lấy từ <kho> x/x ✓", ô nhập (giá trị mặc định giữ nguyên) mở khi bấm "Sửa".
       const ok = short <= 1e-9;
-      return `<div class="pack-line${ok ? ' is-ok' : ''}" data-budget="${scoped && o.stockMode!=='untracked'?esc(l.sku):''}" data-line="${esc(l.id)}" data-av="${av ?? ''}" data-incoming="${incoming ?? ''}">
+      return `<div class="pack-line${ok ? ' is-ok' : ''}" ${o.stockMode==='untracked'?'data-whole-untracked':''} data-budget="${scoped && o.stockMode!=='untracked'?esc(l.sku):''}" data-line="${esc(l.id)}" data-av="${av ?? ''}" data-incoming="${incoming ?? ''}">
         <div class="pack-head"><b>${esc(l.name)}</b><small>${esc(l.sku || 'Chưa có mã')} · ${esc(l.unit || '')} · đơn ${fmtNum(l.qty)}${l.packed ? ` · đã có phiếu ${fmtNum(l.packed)}` : ''}</small></div>
         ${ok ? `<p class="pack-ok" data-wh-name="${esc(o.warehouseName || 'kho')}"><span>Lấy từ ${esc(o.warehouseName || 'kho')} ${fmtNum(fromStock)}/${fmtNum(l.left)} ✓${av === null ? (o.stockMode==='untracked' ? ' · không quản lý tồn' : ' · chưa có số tồn') : ''}</span><button type="button" class="btn ghost small" data-pack-edit aria-expanded="false">Sửa</button></p>` : ''}
         ${scoped && l.heldForLine ? `<p class="pack-incoming-hint">Đã giữ riêng cho dòng này: ${fmtNum(l.heldForLine)} ${esc(l.unit)}.</p>` : ''}
@@ -5622,11 +5622,35 @@ function chosenEarly(row){
   const choices=packing.lines.find(l=>l.id===row.dataset.line)?.early||[];
   return choices.filter(a=>$$('[data-chosen="1"]',row).some(b=>b.dataset.approved===a.id));
 }
+// Legacy Sale: the warehouse field is a packing quantity, not a stock reservation.
+// Follow the remaining demand until the user explicitly edits that field.
+function balanceUntrackedPackRow(row, target) {
+  const wh = row.querySelector('[data-wh]');
+  if (target === wh) wh.dataset.manual = '1';
+  const need = parseNum(row.querySelector('[data-need]').value || '0');
+  const assigned = chosenEarly(row).reduce((n, a) => n + a.qty, 0)
+    + $$('[data-src-qty]', row).reduce((n, field) => n + Math.max(0, parseNum(field.value || '0')), 0);
+  if (!wh.dataset.manual) wh.value = fmtNum(Math.max(0, need - assigned));
+  const qty = parseNum(wh.value || '0');
+  const gap = need - assigned - qty;
+  const warning = row.querySelector('.pack-warn');
+  warning.hidden = need <= 0 || Math.abs(gap) <= 1e-9;
+  warning.textContent = warning.hidden ? '' : (gap > 0
+    ? 'Còn thiếu ' + fmtNum(gap) + '. Điều chỉnh lượng lấy từ kho hoặc nguồn đã chọn.'
+    : 'Nguồn vượt lượng cần đóng ' + fmtNum(-gap) + '. Kiểm tra lại phân bổ.');
+  const summary = row.querySelector('.pack-ok');
+  summary.firstElementChild.textContent = 'Lấy từ ' + summary.dataset.whName + ' ' + fmtNum(qty) + '/' + fmtNum(need)
+    + (need > 0 && warning.hidden && !assigned ? ' ✓' : '') + ' · không quản lý tồn';
+}
 // One scoped quantity per SKU, irrespective of artwork or number of rows.
 // Edited source rows are never silently removed when an earlier row changes.
 function balancePackRows(target,validate=false){
   const groups=new Map();
   for(const row of $$('.pack-line',$('#pack-lines'))){
+    if (row.hasAttribute('data-whole-untracked')) {
+      balanceUntrackedPackRow(row, target);
+      continue;
+    }
     if(!row.dataset.budget)continue;
     const group=groups.get(row.dataset.budget)||[];
     groups.set(row.dataset.budget,group);
@@ -5686,7 +5710,7 @@ function balancePackRows(target,validate=false){
   }
 }
 $('#pack-lines').addEventListener('input', e => {
-  if(e.target.closest('.pack-line')?.dataset.budget){balancePackRows(e.target);return;}
+  if(e.target.closest('[data-whole-untracked]') || e.target.closest('.pack-line')?.dataset.budget){balancePackRows(e.target);return;}
   // Đổi số cần đóng / lấy từ kho → cảnh báo khi kho không đủ.
   const row = e.target.closest('.pack-line'); if (!row || !e.target.matches('[data-need], [data-wh]')) return;
   const need = parseNum(row.querySelector('[data-need]').value || '0'), wh = parseNum(row.querySelector('[data-wh]').value || '0');
