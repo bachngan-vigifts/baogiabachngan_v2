@@ -5454,12 +5454,13 @@ async function openPackDialog(choice) {
       : Math.max(0, availableStock(p)+(state.holds.get(p.sku)||[]).filter(h=>h.orderId===o.id).reduce((sum,h)=>sum+h.qty,0));
     $('#pack-lines').innerHTML = todo.map(l => {
       if(l.inventoryPolicy==='untracked')return `<div class="pack-line" data-line="${esc(l.id)}" data-av=""><b>${esc(l.name)}</b><p class="muted small">${esc(l.sku)} · Không trừ kho</p><label>Cần đóng<input class="num-input" inputmode="decimal" data-need value="${fmtNum(l.left)}"></label><input type="hidden" data-wh value="0"></div>`;
-      const p = l.sku ? stock.get(l.sku) : null, scoped=scopedStock.get(l.sku),av = scoped?scoped.available:p ? packAv(p) : null, fromStock = av === null ? l.left : Math.min(l.left, av), short = l.left - fromStock, incoming = p ? kindStock(p, 'incoming') : null;
+      // Đơn / HĐKT không quản lý tồn (Sale): không đối chiếu tồn, không bắt chọn nguồn khác – lấy đủ số cần đóng.
+      const p = l.sku ? stock.get(l.sku) : null, scoped=scopedStock.get(l.sku),av = o.stockMode==='untracked' ? null : scoped?scoped.available:p ? packAv(p) : null, fromStock = av === null ? l.left : Math.min(l.left, av), short = l.left - fromStock, incoming = p ? kindStock(p, 'incoming') : null;
       // Đủ tồn: chỉ hiện "Lấy từ <kho> x/x ✓", ô nhập (giá trị mặc định giữ nguyên) mở khi bấm "Sửa".
       const ok = short <= 1e-9;
       return `<div class="pack-line${ok ? ' is-ok' : ''}" data-budget="${scoped && o.stockMode!=='untracked'?esc(l.sku):''}" data-line="${esc(l.id)}" data-av="${av ?? ''}" data-incoming="${incoming ?? ''}">
         <div class="pack-head"><b>${esc(l.name)}</b><small>${esc(l.sku || 'Chưa có mã')} · ${esc(l.unit || '')} · đơn ${fmtNum(l.qty)}${l.packed ? ` · đã có phiếu ${fmtNum(l.packed)}` : ''}</small></div>
-        ${ok ? `<p class="pack-ok" data-wh-name="${esc(o.warehouseName || 'kho')}"><span>Lấy từ ${esc(o.warehouseName || 'kho')} ${fmtNum(fromStock)}/${fmtNum(l.left)} ✓${av === null ? ' · chưa có số tồn' : ''}</span><button type="button" class="btn ghost small" data-pack-edit aria-expanded="false">Sửa</button></p>` : ''}
+        ${ok ? `<p class="pack-ok" data-wh-name="${esc(o.warehouseName || 'kho')}"><span>Lấy từ ${esc(o.warehouseName || 'kho')} ${fmtNum(fromStock)}/${fmtNum(l.left)} ✓${av === null ? (o.stockMode==='untracked' ? ' · không quản lý tồn' : ' · chưa có số tồn') : ''}</span><button type="button" class="btn ghost small" data-pack-edit aria-expanded="false">Sửa</button></p>` : ''}
         ${scoped && l.heldForLine ? `<p class="pack-incoming-hint">Đã giữ riêng cho dòng này: ${fmtNum(l.heldForLine)} ${esc(l.unit)}.</p>` : ''}
         ${l.earlyWarning ? `<p class="pack-incoming-hint" role="alert">${esc(l.earlyWarning)}</p>` : ''}
         ${l.pendingSource ? `<p class="pack-incoming-hint">Đã phân bổ ${fmtNum(l.pendingSource)} ${esc(l.unit)} đang chờ nhận. Chỉ lập phiếu cho phần còn lại.</p>` : ''}
