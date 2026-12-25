@@ -12,6 +12,7 @@ import { buyHead, buyKpis, buyTools, buyDueText, buyProgress } from './buy-layou
 import { initRestockPage } from './purchase-restock.js';
 import { sendOnce } from './request-keys.js';
 import { canQuickComplete, openQuickComplete } from './purchase-quick-complete.js';
+import { openSapoAutoReconcile } from './purchase-sapo-reconcile.js';
 /**
  * ĐƠN MUA HÀNG NCC (#/purchases) – xem docs/NCC-PAGE.md mục "Đơn mua hàng".
  *  #/purchases                 danh sách + lọc trạng thái
@@ -130,6 +131,7 @@ export function initPurchases({ api: request, root, toast, confirmBox, money, go
       more: [
         { label: 'Công nợ NCC', hint: 'Số còn phải trả theo từng NCC', hidden: !o?.canSeePrices || isKho, onClick: () => payablesDialog() },
         { label: 'Nhập đơn từ file NCC', hint: 'File tổng đơn NCC gửi lại', hidden: !o?.isManager || isKho, onClick: () => importForm() },
+        { label: 'Tự đối soát với Sapo', hint: 'Gắn liên kết phiếu nhập Madam Sen đã tạo', hidden: !o?.isManager || isKho, onClick: () => openSapoAutoReconcile({ api, toast, onDone: () => load?.() }) },
       ] });
     if (head) head.replaceWith(h.node);
     head = h.node; add = h.primary; add.hidden = isKho;
