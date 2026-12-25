@@ -133,6 +133,12 @@ Tổng trước thuế được làm tròn từ tổng dòng; tổng thanh toán
   - `POST /quotes/:id/hold/extend`.
 - **Code:** `src/modules/sales/api/hold-routes.ts`; test `tests/app/stock-holds.test.ts`.
 
+## Trang Sản phẩm › Tồn theo kho
+- Bảng theo từng kho được xem: **Tồn kho · Đang giao dịch · Đang về · Có thể bán**, dòng tổng; dòng **Chưa gắn kho** cho báo giá đang giữ / đơn mua chưa chọn kho nhận.
+- **Đang giao dịch** = đúng lượng mọi chỗ bán đang trừ (`reservedBySku`: đơn / HĐKT giữ tới khi giao, POS, phần báo giá giữ dồn về kho). **Có thể bán** = tồn − đang giao dịch. **Đang về** (đơn mua NCC đã duyệt còn thiếu theo kho nhận + điều chuyển đang tới) không cộng vào có thể bán.
+- Bấm số Đang giao dịch / Đang về: hiện chứng từ liên quan (bấm mở). Chi tiết đơn mua / điều chuyển chỉ hiện cho người dùng mua hàng.
+- API `GET /products/:sku/stock-detail` (`src/app/product-stock-detail.ts`), giao diện `trial-ui/product-stock-detail.js`; test `tests/app/product-stock-detail.test.ts`.
+
 ## Duyệt báo giá (như web cũ; migration `0008_quote_approval.sql`)
 
 - Cột mới trên `staff_quotations`: `approval_status` (`pending` / `approved`), `approved_at`, `approved_by`.

@@ -33,3 +33,15 @@
  .pd-info>div { grid-template-columns:minmax(90px,.7fr) minmax(0,1fr); }.pd-source-note { font-size:12px; }
 }
 .pd-quote-suppliers { margin: 0; padding-inline-start: 1.2em; white-space: pre-line; overflow-wrap: anywhere; }
+
+/* Tồn chi tiết theo kho (product-stock-detail.js) */
+.pd-stock-card{grid-column:1/-1}
+.pd-stock-table td.num,.pd-stock-table th.num{text-align:right;white-space:nowrap}
+.pd-stock-table .link-btn{background:none;border:0;padding:0;color:var(--navy,#1f3a6b);font:inherit;font-weight:600;text-decoration:underline dotted;cursor:pointer}
+.pd-stock-table .link-btn.is-open{text-decoration:underline}
+.pd-stock-detail td{background:var(--surface-2,#f6f7f9)}
+.pd-stock-docs{list-style:none;margin:.4rem 0 0;padding:0;display:grid;gap:.25rem}
+.pd-stock-docs li{display:flex;gap:.25rem;align-items:baseline;flex-wrap:wrap}
+.pd-stock-doc-qty{margin-left:auto}
+.pd-stock-total th{border-top:2px solid var(--line,#ddd)}
+.pd-stock-sources{margin-top:.6rem}
