@@ -41,3 +41,10 @@ test('Separate documents even with the same supplier, separate units, preserve f
   assert.equal(sourceSummaryHtml(invalid),'');assert.equal(sourceSummaryText(invalid),invalid);
  }
 });
+
+test('Print and Excel group the CRM plan while POS notes remain literal',async()=>{
+ const {orderPrintData}=await import(new URL('../../trial-ui/order-print.js',import.meta.url).href);
+ const data=(channel:string)=>orderPrintData({order:{channel,note},lines:[]});
+ assert.equal(data('crm').note,sourceSummaryText(note));
+ assert.equal(data('pos').note,note);
+});
