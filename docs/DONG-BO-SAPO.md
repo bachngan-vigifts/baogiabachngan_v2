@@ -96,11 +96,20 @@ CRM **không tự tạo đơn trên Sapo**. Đường tạo đơn trực tiếp 
   1. CRM lưu đơn / HĐKT trước.
   2. CRM gửi hook n8n: `crm-order-from-web-to-claw` (đơn hàng) hoặc `crm-hdkt-sapo-order-from-web-to-claw` (HĐKT); POS dùng `crm-pos-order-from-web-to-claw`. `idempotency_key` = `order:<số đơn>` / `hdkt:<số HĐKT>` để n8n không tạo trùng.
   3. OpenClaw tạo đơn nháp trên UI Sapo rồi gọi `POST /integrations/sapo/order-status` (Bearer `SAPO_SYNC_TOKEN`) với `quote_number`, `status: created | created_after_error | existing`, `sapo_order_id`, `sapo_order_code` → CRM lưu liên kết, trang đơn có nút **Đơn Sapo … ↗**.
-- **HTTP 2xx từ n8n chỉ nghĩa là n8n đã nhận**, chưa chắc Sapo đã tạo đơn. Báo lỗi từ OpenClaw hiện chưa được CRM lưu (việc tiếp theo).
+- **HTTP 2xx từ n8n chỉ nghĩa là n8n đã nhận**, chưa chắc Sapo đã tạo đơn. OpenClaw báo lỗi bằng cùng callback với `status: failed` (kèm `message`) → CRM ghi lại cho luồng dự phòng (mục 4).
 - **Chặn trước khi gửi:** dòng thiếu SKU, chưa có khách / sản phẩm.
 - **Chưa cấu hình n8n** (`env.sapoOrderMode` khác `'n8n'`): báo `SAPO_WEBHOOK_MISSING`, không lưu chứng từ (chọn "Không tạo đơn trên Sapo" để sinh chứng từ). Production luôn bật.
 - **Tắt (chỉ cho test):** `env.sapoOrderPush = 'off'`.
 - **Code:** `src/modules/sales/api/sapo-push.ts` (gửi n8n), `src/modules/integrations/domain/sapo-order.ts` (dữ liệu + kiểm tra), callback trong `src/modules/sales/api/routes.ts`; giao diện `trial-ui/sapo-push.js`; test `tests/app/sapo-push.test.ts`.
+
+## 4. Luồng dự phòng khi Madam Sen (n8n → OpenClaw) lỗi
+
+- **Ghi lại mỗi lần giao:** đơn hàng / HĐKT / POS ghi vào `sapo_order_statuses` (khoá = số chứng từ, `payload_json.kind = 'order-sapo'`, kèm đúng payload đã gửi n8n); đơn web vẫn dùng bản ghi `web-sapo` sẵn có (nay kèm payload); phiếu nhập NCC dùng `supplier_receipt_jobs`. Chỉ ghi trạng thái theo dõi, không đổi chứng từ / tồn / tiền.
+  - n8n nhận (2xx) → `updating`; hết giờ chờ n8n → `unknown` (chưa rõ đã tạo chưa, phải kiểm Sapo trước khi tạo); n8n trả lỗi → `failed`.
+  - Callback `POST /integrations/sapo/order-status` với `status: failed | error` + `message` → `failed`; `created | created_after_error | existing` + `sapo_order_id` → `created` và gắn liên kết như cũ. Đã có liên kết thì không ghi đè.
+- **Hàng chờ:** `GET /integrations/sapo/fallback-queue[?staleMinutes=30]` (Bearer `SAPO_SYNC_TOKEN`, chỉ đọc) trả `{ generatedAt, staleMinutes, count, items[] }`; mỗi item `{ type: order|hdkt|pos|web|receipt, code, status, message, since, crmId, payload }`. Gồm: lần giao `failed` / `unknown`, hoặc còn chờ quá `staleMinutes` (5–1440, mặc định 30) mà chưa có liên kết Sapo; phiếu nhập `failed` / `needs_review` hoặc treo quá ngưỡng. Bỏ chứng từ đã huỷ, không cần Sapo hoặc đã có đơn / phiếu Sapo.
+- **Người / trợ lý tạo thay:** đọc hàng chờ → **tìm trên Sapo theo số chứng từ trước** (tránh trùng khi Madam Sen đã tạo nhưng chưa báo) → chỉ tạo **đơn nháp** khi Manager đồng ý → báo kết quả bằng callback sẵn có (`/integrations/sapo/order-status` cho đơn / HĐKT / POS / web, `/integrations/sapo/goods-receipt-result` hoặc đối soát thủ công cho phiếu nhập).
+- **Code:** `src/modules/sales/api/sapo-push-tracking.ts`, `src/modules/suppliers/api/receipt-sapo-fallback.ts`, `src/app/sapo-fallback-queue.ts`; test `tests/app/sapo-fallback-queue.test.ts`, `tests/app/supplier-receipt-outbox.test.ts`.
 
 ## Chưa làm (đề xuất bước sau)
 - Webhook **tồn kho** riêng (`inventory`) và đơn hàng Sapo.

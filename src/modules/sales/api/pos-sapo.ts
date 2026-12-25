@@ -1,4 +1,6 @@
 import { snapshotPosFees } from '../domain/pos-fees.ts';
+import type { AnyDb } from '../../../core/db/client.ts';
+import { trackOrderPush } from './sapo-push-tracking.ts';
 import { asc, eq } from 'drizzle-orm';
 import { AppError } from '../../../core/errors.ts';
 import type { StaffEnv } from '../../staff/api/auth-routes.ts';
@@ -70,7 +72,7 @@ export async function sendPosOrderToClaw(env: StaffEnv, orderId: string) {
     fulfillment_mode: o.fulfillmentMode,
     notes: `Bán hàng nhanh · ${row.registerName} · ${row.employeeName}` + fees.services.filter(f => f.amount).map(f => ` · ${f.name}: ${f.quantity} × ${f.unitPrice}đ = ${f.amount}đ (VAT ${f.taxRate}%)`).join('') + (fees.shippingFee ? ` · Phí ship: ${fees.shippingFee}đ (${fees.shipping.taxRate ? `gồm VAT ${fees.shipping.taxRate}%` : 'không VAT'})` : '') + voucher + (o.note ? ` · Ghi chú: ${o.note}` : ''),
   };
-  const body=await sendPosClawPayload(env,payload);
+  const body=await trackOrderPush(env.db as AnyDb,{code:o.orderNo,source:'pos',orderId,payload},()=>sendPosClawPayload(env,payload));
   return { status: 'updating' as const, code: o.orderNo, runId: body.runId ?? null };
 }
 

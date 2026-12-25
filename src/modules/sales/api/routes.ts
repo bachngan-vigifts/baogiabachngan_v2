@@ -98,6 +98,8 @@ import { products as inventoryCatalog, warehouses } from '../../catalog/schema.t
 import { parsePhotos, photoUrls, savePhotos, WH_PHOTO_MAX, WH_PHOTO_MAX_CHARS } from '../../inventory/api/photos.ts';
 import { DEFAULT_SAPO_BASE } from '../../integrations/api/sapo-client.ts';
 import { assertSapoClawReady, sapoPreview, sapoPushRequired, sendOrderToClaw, sendSapoCancellationToClaw, wantsSapoPush, SALE_NO_SAPO, type SapoPushOutcome } from './sapo-push.ts';
+import { recordOrderPushResult } from './sapo-push-tracking.ts';
+import type { AnyDb } from '../../../core/db/client.ts';
 import { amendmentLines, amendmentSchedules } from '../domain/amendments.ts';
 import { CONTRACT_STATUSES, DELIVERY_STATUSES, LEGAL_ENTITIES, ORDER_STATUSES, PAYMENT_METHODS, TRANSFER_SEPAY_ONLY } from '../domain/statuses.ts';
 import {
@@ -703,12 +705,18 @@ export function registerSalesRoutes(router: Router<StaffEnv>, options: { purchas
     if (!code) throw new AppError(400, 'Thiếu số đơn / HĐKT để cập nhật trạng thái Sapo.');
     const webResult=await recordWebSapoResult(c,body,code);if(webResult)return webResult;
     // Dry-run hoặc lỗi chỉ xác nhận callback; không ghi liên kết giả vào chứng từ.
+    // Madam Sen báo lỗi: ghi vào dòng theo dõi để luồng dự phòng nhận việc (docs/DONG-BO-SAPO.md mục 4). Không đổi chứng từ.
+    if (['failed', 'error'].includes(status)) {
+      const recorded = await recordOrderPushResult(c.env.db as AnyDb, code, { ok: false, message: text(body.message ?? body.error, 500) });
+      return json({ ok: true, ignored: !recorded, recorded: recorded ? 'failed' : undefined });
+    }
     if (!sapoId || !['created', 'created_after_error', 'existing'].includes(status)) return json({ ok: true, ignored: true });
     const [found] = await c.env.db.select({ id: salesOrders.id,byLine:salesOrders.lineInventory }).from(salesOrders).leftJoin(salesContracts, eq(salesContracts.orderId, salesOrders.id))
       .where(or(eq(salesOrders.orderNo, code), eq(salesContracts.contractNo, code))).limit(1);
     if (!found) throw new AppError(404, 'Không tìm thấy đơn hàng / HĐKT tương ứng trên CRM.');
     if(found.byLine) throw new AppError(409,SALE_NO_SAPO,'SAPO_SALE_UNTRACKED');
     await c.env.db.update(salesOrders).set({ sapoOrderId: sapoId, sapoOrderCode: sapoCode, sapoPushedAt: text(body.updated_at, 60) || nowIso(), updatedAt: nowIso() }).where(eq(salesOrders.id, found.id));
+    await recordOrderPushResult(c.env.db as AnyDb, code, { ok: true, sapoId, sapoCode, message: text(body.message, 500) || 'Đã tạo đơn Sapo.' });
     return json({ ok: true, orderId: found.id });
   }, 'sapo-sync');
 
