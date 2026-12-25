@@ -1,3 +1,4 @@
+import { sourceSummaryText } from './source-summary.js';
 import { orderRecipient } from './order-notes.js';
 // Bản in / tải ĐƠN ĐẶT HÀNG theo mẫu đơn của Minh Long (BM đơn đặt hàng): đầu trang công ty + "ĐƠN ĐẶT HÀNG",
 // thông tin đơn, bảng hàng (STT, Mã hàng, Chủng loại, ĐVT, SL đặt, SL giao, Ngày giao, Ghi chú), tổng cộng, ghi chú và 3 chữ ký.
@@ -38,7 +39,7 @@ export function orderPrintData(d, me = '') {
     contact: [o.contact, o.phone].filter(Boolean).join(' · '), orderDate: dmy(o.orderDate), expectedDeliveryDate: dmy(o.expectedDeliveryDate),
     lines: d.lines.map(l => ({ sku: l.sku, name: l.name, unit: l.unit, qty: l.qty, delivered: l.deliveredQty || 0, date: dmy(o.expectedDeliveryDate), note: '', unitPrice: l.unitPrice, taxRate: l.taxRate, amount: l.amount })),
     charges: [...((o.posFees?.services ?? (o.posFees?.service ? [o.posFees.service] : [])).filter(f => f.amount).map(f => ({ name: f.name, amount: f.subtotal, taxRate: f.taxRate }))), ...(o.posFees?.shippingFee ? [{ name: o.posFees.shipping?.taxRate ? 'Phí ship' : 'Phí ship (không VAT)', amount: o.posFees.shipping?.subtotal ?? o.posFees.shippingFee, taxRate: o.posFees.shipping?.taxRate ?? 0 }] : [])],
-    subtotal: o.subtotal, tax: o.tax, total: o.total, note: o.note || '',
+    subtotal: o.subtotal, tax: o.tax, total: o.total, note: sourceSummaryText(o.note || ''),
     signDate: `Ngày ${String(today.getDate()).padStart(2, '0')} Tháng ${String(today.getMonth() + 1).padStart(2, '0')} Năm ${today.getFullYear()}`,
     // Người đặt: tên người liên hệ của khách (không ghi tên công ty); trống thì để ký tay.
     // Mẫu đơn đặt hàng: người phê duyệt mặc định theo yêu cầu, vẫn sửa được trước khi tải.
