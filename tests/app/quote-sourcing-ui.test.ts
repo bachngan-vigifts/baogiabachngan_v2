@@ -199,3 +199,23 @@ test('source dates remain distinct for stock and incoming allocations; blank sup
  s.label('Ngày giao khách nguồn bổ sung X 1').value='';plan=s.ui.read();assert.equal('plannedDate' in plan.stockPlan[1],false);
  s.label('Ngày giao khách nguồn bổ sung X 1').value='2026-02-31';assert.throws(()=>s.ui.read(),/Ngày giao khách/);
 });
+
+test('Kế hoạch nguồn hàng hiển thị mã phía NCC trước DMH và vẫn chọn theo ID đơn mua',async()=>{
+  const orders=[
+    {id:'a',ticketNumber:'DMH_001',internalNo:'  ',supplierName:'NCC A',quantity:5},
+    {id:'b',ticketNumber:'DMH_002',internalNo:'DDLT0994/1226',supplierName:'NCC B',quantity:2,due:'2026-11-03'},
+    {id:'c',ticketNumber:'DMH_003',internalNo:'DDLT0994/1226',supplierName:'NCC C',quantity:3},
+  ];
+  const s=await setup(false,{incomingRows:[{sku:'X',orders}]});
+  const type=s.label('Nguồn hàng X');type.value='incoming';await type.fire('change');
+  const order=s.label('Đơn mua lấy hàng X');
+  assert.deepEqual(order.children.slice(1).map(n=>n.textContent),[
+    'DMH_001 · NCC A · Chưa hẹn · còn 5',
+    'DDLT0994/1226 · DMH_002 · NCC B · 03/11/2026 · còn 2',
+    'DDLT0994/1226 · DMH_003 · NCC C · Chưa hẹn · còn 3',
+  ]);
+  order.value='b';await order.fire('change');await s.ui.prepare();
+  assert.deepEqual(JSON.parse(JSON.stringify(s.posts[0].body.lines[0].sourceOrders)),[
+    {orderNo:'DMH_002',supplierOrderNo:'DDLT0994/1226',quantity:1},
+  ]);
+});

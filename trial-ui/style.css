@@ -3623,3 +3623,30 @@ body.chat-fab-tucked .reminder-launcher { transform:translateY(calc(100% + 120px
 .legacy-sale-review{display:grid;gap:10px;grid-template-columns:minmax(0,1fr);max-width:660px}
 .legacy-sale-review select,.legacy-sale-review input:not([type=checkbox]){width:100%;min-width:0;min-height:42px}
 .legacy-sale-review small{display:block;margin-top:4px}
+
+/* Kế hoạch nguồn hàng trong chi tiết đơn và trang duyệt */
+.source-free { white-space: pre-wrap; overflow-wrap: anywhere; }
+.source-summary { display: grid; gap: 8px; margin-block: 10px; white-space: normal; font-size: 14px; line-height: 1.45; overflow-wrap: anywhere; }
+.source-destination { float: right; color: #50617a; }
+.source-block { border: 1px solid #d9e3ef; border-radius: 8px; overflow: hidden; background: white; }
+.source-block > header, .source-set, .source-set > div { display: flex; flex-wrap: wrap; align-items: center; gap: 5px 14px; }
+.source-block > header { background: #f1f6fc; padding: 7px 12px; color: #203e60; }
+.source-block > header strong { color: #085bb1; }
+.source-block > header small { color: #68470e; background: #fff2cb; border-radius: 5px; padding: 1px 6px; }
+.source-block > header b { margin-left: auto; }
+.source-block > header a { white-space: nowrap; color: #065baa; text-decoration: underline; }
+.source-set { padding: 6px 12px; }
+.source-set + .source-set { border-top: 1px solid #e7edf5; }
+.source-set > span { flex: 0 1 23rem; color: #50617a; font-size: 13px; }
+.source-set > div { flex: 1 1 15rem; }
+.source-item { display: inline-flex; gap: 12px; align-items: baseline; font-variant-numeric: tabular-nums; }
+.source-item span { color: #075549; white-space: nowrap; }
+.source-item + .source-item { border-left: 1px solid #ccd7e2; padding-left: 14px; }
+@media(max-width:650px) {
+  .source-destination { display: block; float: none; }
+  .source-block > header { gap: 5px 10px; }
+  .source-block > header span { flex: 1 1 50%; }
+  .source-set > div { display: grid; }
+  .source-item { justify-content: space-between; }
+  .source-item + .source-item { border: 0; padding: 0; }
+}
