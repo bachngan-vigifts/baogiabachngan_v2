@@ -21,6 +21,7 @@ import { registerOrderProductsRoutes } from './order-products.ts';
 import { deliveryListFilters } from './delivery-list-filters.ts';
 import {previewWebSapo,createWebSapo,recordWebSapoResult} from './web-order-sapo.ts';
 import { orderExportDetails } from './order-export.ts';
+import { orderLineSources } from '../source-allocation-schema.ts';
 import { canSalesCreateSapo } from '../domain/order-sapo-access.ts';
 import { sendPosOrderToClaw } from './pos-sapo.ts';
 import { updateWebAccounting } from './web-order-accounting.ts';
@@ -72,7 +73,7 @@ import { can, canApprove, type PermissionMember } from '../../staff/domain/permi
 import { quotationPredicate } from '../../quotes/api/department-access.ts';
 import { orderNotesFromQuote, orderDeliveryAddress, quoteNoteTerms, syncOrderDeliveryNotes } from '../domain/order-notes.ts';
 import { cleanOrderInput } from '../domain/order-input.ts';
-import { and, asc, count, desc, eq, getTableColumns, gte, inArray, isNotNull, isNull, lte, ne, or, sql, type SQL } from 'drizzle-orm';
+import { and, asc, count, desc, eq, getTableColumns, gt, gte, inArray, isNotNull, isNull, lte, ne, or, sql, type SQL } from 'drizzle-orm';
 import type { Router, RouteContext } from '../../../core/http/router.ts';
 import { json, readJson } from '../../../core/http/router.ts';
 import { AppError } from '../../../core/errors.ts';
@@ -1073,9 +1074,22 @@ export function registerSalesRoutes(router: Router<StaffEnv>, options: { purchas
     const warehouseId = await pickSaleWarehouse(c.env.db, order.ownerId, me, body.warehouseId);
     if (!warehouseId) throw new AppError(400, 'Chọn kho bán.');
     await c.env.db.transaction(async tx => {
-      const [locked] = await tx.select({ status: salesOrders.status, warehouseId: salesOrders.warehouseId }).from(salesOrders).where(eq(salesOrders.id, order.id)).for('update');
-      if (locked?.status !== order.status) throw new AppError(409, 'Đơn hàng / HĐKT vừa thay đổi. Tải lại trang.', 'ORDER_CHANGED');
+      // Per-line Sale shares the hold/order lock order used by reservation and packing.
+      // Do not strand reservations in the previous warehouse or move supplier allocations silently.
+      if(order.lineInventory)await lockHolds(tx);
+      const [locked] = await tx.select().from(salesOrders).where(eq(salesOrders.id, order.id)).for('update');
+      if (!locked || locked.status !== order.status || locked.lineInventory !== order.lineInventory ||
+        (order.lineInventory && (locked.revision !== order.revision || locked.warehouseId !== order.warehouseId)))
+        throw new AppError(409, 'Đơn hàng / HĐKT vừa thay đổi. Tải lại trang.', 'ORDER_CHANGED');
       if (locked.warehouseId === warehouseId) return;
+      if(locked.lineInventory){
+        const [held]=await tx.select({id:orderStockHolds.id}).from(orderStockHolds).where(and(eq(orderStockHolds.orderId,locked.id),
+          eq(orderStockHolds.status,'active'),gt(orderStockHolds.expiresAt,nowIso()),gt(orderStockHolds.qty,0))).limit(1);
+        if(held)throw new AppError(409,'Đơn còn giữ hàng ở kho cũ. Huỷ giữ hàng trước khi đổi kho; sau đó giữ hàng lại ở kho mới theo tồn có thể bán.','STOCK_HOLD_IN_USE');
+        const [source]=await tx.select({id:orderLineSources.id}).from(orderLineSources).where(and(eq(orderLineSources.orderId,locked.id),eq(orderLineSources.status,'active'))).limit(1);
+        if(source)throw new AppError(409,'Đơn còn phân bổ nguồn hàng. Huỷ phân bổ trước khi đổi kho bán.','STOCK_PLAN_IN_USE');
+        if(locked.status!=='draft')await lockSaleCatalog(tx,locked);
+      }
       if (await saleMovesPosted(tx, order.id)) throw new AppError(409, 'Đơn đã ghi trừ kho theo cơ chế cũ. Đối soát xuất/hoàn kho trước khi đổi kho bán.', 'ORDER_ALREADY_ISSUED');
       const planned = await tx.select({id:packingSlips.id}).from(packingSlips).where(and(eq(packingSlips.orderId,order.id),ne(packingSlips.status,'cancelled'))).limit(1);
       if (planned.length && !await saleMovesPosted(tx,order.id)) throw new AppError(409,'Huỷ các phiếu kế hoạch nguồn hàng rồi lập lại trước khi đổi kho bán.','STOCK_PLAN_IN_USE');
