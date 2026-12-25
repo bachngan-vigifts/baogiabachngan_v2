@@ -273,3 +273,17 @@ test('Manager undo requires explicit no-Sapo resolution, expired worker lease an
  assert.equal((await cancel(await body())).status,200);assert.equal((await f.db.select().from(stockMoves)).length,before.length+1);
  await assert.rejects(receiptResult(f.db,f.result(id,{lease_token:token})),/đã huỷ/);
 });
+test('Dự phòng Sapo: phiếu nhập treo quá 30 phút hoặc lỗi vào hàng chờ kèm payload; có phiếu Sapo thì rời hàng chờ',async()=>{
+ const {sapoFallbackQueue}=await import('../../src/app/sapo-fallback-queue.ts');
+ const f=await fixture(),id=await f.receive();
+ assert.equal((await sapoFallbackQueue(f.db as any)).count,0,'mới gửi, đang chờ Madam Sen');
+ const later=await sapoFallbackQueue(f.db as any,Date.now()+31*60_000);
+ assert.deepEqual(later.items.map((i:any)=>[i.type,i.crmId,i.status]),[['receipt',id,'callback_pending']]);
+ assert.equal((later.items[0] as any).payload.idempotency_key,id);
+ await f.db.update(receiptJobs).set({status:'failed',lastError:'Không thấy NCC trên Sapo'}).where(eq(receiptJobs.receiptId,id));
+ const now=await sapoFallbackQueue(f.db as any);
+ assert.deepEqual(now.items.map((i:any)=>[i.status,i.message,i.code]),[['failed','Không thấy NCC trên Sapo',(await f.row(id)).receiptNo]]);
+ await f.db.update(receiptJobs).set({status:'callback_pending'}).where(eq(receiptJobs.receiptId,id));
+ await f.complete(id);
+ assert.equal((await sapoFallbackQueue(f.db as any,Date.now()+31*60_000)).count,0,'đã có phiếu Sapo');
+});

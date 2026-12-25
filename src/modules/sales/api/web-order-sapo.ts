@@ -53,7 +53,7 @@ export async function createWebSapo(c:Ctx){
   if(old&&(!meta||meta.webOrderId!==order.id||meta.source!==order.source||meta.externalId!==order.externalId))throw new AppError(409,'Mã tham chiếu Sapo đã được dùng; cần đối soát trước khi tạo.');
   if(meta&&meta.inputHash!==built.inputHash)throw new AppError(409,'Đơn website đã đổi sau lần gửi Sapo. Cần đối soát trước khi gửi lại.','SAPO_WEB_CHANGED');
   if(built.problems.length)throw new AppError(400,built.problems.join(' '),'SAPO_PUSH_INVALID');
-  const data={kind:'web-sapo',webOrderId:order.id,source:order.source,externalId:order.externalId,inputHash:built.inputHash,requestId,requestedBy:me.id,requestedAt:now};
+  const data={kind:'web-sapo',webOrderId:order.id,source:order.source,externalId:order.externalId,inputHash:built.inputHash,requestId,requestedBy:me.id,requestedAt:now,payload:built.payload};
   const state={quoteNumber:code,status:'requesting',message:'Đang giao yêu cầu tạo đơn nháp Sapo.',payloadJson:JSON.stringify(data),updatedAt:now};
   await tx.insert(sapoOrderStatuses).values(state).onConflictDoUpdate({target:sapoOrderStatuses.quoteNumber,set:state});
   return {built};

@@ -7,6 +7,8 @@ import { customers } from '../../customers/schema.ts';
 import { warehouses } from '../../catalog/schema.ts';
 import { sapoPushProblems, type SapoPushInput, type SapoPushLine } from '../../integrations/domain/sapo-order.ts';
 import { salesContracts, salesOrderLines, salesOrders } from '../schema.ts';
+import type { AnyDb } from '../../../core/db/client.ts';
+import { trackOrderPush } from './sapo-push-tracking.ts';
 
 /**
  * ĐẨY ĐƠN SANG SAPO khi sinh đơn hàng / lập HĐKT – CHỈ qua n8n → OpenClaw (UI Sapo). CRM không tự đăng nhập Sapo để tạo đơn
@@ -114,6 +116,7 @@ export async function sendOrderToClaw(c: Ctx, orderId: string, source: 'order' |
     vat_amount: input.tax,
     total: input.total,
   };
+  return trackOrderPush(c.env.db as AnyDb, { code: input.code, source, orderId, payload }, async () => {
   let response: Response;
   try {
     response = await (c.env.sapoWebhookFetch ?? fetch)(target, {
@@ -129,6 +132,7 @@ export async function sendOrderToClaw(c: Ctx, orderId: string, source: 'order' |
     throw new AppError(502, result.message || result.error || `n8n báo lỗi nhận yêu cầu (${response.status}).`, 'SAPO_WEBHOOK_FAILED');
   }
   return { status: 'updating' as const, code: input.code, runId: result.runId ?? null, warnings: [], message: source === 'hdkt' ? 'Đã giao Claw tạo đơn Sapo sau khi sinh HĐKT.' : 'Đã giao Claw tạo đơn Sapo sau khi sinh đơn.' };
+  });
 }
 
 /**
