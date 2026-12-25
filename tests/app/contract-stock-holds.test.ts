@@ -63,7 +63,7 @@ async function setup(holdQuote = false) {
   return { ...f, cookies: c, contract, base, approve };
 }
 
-test('HĐKT dùng cùng lượng giữ với đơn: giữ thêm, gửi lặp, gia hạn và huỷ; hiển thị đúng số hợp đồng, không cộng trùng', async () => {
+test('HĐKT dùng cùng lượng giữ với đơn: duyệt là giữ tới khi giao, Manager chuyển dòng cũ, huỷ giữ; hiển thị đúng số hợp đồng, không cộng trùng', async () => {
   const f = await setup(),
     c = f.cookies;
   const draft = ok(await f.call(f.base, c.emp));
@@ -81,36 +81,25 @@ test('HĐKT dùng cùng lượng giữ với đơn: giữ thêm, gửi lặp, gi
       perms: ['page.contracts'],
     }),
   );
-  assert.equal(ok(await f.call(f.base, c.emp)).canHold, true);
-  const key = 'contract-hold-0001';
-  const held = ok(await f.call(f.base, c.emp, 'POST', { clientKey: key }), 201);
-  assert.equal(
-    held.lines.reduce((sum: number, l: { qty: number }) => sum + l.qty, 0),
-    5,
-  );
-  assert.equal(
-    ok(await f.call(f.base, c.emp, 'POST', { clientKey: key })).replayed,
-    true,
-  );
+  // Duyệt HĐKT là tự giữ phần chưa giao (tối đa có thể bán), tới khi giao / huỷ – không cần bấm.
+  const approvedView = ok(await f.call(f.base, c.emp));
+  assert.equal(approvedView.canHold, false, 'đã giữ đủ');
+  assert.ok(approvedView.holds.every((h: { untilDelivered: boolean }) => h.untilDelivered));
   const all = ok(await f.call('/stock-holds', c.mgr)).holds.filter(
     (h: { orderId: string }) => h.orderId === f.contract.orderId,
   );
   assert.equal(all.length, 1);
   assert.equal(all[0].qty, 5);
   assert.equal(all[0].contractNo, f.contract.contractNo);
-  assert.equal(
-    (await f.call(f.base + '/extend', c.emp, 'POST', {})).status,
-    403,
-  );
-  const before = ok(await f.call(f.base, c.emp)).holds[0].expiresAt;
-  ok(await f.call(f.base + '/extend', c.mgr, 'POST', {}));
-  const extended = ok(await f.call(f.base, c.emp));
-  assert.equal(
-    Date.parse(extended.holds[0].expiresAt) - Date.parse(before),
-    5 * 864e5,
-  );
-  assert.equal(extended.canExtend, false);
+  // Dòng giữ cũ có hạn: chỉ Manager chuyển sang giữ tới khi giao.
+  await f.db.update(orderStockHolds).set({ expiresAt: '2030-01-01T00:00:00.000Z' }).where(eq(orderStockHolds.orderId, f.contract.orderId));
+  assert.equal((await f.call(f.base + '/extend', c.emp, 'POST', {})).status, 403);
+  assert.equal(ok(await f.call(f.base, c.emp)).canExtend, false);
   assert.equal(ok(await f.call(f.base, c.mgr)).canExtend, true);
+  ok(await f.call(f.base + '/extend', c.mgr, 'POST', {}));
+  const extended = ok(await f.call(f.base, c.mgr));
+  assert.ok(extended.holds.every((h: { untilDelivered: boolean }) => h.untilDelivered));
+  assert.equal(extended.canExtend, false);
   assert.equal(
     (await f.call(f.base + '/release', c.emp, 'POST', { reason: '' })).status,
     400,
@@ -128,7 +117,7 @@ test('HĐKT dùng cùng lượng giữ với đơn: giữ thêm, gửi lặp, gi
   );
 });
 
-test('HĐKT không giữ hàng khi thiếu kho / đã huỷ; dòng giữ hết hạn không còn trừ tồn', async () => {
+test('HĐKT không giữ hàng khi thiếu kho / đã huỷ; dòng giữ cũ tới hạn thì giữ tiếp tới khi giao', async () => {
   const f = await setup(),
     c = f.cookies;
   ok(await f.approve());
@@ -152,17 +141,18 @@ test('HĐKT không giữ hàng khi thiếu kho / đã huỷ; dòng giữ hết h
     await f.call(f.base, c.emp, 'POST', { clientKey: 'contract-expiry' }),
     201,
   );
+  // Dòng giữ cũ tới hạn khi HĐKT còn hiệu lực: không nhả – lượt dọn hạn chuyển sang giữ tới khi giao.
   await f.db
     .update(orderStockHolds)
     .set({ expiresAt: '2020-01-01T00:00:00.000Z' })
     .where(eq(orderStockHolds.orderId, f.contract.orderId));
-  assert.equal(ok(await f.call(f.base, c.emp)).holds.length, 0);
   assert.equal(
     ok(await f.call('/stock-holds', c.mgr)).holds.some(
       (h: { orderId: string }) => h.orderId === f.contract.orderId,
     ),
-    false,
+    true,
   );
+  assert.ok(ok(await f.call(f.base, c.emp)).holds.every((h: { untilDelivered: boolean }) => h.untilDelivered));
   ok(
     await f.call(`/orders/${f.contract.orderId}/status`, c.mgr, 'PUT', {
       status: 'cancelled',
@@ -180,6 +170,8 @@ test('giữ hàng HĐKT kiểm tra phạm vi chứng từ, đăng nhập và khu
   const f = await setup(),
     c = f.cookies;
   ok(await f.approve());
+  const heldRows = async () => (await f.db.select().from(orderStockHolds).where(eq(orderStockHolds.orderId, f.contract.orderId))).length;
+  const approvalRows = await heldRows();
   assert.equal((await f.call(f.base, '')).status, 401);
   assert.equal((await f.call(f.base, c.ncc)).status, 403);
   assert.equal(
@@ -198,15 +190,7 @@ test('giữ hàng HĐKT kiểm tra phạm vi chứng từ, đăng nhập và khu
     assert.equal((await f.call(path, c.emp, method, body)).status, 404);
   }
   assert.equal((await f.call(f.base, c.mgr)).status, 200);
-  assert.equal(
-    (
-      await f.db
-        .select()
-        .from(orderStockHolds)
-        .where(eq(orderStockHolds.orderId, f.contract.orderId))
-    ).length,
-    0,
-  );
+  assert.equal(await heldRows(), approvalRows, 'người ngoài phạm vi không thêm / bỏ giữ được');
 });
 
 test('Tra tồn tách giữ theo kho / chưa gắn kho, không lộ giữ của kho riêng, không cộng vào tồn vật lý hoặc hàng đang về', async () => {

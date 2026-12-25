@@ -8,7 +8,7 @@ import type { StaffEnv, SessionState } from '../../staff/api/auth-routes.ts';
 import { salesOrders, salesOrderLines, orderStockHolds } from '../../sales/schema.ts';
 import { orderScopeFor } from '../../sales/api/routes.ts';
 import { lineDemand } from '../../sales/api/line-demand.ts';
-import { autoHoldExpiry, lockHolds, manualHoldExpiry } from '../../sales/api/order-hold-store.ts';
+import { arrivalHoldKey, lockHolds, OPEN_ENDED_HOLD, topUpWaitingOrders } from '../../sales/api/order-hold-store.ts';
 import { stockTransfers, stockTransferLines } from '../../inventory/schema.ts';
 import { incomingShipments, incomingShipmentLines } from '../schema.ts';
 import { warehouses } from '../../catalog/schema.ts';
@@ -98,23 +98,22 @@ export async function openSourcesByLine(db: AnyDb, lineIds: readonly string[]) {
   return new Map(rows.map(r => [r.id, r3(r.qty)]));
 }
 
-/** Gọi TRƯỚC lockLedger khi sắp nhận hàng: khoá giữ hàng trước sổ kho (cùng thứ tự với xác nhận xuất kho) nếu nguồn có phân bổ. */
-export async function prepareSourceReceipt(tx: Tx, kind: Kind, sourceLineIds: readonly string[]) {
-  if (!sourceLineIds.length) return;
-  const [any] = await tx.select({ id: orderLineSources.id }).from(orderLineSources)
-    .where(and(eq(orderLineSources.kind, kind), inArray(orderLineSources.sourceLineId, [...sourceLineIds]), eq(orderLineSources.status, 'active'))).limit(1);
-  if (any) await lockHolds(tx);
+/** Gọi TRƯỚC lockLedger khi sắp nhận hàng: khoá giữ hàng trước sổ kho (cùng thứ tự với xác nhận xuất kho) – hàng về có thể giữ cho đơn theo nguồn hoặc bù phần thiếu. */
+export async function prepareSourceReceipt(tx: Tx, _kind: Kind, sourceLineIds: readonly string[]) {
+  if (sourceLineIds.length) await lockHolds(tx);
 }
 
 /**
  * Hàng về kho: tự giữ hàng cho đúng dòng đơn đã phân bổ (anh Thái chốt 23/12/2026), lần lượt theo thứ tự phân bổ, tối đa lượng thực nhận.
- * Chỉ khi kho nhận = kho bán của đơn, đơn đã duyệt còn hiệu lực, quản lý tồn. `ref` gắn vào client_key của giữ hàng để huỷ phiếu nhận hoàn lại được.
+ * Chỉ khi kho nhận = kho bán của đơn, đơn còn hiệu lực (kể cả nháp – nguồn chọn lúc sinh đơn được khoanh luôn, anh chốt 25/12/2026), quản lý tồn.
+ * Giữ tới khi giao / huỷ. Phần về chưa gắn dòng đơn nào: bù cho đơn đã duyệt còn thiếu, đơn duyệt sớm trước (topUpWaitingOrders). `ref` gắn vào client_key của giữ hàng để huỷ phiếu nhận hoàn lại được.
  * Caller đã gọi prepareSourceReceipt (khoá giữ hàng) trước lockLedger.
  */
-export async function fulfilSourceReceipt(tx: Tx, kind: Kind, received: readonly { sourceLineId: string; qty: number }[], warehouseId: string, ref: string, by: string) {
+export async function fulfilSourceReceipt(tx: Tx, kind: Kind, received: readonly { sourceLineId: string; qty: number; sku?: string }[], warehouseId: string, ref: string, by: string) {
   const at = nowIso();
   let held = 0;
-  for (const { sourceLineId, qty } of received) {
+  const unassigned = new Map<string, number>();
+  for (const { sourceLineId, qty, sku } of received) {
     let left = r3(qty);
     if (!(left > 0)) continue;
     const rows = await tx.select({ a: orderLineSources, o: salesOrders }).from(orderLineSources).innerJoin(salesOrders, eq(salesOrders.id, orderLineSources.orderId))
@@ -122,7 +121,7 @@ export async function fulfilSourceReceipt(tx: Tx, kind: Kind, received: readonly
       .orderBy(asc(orderLineSources.createdAt), asc(orderLineSources.id)).for('update');
     for (const { a, o } of rows) {
       if (left <= 0.0005) break;
-      if (o.warehouseId !== warehouseId || o.channel !== 'crm' || o.stockMode !== 'managed' || o.holdMode !== 'capped' || !['confirmed', 'delivering'].includes(o.status)) continue;
+      if (o.warehouseId !== warehouseId || o.channel !== 'crm' || o.stockMode !== 'managed' || o.holdMode !== 'capped' || !['draft', 'confirmed', 'delivering'].includes(o.status)) continue;
       if(o.lineInventory){
         await lockSaleCatalog(tx,o);
         const [target]=await tx.select({id:salesOrderLines.id}).from(salesOrderLines).where(and(eq(salesOrderLines.id,a.orderLineId),eq(salesOrderLines.orderId,o.id),eq(salesOrderLines.sku,a.sku),eq(salesOrderLines.inventoryPolicy,'managed')));
@@ -131,18 +130,25 @@ export async function fulfilSourceReceipt(tx: Tx, kind: Kind, received: readonly
       const take = r3(Math.min(left, a.qty - a.fulfilledQty));
       if (!(take > 0)) continue;
       await tx.insert(orderStockHolds).values({ id: crypto.randomUUID(), orderId: o.id, orderLineId: a.orderLineId, sku: a.sku, warehouseId, qty: take, source: 'auto', status: 'active',
-        expiresAt: o.expectedDeliveryDate ? autoHoldExpiry(o.expectedDeliveryDate) : manualHoldExpiry(), clientKey: `src:${a.id}:${ref}`, createdBy: by, createdAt: at });
+        expiresAt: OPEN_ENDED_HOLD, clientKey: `src:${a.id}:${ref}`, createdBy: by, createdAt: at });
       const filled = r3(a.fulfilledQty + take);
       await tx.update(orderLineSources).set({ fulfilledQty: filled, ...(filled >= a.qty - 0.0005 ? { status: 'fulfilled' as const, fulfilledAt: at } : {}) }).where(eq(orderLineSources.id, a.id));
       left = r3(left - take); held = r3(held + take);
     }
+    if (sku && left > 0.0005) unassigned.set(sku, r3((unassigned.get(sku) ?? 0) + left));
   }
   if (held > 0) await audit(tx, by, 'source-fulfil', ref, { kind, warehouseId, held });
-  return held;
+  // Phần về không gắn dòng đơn nào: giữ bù cho đơn / HĐKT đã duyệt đang thiếu hàng ở kho này.
+  const toppedUp = await topUpWaitingOrders(tx, warehouseId, unassigned, by, ref);
+  return r3(held + toppedUp.reduce((n, o) => n + o.lines.reduce((m, l) => m + l.qty, 0), 0));
 }
 
 /** Huỷ phiếu nhận: huỷ phần giữ hàng còn hiệu lực đã tạo từ phiếu, đưa lại phân bổ về đang mở đúng lượng đó. */
 export async function revertSourceReceipt(tx: Tx, ref: string, by: string) {
+  // Phần giữ bù cho đơn đang thiếu từ chính chứng từ này: nhả theo (hàng không còn về).
+  const arrival = await tx.update(orderStockHolds).set({ status: 'released', closedAt: nowIso(), closedBy: by })
+    .where(and(eq(orderStockHolds.clientKey, arrivalHoldKey(ref)), eq(orderStockHolds.status, 'active'))).returning({ id: orderStockHolds.id });
+  if (arrival.length) await audit(tx, by, 'source-revert-arrival-holds', ref, { holds: arrival.map(h => h.id) });
   const holds = await tx.select().from(orderStockHolds).where(and(sql`${orderStockHolds.clientKey} like ${'src:%:' + ref}`, eq(orderStockHolds.status, 'active'))).for('update');
   // Receipt cancellation already holds the supplier and stock gates. Never wait
   // behind a writer taking these in another order. Roll the whole reversal back.
@@ -181,7 +187,7 @@ export async function onTransferStatus(tx: Tx, transferId: string, status: strin
     return void await releaseSourceLines(tx, 'transfer', lines.map(l => l.id), by, status === 'edited' ? 'Sửa phiếu điều chuyển' : status === 'rejected' ? 'Điều chuyển bị từ chối' : 'Huỷ điều chuyển');
   if (status === 'done') {
     const [t] = await tx.select({ to: stockTransfers.toWarehouseId, no: stockTransfers.transferNo }).from(stockTransfers).where(eq(stockTransfers.id, transferId));
-    await fulfilSourceReceipt(tx, 'transfer', lines.map(l => ({ sourceLineId: l.id, qty: l.receivedQty ?? 0 })), t!.to, 'transfer:' + transferId, by);
+    await fulfilSourceReceipt(tx, 'transfer', lines.map(l => ({ sourceLineId: l.id, qty: l.receivedQty ?? 0, sku: l.sku })), t!.to, 'transfer:' + transferId, by);
   }
 }
 

@@ -80,27 +80,29 @@
 - **Kiểm thử đồng thời trên PostgreSQL thật:** `TEST_PG_URL=postgres://… npx tsx --test tests/app/<file>.test.ts`.
   - Mỗi test một database mới, 20 kết nối. CI dùng PGlite (một kết nối nên không chứng minh được khoá).
 
-### Giữ hàng theo đơn (quyết định Anh Thái 28/10/2026)
+### Giữ hàng theo đơn (quyết định Anh Thái 28/10/2026, chốt lại 25/12/2026: giữ tới khi giao / huỷ)
 
 **Quy tắc:** mỗi mã chỉ được giữ tối đa = **có thể bán** = tồn − hàng đang giữ (đơn / báo giá / POS khác) tại kho bán.
 - Tồn đọc đúng nguồn chuẩn: kho đã chốt đầu kỳ dùng sổ kho, chưa chốt dùng tồn Sapo.
-- Giữ hàng chấm dứt khi:
+- Giữ của đơn / HĐKT **không hết hạn**. Chấm dứt khi:
   - xuất kho / giao xong (tiêu hao đúng dòng đơn);
-  - hết hạn (tự nhả, báo người phụ trách một lần);
   - bấm **Huỷ giữ** (người phụ trách / Manager, bắt buộc lý do);
   - huỷ đơn.
+- Báo giá vẫn giữ **5 ngày khi bấm tay** (không tự giữ lúc duyệt báo giá).
 
 **Đơn hàng / HĐKT CRM** (bảng `order_stock_holds`, migration `20261028150000_order_stock_holds.sql`, code `sales/api/order-hold-store.ts`):
 
 | Lúc | Giữ bao nhiêu | Hạn |
 |---|---|---|
-| Đơn nháp | Không giữ. Báo giá đang giữ thì vẫn giữ tiếp theo báo giá | Theo báo giá |
-| Duyệt, có ngày giao dự kiến | Tự giữ phần chưa giao, tối đa có thể bán; phần thiếu chờ hàng về | Hết ngày giao + 3 ngày (giờ VN) |
-| Duyệt, không ngày giao | Không tự giữ. Riêng phần báo giá đã giữ: chuyển sang đơn đúng số đó | Hạn của báo giá |
-| Hàng về: bấm **Giữ hàng / Giữ thêm** | Phần còn thiếu, tối đa có thể bán (mã chống gửi lặp bắt buộc) | 5 ngày |
-| Manager **Gia hạn** | Không đổi lượng | +5 ngày |
-| Đổi ngày giao (Manager) | Giữ tự động theo hạn mới; đơn chưa giữ thì tự giữ từ lúc có ngày giao | Ngày giao mới + 3 ngày |
+| Đơn nháp | Không tự giữ. Báo giá đang giữ thì vẫn giữ tiếp theo báo giá | Theo báo giá |
+| Đơn nháp, hàng của **nguồn đã chọn lúc sinh đơn** (đơn mua NCC / điều chuyển gắn dòng đơn) về đúng kho bán | Khoanh đúng lượng về cho dòng đó | Tới khi giao / huỷ |
+| **Duyệt** (có hay không ngày giao) | Tự giữ phần chưa giao, tối đa có thể bán; phần thiếu chờ hàng về | Tới khi giao / huỷ |
+| **Hàng về kho bán** (nhận NCC / điều chuyển) | Trước hết cho dòng đơn đã phân bổ nguồn; phần còn lại tự giữ bù cho đơn / HĐKT **đã duyệt** đang thiếu, **duyệt sớm trước**, tối đa lượng vừa về. Huỷ phiếu nhận thì nhả đúng phần đã giữ từ phiếu đó | Tới khi giao / huỷ |
+| Bấm **Giữ hàng / Giữ thêm** | Phần còn thiếu, tối đa có thể bán (mã chống gửi lặp bắt buộc) | Tới khi giao / huỷ |
+| Đổi ngày giao | Không đổi hạn; giữ thêm phần còn thiếu nếu đang có hàng | Tới khi giao / huỷ |
+| Dòng giữ cũ còn hạn (trước 25/12/2026) | Tới hạn khi đơn còn hiệu lực: chuyển sang giữ tới khi giao, không nhả. Manager bấm **Giữ tới khi giao** để chuyển ngay | Tới khi giao / huỷ |
 
+- Phiếu **xin lấy trước** từ NCC: hàng nhận theo phiếu được tính là cam kết của phiếu đóng gói của đơn (`packingCommitments` › pickup), chặn giữ hàng mới của đơn khác. Bước xuất kho / POS hiện chưa trừ cam kết này (việc tiếp theo, chưa làm).
 - Lượng giữ hiệu lực = min(tổng dòng giữ còn hạn, phần chưa giao / chưa xuất).
 - Mọi thao tác giữ chạy trong giao dịch dưới khoá `stock_holds`. Thứ tự khoá chung: `stock_holds` → đơn → sổ kho.
 - Đơn POS giữ nguyên cơ chế hiện hành.
