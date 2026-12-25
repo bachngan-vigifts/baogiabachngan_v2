@@ -1,8 +1,9 @@
+import { sourceLineHtml } from './source-summary.js';
 /** Pure presentation: never adds warehouse balances or changes order/stock data. */
 export function approvalProductTable({lines,sourcePlan=[],warehouses=[],label,total},{esc,fmtNum,money}) {
  const key=v=>String(v??'').trim().toUpperCase();
  const names={stock:'Lấy kho',transfer:'Điều chuyển',purchase:'Đặt NCC',incoming:'Hàng chờ về'},legacy={warehouse:'Lấy kho',store:'Điều chuyển cửa hàng',supplier:'NCC',agent:'Đại lý',other:'Nguồn khác'};
- const renderSource=(p,unit)=>`<div class="approval-source"><strong>${esc(names[p.planSource]||legacy[p.source]||'Nguồn hàng')} · ${fmtNum(p.qty)} ${esc(unit||'')}</strong>${p.warehouseName?`<small>Kho xuất dự kiến: ${esc(p.warehouseName)}</small>`:''}${p.sourceNote?`<small>${esc(p.sourceNote)}</small>`:''}<small>${esc(p.slipNo||'')} · ${esc(({draft:'Kế hoạch nháp',sent:'Đã gửi kho',packed:'Đã xuất kho'})[p.status]||p.status||'')}${p.plannedDate?' · '+esc(p.plannedDate):''}</small></div>`;
+ const renderSource=(p,unit)=>`<div class="approval-source"><strong>${esc(names[p.planSource]||legacy[p.source]||'Nguồn hàng')} · ${fmtNum(p.qty)} ${esc(unit||'')}</strong>${p.warehouseName?`<small>Kho xuất dự kiến: ${esc(p.warehouseName)}</small>`:''}${p.sourceNote?`<small>${sourceLineHtml(p.sourceNote)}</small>`:''}<small>${esc(p.slipNo||'')} · ${esc(({draft:'Kế hoạch nháp',sent:'Đã gửi kho',packed:'Đã xuất kho'})[p.status]||p.status||'')}${p.plannedDate?' · '+esc(p.plannedDate):''}</small></div>`;
  const shared=sourcePlan.filter(p=>!p.orderLineId&&p.sku&&lines.some(l=>key(l.sku)===key(p.sku)));
  const sources=line=>{
   const items=sourcePlan.filter(p=>p.orderLineId&&p.orderLineId===line.id);

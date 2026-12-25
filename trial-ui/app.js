@@ -1,3 +1,4 @@
+import { sourceSummaryHtml } from './source-summary.js';
 import {quoteSellerNotes} from './quote-seller-notes.js';
 import {approvalDateFields,mountApprovalDate,validApprovalDate} from './approval-delivery-date.js';
 import {mountOrderPaymentQr} from './order-payment-qr.js';
@@ -6211,7 +6212,7 @@ async function verifyAndConfirmOrder(d = sales.detail, host = null) {
     ${approvalQuoteInfo(review.quoteInfo, { costsEditable: costs.editable })}
     ${productReview}
     ${costs.html}
-    <section class="verify-page-card"><h3>Ghi chú</h3><p class="verify-note">${o.note ? esc(o.note) : '<span class="muted">Không có ghi chú</span>'}</p></section>`;
+    <section class="verify-page-card"><h3>Ghi chú</h3>${sourceSummaryHtml(o.note||'') || '<p class="verify-note">'+(o.note ? esc(o.note) : '<span class="muted">Không có ghi chú</span>')+'</p>'}</section>`;
   const v = await verifyBox({
     title: isContractDoc(d)?'Duyệt HĐKT':'Duyệt đơn', eyebrow: 'Kiểm tra và duyệt trong một bước',
     subtitle:docNo(d),layout:'page',review:orderReview,host,back:host?(isContractDoc(d)?'Quay lại HĐKT':'Quay lại đơn'):'Quay lại kiểm tra',

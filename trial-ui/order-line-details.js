@@ -1,3 +1,4 @@
+import { sourceSummaryHtml } from './source-summary.js';
 import {renderOrderReturns} from './order-return-summary.js';
 const el = (tag, text = '', cls = '') => {
   const node = document.createElement(tag); node.textContent = String(text); node.className = cls; return node;
@@ -71,7 +72,14 @@ export function renderOrderLineDetails({ head, body, details, order, lines,retur
     add('Tổng thanh toán', money(order.total));
     details.append(totals);
     if (!complete) details.append(el('p', 'Chứng từ cũ chưa lưu đầy đủ giá gốc và CK. Tổng thanh toán giữ theo chứng từ đã lưu.', 'muted small'));
-    if (order.note) details.append(el('p', 'Ghi chú đơn hàng: ' + order.note, 'pos-order-note'));
+    if (order.note) {
+      const summary = sourceSummaryHtml(order.note);
+      if (summary) {
+        const block = el('div', '', 'pos-order-note');
+        block.innerHTML = summary;
+        details.append(block);
+      } else details.append(el('p', 'Ghi chú đơn hàng: ' + order.note, 'pos-order-note'));
+    }
     return;
   }
   const fees = order.posFees;

@@ -56,6 +56,11 @@ export async function initQuoteSourcing({api,host,quoteId,confirmBox,choosePurch
   const pendingIncoming=()=>cards.flatMap(card=>card.sources.filter(entry=>entry.type.value==='incoming'&&!entry.saved&&Number(entry.amount.value)>0).map(entry=>({card,entry,quantity:Number(entry.amount.value)})));
   function syncIncomingSummary(){const pending=pendingIncoming(),count=new Set(pending.map(p=>p.card.line.sku)).size;incomingBatch.hidden=!count&&!incomingAttempt;incomingSummary.textContent=incomingAttempt?.saved?'Các mã xin giao trước đã gom vào một phiếu nháp, chưa gửi NCC.':`${count} mã xin giao trước · sẽ gom vào 1 phiếu nháp khi sinh đơn/HĐKT. Dòng SL 0 không được đưa vào phiếu.`;retryIncoming.hidden=!incomingAttempt?.uncertain;retryIncoming.disabled=busy;}
   const due=iso=>iso?iso.slice(0,10).split('-').reverse().join('/'):'Chưa hẹn';
+  function incomingLabel(o){
+    const ref=String(o.internalNo??'').trim();
+    const codes=ref&&ref!==o.ticketNumber ? [ref,o.ticketNumber] : [o.ticketNumber];
+    return [...codes,o.supplierName,due(o.due),'còn '+num(o.quantity)].join(' · ');
+  }
   async function incomingOrders(sku){
     if(!incomingCache.has(sku))incomingCache.set(sku,(async()=>{
       const params=new URLSearchParams({type:'purchase',selected:'1',sku,limit:'1'}),response=await api('/purchase-incoming?'+params),orders=new Map();
@@ -83,7 +88,7 @@ export async function initQuoteSourcing({api,host,quoteId,confirmBox,choosePurch
       action.textContent=type.value==='transfer'?'Xin hàng':type.value==='purchase'?'Lập đơn mua nháp':'Xin giao trước';action.hidden=type.value==='incoming';
       markBusy(busy);
       if(type.value==='incoming'&&entry.orders===null&&!entry.loading){entry.loading=true;order.replaceChildren(...[el('option','','Đang tải đơn mua…')]);order.children[0].value='';markBusy(busy);
-        try{entry.orders=await incomingOrders(card.line.sku);order.replaceChildren(...[['',entry.orders.length?'Chọn đơn mua NCC · ngày hẹn':'Không còn đơn mua phù hợp'],...entry.orders.map(o=>[o.id,`${o.ticketNumber} · ${o.supplierName} · ${due(o.due)} · còn ${num(o.quantity)}`])].map(([v,t])=>{const option=el('option','',t);option.value=v;return option;}));}
+        try{entry.orders=await incomingOrders(card.line.sku);order.replaceChildren(...[['',entry.orders.length?'Chọn đơn mua NCC · ngày hẹn':'Không còn đơn mua phù hợp'],...entry.orders.map(o=>[o.id,incomingLabel(o)])].map(([v,t])=>{const option=el('option','',t);option.value=v;return option;}));}
         catch(e){result.textContent=e.message||'Không tải được đơn mua. Chọn lại nguồn để thử lại.';order.replaceChildren(el('option','','Chưa tải được đơn mua'));order.children[0].value='';}
         finally{entry.loading=false;markBusy(busy);}
       }
