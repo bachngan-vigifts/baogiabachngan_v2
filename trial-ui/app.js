@@ -5047,7 +5047,7 @@ async function openOrder(id, confirmed = null, previewTrip = '') {
   if(o.channel==='pos'&&can('pos.sell')&&['deposit','prepaid'].includes(JSON.parse(o.posSnapshot||'{}').saleFlow)){const b=document.createElement('button');b.className='btn primary';b.textContent='Cọc / Thu nốt / Trả trước';b.onclick=async()=>{try{const opts=await api('/pos/options');await openPosOrderFlows({api,toast,shift:opts.current,register:opts.registers.find(r=>r.id===opts.current?.registerId),orderId:o.id,onChanged:()=>openOrder(o.id),onReturns:id=>openPosReturns({api,toast,shift:opts.current,register:opts.registers.find(r=>r.id===opts.current?.registerId),orderId:id,onChanged:()=>openOrder(o.id)})});}catch(e){toast(e.message,'err');}};$('#order-actions').append(b);}
   if (o.channel === 'pos' && o.canEdit && o.status !== 'cancelled' && !isK) $('#order-actions').append(posOrderEditor({ api, detail: d, onSaved: () => openOrder(o.id) }));
   const sapoAction = orderSapoAction({ order: o, api, chooseSapo: (ref, opts) => sapoPush().choose(ref, opts), onSaved: () => openOrder(o.id), toast });
-  if (sapoAction) $('#order-actions').append(sapoAction);
+  if (sapoAction) $(o.lineInventory ? '#order-status' : '#order-actions').append(sapoAction);
   if (o.status !== 'cancelled' && !isWarehouse() && can('page.purchases') && !d.purchases?.length) {
     const buy = document.createElement('button'); buy.type = 'button'; buy.className = 'btn secondary'; buy.textContent = 'Đặt hàng NCC';
     buy.title = 'Lập đơn mua NCC từ các mã của ' + what + ' (hiện số còn cần đặt để tránh mua trùng)';
@@ -5102,7 +5102,7 @@ async function openOrder(id, confirmed = null, previewTrip = '') {
   // Giữ hàng theo đơn CRM (order-holds.js): ≤ có thể bán, tự giữ khi duyệt có ngày giao, giữ thêm / huỷ / gia hạn.
   if ((o.channel || 'crm') === 'crm') {
     const modeBox = document.createElement('div'); $('#order-source-tools').append(modeBox);
-    showOrderStockMode({ api, toast, root: modeBox, order: o, isManager,
+    showOrderStockMode({ api, toast, root: modeBox, order: o, lines: d.lines, isManager,
       isCurrent: () => run === orderLoadRun && session === token && sales.order?.id === o.id,
       onChanged: () => openOrder(o.id) });
   }
@@ -5139,11 +5139,25 @@ async function openOrder(id, confirmed = null, previewTrip = '') {
       isCurrent: () => run === orderLoadRun && session === token && sales.order?.id === o.id && location.hash.split('?')[0] === want,
       onChanged: () => loadHolds(true) });
   }
-  $('#order-pack').hidden = ['cancelled', 'draft', 'delivered'].includes(o.status);
+  $('#order-pack').hidden = !!o.legacyStock || ['cancelled', 'draft', 'delivered'].includes(o.status);
   $('#order-pack').disabled = true; $('#order-pack').title = 'Đang kiểm tra phiếu đóng gói…';
   $('#order-new-delivery').hidden = o.status === 'cancelled' || o.status === 'delivered';
   const fullyScheduled = !d.lines.some(line => line.qty - line.deliveredQty - d.deliveries.filter(x => ['planned','in_transit'].includes(x.status)).flatMap(x => x.lines).filter(x => x.orderLineId === line.id).reduce((sum,x) => sum + x.qty,0) > 1e-9);
-  $('#order-new-delivery').disabled = fullyScheduled;
+  $('#order-new-delivery').disabled = fullyScheduled || !!o.legacyStock;
+  const deliveryPanel=$('#work-panel-delivery');
+  deliveryPanel?.querySelector('.legacy-stock-warning')?.remove();
+  if(deliveryPanel && o.legacyStock){
+    const warning=document.createElement('p');
+    warning.className='legacy-stock-warning warn';
+    warning.textContent=o.legacyStock.message;
+    if(!o.legacyStock.blocked){
+      const go=document.createElement('button');
+      go.type='button';go.className='btn secondary small';go.textContent='Kiểm tra trong Đóng gói';
+      go.onclick=()=>{$('#work-tab-packing').click();$('#order-source-tools').scrollIntoView({block:'center'})};
+      warning.append(' ',go);
+    }
+    deliveryPanel.prepend(warning);
+  }
   $('#order-new-delivery').title = fullyScheduled ? 'Mọi sản phẩm đã có đủ lịch giao.' : 'Tạo lịch cho phần hàng còn lại chưa lên lịch.';
   const heldCash = d.cashHeld || 0, collectableCash = Math.max(0, r.balance-heldCash);
   $('#order-new-payment').hidden = (o.channel === 'pos' && (o.fulfillmentMode === 'cod' || !can('pos.sell'))) || o.status === 'cancelled' || (o.status === 'draft' && o.channel !== 'crm') || collectableCash <= 0;
@@ -5453,11 +5467,12 @@ async function openPackDialog(choice) {
     const packAv = p => soldWh ? Math.max(0, (Number(p.stock?.[soldWh]) || 0) + (ownLeft.get(p.sku) || 0))
       : Math.max(0, availableStock(p)+(state.holds.get(p.sku)||[]).filter(h=>h.orderId===o.id).reduce((sum,h)=>sum+h.qty,0));
     $('#pack-lines').innerHTML = todo.map(l => {
+      if(l.inventoryPolicy==='untracked')return `<div class="pack-line" data-line="${esc(l.id)}" data-av=""><b>${esc(l.name)}</b><p class="muted small">${esc(l.sku)} · Không trừ kho</p><label>Cần đóng<input class="num-input" inputmode="decimal" data-need value="${fmtNum(l.left)}"></label><input type="hidden" data-wh value="0"></div>`;
       // Đơn / HĐKT không quản lý tồn (Sale): không đối chiếu tồn, không bắt chọn nguồn khác – lấy đủ số cần đóng.
       const p = l.sku ? stock.get(l.sku) : null, scoped=scopedStock.get(l.sku),av = o.stockMode==='untracked' ? null : scoped?scoped.available:p ? packAv(p) : null, fromStock = av === null ? l.left : Math.min(l.left, av), short = l.left - fromStock, incoming = p ? kindStock(p, 'incoming') : null;
       // Đủ tồn: chỉ hiện "Lấy từ <kho> x/x ✓", ô nhập (giá trị mặc định giữ nguyên) mở khi bấm "Sửa".
       const ok = short <= 1e-9;
-      return `<div class="pack-line${ok ? ' is-ok' : ''}" data-budget="${scoped && o.stockMode!=='untracked'?esc(l.sku):''}" data-line="${esc(l.id)}" data-av="${av ?? ''}" data-incoming="${incoming ?? ''}">
+      return `<div class="pack-line${ok ? ' is-ok' : ''}" ${o.stockMode==='untracked'?'data-whole-untracked':''} data-budget="${scoped && o.stockMode!=='untracked'?esc(l.sku):''}" data-line="${esc(l.id)}" data-av="${av ?? ''}" data-incoming="${incoming ?? ''}">
         <div class="pack-head"><b>${esc(l.name)}</b><small>${esc(l.sku || 'Chưa có mã')} · ${esc(l.unit || '')} · đơn ${fmtNum(l.qty)}${l.packed ? ` · đã có phiếu ${fmtNum(l.packed)}` : ''}</small></div>
         ${ok ? `<p class="pack-ok" data-wh-name="${esc(o.warehouseName || 'kho')}"><span>Lấy từ ${esc(o.warehouseName || 'kho')} ${fmtNum(fromStock)}/${fmtNum(l.left)} ✓${av === null ? (o.stockMode==='untracked' ? ' · không quản lý tồn' : ' · chưa có số tồn') : ''}</span><button type="button" class="btn ghost small" data-pack-edit aria-expanded="false">Sửa</button></p>` : ''}
         ${scoped && l.heldForLine ? `<p class="pack-incoming-hint">Đã giữ riêng cho dòng này: ${fmtNum(l.heldForLine)} ${esc(l.unit)}.</p>` : ''}
@@ -5568,6 +5583,7 @@ function readPackForm() {
     if (need < 0 || wh < 0) throw new Error(`Số lượng của "${name}" không hợp lệ.`);
     if (need > line.left + 1e-9) throw new Error(`"${name}" chỉ còn ${fmtNum(line.left)} chưa đóng gói.`);
     if (need <= 0) continue;
+    if(line.inventoryPolicy==='untracked'){out.push({orderLineId:line.id,qty:need,source:'other',sourceNote:'Sale · Không trừ kho'});continue;}
     const av = row.dataset.av === '' ? null : Number(row.dataset.av);
     if (av !== null && wh > av + 1e-9 && !confirm(`"${name}": lấy từ kho ${fmtNum(wh)} nhưng tồn kho chỉ ${fmtNum(av)}. Vẫn lưu?`)) throw new Error('Sửa lại số lấy từ kho.');
     const srcs = $$('.pack-src', row).map(r => ({ source: r.querySelector('[data-src]').value, sourceNote: r.querySelector('[data-src-note]').value.trim(), qty: parseNum(r.querySelector('[data-src-qty]').value || '0') })).filter(x => x.qty > 0);
@@ -5620,11 +5636,35 @@ function chosenEarly(row){
   const choices=packing.lines.find(l=>l.id===row.dataset.line)?.early||[];
   return choices.filter(a=>$$('[data-chosen="1"]',row).some(b=>b.dataset.approved===a.id));
 }
+// Legacy Sale: the warehouse field is a packing quantity, not a stock reservation.
+// Follow the remaining demand until the user explicitly edits that field.
+function balanceUntrackedPackRow(row, target) {
+  const wh = row.querySelector('[data-wh]');
+  if (target === wh) wh.dataset.manual = '1';
+  const need = parseNum(row.querySelector('[data-need]').value || '0');
+  const assigned = chosenEarly(row).reduce((n, a) => n + a.qty, 0)
+    + $$('[data-src-qty]', row).reduce((n, field) => n + Math.max(0, parseNum(field.value || '0')), 0);
+  if (!wh.dataset.manual) wh.value = fmtNum(Math.max(0, need - assigned));
+  const qty = parseNum(wh.value || '0');
+  const gap = need - assigned - qty;
+  const warning = row.querySelector('.pack-warn');
+  warning.hidden = need <= 0 || Math.abs(gap) <= 1e-9;
+  warning.textContent = warning.hidden ? '' : (gap > 0
+    ? 'Còn thiếu ' + fmtNum(gap) + '. Điều chỉnh lượng lấy từ kho hoặc nguồn đã chọn.'
+    : 'Nguồn vượt lượng cần đóng ' + fmtNum(-gap) + '. Kiểm tra lại phân bổ.');
+  const summary = row.querySelector('.pack-ok');
+  summary.firstElementChild.textContent = 'Lấy từ ' + summary.dataset.whName + ' ' + fmtNum(qty) + '/' + fmtNum(need)
+    + (need > 0 && warning.hidden && !assigned ? ' ✓' : '') + ' · không quản lý tồn';
+}
 // One scoped quantity per SKU, irrespective of artwork or number of rows.
 // Edited source rows are never silently removed when an earlier row changes.
 function balancePackRows(target,validate=false){
   const groups=new Map();
   for(const row of $$('.pack-line',$('#pack-lines'))){
+    if (row.hasAttribute('data-whole-untracked')) {
+      balanceUntrackedPackRow(row, target);
+      continue;
+    }
     if(!row.dataset.budget)continue;
     const group=groups.get(row.dataset.budget)||[];
     groups.set(row.dataset.budget,group);
@@ -5684,10 +5724,11 @@ function balancePackRows(target,validate=false){
   }
 }
 $('#pack-lines').addEventListener('input', e => {
-  if(e.target.closest('.pack-line')?.dataset.budget){balancePackRows(e.target);return;}
+  if(e.target.closest('[data-whole-untracked]') || e.target.closest('.pack-line')?.dataset.budget){balancePackRows(e.target);return;}
   // Đổi số cần đóng / lấy từ kho → cảnh báo khi kho không đủ.
   const row = e.target.closest('.pack-line'); if (!row || !e.target.matches('[data-need], [data-wh]')) return;
   const need = parseNum(row.querySelector('[data-need]').value || '0'), wh = parseNum(row.querySelector('[data-wh]').value || '0');
+  if(!row.querySelector('.pack-warn'))return;
   const gap=need-wh-chosenEarly(row).reduce((sum,a)=>sum+a.qty,0);
   row.querySelector('.pack-warn').hidden = gap<=1e-9;
   const ok = row.querySelector('.pack-ok'); if (ok) ok.firstElementChild.textContent = `Lấy từ ${ok.dataset.whName} ${fmtNum(wh)}/${fmtNum(need)}${Math.abs(wh - need) <= 1e-9 ? ' ✓' : ''}`;
@@ -6264,7 +6305,18 @@ async function openSlipPrint({ kind, choices, initial, build, verifyTrip }) {
   orient.addEventListener('change', () => { paper(); try { localStorage.setItem('slipOrient', orient.value); } catch { /* bỏ qua */ } });
   paper();
   let renderedChoice;
-  const render = v => { p = build(v); renderedChoice = v; if (makeQr) p.codes = makeQr(p); sheet.innerHTML = slipSheetHtml(p, { edit: true }); };
+  const render = v => { p = build(v); renderedChoice = v; if (makeQr) p.codes = makeQr(p); sheet.innerHTML = slipSheetHtml(p, { edit: true });
+    if(kind==='delivery' && p.lines?.some(l=>l.inventoryPolicy)){
+      const rows=sheet.querySelectorAll('tbody tr');
+      p.lines.forEach((l,i)=>{
+        const hint=document.createElement('small');
+        hint.className='muted';hint.style.display='block';
+        hint.textContent=l.inventoryPolicy==='managed'?'Quản lý tồn':l.inventoryPolicy==='untracked'?'Không quản lý tồn':'Cần kiểm tra';
+        const cell=rows[i]?.cells[2];
+        if(cell){hint.contentEditable='false';cell.append(hint)}
+      });
+    }
+  };
   const choice = dlg.querySelector('[data-choice]'), printButton = dlg.querySelector('[data-print]');
   if (verifyTrip) printButton.dataset.noBusy = '1';
   let revision = 0;
@@ -6544,13 +6596,25 @@ async function openContractForm(t) {
   $('#contract-order-no').textContent = `báo giá ${t.quoteNo}${t.customer ? ' · ' + t.customer : ''}`;
   f.signedDate.value = todayIso(); f.deliveryAddress.value = ''; f.legalEntity.value = t.quoteType === 'VIGIFTS' ? 'VG' : 'BN';
   f.contractNo.value = ''; f.contractNo.dataset.auto = '';
-  orderCreate().lockSapoForSale(f, /^SALE/i.test(String(t.quoteNo || '')));
+  const choicePanel = f.elements.pushSapo[0].closest('fieldset');
+  choicePanel.disabled = true;
+  choicePanel.setAttribute('aria-busy','true');
+  choicePanel.querySelector('[data-sale-choice]')?.remove();
+  const legend = choicePanel.querySelector('legend');
+  legend.textContent = 'Đang tải lựa chọn Sapo…';
   $('#contract-dialog').showModal();
   // Nhân viên: "Lập HĐKT & gửi duyệt" (nút chính) – lập xong mở luôn phần gửi duyệt. Manager lập thì duyệt trực tiếp.
   const send=f.querySelector('[data-contract-send]');send.hidden=isManager();f.querySelector('[data-contract-create]').className=send.hidden?'btn primary':'btn secondary';
   f.querySelectorAll('[data-contract-create],[data-contract-send]').forEach(b=>b.disabled=true);t.sourcing=null;
   previewContractNo();
-  try{const [sourcing,production]=await Promise.all([initQuoteSourcing({api,confirmBox,host:$('#contract-sourcing'),quoteId:t.quoteId,isCurrent:()=>contractTarget===t}),productionForm({host:$('#contract-production-files'),quoteId:t.quoteId,isCurrent:()=>contractTarget===t})]);if(contractTarget!==t)return;t.sourcing=sourcing;t.production=production;f.querySelectorAll('[data-contract-create],[data-contract-send]').forEach(b=>b.disabled=false);}catch(ex){if(contractTarget===t)$('#contract-error').textContent=ex.message;}
+  try{const [sourcing,production,quote]=await Promise.all([initQuoteSourcing({api,confirmBox,host:$('#contract-sourcing'),quoteId:t.quoteId,isCurrent:()=>contractTarget===t}),productionForm({host:$('#contract-production-files'),quoteId:t.quoteId,isCurrent:()=>contractTarget===t}),api('/quotes/'+encodeURIComponent(t.quoteId))]);
+    if(contractTarget!==t)return;
+    t.sale = quote.data.template === 'sale';
+    orderCreate().configureSapoChoice(f,t.sale);
+    legend.textContent = 'Tạo đơn trên Sapo?';
+    choicePanel.removeAttribute('aria-busy');
+    choicePanel.disabled = false;
+    t.sourcing=sourcing;t.production=production;f.querySelectorAll('[data-contract-create],[data-contract-send]').forEach(b=>b.disabled=false);}catch(ex){if(contractTarget===t){legend.textContent='Chưa tải được lựa chọn Sapo';choicePanel.removeAttribute('aria-busy');$('#contract-error').textContent=ex.message;}}
 }
 /** Điền số HĐKT tự sinh (theo pháp nhân); người dùng đã sửa số thì giữ số đã sửa. */
 async function previewContractNo() {
@@ -6581,6 +6645,8 @@ $('#contract-form').addEventListener('submit', async e => {
     return;
   }
   const target = contractTarget; if (!target?.sourcing || target.busy) return;
+  const choicePanel = f.elements.pushSapo[0].closest('fieldset');
+  const pushSapo = f.elements.pushSapo.value === 'yes';
   // Ô trống = theo báo giá (máy chủ tự lấy); nhập sai thì báo, không tự thành 0.
   const rateText = f.depositRate.value.trim(), daysText = f.paymentDays.value.trim(), rate = rateText ? parseNum(rateText) : undefined;
   if (rateText && !(rate >= 0 && rate <= 100)) { err.textContent = 'Tỷ lệ đặt cọc phải từ 0 đến 100%.'; return; }
@@ -6591,19 +6657,28 @@ $('#contract-form').addEventListener('submit', async e => {
   const no = f.contractNo.value.trim();
   if (no && no !== f.contractNo.dataset.auto) body.contractNo = no;
   try {
-    Object.assign(body,target.sourcing.read());target.busy=true;f.querySelectorAll('[data-contract-create],[data-contract-send]').forEach(b=>b.disabled=true);
+    Object.assign(body,target.sourcing.read());target.busy=true;choicePanel.disabled=true;f.querySelectorAll('[data-contract-create],[data-contract-send]').forEach(b=>b.disabled=true);
     Object.assign(body,await target.sourcing.prepare());
     if(target.production)Object.assign(body,await target.production.prepare());
     if(contractTarget!==target)return;
     // Use the form's choice once; only a direct Sapo connection may still need a warehouse.
-    const r = await sapoPush().choose({ quoteId: target.quoteId }, { title: 'Lập HĐKT', action: 'Lập HĐKT + đơn Sapo',
-      pushSapo: f.elements.pushSapo.value === 'yes', isCurrent: () => contractTarget === target,
+    const r = target.sale
+      ? await api('/contracts','POST',{...body,saleChoiceOnly:true,pushSapo})
+      : await sapoPush().choose({ quoteId: target.quoteId }, { title: 'Lập HĐKT', action: 'Lập HĐKT + đơn Sapo',
+      pushSapo, isCurrent: () => contractTarget === target,
       run: (loc, push) => api('/contracts', 'POST', { ...body, ...(loc ? { sapoLocationId: loc } : {}), pushSapo: push === true }) });
-    if (!r) return;
+    if (!r || contractTarget!==target) return;
     $('#contract-dialog').close(); contractTarget = null; toast('Đã lập HĐKT ' + r.contractNo); sapoToast(r.sapo); loadHolds(true); // HĐKT giữ hàng thay báo giá
     if (submitNow) await submitCreatedDocument(r.orderId, 'HĐKT ' + r.contractNo, false);
     await handoffCreatedDocument(r.orderId,r.contractNo);target.done?.(); go('#/contracts/' + encodeURIComponent(r.orderId));
-  } catch (ex) { err.textContent = ex.message; }finally{target.busy=false;f.querySelectorAll('[data-contract-create],[data-contract-send]').forEach(b=>b.disabled=false);}
+  } catch (ex) { if (contractTarget===target) err.textContent = ex.message; }
+  finally {
+    target.busy=false;
+    if (contractTarget===target) {
+      choicePanel.disabled=false;
+      f.querySelectorAll('[data-contract-create],[data-contract-send]').forEach(b=>b.disabled=false);
+    }
+  }
 });
 $('#contract-dialog').addEventListener('close',()=>{contractTarget=null;});
 $('#order-new-delivery').addEventListener('click', () => {
@@ -6614,7 +6689,7 @@ $('#order-new-delivery').addEventListener('click', () => {
   $('#delivery-order-no').textContent = o.orderNo; f.plannedDate.value = o.expectedDeliveryDate && o.expectedDeliveryDate >= todayIso() ? o.expectedDeliveryDate : todayIso();
   const recipient = orderRecipient(o); f.receiverName.value = recipient.receiverName; f.receiverPhone.value = recipient.receiverPhone; f.address.value = o.address || '';
   const pending = id => d.deliveries.filter(x => ['planned', 'in_transit'].includes(x.status)).flatMap(x => x.lines).filter(l => l.orderLineId === id).reduce((s, l) => s + l.qty, 0);
-  $('#delivery-lines').innerHTML = d.lines.map(l => { const left = Math.max(0, l.qty - l.deliveredQty - pending(l.id)); return `<tr><td>${esc(l.name)}<small>${esc(l.unit)}</small></td><td class="right">${fmtNum(left)}</td>
+  $('#delivery-lines').innerHTML = d.lines.map(l => { const left = Math.max(0, l.qty - l.deliveredQty - pending(l.id)); return `<tr><td>${esc(l.name)}<small>${esc(l.unit)}${o.lineInventory?(l.inventoryPolicy==='managed'?' · Quản lý tồn':' · Không quản lý tồn'):''}</small></td><td class="right">${fmtNum(left)}</td>
     <td class="right"><input class="num-input" inputmode="decimal" data-line="${esc(l.id)}" value="${left && (!focusLine||focusLine===l.id) ? fmtNum(left) : ''}" ${left ? '' : 'disabled'} aria-label="Số lượng giao ${esc(l.name)}"></td></tr>`; }).join('');
   // Mỗi lần mở form một mã chống gửi lặp: bấm lại / mạng gửi lại cùng nội dung trả chuyến đã tạo, không tạo trùng.
   $('#delivery-form').dataset.view=String(orderLoadRun);
@@ -6629,7 +6704,7 @@ $('#delivery-form').addEventListener('submit', async e => {
   const lines = $$('#delivery-lines input[data-line]').map(i => ({ orderLineId: i.dataset.line, qty: parseNum(i.value) })).filter(l => l.qty > 0);
   if (!lines.length) { err.textContent = 'Nhập số lượng giao cho ít nhất một sản phẩm.'; return; }
   try {
-    await api('/deliveries', 'POST', { orderId: sales.order.id, plannedDate: f.plannedDate.value, timeSlot: f.timeSlot.value, receiverName: f.receiverName.value, receiverPhone: f.receiverPhone.value,
+    await api('/deliveries', 'POST', { orderId: sales.order.id, expectedLineInventory:sales.order.lineInventory, plannedDate: f.plannedDate.value, timeSlot: f.timeSlot.value, receiverName: f.receiverName.value, receiverPhone: f.receiverPhone.value,
       address: f.address.value, carrier: f.carrier.value, shippingFee: parseNum(f.shippingFee.value) || 0, note: f.note.value, lines, clientKey: f.dataset.clientKey });
     if(!live())return;
     $('#delivery-dialog').close(); toast('Đã lên lịch giao.'); openOrder(sales.order.id);
@@ -6772,7 +6847,7 @@ async function createOrderForQuote(quoteId, quoteNo, debtWarningAccepted = false
   const post = async (fields, loc, push) => {
     try { return await api('/orders', 'POST', { quoteId, ...fields, debtWarningAccepted, ...(loc ? { sapoLocationId: loc } : {}), pushSapo: push === true }); }
     catch (ex) {
-      if (ex.code !== 'ORDER_EXISTS') throw ex;
+      if (ex.code !== 'ORDER_EXISTS' || fields.saleChoiceOnly) throw ex;
       const found = (await api('/orders?q=' + encodeURIComponent(quoteNo))).orders.find(o => o.quoteId === quoteId && o.status !== 'cancelled');
       if (!found) throw ex; // báo giá đã lập HĐKT: báo lỗi rõ ("Báo giá này đã có HĐKT …"), không mở đơn
       existed = found; return { id: found.id };

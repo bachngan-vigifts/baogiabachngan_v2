@@ -1,3 +1,4 @@
+import {lockSaleCatalog} from './sale-inventory.ts';
 import { and, asc, eq, gt } from 'drizzle-orm';
 import type { Router, RouteContext } from '../../../core/http/router.ts';
 import { json, readJson } from '../../../core/http/router.ts';
@@ -87,6 +88,7 @@ export function registerOrderHoldRoutes(router: Router<StaffEnv>) {
       const rows = await tx.select({ id: orderStockHolds.id, expiresAt: orderStockHolds.expiresAt }).from(orderStockHolds)
         .where(and(eq(orderStockHolds.orderId, o.id), eq(orderStockHolds.status, 'active'), gt(orderStockHolds.expiresAt, now)));
       if (!rows.length) throw new AppError(409, 'Đơn không còn giữ hàng – bấm "Giữ hàng" lại.');
+      await lockSaleCatalog(tx,o);
       for (const r of rows) await tx.update(orderStockHolds).set({ expiresAt: manualHoldExpiry(Math.max(Date.now(), Date.parse(r.expiresAt))) }).where(eq(orderStockHolds.id, r.id));
       await audit(tx, c, o.id, 'order-hold-extend', { rows: rows.length, days: MANUAL_HOLD_DAYS });
       return rows.length;

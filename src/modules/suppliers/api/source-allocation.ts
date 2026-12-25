@@ -1,3 +1,4 @@
+import {lockSaleCatalog} from '../../sales/api/sale-inventory.ts';
 import { purchaseUsage } from './packing-early-budget.ts';
 import { and, asc, eq, inArray, isNull, ne, or, sql } from 'drizzle-orm';
 import { AppError } from '../../../core/errors.ts';
@@ -122,6 +123,11 @@ export async function fulfilSourceReceipt(tx: Tx, kind: Kind, received: readonly
     for (const { a, o } of rows) {
       if (left <= 0.0005) break;
       if (o.warehouseId !== warehouseId || o.channel !== 'crm' || o.stockMode !== 'managed' || o.holdMode !== 'capped' || !['confirmed', 'delivering'].includes(o.status)) continue;
+      if(o.lineInventory){
+        await lockSaleCatalog(tx,o);
+        const [target]=await tx.select({id:salesOrderLines.id}).from(salesOrderLines).where(and(eq(salesOrderLines.id,a.orderLineId),eq(salesOrderLines.orderId,o.id),eq(salesOrderLines.sku,a.sku),eq(salesOrderLines.inventoryPolicy,'managed')));
+        if(!target)throw new AppError(409,'Kiểm tra dòng nhận nguồn trước khi giữ hàng.');
+      }
       const take = r3(Math.min(left, a.qty - a.fulfilledQty));
       if (!(take > 0)) continue;
       await tx.insert(orderStockHolds).values({ id: crypto.randomUUID(), orderId: o.id, orderLineId: a.orderLineId, sku: a.sku, warehouseId, qty: take, source: 'auto', status: 'active',
@@ -208,7 +214,7 @@ export async function allocateInTx(tx: Tx, m: Parameters<typeof orderScopeFor>[0
   if (o.channel !== 'crm' || !['draft', 'confirmed', 'delivering'].includes(o.status)) throw new AppError(409, 'Chỉ phân bổ nguồn cho đơn / HĐKT đang hiệu lực, chưa giao xong.', 'SOURCE_ORDER_STATUS');
   if (input.expectedRevision !== undefined && input.expectedRevision !== o.revision) throw new AppError(409, 'Đơn hàng / HĐKT vừa thay đổi. Tải lại trang.', 'ORDER_CHANGED');
   const [line] = await tx.select().from(salesOrderLines).where(and(eq(salesOrderLines.id, orderLineId), eq(salesOrderLines.orderId, o.id)));
-  if (!line || !line.sku.trim()) throw new AppError(400, 'Dòng hàng không thuộc đơn này.');
+  if (!line || (line.inventoryPolicy&&line.inventoryPolicy!=="managed") || !line.sku.trim()) throw new AppError(400, 'Dòng hàng không thuộc đơn này.');
   await sourceLock(tx, kind, sourceLineId);
   const src = (await sourceLines(tx, kind, [sourceLineId])).get(sourceLineId);
   if (!src) throw new AppError(404, 'Không tìm thấy dòng nguồn.');
@@ -252,7 +258,7 @@ export function registerSourceAllocationRoutes(router: Router<StaffEnv>) {
   router.get('/orders/:id/sourcing', async c => {
     const db = c.env.db, o = await loadOrder(c, db, c.params.id!), now = nowIso();
     if (o.stockMode === 'untracked') return json({ orderId: o.id, untracked: true, lines: [], allocations: [], candidates: [] });
-    const lines = (await db.select().from(salesOrderLines).where(eq(salesOrderLines.orderId, o.id)).orderBy(asc(salesOrderLines.lineNo))).filter(l => l.sku.trim() && l.qty > 0);
+    const lines = (await db.select().from(salesOrderLines).where(eq(salesOrderLines.orderId, o.id)).orderBy(asc(salesOrderLines.lineNo))).filter(l => (!l.inventoryPolicy||l.inventoryPolicy==="managed") && l.sku.trim() && l.qty > 0);
     const {sources:all,forLine}=await lineDemand(db,o.id,now);
     all.sort((a,b)=>a.createdAt.localeCompare(b.createdAt));
     const open = all.filter(a => a.status === 'active');

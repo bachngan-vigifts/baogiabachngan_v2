@@ -1,3 +1,5 @@
+import { lockSaleCatalog } from './sale-inventory.ts';
+import {guardLegacy} from './stock-mode-routes.ts';
 import { fold } from '../../../core/text/fold.ts';
 import { auditLogs } from '../../../core/db/schema.ts';
 import { documentNumberPatterns } from '../../../core/document-number.ts';
@@ -22,8 +24,9 @@ export function ghnCodeOf(value: unknown) {
 }
 
 /** Caller checks order access. Shared by standalone and combined scheduling; always inside the caller's transaction. */
-export async function createScheduledDelivery(tx: Tx, orderId: string, body: Record<string, unknown>, actorId: string, request?: { clientKey: string; requestHash: string }) {
+export async function createScheduledDelivery(tx: Tx, orderId: string, body: Record<string, unknown>, actorId: string, request?: { clientKey: string; requestHash: string }, validatePolicy=false) {
   const [order] = await tx.select().from(salesOrders).where(eq(salesOrders.id, orderId)).limit(1).for('update');
+  if(order)await guardLegacy(tx,order);
   if (!order) throw new AppError(404, 'Không tìm thấy đơn hàng / HĐKT.');
   if (saleFlowOf(order.posSnapshot)==='deposit') throw new AppError(409,'Đơn cọc nhận tại quầy, dùng Thu nốt và xuất hàng.');
   if (order.status === 'draft') throw new AppError(409, 'Đơn chưa được Manager duyệt, chưa lên lịch giao được.', 'ORDER_NOT_APPROVED');
@@ -72,6 +75,7 @@ export async function createScheduledDelivery(tx: Tx, orderId: string, body: Rec
   await tx.execute(sql`select pg_advisory_xact_lock(hashtext(${'delivery-number:' + date}))`);
   const used = await tx.select({ no: deliveries.deliveryNo }).from(deliveries).where(or(...documentNumberPatterns('GH', date).map(pattern => sql`${deliveries.deliveryNo} LIKE ${pattern}`)));
   const id = crypto.randomUUID(), now = new Date().toISOString();
+  if(validatePolicy)await lockSaleCatalog(tx,order);
   await tx.insert(deliveries).values({ id, deliveryNo: nextDocNo('GH', date, used.map(r => r.no)), orderId, plannedDate: date,
     timeSlot: text(body.timeSlot, 100), address,
     ...orderRecipient(order, { receiverName: text(body.receiverName, 500), receiverPhone: text(body.receiverPhone, 100) }),

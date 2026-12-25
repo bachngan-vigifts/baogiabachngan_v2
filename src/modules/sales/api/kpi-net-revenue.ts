@@ -22,7 +22,7 @@ export async function kpiNetRevenue(db:AnyDb,from:string,next:string,approvedOnl
    if(!rows.length||rows.length!==orderLines.length)valid=false;
    for(const l of orderLines){
     const r=rows[l.lineNo-1];
-    if(!r||quoteStockSku(r)!==l.sku||String(r.name||'').trim()!==l.name.trim()){valid=false;continue;}
+    if(!r||quoteStockSku(r)!==(l.inventoryManual?'':l.sku)||String(r.name||'').trim()!==l.name.trim()){valid=false;continue;}
     // The quote editor and normalizer omit commission when none is configured.
     // An explicit but incomplete/invalid declaration is not the same as no commission.
     const c=r.commission;

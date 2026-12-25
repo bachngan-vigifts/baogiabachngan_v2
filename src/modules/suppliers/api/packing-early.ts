@@ -4,7 +4,7 @@ import { AppError } from '../../../core/errors.ts';
 import {receiptScope,destinationWarning,packingOwner,lockPackingSources,purchaseUsage} from './packing-early-budget.ts';
 import {supplierOrderSources} from '../schema.ts';
 import {sha256Hex} from '../../staff/domain/session.ts';
-import { and, eq, inArray, isNull, ne } from 'drizzle-orm';
+import { and, eq, inArray, isNull, or, ne } from 'drizzle-orm';
 import { auditLogs } from '../../../core/db/schema.ts';
 import { packingSlips, salesOrderLines, salesOrders } from '../../sales/schema.ts';
 import { purchaseEarlyRequests as requests, purchaseEarlyRequestLines as lines, purchaseEarlyRequestAllocations as parts } from '../early-request-schema.ts';
@@ -86,7 +86,7 @@ export async function assertEarlyDestination(tx:Tx,requestId:string,poId:string,
    const [line]=await tx.select({orderId:salesOrders.id}).from(salesOrderLines)
      .innerJoin(salesOrders,eq(salesOrders.id,salesOrderLines.orderId))
      .where(and(eq(salesOrderLines.id,origin.packingLineId??''),eq(salesOrders.id,origin.packingOrderId??''),
-       eq(salesOrderLines.sku,row.sku),eq(salesOrders.channel,'crm'),ne(salesOrders.stockMode,'untracked'),
+       or(isNull(salesOrderLines.inventoryPolicy),eq(salesOrderLines.inventoryPolicy,'managed')),eq(salesOrderLines.sku,row.sku),eq(salesOrders.channel,'crm'),ne(salesOrders.stockMode,'untracked'),
        inArray(salesOrders.status,['confirmed','delivering']))).for('update',{skipLocked:true});
    if(!line)throw new AppError(409,'Dòng đơn đã đổi hoặc đang được cập nhật. Tải lại để kiểm tra nguồn.');
    const owner=await packingOwner(tx,line.orderId);

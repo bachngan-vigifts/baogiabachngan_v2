@@ -4,7 +4,7 @@ import { salesOrderLines, salesOrders } from '../../sales/schema.ts';
 import {receivingContext} from './purchase-receiving.ts';
 import {isWarehouseStaff} from '../domain/purchasing.ts';
 import {employees} from '../../staff/schema.ts';
-import { and, asc, desc, eq, inArray, isNull, sql, type SQL } from 'drizzle-orm';
+import { and, asc, desc, eq, inArray, isNull, or, sql, type SQL } from 'drizzle-orm';
 import { earlyListFilter } from './early-list-filter.ts';
 import { AppError } from '../../../core/errors.ts';
 import { auditLogs } from '../../../core/db/schema.ts';
@@ -325,7 +325,7 @@ export function registerEarlyRequestRoutes(router:Router<StaffEnv>) {
       if(typeof packingLineId==='string'){
         const [line]=await tx.select({id:salesOrderLines.id,orderId:salesOrders.id}).from(salesOrderLines)
           .innerJoin(salesOrders,eq(salesOrders.id,salesOrderLines.orderId))
-          .where(and(orderScopeFor(m),eq(salesOrderLines.id,packingLineId),eq(salesOrderLines.sku,input.selected[0]!.sku),
+          .where(and(orderScopeFor(m),or(isNull(salesOrderLines.inventoryPolicy),eq(salesOrderLines.inventoryPolicy,'managed')),eq(salesOrderLines.id,packingLineId),eq(salesOrderLines.sku,input.selected[0]!.sku),
             eq(salesOrders.channel,'crm'),inArray(salesOrders.status,['confirmed','delivering'])));
         if(!line)throw new AppError(409,'Không tìm thấy dòng đơn được phép lập phiếu. Tải lại đơn để kiểm tra.');
         const owner=await packingOwner(tx,line.orderId);

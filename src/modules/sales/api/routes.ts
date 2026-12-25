@@ -5,7 +5,7 @@ import {orderPaymentQr} from '../domain/order-payment-qr.ts';
 import {registerOrderLiquidationRoutes,assertNoOrderLiquidationHistory} from './order-liquidation.ts';
 import {assertSalePurchasing,isSaleTemplate,missingSalePurchasing} from '../../quotes/domain/sale-template.ts';
 import {registerContractSourceRoutes} from './contract-template-sources.ts';
-import {registerStockModeRoutes} from './stock-mode-routes.ts';
+import {legacyPreview,registerStockModeRoutes} from './stock-mode-routes.ts';
 import {returnBalance} from '../domain/pos-return-money.ts';
 import {redeliveryByLine} from './crm-redelivery.ts';
 import {assignedNext,validSchedule,verifiedDelivery} from '../domain/assigned-next.ts';
@@ -21,6 +21,7 @@ import { registerOrderProductsRoutes } from './order-products.ts';
 import { deliveryListFilters } from './delivery-list-filters.ts';
 import {previewWebSapo,createWebSapo,recordWebSapoResult} from './web-order-sapo.ts';
 import { orderExportDetails } from './order-export.ts';
+import { orderLineSources } from '../source-allocation-schema.ts';
 import { canSalesCreateSapo } from '../domain/order-sapo-access.ts';
 import { sendPosOrderToClaw } from './pos-sapo.ts';
 import { updateWebAccounting } from './web-order-accounting.ts';
@@ -72,7 +73,7 @@ import { can, canApprove, type PermissionMember } from '../../staff/domain/permi
 import { quotationPredicate } from '../../quotes/api/department-access.ts';
 import { orderNotesFromQuote, orderDeliveryAddress, quoteNoteTerms, syncOrderDeliveryNotes } from '../domain/order-notes.ts';
 import { cleanOrderInput } from '../domain/order-input.ts';
-import { and, asc, count, desc, eq, getTableColumns, gte, inArray, isNotNull, isNull, lte, ne, or, sql, type SQL } from 'drizzle-orm';
+import { and, asc, count, desc, eq, getTableColumns, gt, gte, inArray, isNotNull, isNull, lte, ne, or, sql, type SQL } from 'drizzle-orm';
 import type { Router, RouteContext } from '../../../core/http/router.ts';
 import { json, readJson } from '../../../core/http/router.ts';
 import { AppError } from '../../../core/errors.ts';
@@ -92,7 +93,8 @@ import { closeSlipsOfDeliveredOrders } from './packing-close.ts';
 import { reverseRef, syncSaleMoves, saleMovesPosted } from '../../inventory/api/ledger.ts';
 import { hiddenWarehouseIds, sellableWarehouses, sellersConfigured } from '../../inventory/api/warehouse-access.ts';
 import { readCatalogStock } from '../../catalog/api/stock-source.ts';
-import { warehouses } from '../../catalog/schema.ts';
+import {classifySaleBrand,saleTransaction,lockSaleCatalog} from './sale-inventory.ts';
+import { products as inventoryCatalog, warehouses } from '../../catalog/schema.ts';
 import { parsePhotos, photoUrls, savePhotos, WH_PHOTO_MAX, WH_PHOTO_MAX_CHARS } from '../../inventory/api/photos.ts';
 import { DEFAULT_SAPO_BASE } from '../../integrations/api/sapo-client.ts';
 import { assertSapoClawReady, sapoPreview, sapoPushRequired, sendOrderToClaw, sendSapoCancellationToClaw, wantsSapoPush, SALE_NO_SAPO, type SapoPushOutcome } from './sapo-push.ts';
@@ -210,6 +212,9 @@ async function loadOrder(c: Ctx, id: string, db: StaffEnv['db'] | Tx = c.env.db)
 /** Editing approved documents remains manager-only, independently of Sapo export. */
 const canEditOrderFor = (m: { id: string; role: string }, o: typeof salesOrders.$inferSelect) =>
   o.status !== 'cancelled' && (m.role === 'manager' || (m.role === 'employee' && o.status === 'draft' && (o.ownerId === m.id || o.createdBy === m.id)));
+const choiceOpen = (o: typeof salesOrders.$inferSelect) =>
+  o.channel==='crm' && o.lineInventory && o.saleSapoChoice!=null && o.status==='draft' &&
+  !o.approvedAt && !o.sapoOrderId && !o.sapoOrderCode && !o.sapoPushedAt;
 const linkedSapo = (c: Ctx, o: typeof salesOrders.$inferSelect) => ({ status: 'existing', id: o.sapoOrderId, code: o.sapoOrderCode,
   url: `${(c.env.sapoAdminBase || DEFAULT_SAPO_BASE).replace(/\/+$/, '')}/orders/${encodeURIComponent(o.sapoOrderId!)}`, warnings: [] });
 async function canEditOrderInDepartment(c: Ctx, o: typeof salesOrders.$inferSelect, db: StaffEnv['db'] | Tx = c.env.db, includeSupport=true) {
@@ -255,16 +260,26 @@ export async function recordSaleMovements(db: StaffEnv['db'] | Tx, orderId: stri
 }
 /** Ghi ngày giao dự kiến mới cho đơn; đơn do khách đặt thì báo khách ngày mới. */
 /** Ngày giao dự kiến: đơn nháp hoặc Manager (đơn đã duyệt nhân viên lên lịch chuyến không đổi ngày đã chốt với khách). */
-export async function setExpectedDeliveryDate(c: Ctx, order: typeof salesOrders.$inferSelect, date: string) {
+export async function writeDeliveryDate(tx:Tx,c:Ctx,order:typeof salesOrders.$inferSelect,date:string){
   if (order.expectedDeliveryDate === date || (order.status !== 'draft' && viewer(c).role !== 'manager')) return;
-  await c.env.db.transaction(async tx => {
+  if(order.lineInventory&&order.status!=='draft'){
+    const [fresh]=await tx.select().from(salesOrders).where(eq(salesOrders.id,order.id)).for('update');
+    if(!fresh||fresh.revision!==order.revision||fresh.status!==order.status||fresh.warehouseId!==order.warehouseId)
+      throw new AppError(409,'Đơn vừa thay đổi. Tải lại và kiểm tra trước khi lập lịch.');
+    await lockSaleCatalog(tx,fresh);
+  }
+  await tx.update(salesOrders).set({ expectedDeliveryDate: date, updatedAt: nowIso(), revision: sql`${salesOrders.revision} + 1` }).where(eq(salesOrders.id, order.id));
+  if (order.channel !== 'crm' || order.holdMode !== 'capped' || order.stockMode === 'untracked' || !['confirmed', 'delivering'].includes(order.status)) return;
+  // Phần giữ tự động theo hạn mới; đơn duyệt khi chưa có ngày giao (chưa giữ) thì giữ tự động từ lúc có ngày giao.
+  await retimeAutoHolds(tx, order.id, date);
+  if (order.warehouseId && !(await tx.select({ id: orderStockHolds.id }).from(orderStockHolds).where(eq(orderStockHolds.orderId, order.id)).limit(1)).length)
+    await holdOrderStock(tx, { ...order, expectedDeliveryDate: date }, viewer(c).id, { source: 'auto', expiresAt: autoHoldExpiry(date) });
+}
+export async function setExpectedDeliveryDate(c: Ctx, order: typeof salesOrders.$inferSelect, date: string, alreadyWritten=false) {
+  if (order.expectedDeliveryDate === date || (order.status !== 'draft' && viewer(c).role !== 'manager')) return;
+  if(!alreadyWritten)await c.env.db.transaction(async tx=>{
     await lockHolds(tx);
-    await tx.update(salesOrders).set({ expectedDeliveryDate: date, updatedAt: nowIso(), revision: sql`${salesOrders.revision} + 1` }).where(eq(salesOrders.id, order.id));
-    if (order.channel !== 'crm' || order.holdMode !== 'capped' || order.stockMode === 'untracked' || !['confirmed', 'delivering'].includes(order.status)) return;
-    // Phần giữ tự động theo hạn mới; đơn duyệt khi chưa có ngày giao (chưa giữ) thì giữ tự động từ lúc có ngày giao.
-    await retimeAutoHolds(tx, order.id, date);
-    if (order.warehouseId && !(await tx.select({ id: orderStockHolds.id }).from(orderStockHolds).where(eq(orderStockHolds.orderId, order.id)).limit(1)).length)
-      await holdOrderStock(tx, { ...order, expectedDeliveryDate: date }, viewer(c).id, { source: 'auto', expiresAt: autoHoldExpiry(date) });
+    await writeDeliveryDate(tx,c,order,date);
   });
   const [by] = await c.env.db.select({ role: employees.role }).from(employees).where(eq(employees.id, order.createdBy)).limit(1);
   if (by?.role === 'customer') await notify(c.env, { eventType: 'order_delivery_date', targetMemberId: order.createdBy, actorId: viewer(c).id, title: 'Đổi ngày giao dự kiến',
@@ -367,7 +382,7 @@ async function contractCustomerCode(db: StaffEnv['db'] | Tx, quote: QuoteRow) {
  * Tạo đơn đặt hàng từ một báo giá (dùng chung cho nhân viên và trang khách hàng). Mỗi báo giá chỉ một đơn đang hiệu lực
  * (409 ORDER_EXISTS). `status`: nhân viên tạo = 'confirmed'; khách đặt hàng = 'draft' (chờ nhân viên phụ trách xác nhận).
  */
-export async function createOrderFromQuote(db: StaffEnv['db'], quote: QuoteRow, o: { createdBy: string; status: 'confirmed' | 'draft'; debtWarningAccepted?: boolean; submitted?: boolean; note?: string; deliveryDate?: string | null; orderDate?: string; deliveryAddress?: string; receiverName?: string; receiverPhone?: string;
+export async function createOrderFromQuote(db: StaffEnv['db'], quote: QuoteRow, o: { saleSapoChoice?:boolean; createdBy: string; status: 'confirmed' | 'draft'; debtWarningAccepted?: boolean; submitted?: boolean; note?: string; deliveryDate?: string | null; orderDate?: string; deliveryAddress?: string; receiverName?: string; receiverPhone?: string;
   /** Kho bán (đã kiểm quyền bằng pickSaleWarehouse). */ warehouseId?: string | null;
   orderNo?: string;
   /** Chạy cuối giao dịch tạo đơn (vd. đẩy đơn sang Sapo); lỗi → huỷ, không có đơn. */
@@ -387,7 +402,8 @@ export async function createOrderFromQuote(db: StaffEnv['db'], quote: QuoteRow, 
   if (cust && cust.approvalStatus !== 'approved') throw new AppError(409, `Khách hàng "${cust.name}" đã bị từ chối duyệt, chưa tạo đơn được.`, 'CUSTOMER_REJECTED');
   const customerId = cust ? cust.id : null;
   assertApprovalDebt(await approvalDebt(db, customerId, String(data.customerTaxCode || '')), o.debtWarningAccepted);
-  await db.transaction(async tx => {
+  const byLine=isSaleTemplate(data)&&quote.quoteType==='B2B';
+  await saleTransaction(db,byLine,async (tx,check) => {
     const [source] = await tx.select({revision:quotations.revision}).from(quotations).where(eq(quotations.id,quote.id)).for('share');
     if(source?.revision !== quote.revision) throw new AppError(409,'Báo giá đã thay đổi. Mở lại trước khi tạo chứng từ.');
     await tx.execute(sql`select pg_advisory_xact_lock(hashtext(${'order-number:' + orderDate}))`);
@@ -397,16 +413,35 @@ export async function createOrderFromQuote(db: StaffEnv['db'], quote: QuoteRow, 
     if (duplicateNo) throw new AppError(409, `Số đơn hàng ${orderNo} đã tồn tại. Vui lòng chọn số khác.`, 'ORDER_NO_EXISTS');
     // Báo giá đang giữ hàng: đơn mới (nháp) chưa giữ – phần giữ của báo giá còn hiệu lực tới khi đơn được duyệt
     // (lúc duyệt chuyển thành phần giữ của đơn, order-hold-store.ts) hoặc hết hạn.
-    await tx.insert(salesOrders).values({
+    const skus=[...new Set(lines.map(l=>l.sku).filter(Boolean))].sort();
+    const catalog=byLine&&skus.length?await tx.select({sku:inventoryCatalog.sku,brand:inventoryCatalog.brand}).from(inventoryCatalog)
+      .where(and(inArray(inventoryCatalog.sku,skus),eq(inventoryCatalog.active,true),eq(inventoryCatalog.approvalStatus,'approved'))).orderBy(inventoryCatalog.sku):[];
+    const brands=new Map(catalog.map(p=>[p.sku,p.brand]));
+    const prepared=lines.map(l=>({id:crypto.randomUUID(),orderId:id,...l,inventoryManual:byLine&&!l.sku,inventoryBrand:brands.get(l.sku)??null,
+      inventoryPolicy:byLine?classifySaleBrand(brands.get(l.sku)):null}));
+    const tracked=prepared.some(l=>l.inventoryPolicy!=='untracked');
+    if(byLine && o.status==='confirmed')await check(prepared,quote.id);
+    const [created] = await tx.insert(salesOrders).values({
       id, orderNo, quoteId: quote.id, quoteNo: quote.quoteNo, quoteType: quote.quoteType, customerId,
+      saleSapoChoice:byLine ? o.saleSapoChoice ?? false : null,
       receiverName: o.receiverName ?? '', receiverPhone: o.receiverPhone ?? '',
       customerName: text(data.customer) || quote.customer, contact: text(data.contact), phone: text(data.phone, 100), email: text(data.email, 254),
       taxCode: text(data.customerTaxCode, 100), address: o.deliveryAddress === undefined ? text(orderDeliveryAddress(data), 2000) : text(o.deliveryAddress, 2000),
-      ...(isSaleTemplate(data) ? { stockMode: 'untracked' as const, holdsStock: false } : {}),
+      ...(byLine ? {lineInventory:true,stockMode:tracked?'managed' as const:'untracked' as const,holdsStock:tracked}:{}),
       ownerId: quote.assigneeId ?? quote.creatorId, createdBy: o.createdBy, warehouseId: o.warehouseId ?? null, orderDate,
       expectedDeliveryDate: o.deliveryDate === null ? null : isDate(o.deliveryDate) ? o.deliveryDate : isDate(data.deliveryDate) ? data.deliveryDate : null, status: o.status, approvedAt: o.status === 'confirmed' ? nowIso() : null, submittedAt: o.submitted === false ? null : now, ...t, note: text(o.note ?? orderNotesFromQuote(data), 20000), createdAt: now, updatedAt: now,
+    }).onConflictDoNothing({
+      // Match only idx_sales_orders_quote_active. Never reuse another submitter's choice.
+      target: salesOrders.quoteId,
+      where: sql`quote_id IS NOT NULL AND status <> 'cancelled'`,
+    }).returning({id:salesOrders.id});
+    if (!created) throw new AppError(409, 'Báo giá đã được tạo đơn hoặc HĐKT. Mở lại hồ sơ để kiểm tra lựa chọn Sapo.', 'ORDER_EXISTS');
+    if (byLine) await tx.insert(auditLogs).values({
+      id:crypto.randomUUID(), actorId:o.createdBy, module:'sales', action:'sale-sapo-choice',
+      entityType:'sales_orders', entityId:id, createdAt:now,
+      data:JSON.stringify({before:null,after:o.saleSapoChoice ?? false,revision:1,quoteId:quote.id})
     });
-    await tx.insert(salesOrderLines).values(lines.map(l => ({ id: crypto.randomUUID(), orderId: id, ...l })));
+    await tx.insert(salesOrderLines).values(prepared);
     await ensureLineCosts(tx, id, 'create', o.createdBy); // giá vốn lúc bán (snapshot)
     // Chưa có HĐKT: cọc theo % trên báo giá (nếu có) + phần còn lại thu khi giao; không ghi cọc thì thu toàn bộ khi giao.
     // Hạn cọc tính từ ngày duyệt đơn (đơn nháp chưa có hạn).
@@ -431,7 +466,11 @@ async function linkedOrder(tx: Tx, quoteId: string) {
 }
 export async function syncDraftOrderFromQuote(tx: Tx, quote: QuoteRow, member: { id: string; role: string }, previous?: QuoteRow) {
   const order = await linkedOrder(tx, quote.id);
-  if (!order || (order.status !== 'draft' && member.role !== 'manager')) return;
+  if (!order) return;
+  if (order.status !== 'draft' && member.role !== 'manager') {
+    if(order.lineInventory) throw new AppError(409,'Đơn Sale đã duyệt. Không sửa riêng báo giá đã liên kết.');
+    return;
+  }
   const data = JSON.parse(quote.data), lines = orderLinesFromQuote(data);
   const [k] = await tx.select().from(salesContracts).where(and(eq(salesContracts.orderId, order.id), ne(salesContracts.status, 'cancelled'))).limit(1).for('update');
   if (k && (k.status==='signed' || k.status==='completed' || JSON.parse(k.data).packageIssue))
@@ -473,6 +512,35 @@ export async function syncDraftOrderFromQuote(tx: Tx, quote: QuoteRow, member: {
   if (!lines.length) throw new AppError(400, `Báo giá đã sinh ${docRef(order.id, order.orderNo, (await contractNosOf(tx, [order.id])).get(order.id)).label}: phải còn ít nhất một dòng có số lượng.`);
   const t = orderTotals(lines), now = nowIso();
   const oldLines = await tx.select().from(salesOrderLines).where(eq(salesOrderLines.orderId, order.id));
+  if(order.lineInventory){
+    // A quote row has no durable order-line link. Never move an exemption between duplicate SKUs.
+    const designs=(doc:{rows?:Record<string,unknown>[]})=>(doc.rows||[])
+      .filter(r=>String(r.name??'').trim()&&Number(r.qty)>0)
+      .map(r=>[r.designImageKey||r.image||null,r.manualLine,r.sku,r.pattern,r.manualDescription,r.costPrice,r.supplierInfo]);
+    if(!previous||previous.id!==quote.id||JSON.stringify(designs(JSON.parse(previous.data)))!==JSON.stringify(designs(data)))
+      throw new AppError(409,'Kiểm tra mẫu in, giá vốn và nguồn dòng Sale gốc trước khi sửa.','SALE_LINE_AMEND');
+    const changed=(old:typeof oldLines[number],next:typeof lines[number])=>
+      old.qty!==next.qty||old.unitPrice!==next.unitPrice||old.taxRate!==next.taxRate||
+      old.listUnitPrice!==next.listUnitPrice||old.discountType!==next.discountType||old.discountValue!==next.discountValue;
+    // A linked stock SKU is local to this order. Never write it back to the quote.
+    for(const old of oldLines)if(old.inventoryManual && old.sku){
+      const next=lines.find(l=>l.lineNo===old.lineNo);
+      if(next && !next.sku)next.sku=old.sku;
+    }
+    const identityChanged=!isSaleTemplate(data)||oldLines.length!==lines.length||oldLines.some(old=>{
+      const next=lines.find(l=>l.lineNo===old.lineNo);
+      if(!next||old.sku!==next.sku||old.unit!==next.unit||old.name!==next.name)return true;
+      return changed(old,next)&&
+        (order.status!=='draft'||!!order.approvedAt||oldLines.some(other=>other.id!==old.id&&other.sku===old.sku));
+    });
+    if(identityChanged)throw new AppError(409,'Không thể chuyển chế độ kho giữa các dòng. Kiểm tra dòng đã gắn, hàng trùng mã hoặc hồ sơ đã duyệt.','SALE_LINE_AMEND');
+    if(oldLines.some(l=>changed(l,lines.find(n=>n.lineNo===l.lineNo)!))){
+      await assertCanCancelDocument(tx,order.id);
+      if(order.invoiceStatus!=='none'||k&&k.status!=='draft')throw new AppError(409,'Kiểm tra hợp đồng và hóa đơn trước khi sửa.');
+      const [proof]=await tx.select({id:salesOrders.id}).from(salesOrders).where(and(eq(salesOrders.id,order.id),sql`(exists(select 1 from order_stock_holds where order_id=${order.id}) or exists(select 1 from order_line_sources where order_id=${order.id}) or exists(select 1 from packing_slips where order_id=${order.id}) or exists(select 1 from deliveries where order_id=${order.id}))`));
+      if(proof)throw new AppError(409,'Xử lý chứng từ nguồn trước khi đổi số lượng.');
+    }
+  }
   const links = await tx.select({ id: deliveryLines.orderLineId, qty: deliveryLines.qty, status: deliveries.status })
     .from(deliveryLines).innerJoin(deliveries, eq(deliveries.id, deliveryLines.deliveryId)).where(eq(deliveries.orderId, order.id));
   const packed = oldLines.length ? await tx.select({ id: packingSlipLines.orderLineId }).from(packingSlipLines)
@@ -492,6 +560,8 @@ export async function syncDraftOrderFromQuote(tx: Tx, quote: QuoteRow, member: {
   let plan: ReturnType<typeof amendmentLines>;
   try { plan = amendmentLines(oldLines, lines, reserved, new Set([...links, ...packed, ...[...allocated.keys()].map(id => ({ id }))].map(l => l.id))); }
   catch (e) { throw new AppError(409, (e as Error).message, 'ORDER_LINE_IN_USE'); }
+  if(order.lineInventory&&(plan.remove.length||plan.updates.some(l=>!l.id||oldLines.find(o=>o.id===l.id)?.lineNo!==l.lineNo)))
+    throw new AppError(409,'Không xác định được ID dòng Sale ban đầu.','SALE_LINE_AMEND');
   // Legacy approval debits must not silently follow edits to quantities or SKUs.
   const quantities = (rows: readonly { sku: string; qty: number }[]) => {
     const totals = new Map<string, number>(); for (const row of rows) totals.set(row.sku, (totals.get(row.sku) ?? 0) + row.qty);
@@ -620,7 +690,7 @@ export function registerSalesRoutes(router: Router<StaffEnv>, options: { purchas
   registerSaleAdminHandoff(router,orderScopeFor);
   registerProductionFiles(router,loadOrder,assertCanEditOrder);
   registerCrmReturnRoutes(router, loadOrder);
-  registerStockModeRoutes(router, loadOrder);
+  registerStockModeRoutes(router, loadOrder,pickSaleWarehouse);
   registerCashCollectionRoutes(router,loadOrder,async(db,id)=>(await receivableOf(db,[id])).get(id)?.balance||0);
   registerContractLiquidationRoutes(router,loadOrder);
   registerOrderLiquidationRoutes(router,loadOrder);
@@ -634,9 +704,10 @@ export function registerSalesRoutes(router: Router<StaffEnv>, options: { purchas
     const webResult=await recordWebSapoResult(c,body,code);if(webResult)return webResult;
     // Dry-run hoặc lỗi chỉ xác nhận callback; không ghi liên kết giả vào chứng từ.
     if (!sapoId || !['created', 'created_after_error', 'existing'].includes(status)) return json({ ok: true, ignored: true });
-    const [found] = await c.env.db.select({ id: salesOrders.id }).from(salesOrders).leftJoin(salesContracts, eq(salesContracts.orderId, salesOrders.id))
+    const [found] = await c.env.db.select({ id: salesOrders.id,byLine:salesOrders.lineInventory }).from(salesOrders).leftJoin(salesContracts, eq(salesContracts.orderId, salesOrders.id))
       .where(or(eq(salesOrders.orderNo, code), eq(salesContracts.contractNo, code))).limit(1);
     if (!found) throw new AppError(404, 'Không tìm thấy đơn hàng / HĐKT tương ứng trên CRM.');
+    if(found.byLine) throw new AppError(409,SALE_NO_SAPO,'SAPO_SALE_UNTRACKED');
     await c.env.db.update(salesOrders).set({ sapoOrderId: sapoId, sapoOrderCode: sapoCode, sapoPushedAt: text(body.updated_at, 60) || nowIso(), updatedAt: nowIso() }).where(eq(salesOrders.id, found.id));
     return json({ ok: true, orderId: found.id });
   }, 'sapo-sync');
@@ -804,7 +875,7 @@ export function registerSalesRoutes(router: Router<StaffEnv>, options: { purchas
     const crmDocuments=rows.map(({ order: r, ownerName, supportName, branchName, deliveryStatus, deliveryCarrier }) => { const contract = contracts.find(x => x.orderId === r.id) ?? null;
       // debtCounts = false (đơn chờ xác nhận chưa ký HĐKT / đã huỷ): chưa phát sinh công nợ.
       const orderSource = r.channel !== 'pos' ? 'crm' : r.fulfillmentMode === 'cod' || /ghn/i.test(deliveryCarrier) ? 'ghn' : 'pos';
-      return { ...r,supportName,sapoOrderUrl:r.sapoOrderId?`${(c.env.sapoAdminBase||DEFAULT_SAPO_BASE).replace(/\/+$/,'')}/orders/${encodeURIComponent(r.sapoOrderId)}`:'',canCreateSapo:!r.sapoOrderId&&r.status!=='cancelled'&&r.stockMode!=='untracked'&&(canSalesCreateSapo(me,r)||canEditOrderFor(me,r)||r.status==='draft'&&(peerOwners.has(r.ownerId)||peerOwners.has(r.createdBy))), ownerName, branchName, deliveryStatus, deliveryCarrier, orderSource, ghnShipments:ghnShipments.filter(s=>s.orderId===r.id), receivable: debts.get(r.id), debtCounts: debtCounts(r.status, contract?.status), contract }; });
+      return { ...r,supportName,sapoOrderUrl:r.sapoOrderId?`${(c.env.sapoAdminBase||DEFAULT_SAPO_BASE).replace(/\/+$/,'')}/orders/${encodeURIComponent(r.sapoOrderId)}`:'',canCreateSapo:!r.lineInventory&&!r.sapoOrderId&&r.status!=='cancelled'&&r.stockMode!=='untracked'&&(canSalesCreateSapo(me,r)||canEditOrderFor(me,r)||r.status==='draft'&&(peerOwners.has(r.ownerId)||peerOwners.has(r.createdBy))), ownerName, branchName, deliveryStatus, deliveryCarrier, orderSource, ghnShipments:ghnShipments.filter(s=>s.orderId===r.id), receivable: debts.get(r.id), debtCounts: debtCounts(r.status, contract?.status), contract }; });
     const byId=new Map([...crmDocuments,...webPage.documents].map(o=>[o.id,o]));
     const ordered=webPage.page.map(p=>byId.get(p.kind==='web'?'web:'+p.id:p.id)).filter((o):o is NonNullable<typeof o>=>!!o);
     const exportDetails=exportMode?await orderExportDetails(c.env.db,ordered):undefined;
@@ -908,7 +979,9 @@ export function registerSalesRoutes(router: Router<StaffEnv>, options: { purchas
       order: { ...order, warehouseName: order.warehouseId ? (await db.select({ name: warehouses.name }).from(warehouses).where(eq(warehouses.id, order.warehouseId)).limit(1))[0]?.name ?? '' : '', posFees: order.channel === 'pos' ? snapshotPosFees(JSON.parse(order.posSnapshot || '{}')) : null, customerCode: cust?.code ?? '', customerEmail: cust?.email ?? '', ownerName: person(order.ownerId)?.name ?? '', ownerPhone: person(order.ownerId)?.phone ?? '',
         createdByName: person(order.createdBy)?.name ?? '', createdByCustomer: person(order.createdBy)?.role === 'customer',
         invoiceRequestedByName: order.invoiceRequestedBy ? person(order.invoiceRequestedBy)?.name ?? '' : '', invoiceIssuedByName: order.invoiceIssuedBy ? person(order.invoiceIssuedBy)?.name ?? '' : '',
-        canIssueInvoice: canIssueInvoice(viewer(c)), canCreateSapo: !order.sapoOrderId && order.stockMode !== 'untracked' && (canSalesCreateSapo(viewer(c), order) || editable), canEdit: editable, canCancel:cancellable,
+        legacyStock:await legacyPreview(db,order),
+        canEditSapoChoice:choiceOpen(order) && editable,
+        canIssueInvoice: canIssueInvoice(viewer(c)), canCreateSapo: !order.lineInventory && !order.sapoOrderId && order.stockMode !== 'untracked' && (canSalesCreateSapo(viewer(c), order) || editable), canEdit: editable, canCancel:cancellable,
         // Đơn Sapo đã đẩy (mã đang giữ chỗ "pending:…" khi đang đẩy thì chưa tính).
         sapoOrderCode: order.sapoOrderId ? order.sapoOrderCode : null,
         sapoOrderUrl: order.sapoOrderId ? `${(c.env.sapoAdminBase || DEFAULT_SAPO_BASE).replace(/\/+$/, '')}/orders/${encodeURIComponent(order.sapoOrderId)}` : '' }, lines:displayedLines, contract: contract[0] ? { ...contract[0], representativeContacts, canManageTemplates: viewer(c).role === 'manager', canChangeDocumentVersion: editable && viewer(c).role==='manager' && contract[0].status==='draft' && !contract[0].signedDate && !JSON.parse(contract[0].data).packageIssue,
@@ -939,6 +1012,7 @@ export function registerSalesRoutes(router: Router<StaffEnv>, options: { purchas
     if (p.get('orderId')) {
       if(p.get('orderId')!.startsWith('web:'))return json(await previewWebSapo(c));
       const o = await loadOrder(c, p.get('orderId')!);
+      if(o.lineInventory)throw new AppError(409,SALE_NO_SAPO,'SAPO_SALE_UNTRACKED');
       if (o.sapoOrderId) return json({ pushed: { code: o.sapoOrderCode, url: `${(c.env.sapoAdminBase || DEFAULT_SAPO_BASE).replace(/\/+$/, '')}/orders/${encodeURIComponent(o.sapoOrderId)}` }, required: sapoPushRequired(c) });
       if (o.channel === 'pos') return json({ required: sapoPushRequired(c), viaClaw: true, connected: true,
         code: o.orderNo, owner: '', account: null, locations: [], problems: [] });
@@ -965,13 +1039,17 @@ export function registerSalesRoutes(router: Router<StaffEnv>, options: { purchas
     // Đơn sinh từ báo giá luôn là NHÁP – kể cả Manager tạo – chờ Manager duyệt.
     // Có tạo đơn Sapo (mặc định): sau khi lưu đơn, giao n8n/OpenClaw tạo đơn Sapo; `pushSapo: false` → chỉ tạo đơn web. HĐKT là luồng riêng: POST /contracts { quoteId }.
     // Đơn / HĐKT Sale không quản lý tồn: không đẩy Sapo (Sapo sẽ tự trừ tồn) – docs/SALE-KHONG-QUAN-LY-TON.md.
+    if (body.saleChoiceOnly===true && (!isSaleTemplate(JSON.parse(quote.data)) || quote.quoteType!=='B2B'))
+      throw new AppError(409,'Mẫu báo giá đã đổi. Mở lại hồ sơ.');
+    if (isSaleTemplate(JSON.parse(quote.data)) && body.pushSapo !== undefined && typeof body.pushSapo !== 'boolean')
+      throw new AppError(400,'Chọn Có hoặc Không cho Sapo.');
     const viaClaw = wantsSapoPush(c, body) && !isSaleTemplate(JSON.parse(quote.data));
     if (viaClaw) assertSapoClawReady(c);
     let sapo: SapoPushOutcome = null;
     // Nhân viên sinh đơn: NHÁP, chỉ gửi Manager khi bấm "Gửi duyệt" (POST /orders/:id/submit). Manager sinh đơn: coi như đã gửi.
     const submitted = me.role === 'manager';
     const warehouseId = await pickSaleWarehouse(c.env.db, quote.assigneeId ?? quote.creatorId, me, body.warehouseId);
-    const id = await createOrderFromQuote(c.env.db, quote, { createdBy: me.id, status: 'draft', submitted, warehouseId, ...input,
+    const id = await createOrderFromQuote(c.env.db, quote, { saleSapoChoice:body.pushSapo===true, createdBy: me.id, status: 'draft', submitted, warehouseId, ...input,
       debtWarningAccepted: body.debtWarningAccepted === true, orderNo: customOrderNo || undefined,
       inTx: async (tx, orderId) => { await saveQuoteStockPlan(tx,orderId,me.id,body.stockPlan); await bindProductionFiles(tx,c,quote,orderId,body.productionFileIds); } });
     if (viaClaw) sapo = await sendOrderToClaw(c, id, 'order');
@@ -996,9 +1074,22 @@ export function registerSalesRoutes(router: Router<StaffEnv>, options: { purchas
     const warehouseId = await pickSaleWarehouse(c.env.db, order.ownerId, me, body.warehouseId);
     if (!warehouseId) throw new AppError(400, 'Chọn kho bán.');
     await c.env.db.transaction(async tx => {
-      const [locked] = await tx.select({ status: salesOrders.status, warehouseId: salesOrders.warehouseId }).from(salesOrders).where(eq(salesOrders.id, order.id)).for('update');
-      if (locked?.status !== order.status) throw new AppError(409, 'Đơn hàng / HĐKT vừa thay đổi. Tải lại trang.', 'ORDER_CHANGED');
+      // Per-line Sale shares the hold/order lock order used by reservation and packing.
+      // Do not strand reservations in the previous warehouse or move supplier allocations silently.
+      if(order.lineInventory)await lockHolds(tx);
+      const [locked] = await tx.select().from(salesOrders).where(eq(salesOrders.id, order.id)).for('update');
+      if (!locked || locked.status !== order.status || locked.lineInventory !== order.lineInventory ||
+        (order.lineInventory && (locked.revision !== order.revision || locked.warehouseId !== order.warehouseId)))
+        throw new AppError(409, 'Đơn hàng / HĐKT vừa thay đổi. Tải lại trang.', 'ORDER_CHANGED');
       if (locked.warehouseId === warehouseId) return;
+      if(locked.lineInventory){
+        const [held]=await tx.select({id:orderStockHolds.id}).from(orderStockHolds).where(and(eq(orderStockHolds.orderId,locked.id),
+          eq(orderStockHolds.status,'active'),gt(orderStockHolds.expiresAt,nowIso()),gt(orderStockHolds.qty,0))).limit(1);
+        if(held)throw new AppError(409,'Đơn còn giữ hàng ở kho cũ. Huỷ giữ hàng trước khi đổi kho; sau đó giữ hàng lại ở kho mới theo tồn có thể bán.','STOCK_HOLD_IN_USE');
+        const [source]=await tx.select({id:orderLineSources.id}).from(orderLineSources).where(and(eq(orderLineSources.orderId,locked.id),eq(orderLineSources.status,'active'))).limit(1);
+        if(source)throw new AppError(409,'Đơn còn phân bổ nguồn hàng. Huỷ phân bổ trước khi đổi kho bán.','STOCK_PLAN_IN_USE');
+        if(locked.status!=='draft')await lockSaleCatalog(tx,locked);
+      }
       if (await saleMovesPosted(tx, order.id)) throw new AppError(409, 'Đơn đã ghi trừ kho theo cơ chế cũ. Đối soát xuất/hoàn kho trước khi đổi kho bán.', 'ORDER_ALREADY_ISSUED');
       const planned = await tx.select({id:packingSlips.id}).from(packingSlips).where(and(eq(packingSlips.orderId,order.id),ne(packingSlips.status,'cancelled'))).limit(1);
       if (planned.length && !await saleMovesPosted(tx,order.id)) throw new AppError(409,'Huỷ các phiếu kế hoạch nguồn hàng rồi lập lại trước khi đổi kho bán.','STOCK_PLAN_IN_USE');
@@ -1030,12 +1121,36 @@ export function registerSalesRoutes(router: Router<StaffEnv>, options: { purchas
   }, 'business');
 
   /** Push an existing document; never create another CRM order/contract. Row lock serializes double clicks. */
+  // Records intent only. No preview, queue, retry, stock or external call.
+  router.post('/orders/:id/sapo-choice', async c => {
+    const body=await readJson(c.req,1024);
+    if(typeof body.pushSapo!=='boolean' || !Number.isSafeInteger(body.revision) || body.orderId!==c.params.id)
+      throw new AppError(400,'Thiếu lựa chọn hoặc phiên bản đơn hàng.');
+    const choice=body.pushSapo;
+    return c.env.db.transaction(async tx=>{
+      const [o]=await tx.select().from(salesOrders).where(and(eq(salesOrders.id,c.params.id!),orderScope(c))).for('update');
+      if(!o) throw new AppError(404,'Không tìm thấy đơn hàng.');
+      if(!choiceOpen(o) || o.revision!==body.revision)
+        throw new AppError(409,'Đơn đã thay đổi hoặc đã khóa. Mở lại hồ sơ.');
+      if(!await canEditOrderInDepartment(c,o,tx)) throw new AppError(403,'Không có quyền sửa đơn nháp.');
+      if(o.saleSapoChoice===choice) return json({saleSapoChoice:choice,revision:o.revision});
+      const revision=o.revision+1, now=nowIso();
+      await tx.update(salesOrders).set({saleSapoChoice:choice,revision,updatedAt:now}).where(eq(salesOrders.id,o.id));
+      await tx.insert(auditLogs).values({
+        id:crypto.randomUUID(),actorId:viewer(c).id,module:'sales',action:'sale-sapo-choice',
+        entityType:'sales_orders',entityId:o.id,createdAt:now,
+        data:JSON.stringify({before:o.saleSapoChoice,after:choice,revision})
+      });
+      return json({saleSapoChoice:choice,revision});
+    });
+  }, 'business');
+
   router.post('/orders/:id/sapo', async c => {
     await readJson(c.req, 1_024);if(c.params.id!.startsWith('web:'))return json(await createWebSapo(c));
     const order = await loadOrder(c, c.params.id!);
     if (order.sapoOrderId) return json({ sapo: linkedSapo(c, order) });
     // Công tắc tắt đẩy Sapo (SAPO_ORDER_PUSH=off) áp dụng cho cả nút "Tạo đơn Sapo" trên chứng từ có sẵn.
-    if (order.stockMode === 'untracked') throw new AppError(409, SALE_NO_SAPO, 'SAPO_SALE_UNTRACKED');
+    if (order.lineInventory || order.stockMode === 'untracked') throw new AppError(409, SALE_NO_SAPO, 'SAPO_SALE_UNTRACKED');
     if (!sapoPushRequired(c)) throw new AppError(409, 'Đẩy đơn sang Sapo đang tắt trên hệ thống.', 'SAPO_PUSH_DISABLED');
     await assertCanCreateSapo(c, order);
     // Retry the original POS integration: preserve pos:<orderNo>, branch, discounts and fees.
@@ -1120,12 +1235,18 @@ export function registerSalesRoutes(router: Router<StaffEnv>, options: { purchas
       if (!warehouseId) warehouseId = await pickSaleWarehouse(c.env.db, order.ownerId, viewer(c), undefined);
       if (!warehouseId && await sellersConfigured(c.env.db)) throw new AppError(409, 'Chọn kho dự kiến xuất hàng trước khi duyệt.', 'WAREHOUSE_REQUIRED');
     }
-    await c.env.db.transaction(async tx => {
+    await saleTransaction(c.env.db,order.lineInventory&&status==='confirmed',async (tx,check) => {
       // Duyệt có thể giữ hàng tự động: khoá giữ hàng trước khoá đơn (cùng thứ tự với xác nhận xuất kho / POS).
       if (status === 'confirmed' && order.channel === 'crm') await lockHolds(tx);
       // Khoá đơn rồi kiểm lại trong giao dịch: phiếu thu / chuyến giao vừa ghi cùng lúc không lọt qua khi huỷ.
-      const [locked] = await tx.select({ status: salesOrders.status, expectedDeliveryDate:salesOrders.expectedDeliveryDate, warehouseId:salesOrders.warehouseId,submissionReview:salesOrders.submissionReview }).from(salesOrders).where(eq(salesOrders.id, order.id)).for('update');
+      const [locked] = await tx.select({ revision:salesOrders.revision,quoteId:salesOrders.quoteId,status: salesOrders.status, expectedDeliveryDate:salesOrders.expectedDeliveryDate, warehouseId:salesOrders.warehouseId,submissionReview:salesOrders.submissionReview }).from(salesOrders).where(eq(salesOrders.id, order.id)).for('update');
       if (locked?.status !== order.status) throw new AppError(409, 'Đơn hàng / HĐKT vừa thay đổi. Tải lại trang.', 'ORDER_CHANGED');
+      if(order.lineInventory && status==='confirmed'){
+        if(locked.revision!==order.revision)throw new AppError(409,'Tải lại chế độ kho vừa thay đổi.');
+        const current=await tx.select().from(salesOrderLines).where(eq(salesOrderLines.orderId,order.id)).for('update');
+        const ids=await check(current,locked.quoteId);
+        if((ids.size>0)!==(order.stockMode==='managed')||(ids.size&&!warehouseId))throw new AppError(409,'Kiểm tra kho bán và từng dòng trước khi duyệt.');
+      }
       approvalDateChanged = status==='confirmed' && typeof body.deliveryDate==='string' && body.deliveryDate!==locked.expectedDeliveryDate;
       if (status === 'cancelled') await assertCanCancelDocument(tx,order.id);
       if (status === 'confirmed') {
@@ -1471,13 +1592,17 @@ export function registerSalesRoutes(router: Router<StaffEnv>, options: { purchas
     const now = nowIso(), id = crypto.randomUUID(), { year, month } = vietnamDate();
     const warehouseId = await pickSaleWarehouse(c.env.db, quote.assigneeId ?? quote.creatorId, me, body.warehouseId);
     // Đơn / HĐKT Sale không quản lý tồn: không đẩy Sapo (Sapo sẽ tự trừ tồn) – docs/SALE-KHONG-QUAN-LY-TON.md.
+    if (body.saleChoiceOnly===true && (!isSaleTemplate(JSON.parse(quote.data)) || quote.quoteType!=='B2B'))
+      throw new AppError(409,'Mẫu báo giá đã đổi. Mở lại hồ sơ.');
+    if (isSaleTemplate(JSON.parse(quote.data)) && body.pushSapo !== undefined && typeof body.pushSapo !== 'boolean')
+      throw new AppError(400,'Chọn Có hoặc Không cho Sapo.');
     const viaClaw = wantsSapoPush(c, body) && !isSaleTemplate(JSON.parse(quote.data));
     if (viaClaw) assertSapoClawReady(c);
     let contractNo = '', sapo: SapoPushOutcome = null;
     let orderId = '';
     try {
       const deliveryAddress = body.deliveryAddress === undefined ? sourceTerms.deliveryAddress ?? '' : text(body.deliveryAddress,2000);
-      orderId = await createOrderFromQuote(c.env.db, quote, { createdBy: me.id, status: 'draft', debtWarningAccepted: body.debtWarningAccepted === true, submitted: me.role === 'manager', warehouseId, deliveryAddress, note:text([syncOrderDeliveryNotes(orderNotesFromQuote(data),{deliveryAddress},data),text(body.note,20000)].filter(Boolean).join('\n\n'),20000), inTx: async (tx, oid) => {
+      orderId = await createOrderFromQuote(c.env.db, quote, { saleSapoChoice:body.pushSapo===true, createdBy: me.id, status: 'draft', debtWarningAccepted: body.debtWarningAccepted === true, submitted: me.role === 'manager', warehouseId, deliveryAddress, note:text([syncOrderDeliveryNotes(orderNotesFromQuote(data),{deliveryAddress},data),text(body.note,20000)].filter(Boolean).join('\n\n'),20000), inTx: async (tx, oid) => {
         await saveQuoteStockPlan(tx,oid,me.id,body.stockPlan); await bindProductionFiles(tx,c,quote,oid,body.productionFileIds);
         const [order] = await tx.select().from(salesOrders).where(eq(salesOrders.id, oid)).limit(1);
         const counterId = `HDKT:${year}:${month}:${entity}`;
@@ -1512,11 +1637,15 @@ export function registerSalesRoutes(router: Router<StaffEnv>, options: { purchas
         if (plans.length) await tx.insert(paymentSchedules).values(plans.map(p => ({ id: crypto.randomUUID(), orderId: oid, contractId: id, ...p, createdAt: now })));
       } });
     } catch (e) {
-      const pg = e as { code?: string; constraint?: string; cause?: { code?: string; constraint?: string } };
-      if ((pg.code ?? pg.cause?.code) === '23505') {
-        if (/contracts_no/.test(pg.constraint ?? pg.cause?.constraint ?? '') || (customNo && /contracts_no/.test(String((e as Error).message) + String((pg.cause as Error | undefined)?.message))))
+      type UniqueError = {code?:string; constraint?:string; constraint_name?:string};
+      const outer = e as UniqueError & {cause?:UniqueError};
+      const pg = outer.cause?.code === '23505' ? outer.cause : outer;
+      if (pg.code === '23505') {
+        const index = pg.constraint_name ?? pg.constraint;
+        if (index === 'idx_sales_contracts_no')
           throw new AppError(409, `Số HĐKT ${contractNo} đã dùng cho HĐKT khác. Vui lòng đổi số.`, 'CONTRACT_NO_EXISTS');
-        throw new AppError(409, 'Báo giá này đã có HĐKT.', 'CONTRACT_EXISTS');
+        if (index === 'idx_sales_contracts_order')
+          throw new AppError(409, 'Báo giá này đã có HĐKT.', 'CONTRACT_EXISTS');
       }
       throw e;
     }
@@ -1592,12 +1721,13 @@ export function registerSalesRoutes(router: Router<StaffEnv>, options: { purchas
         }
         const used=new Set<number>();
         const mapped=lines.map(line=>{
-          const exact=rows.filter(r=>identity(r)===identity(line));
+          const original=line.inventoryManual?{...line,sku:''}:line;
+          const exact=rows.filter(r=>identity(r)===identity(original));
           const explicit=selected.has(line.id);
           const row=explicit?raw[selected.get(line.id)!]:exact.length===1?exact[0]:null;
           // Renamed rows can be confirmed only for the same non-empty SKU and unit.
-          if(!row || !rows.includes(row) || (identity(row)!==identity(line) &&
-            (!explicit || !line.sku || row.manualLine || String(row.sku||'').trim()!==line.sku.trim() || norm(row.unit)!==norm(line.unit))))throw ambiguous();
+          if(!row || !rows.includes(row) || (identity(row)!==identity(original) &&
+            (!explicit || !original.sku || row.manualLine || String(row.sku||'').trim()!==line.sku.trim() || norm(row.unit)!==norm(line.unit))))throw ambiguous();
           const index=raw.indexOf(row);
           if(used.has(index))throw ambiguous();
           used.add(index);selected.delete(line.id);
@@ -1869,6 +1999,7 @@ export function registerSalesRoutes(router: Router<StaffEnv>, options: { purchas
     if (clientKey !== null && !/^[a-zA-Z0-9_-]{8,100}$/.test(clientKey)) throw new AppError(400, 'Mã chống gửi lặp không hợp lệ – tải lại trang rồi thử lại.');
     const requestHash = clientKey ? deliveryRequestHash(body) : null;
     const made = await c.env.db.transaction(async tx => {
+      if(order.lineInventory)await lockHolds(tx);
       if (clientKey) {
         await tx.select({ id: salesOrders.id }).from(salesOrders).where(eq(salesOrders.id, order.id)).for('update');
         const [prior] = await tx.select({ id: deliveries.id, plannedDate: deliveries.plannedDate, hash: deliveries.requestHash }).from(deliveries)
@@ -1878,11 +2009,19 @@ export function registerSalesRoutes(router: Router<StaffEnv>, options: { purchas
           return { id: prior.id, plannedDate: prior.plannedDate, replayed: true };
         }
       }
-      return { ...await createScheduledDelivery(tx, order.id, body, me.id, clientKey ? { clientKey, requestHash: requestHash! } : undefined), replayed: false };
+      if(body.expectedLineInventory!==undefined&&body.expectedLineInventory!==order.lineInventory)
+        throw new AppError(409,'Chế độ kho vừa đổi. Tải lại đơn.');
+      if(order.stockMode==='untracked'&&!order.lineInventory){
+        const [fresh]=await tx.select().from(salesOrders).where(eq(salesOrders.id,order.id)).for('update');
+        if(!fresh||fresh.lineInventory||fresh.revision!==order.revision)throw new AppError(409,'Chế độ kho vừa đổi. Tải lại đơn.');
+      }
+      const trip=await createScheduledDelivery(tx, order.id, body, me.id, clientKey ? { clientKey, requestHash: requestHash! } : undefined,true);
+      if(order.lineInventory)await writeDeliveryDate(tx,c,order,trip.plannedDate);
+      return {...trip,replayed:false};
     });
     if (made.replayed) return json({ id: made.id, replayed: true });
     // Ngày lên lịch giao trở thành ngày giao dự kiến của đơn (đơn của khách cũng cập nhật theo).
-    await setExpectedDeliveryDate(c, order, made.plannedDate);
+    await setExpectedDeliveryDate(c, order, made.plannedDate,order.lineInventory);
     return json({ id: made.id }, 201);
   }, 'business');
 
@@ -1916,13 +2055,14 @@ export function registerSalesRoutes(router: Router<StaffEnv>, options: { purchas
         await tx.select({id:salesOrders.id}).from(salesOrders).where(eq(salesOrders.id,row.d.orderId)).for('update');
         await assertPlannedDispatch(tx,row.d.orderId,row.d.id);
       }
-      const [freshDeliveryOrder]=await tx.select({status:salesOrders.status,ownerId:salesOrders.ownerId,createdBy:salesOrders.createdBy,posSnapshot:salesOrders.posSnapshot}).from(salesOrders).where(eq(salesOrders.id,row.d.orderId)).for('update');
+      const [freshDeliveryOrder]=await tx.select().from(salesOrders).where(eq(salesOrders.id,row.d.orderId)).for('update');
       if (!freshDeliveryOrder || (freshDeliveryOrder.status==='cancelled' && status!=='cancelled')) throw new AppError(409,'Đơn đã huỷ, không giao được.');
       assertNoPendingGhnEdit(freshDeliveryOrder.posSnapshot);
       if(!canConfirmDelivery(me,freshDeliveryOrder))throw new AppError(403,'Quyền phụ trách chuyến giao vừa thay đổi.');
       const [carrierDelivery] = await tx.select().from(deliveries).where(eq(deliveries.id,row.d.id)).for('update');
       if (flowOrder?.channel === 'pos' && carrierDelivery && isGhnTracked(carrierDelivery) && status !== 'cancelled')
         throw new AppError(409,'Vận đơn GHN tự cập nhật theo hãng vận chuyển. Bấm Đồng bộ GHN để lấy trạng thái mới nhất; không đánh dấu giao hàng thủ công.','GHN_STATUS_MANAGED');
+      if(status==='in_transit'||status==='delivered')await lockSaleCatalog(tx,freshDeliveryOrder);
       if(status==='cancelled') await assertNotDispatched(tx,row.d.orderId,row.d.id);
       // "Đã giao" bắt buộc ghi ai chở và chi phí thực tế (trừ vận đơn GHN): dùng cho lợi nhuận và kế hoạch gom chuyến.
       const cost = status === 'delivered' && carrierDelivery && !isGhnTracked(carrierDelivery) ? deliveryCostInput(body, carrierDelivery) : {};

@@ -38,7 +38,7 @@ export async function ensureLineCosts(db: AnyDb, orderId: string, reason: LineCo
   const [order] = await db.select({ id: salesOrders.id, status: salesOrders.status, orderDate: salesOrders.orderDate, quoteId: salesOrders.quoteId }).from(salesOrders).where(eq(salesOrders.id, orderId)).limit(1);
   if (!order) return { written: 0 };
   const [lines, existing, quote] = await Promise.all([
-    db.select({ id: salesOrderLines.id, lineNo: salesOrderLines.lineNo, sku: salesOrderLines.sku, name: salesOrderLines.name, unit: salesOrderLines.unit }).from(salesOrderLines)
+    db.select({ id: salesOrderLines.id, lineNo: salesOrderLines.lineNo, inventoryManual:salesOrderLines.inventoryManual, sku: salesOrderLines.sku, name: salesOrderLines.name, unit: salesOrderLines.unit }).from(salesOrderLines)
       .where(eq(salesOrderLines.orderId, orderId)).orderBy(asc(salesOrderLines.lineNo)),
     db.select().from(salesLineCosts).where(eq(salesLineCosts.orderId, orderId)),
     order.quoteId ? db.select({ data: quotations.data, updatedAt: quotations.updatedAt }).from(quotations).where(eq(quotations.id, order.quoteId)).limit(1) : Promise.resolve([]),

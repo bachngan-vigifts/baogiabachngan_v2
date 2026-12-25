@@ -48,9 +48,9 @@ export function purchaseCostAt(history: readonly { at: string; price: number; un
 }
 
 /** Dòng báo giá khớp dòng đơn (cùng vị trí, mã, tên) – như doanh số net KPI; lệch thì không dùng số liệu báo giá. */
-export function matchQuoteRow(rows: readonly QuoteRow[], line: { lineNo: number; sku: string; name: string }): QuoteRow | null {
+export function matchQuoteRow(rows: readonly QuoteRow[], line: { lineNo: number; sku: string; name: string; inventoryManual?: boolean }): QuoteRow | null {
   const r = rows[line.lineNo - 1];
-  return r && quoteStockSku(r) === line.sku && String(r.name || '').trim() === line.name.trim() ? r : null;
+  return r && quoteStockSku(r) === (line.inventoryManual ? '' : line.sku) && String(r.name || '').trim() === line.name.trim() ? r : null;
 }
 /** Giá vốn từ dòng báo giá: nhập tay = chính xác; theo % CK mua vào / mặc định thương hiệu = ước tính. */
 export function quoteLineCost(row: QuoteRow | null, quoteUpdatedAt: string | null): LineCost | null {

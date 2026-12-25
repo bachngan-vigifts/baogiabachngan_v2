@@ -1,3 +1,4 @@
+import {lockSaleCatalog} from './sale-inventory.ts';
 import { refundDebitEvidence, refundEvidenceOptions } from './refund-debit-evidence.ts';
 import type {CrmReturnRestockSnapshot,CrmReturnRefundPreview} from '../../../core/contracts/crm-return.ts';
 import {restockPortion} from '../domain/crm-return-restock.ts';
@@ -139,10 +140,11 @@ export function registerCrmReturnRoutes(router: Router<StaffEnv>, loadOrder: Loa
     const people = await db.select({ id: employees.id, name: employees.name }).from(employees).where(inArray(employees.id, [...new Set(account.returns.flatMap(r => [r.createdBy, r.approvedBy, r.receivedBy].filter((x): x is string => !!x)) .concat(account.refunds.map(r => r.confirmedBy)))]));
     const names = new Map(people.map(x => [x.id, x.name]));
     const reserved=await activeReservations(db,account.allocations);
+    const exempt=new Set(lines.filter(l=>l.inventoryPolicy==='untracked').map(l=>l.id));
     const returns = await Promise.all(account.returns.map(async r => {
       const snapshot=JSON.parse(r.sourceSnapshot) as CrmReturnRestockSnapshot & {stockBasis?:StockBasis;refundRequest?:unknown};
       const lines=(await db.select().from(posReturnLines).where(eq(posReturnLines.returnId,r.id))).map(l=>{
-        try{return {...l,plannedRestockQty:o.stockMode==='untracked'?0:restockPortion(l,snapshot.unprovenDamagedByLine?.[l.orderLineId]),restockWarning:null};}
+        try{return {...l,plannedRestockQty:o.stockMode==='untracked'||exempt.has(l.orderLineId)?0:restockPortion(l,snapshot.unprovenDamagedByLine?.[l.orderLineId]),restockWarning:null};}
         catch(error){
           // A broken split must not hide the list (or the cancel action). Write paths still validate strictly.
           if(!(error instanceof AppError)||error.code!=='RETURN_STOCK_SPLIT_INVALID')throw error;
@@ -184,7 +186,7 @@ export function registerCrmReturnRoutes(router: Router<StaffEnv>, loadOrder: Loa
       const id = crypto.randomUUID(), at = now();
       const lines = b.lines.map((x: any) => {
         const l = old.find(l => l.id === x?.orderLineId);
-        if (!l || !l.sku.trim() || !(l.deliveredQty > 0) || !['restock', 'damaged'].includes(x.disposition)) throw new AppError(400, 'Chọn mã đã giao và tình trạng hàng hợp lệ.');
+        if (!l || (!l.sku.trim() && !(o.lineInventory && l.inventoryManual && l.inventoryPolicy==='untracked')) || !(l.deliveredQty > 0) || !['restock', 'damaged'].includes(x.disposition)) throw new AppError(400, 'Chọn mã đã giao và tình trạng hàng hợp lệ.');
         const prev = claimed.filter(p => p.orderLineId === l.id), qty = prev.reduce((n, p) => n + p.requestedQty, 0);
         returnPortion(0, l.deliveredQty, qty, x.qty, 0);
         const amount = amounts.get(l.id)!;
@@ -223,10 +225,16 @@ export function registerCrmReturnRoutes(router: Router<StaffEnv>, loadOrder: Loa
     const lines = await tx.select().from(posReturnLines).where(eq(posReturnLines.returnId, r.id)), at = now();
     const damaged=(JSON.parse(r.sourceSnapshot) as CrmReturnRestockSnapshot).unprovenDamagedByLine??{};
     // Đơn Sale không quản lý tồn: hàng trả không nhập lại kho, chỉ giảm công nợ (docs/SALE-KHONG-QUAN-LY-TON.md).
-    const untracked=o.stockMode==='untracked';
-    const quantities=lines.map(l=>({line:l,restock:untracked?0:restockPortion(l,damaged[l.orderLineId])}));
+    const originals=await linesOf(tx,o.id);
+    const quantities=lines.map(l=>{
+      const original=originals.find(x=>x.id===l.orderLineId&&x.sku===l.sku);
+      if(o.lineInventory&&(!original?.inventoryPolicy||original.inventoryPolicy==='review'))throw new AppError(409,'Không xác định được dòng trả.');
+      const untracked=o.stockMode==='untracked'||original?.inventoryPolicy==='untracked';
+      return {line:l,untracked,restock:untracked?0:restockPortion(l,damaged[l.orderLineId])};
+    });
+    if(quantities.some(x=>x.restock>0))await lockSaleCatalog(tx,o);
     await postMoves(tx,who(c).id,quantities.filter(x=>x.restock>0).map(({line:l,restock})=>({sku:l.sku,warehouseId:r.warehouseId,qty:restock,kind:'customer_return' as const,refType:'pos_return' as const,refId:r.id,refNo:r.returnNo,note:r.reason})),at);
-    await recordMovements(tx,quantities.flatMap(({line:l,restock})=>[
+    await recordMovements(tx,quantities.flatMap(({line:l,restock,untracked})=>[
       {qty:restock,status:'Đã nhập lại kho',suffix:'restock'},
       {qty:l.requestedQty-restock,status:untracked?'Đơn Sale không quản lý tồn, không nhập kho':'Hàng hỏng, không nhập tồn bán',suffix:untracked?'untracked':'damaged'},
     ].filter(x=>x.qty>0).map(x=>({refKey:`return:${r.id}:${l.id}:${x.suffix}`,sku:l.sku,name:l.name,qty:x.qty,unit:l.unit,unitPrice:l.subtotal/l.requestedQty,kind:'customer_return',partner:o.customerName,refCode:r.returnNo,link:'#/orders/'+o.id,status:x.status,occurredAt:at}))));

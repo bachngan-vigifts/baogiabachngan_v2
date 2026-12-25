@@ -70,13 +70,25 @@ test('đổi chế độ kho: chỉ đơn Sale, không đổi khi đã có bút 
  assert.equal((await f.call(`/deliveries/${f.trip.id}/status`,c.emp,'PUT',{status:'in_transit'})).data.code,'STOCK_NOT_PACKED');
 });
 
-test('đơn tạo từ báo giá Sale tự ở chế độ không quản lý tồn; báo giá Sale không giữ hàng',async()=>{
+test('đơn Sale mới có hãng trống cần Manager xác minh từng dòng; báo giá Sale không giữ hàng',async()=>{
  const f=await fixture(),c=f.cookies;const quoteId=await asSale(f);
  ok(await f.call(`/orders/${f.order.id}/status`,c.mgr,'PUT',{status:'cancelled'}));
  assert.equal((await f.call(`/quotes/${quoteId}/hold`,c.emp,'POST',{})).data.code,'SALE_UNTRACKED');
- const next=ok(await f.call('/orders',c.emp,'POST',{quoteId}),201);
+ const next=ok(await f.call('/orders',c.emp,'POST',{quoteId,warehouseId:'vig'}),201);
+ const detail=ok(await f.call('/orders/'+next.id,c.mgr));
+ assert.equal(detail.order.lineInventory,true);
+ assert.equal(detail.order.stockMode,'managed');
+ assert.ok(detail.lines.length>0);
+ let revision=detail.order.revision;
+ for(const line of detail.lines){
+   assert.equal(line.inventoryPolicy,'review');
+   ok(await f.call('/orders/'+next.id+'/exempt-line-stock',c.mgr,'POST',{
+     lineId:line.id,revision:revision++,confirmOutsideBrands:true,reason:'Đã đối chiếu hãng ngoài nhóm trên chứng từ thử'
+   }));
+ }
  const [o]=await f.db.select().from(salesOrders).where(eq(salesOrders.id,next.id));
  assert.equal(o!.stockMode,'untracked');assert.equal(o!.holdsStock,false);
+ assert.equal((await f.db.select().from(orderStockHolds).where(eq(orderStockHolds.orderId,next.id))).length,0);
  // Không đẩy Sapo cho đơn Sale (Sapo sẽ tự trừ tồn).
  assert.equal(ok(await f.call('/orders/'+next.id,c.mgr)).order.canCreateSapo,false);
  assert.equal((await f.call('/orders/'+next.id+'/sapo',c.mgr,'POST',{})).data.code,'SAPO_SALE_UNTRACKED');

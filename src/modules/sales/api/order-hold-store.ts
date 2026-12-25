@@ -1,3 +1,4 @@
+import {lockSaleCatalog} from './sale-inventory.ts';
 import type {LineHold} from './packing-commitments.ts';
 import {lineDemand} from './line-demand.ts';
 import { and, asc, eq, gt, inArray, lte, ne, sql } from 'drizzle-orm';
@@ -39,7 +40,7 @@ export async function orderHoldLines(db: PosDb, order: Pick<Order, 'id'>, now = 
     db.select().from(salesOrderLines).where(eq(salesOrderLines.orderId, order.id)).orderBy(asc(salesOrderLines.lineNo)),
     lineDemand(db,order.id,now)
   ]);
-  return lines.filter(l=>l.sku.trim()&&l.qty>0).map(l=>{
+  return lines.filter(l=>(!l.inventoryPolicy||l.inventoryPolicy==="managed")&&l.sku.trim()&&l.qty>0).map(l=>{
     const {need,held,toHold}=demand.forLine(l);
     return {lineId:l.id,sku:l.sku,name:l.name,remaining:need,held:Math.min(need,held),toHold};
   });
@@ -88,6 +89,7 @@ export async function holdOrderStock(db: PosDb, order: Order, actorId: string, o
     if (qty > 0) rows.push({ id: crypto.randomUUID(), orderId: order.id, orderLineId: l.lineId, sku: l.sku, warehouseId: order.warehouseId, qty, source: opts.source,
       status: 'active', expiresAt: opts.expiresAt, clientKey: opts.clientKey ?? null, createdBy: actorId, createdAt: now });
   }
+  if (rows.length) await lockSaleCatalog(db,order);
   if (rows.length) await db.insert(orderStockHolds).values(rows);
   return { replayed: false, lines: out };
 }
