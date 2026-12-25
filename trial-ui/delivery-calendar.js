@@ -40,6 +40,7 @@ export function createDeliveryCalendar({ root, onRange, actions, orderLink }) {
   const tone = deliveryTone;
   function details(trip) {
     close(); dialog = el('dialog', null, 'modal delivery-calendar-dialog');
+    dialog.dataset.mobileActions = 'off';
     const head = el('div', null, 'modal-head'); head.append(el('h2', trip.deliveryNo), button('×', 'icon-btn', close));
     head.firstChild.id = 'delivery-calendar-title'; dialog.setAttribute('aria-labelledby', 'delivery-calendar-title');
     head.lastChild.setAttribute('aria-label', 'Đóng chi tiết chuyến giao');
@@ -52,19 +53,51 @@ export function createDeliveryCalendar({ root, onRange, actions, orderLink }) {
       ['Địa chỉ', trip.address || trip.customerAddress], ['Đơn vị giao', trip.carrier], ['Mã vận đơn', trip.trackingCode], ['Ghi chú', trip.note],
     ];
     const dl = el('dl', null, 'dc-detail-fields');
-    for (const [label, value] of fields) dl.append(el('dt', label), el('dd', value || '—'));
+    for (const [label, value] of fields) if (value) dl.append(el('dt', label), el('dd', value || '—'));
     body.append(dl);
-    const phone=(trip.receiverPhone||trip.customerPhone||'').replace(/[^\d+]/g,'');
-    if(phone){const call=el('a','Gọi người nhận','btn secondary');call.href='tel:'+phone;body.append(call);}
-    body.append(el('h3', 'Sản phẩm trong chuyến'));
-    const list = el('ul');
-    for (const p of trip.products || []) list.append(el('li', `${p.name} · ${p.sku || 'Không có mã'} · ${p.qty.toLocaleString('vi-VN')} ${p.unit || ''}`));
-    if (!list.children.length) list.append(el('li', 'Chưa có dòng sản phẩm.'));
-    body.append(list);
-    const link = orderLink?.(trip); if (link) { const a = el('a', 'Mở đơn / HĐKT', 'btn secondary'); a.href = link; a.addEventListener('click', close); body.append(a); }
+    const links = el('div', null, 'dc-trip-links');
+    const phone = (trip.receiverPhone || trip.customerPhone || '').replace(/[^\d+]/g, '');
+    if (phone) {
+      const call = el('a', 'Gọi người nhận', 'btn secondary');
+      call.href = 'tel:' + phone;
+      links.append(call);
+    }
+    const link = orderLink?.(trip);
+    if (link) {
+      const a = el('a', 'Mở đơn / HĐKT', 'btn secondary');
+      a.href = link;
+      a.addEventListener('click', close);
+      links.append(a);
+    }
     const foot = el('div', null, 'modal-foot');
-    // Callback returns already escaped action markup from the existing delivery UI.
     if (actions) foot.innerHTML = actions(trip);
+    const slips = foot.querySelector('.delivery-slip-links');
+    if (slips) {
+      slips.addEventListener('click', e => { if (e.target.closest('button')) close(); });
+      links.append(slips);
+    }
+    if (links.children.length) body.append(links);
+    body.append(...foot.querySelectorAll('.ship-confirmation, .ship-photos'));
+    const complete = foot.querySelector('[data-to="delivered"]');
+    if (complete) {
+      complete.classList.remove('secondary');
+      complete.classList.add('primary');
+      foot.append(complete);
+    }
+    foot.hidden = !foot.children.length;
+    const products = trip.products || [];
+    const heading = el('h3', 'Sản phẩm trong chuyến', 'dc-items-title');
+    heading.append(el('span', 'Số lượng'));
+    const list = el('ul', null, 'dc-items');
+    for (const p of products) {
+      const item = el('li');
+      const name = el('span', p.name);
+      if (p.sku && !String(p.name).includes(p.sku)) name.append(el('small', p.sku));
+      item.append(name, el('strong', [p.qty.toLocaleString('vi-VN'), p.unit].filter(Boolean).join(' ')));
+      list.append(item);
+    }
+    if (products.length) body.append(heading, list);
+    else body.append(el('p', 'Chưa có dòng sản phẩm.', 'muted'));
     foot.addEventListener('click', e => { if (e.target.closest('button')) close(); });
     dialog.append(head, body, foot); dialog.addEventListener('cancel', close); document.body.append(dialog); dialog.showModal();
   }

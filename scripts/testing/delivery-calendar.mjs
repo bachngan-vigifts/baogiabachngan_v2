@@ -14,6 +14,11 @@ for(const [i,status] of ['planned','in_transit','delivered','cancelled'].entries
  await f.db.insert(deliveries).values({id:'calendar-'+i,deliveryNo:'CAL-'+i,orderId:'calendar-order',plannedDate:today,timeSlot:'09:00',receiverName:'Người nhận minh họa',receiverPhone:'0900000000',address:i%2?'Cần Thơ':'Sóc Trăng',carrier:'Tự giao',status,createdBy:'emp',createdAt:now,updatedAt:now});
  await f.db.insert(deliveryLines).values({deliveryId:'calendar-'+i,orderLineId:'calendar-line',qty:1});
 }
+for (let i=2; i<=20; i++) {
+ const id='item-'+i, sku='SKU-'+i;
+ await f.db.insert(salesOrderLines).values({id,orderId:'calendar-order',lineNo:i,sku,name:'Bộ trà sứ trắng ('+sku+')',unit:'Bộ',qty:100,unitPrice:1000,taxRate:8,amount:100000});
+ await f.db.insert(deliveryLines).values({deliveryId:'calendar-1',orderLineId:id,qty:100});
+}
 await f.files.put('delivery-proof.png',Buffer.from('iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mP8/x8AAusB9Wl6zS8AAAAASUVORK5CYII=','base64'),'image/png');
 await f.db.insert(warehousePhotos).values({id:'calendar-proof',refType:'delivery',refId:'calendar-2',fileKey:'delivery-proof.png',createdBy:'emp',createdAt:now});
 const root=fileURLToPath(new URL('../../trial-ui/',import.meta.url)),out='/tmp/delivery-calendar-browser',writes=[];
@@ -33,24 +38,49 @@ try{for(const width of [1440,390]){
  const view=page.locator('#view-deliveries');await view.locator('.dc-grid').waitFor();
  await page.waitForFunction(()=>document.querySelector('#deliveries-filter-summary').textContent.startsWith('4 chuyến'));
  assert.equal(await view.getByText('Lịch mẫu',{exact:true}).count(),0);assert.equal(await view.locator('.dc-grid>.dc-day').count(),42);
+ const openFilters=async()=>{if(width===390)await view.locator('.crm-filter-trigger').click();};
+ const applyFilters=async()=>{if(width===390)await view.locator('.crm-filter-foot .primary').click();};
+ await openFilters();
  assert.equal(await view.locator('#deliveries-status [data-status=cancelled]').isVisible(),true,'cancelled is a filter, not a delete action');
+ if(width===390)await view.getByLabel('Đóng bộ lọc').click();
  await view.locator('.dc-event').first().click();await page.locator('.delivery-calendar-dialog').waitFor();assert.equal(await page.locator('.delivery-calendar-dialog li b').count(),0,'product name remains text');assert.equal(await page.locator('.delivery-calendar-dialog a[href=\"tel:0900000000\"]').count(),1,'call action remains accessible after truncating the table');
  await page.locator('.delivery-calendar-dialog button[aria-label="Đóng chi tiết chuyến giao"]').click();
+ await view.locator('.dc-in_transit').first().click();
+ const dialog=page.locator('.delivery-calendar-dialog[open]');
+ await dialog.locator('.dc-items li').last().waitFor();
+ assert.equal(await dialog.locator('.dc-items li').count(),20);
+ assert.equal(await dialog.locator('.dc-trip-links button').count(),2);
+ for (const w of width===390?[390,320]:[width]) {
+  await page.setViewportSize({width:w,height:w===320?568:820});
+  await dialog.locator('.modal-body').evaluate(body=>body.scrollTop=0);
+  await dialog.screenshot({path:out+'/trip-'+w+'.png'});
+  const fits=await dialog.evaluate(d=>{
+   const body=d.querySelector('.modal-body'), foot=d.querySelector('.modal-foot');
+   body.scrollTop=body.scrollHeight;
+   return d.offsetWidth<=722 && d.offsetWidth<=innerWidth && d.offsetHeight<=innerHeight &&
+    body.scrollWidth<=body.clientWidth && foot.scrollWidth<=foot.clientWidth &&
+    d.querySelector('.dc-items li:last-child').getBoundingClientRect().bottom<=foot.getBoundingClientRect().top+1;
+  });
+  assert.ok(fits,'trip layout '+w);
+ }
+ await page.keyboard.press('Escape');
+ await dialog.waitFor({state:'detached'});
+ await page.setViewportSize({width,height:1050});
  await view.locator('.dc-delivered').first().click();await page.locator('.delivery-calendar-dialog').waitFor();assert.equal(await page.locator('.delivery-calendar-dialog a:has(img)').count(),1,'proof photo remains accessible in details');assert.match(await page.locator('.delivery-calendar-dialog a:has(img)').getAttribute('href'),/^data:image\/png/);
  await page.locator('.delivery-calendar-dialog button[aria-label="Đóng chi tiết chuyến giao"]').click();
- await view.locator('.delivery-advanced-filters summary').click();await view.locator('#deliveries-product').fill('NOT-FOUND');
+ await openFilters();await view.locator('.delivery-advanced-filters summary').click();await view.locator('#deliveries-product').fill('NOT-FOUND');await applyFilters();
  await page.waitForFunction(()=>document.querySelector('#deliveries-filter-summary').textContent.startsWith('0 chuyến'));
  assert.equal(await view.locator('.dc-event').count(),0);
- await view.locator('#deliveries-clear').click();await page.waitForFunction(()=>document.querySelector('#deliveries-filter-summary').textContent.startsWith('4 chuyến'));
- await view.locator('#deliveries-address').fill('Sóc Trăng');await page.waitForFunction(()=>document.querySelector('#deliveries-filter-summary').textContent.startsWith('2 chuyến'));
- await view.locator('#deliveries-clear').click();await page.waitForFunction(()=>document.querySelector('#deliveries-filter-summary').textContent.startsWith('4 chuyến'));
- await view.locator('.delivery-advanced-filters summary').click();
+ await openFilters();await view.locator(width===390?'.crm-filter-foot .secondary':'#deliveries-clear').click();await applyFilters();await page.waitForFunction(()=>document.querySelector('#deliveries-filter-summary').textContent.startsWith('4 chuyến'));
+ await openFilters();await view.locator('#deliveries-address').fill('Sóc Trăng');await applyFilters();await page.waitForFunction(()=>document.querySelector('#deliveries-filter-summary').textContent.startsWith('2 chuyến'));
+ await openFilters();await view.locator(width===390?'.crm-filter-foot .secondary':'#deliveries-clear').click();await applyFilters();await page.waitForFunction(()=>document.querySelector('#deliveries-filter-summary').textContent.startsWith('4 chuyến'));
+ if(width!==390)await view.locator('.delivery-advanced-filters summary').click();
  for(const [label,n] of [['Tuần',7],['Ngày',1],['Tháng',42]]){
   await view.locator('.dc-tools').getByRole('button',{name:label,exact:true}).click();
   await page.waitForFunction(n=>document.querySelectorAll('.dc-grid>.dc-day').length===n,n);
  }
  await page.screenshot({path:out+'/calendar-'+width+'.png',fullPage:true});
- await view.locator('[data-shipment-tab=products]').click();await view.locator('.dc-products').waitFor();assert.equal(await view.locator('.dc-products tbody tr').count(),4);
+ await view.locator('[data-shipment-tab=products]').click();await view.locator('.dc-products').waitFor();assert.equal(await view.locator('.dc-products tbody tr').count(),23);
  assert.equal(await view.locator('.dc-products td b').count(),0);
  await view.locator('[data-shipment-tab=list]').click();await view.locator('#deliveries-table').waitFor();assert.equal(await view.locator('#deliveries-list tr').count(),4);
  assert.ok(await view.locator('[data-ship]').count()>0,'existing delivery actions remain available');
@@ -59,10 +89,16 @@ try{for(const width of [1440,390]){
  for(const tab of ['products','list']){
   await view.locator('[data-shipment-tab='+tab+']').click();
   const table=view.locator(tab==='list'?'#deliveries-table .ff-table':'.dc-products.ff-table');await table.waitFor();
+  if(width===390 && tab==='list'){
+   const cards=table.locator('tbody tr.crm-list-card');
+   assert.equal(await cards.count(),4);
+   assert.ok(await cards.evaluateAll(rows=>rows.every(row=>getComputedStyle(row).display==='grid' && row.getBoundingClientRect().right<=innerWidth)));
+   continue;
+  }
   const geometry=await table.locator('tbody tr').evaluateAll(rows=>rows.map(tr=>({height:tr.getBoundingClientRect().height,display:getComputedStyle(tr).display,wrap:[...tr.querySelectorAll('.ff-cell')].every(n=>getComputedStyle(n).whiteSpace==='nowrap')})));
-  assert.equal(geometry.length,4);for(const r of geometry){assert.ok(r.height<=56,JSON.stringify(r));assert.equal(r.display,'table-row');assert.equal(r.wrap,true);}
+  assert.equal(geometry.length,tab==='list'?4:23);for(const r of geometry){assert.ok(r.height<=56,JSON.stringify(r));assert.equal(r.display,'table-row');assert.equal(r.wrap,true);}
  }
- await view.locator('#deliveries-list tr').first().getByRole('button',{name:/CAL-/}).click();await page.locator('.delivery-calendar-dialog').waitFor();
+ await view.locator('#deliveries-list tr').first().getByRole('button',{name:/^CAL-[0-9]+$/}).click();await page.locator('.delivery-calendar-dialog').waitFor();
  assert.match(await page.locator('.delivery-calendar-dialog').textContent(),/khách hàng doanh nghiệp/);
  await page.locator('.delivery-calendar-dialog button[aria-label="Đóng chi tiết chuyến giao"]').click();
  await view.locator('[data-shipment-tab=calendar]').click();await view.locator('.dc-event').first().waitFor();

@@ -5,3 +5,45 @@
 .delivery-calendar-dialog{width:min(760px,calc(100vw - 24px));max-height:90dvh}.delivery-calendar-dialog .modal-body{overflow:auto}.dc-detail-fields{display:grid;grid-template-columns:130px minmax(0,1fr);gap:8px}.dc-detail-fields dt{color:var(--muted,#64748b)}.dc-detail-fields dd{margin:0;overflow-wrap:anywhere}.delivery-calendar-dialog .modal-foot{flex-wrap:wrap}#deliveries-filter-summary{padding:10px 0}#deliveries-table{overflow:auto}#deliveries-filter-grid{grid-template-columns:repeat(auto-fit,minmax(180px,1fr))}.delivery-product-labels{display:block;max-width:320px;white-space:normal;overflow-wrap:anywhere}
 @media(max-width:760px){.dc-tools h2{font-size:15px}.dc-tools .chips{width:100%}.dc-day{min-height:98px;padding:3px}.dc-day-number{min-width:32px;min-height:36px;font-size:12px}.dc-grid:not(.dc-view-day) .dc-event{padding:3px;min-height:28px;border-left-width:3px}.dc-grid:not(.dc-view-day) .dc-event small{display:none}.dc-grid:not(.dc-view-day) .dc-event strong{font-size:10px}.dc-weekday{padding:8px 2px;font-size:12px}.dc-more{font-size:10px;padding:2px}.dc-detail-fields{grid-template-columns:100px minmax(0,1fr)}.dc-tools .btn{padding:8px;min-height:44px}}
 .delivery-advanced-filters{padding:12px}.delivery-advanced-filters summary{cursor:pointer;min-height:36px;font-weight:600}.delivery-advanced-filters input{min-width:0;min-height:42px;width:100%;box-sizing:border-box}#deliveries-product-lines{max-width:100%;overflow:auto!important}.dc-products td{vertical-align:top}.dc-products small{display:block}.dc-tools button{min-height:44px}
+
+dialog.modal.delivery-calendar-dialog[open] {
+  display:flex; flex-direction:column; box-sizing:border-box; margin:auto;
+  width:min(720px,calc(100vw - 24px)) !important; height:auto !important;
+  max-height:calc(100dvh - 32px) !important; padding:0; overflow:hidden;
+}
+dialog.delivery-calendar-dialog :is(.modal-head,.modal-foot) {
+  flex:none; padding:10px 18px; gap:10px; align-items:center; background:white;
+}
+dialog.delivery-calendar-dialog .modal-head {border-bottom:1px solid var(--line); }
+dialog.delivery-calendar-dialog .modal-head h2 {font-size:18px; overflow-wrap:anywhere; margin:0}
+dialog.delivery-calendar-dialog .modal-body {
+  min-height:0; overflow:auto; overscroll-behavior:contain; padding:16px 18px;
+  font-size:14px; line-height:1.45; overflow-wrap:anywhere;
+}
+dialog.delivery-calendar-dialog h3 {margin:0; font-size:15px; font-weight:600}
+dialog.delivery-calendar-dialog p {margin:4px 0}
+.dc-detail-fields {margin:12px 0; gap:5px 12px}
+.dc-trip-links {display:flex; flex-wrap:wrap; gap:6px; margin-bottom:12px}
+.dc-trip-links .delivery-slip-links {display:contents}
+dialog.delivery-calendar-dialog .dc-trip-links .btn {
+  display:flex; justify-content:center; align-items:center; margin:0; padding:6px 9px;
+  font-size:13px; color:#174b89; background:#fff; border:1px solid #cbd8ea;
+}
+dialog.delivery-calendar-dialog .ship-confirmation {display:block; color:#526480; margin:8px 0}
+.dc-items-title,.dc-items li {display:grid; grid-template-columns:minmax(0,1fr) minmax(72px,24%); gap:10px; padding:9px 10px}
+dialog.delivery-calendar-dialog .dc-items-title {margin-top:14px; background:#eff4fa; font-size:13px; border-radius:6px}
+.dc-items {list-style:none; margin:0; padding:0}
+.dc-items li {border-bottom:1px solid var(--line,#dde5ef)}
+.dc-items small {display:block; color:#526480}
+.dc-items-title span,.dc-items strong {text-align:right; font-variant-numeric:tabular-nums}
+dialog.delivery-calendar-dialog .modal-foot[hidden] {display:none !important}
+dialog.delivery-calendar-dialog .modal-foot {display:flex; justify-content:flex-end; border-top:1px solid var(--line); box-shadow:none}
+dialog.delivery-calendar-dialog .modal-foot [data-to=cancelled] {margin-right:auto; color:#ac3029}
+@media(max-width:600px) {
+  dialog.delivery-calendar-dialog :is(.modal-head,.modal-body,.modal-foot) {padding:10px 12px}
+  dialog.delivery-calendar-dialog .dc-trip-links {display:grid; grid-template-columns:repeat(2,minmax(0,1fr))}
+  dialog.delivery-calendar-dialog .btn {min-height:44px; white-space:normal; padding:6px 8px}
+  dialog.delivery-calendar-dialog .modal-foot {gap:5px}
+  dialog.delivery-calendar-dialog .dc-detail-fields {grid-template-columns:84px minmax(0,1fr); gap:6px}
+  .dc-items-title,.dc-items li {padding:8px 5px}
+}
