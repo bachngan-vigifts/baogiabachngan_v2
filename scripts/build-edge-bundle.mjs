@@ -1,7 +1,7 @@
 #!/usr/bin/env node
 // Đóng gói Edge Function baogia-v2-api thành MỘT file JS trước khi triển khai.
 // Lý do: Supabase giới hạn mã nguồn tải lên 5 MB; tải từng file .ts (hơn 500 file, ~4,6 MB) đã chạm trần.
-// Bản đóng gói chỉ bỏ khoảng trắng / chú thích, giữ nguyên tên biến; thư viện npm vẫn lấy qua deno.json (import map).
+// Rút gọn tên biến nội bộ, giữ tên hàm và lớp khi chạy. Deno nạp các gói npm qua deno.json.
 // Dùng: node scripts/build-edge-bundle.mjs <thư mục làm việc>  →  <dir>/supabase/{config.toml,functions/baogia-v2-api/{index.js,deno.json}}
 // Triển khai: supabase functions deploy baogia-v2-api --use-api --workdir <dir> ...
 import {build} from 'esbuild';
@@ -21,7 +21,9 @@ export async function buildEdgeBundle(workdir){
  // Gói npm khai báo trong deno.json giữ nguyên tên (Deno tự tải theo import map); node:* là thư viện có sẵn của Deno.
  const external=['node:*',...Object.keys(importMap).flatMap(k=>k.endsWith('.js')?[k]:[k,k+'/*'])];
  const result=await build({entryPoints:[join(source,'index.ts')],outfile:join(out,'index.js'),bundle:true,format:'esm',platform:'neutral',target:'es2022',
-  mainFields:['module','main'],external,minifyWhitespace:true,minifySyntax:true,legalComments:'none',charset:'utf8',metafile:true,logLevel:'warning'});
+  mainFields:['module','main'],external,minifyWhitespace:true,minifySyntax:true,
+  // Preserve function/class .name for diagnostics. Property names and API keys are not mangled.
+  minifyIdentifiers:true,keepNames:true,legalComments:'none',charset:'utf8',metafile:true,logLevel:'warning'});
  // Mọi import còn lại phải là gói đã khai báo trong deno.json hoặc node:*; thiếu thì Deno trên Supabase sẽ không tải được.
  const imports=new Set(Object.values(result.metafile.outputs).flatMap(o=>o.imports.filter(i=>i.external).map(i=>i.path)));
  const unknown=[...imports].filter(p=>!p.startsWith('node:')&&!(p in importMap));
