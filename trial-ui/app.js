@@ -6546,11 +6546,17 @@ async function openContractForm(t) {
   $('#contract-order-no').textContent = `báo giá ${t.quoteNo}${t.customer ? ' · ' + t.customer : ''}`;
   f.signedDate.value = todayIso(); f.deliveryAddress.value = ''; f.legalEntity.value = t.quoteType === 'VIGIFTS' ? 'VG' : 'BN';
   f.contractNo.value = ''; f.contractNo.dataset.auto = '';
-  orderCreate().lockSapoForSale(f, /^SALE/i.test(String(t.quoteNo || '')));
+  const choicePanel = f.elements.pushSapo[0].closest('fieldset');
+  choicePanel.disabled = true;
   $('#contract-dialog').showModal();
   const submit=f.querySelector('.modal-foot .btn.primary');submit.disabled=true;t.sourcing=null;
   previewContractNo();
-  try{const [sourcing,production]=await Promise.all([initQuoteSourcing({api,confirmBox,host:$('#contract-sourcing'),quoteId:t.quoteId,isCurrent:()=>contractTarget===t}),productionForm({host:$('#contract-production-files'),quoteId:t.quoteId,isCurrent:()=>contractTarget===t})]);if(contractTarget!==t)return;t.sourcing=sourcing;t.production=production;submit.disabled=false;}catch(ex){if(contractTarget===t)$('#contract-error').textContent=ex.message;}
+  try{const [sourcing,production,quote]=await Promise.all([initQuoteSourcing({api,confirmBox,host:$('#contract-sourcing'),quoteId:t.quoteId,isCurrent:()=>contractTarget===t}),productionForm({host:$('#contract-production-files'),quoteId:t.quoteId,isCurrent:()=>contractTarget===t}),api('/quotes/'+encodeURIComponent(t.quoteId))]);
+    if(contractTarget!==t)return;
+    t.sale = quote.data.template === 'sale';
+    orderCreate().configureSapoChoice(f,t.sale);
+    choicePanel.disabled = false;
+    t.sourcing=sourcing;t.production=production;submit.disabled=false;}catch(ex){if(contractTarget===t)$('#contract-error').textContent=ex.message;}
 }
 /** Điền số HĐKT tự sinh (theo pháp nhân); người dùng đã sửa số thì giữ số đã sửa. */
 async function previewContractNo() {
@@ -6595,10 +6601,12 @@ $('#contract-form').addEventListener('submit', async e => {
     if(target.production)Object.assign(body,await target.production.prepare());
     if(contractTarget!==target)return;
     // Use the form's choice once; only a direct Sapo connection may still need a warehouse.
-    const r = await sapoPush().choose({ quoteId: target.quoteId }, { title: 'Lập HĐKT', action: 'Lập HĐKT + đơn Sapo',
+    const r = target.sale
+      ? await api('/contracts','POST',{...body,saleChoiceOnly:true,pushSapo:f.elements.pushSapo.value==='yes'})
+      : await sapoPush().choose({ quoteId: target.quoteId }, { title: 'Lập HĐKT', action: 'Lập HĐKT + đơn Sapo',
       pushSapo: f.elements.pushSapo.value === 'yes', isCurrent: () => contractTarget === target,
       run: (loc, push) => api('/contracts', 'POST', { ...body, ...(loc ? { sapoLocationId: loc } : {}), pushSapo: push === true }) });
-    if (!r) return;
+    if (!r || contractTarget!==target) return;
     $('#contract-dialog').close(); contractTarget = null; toast('Đã lập HĐKT ' + r.contractNo); sapoToast(r.sapo); loadHolds(true); // HĐKT giữ hàng thay báo giá
     await handoffCreatedDocument(r.orderId,r.contractNo);target.done?.(); go('#/contracts/' + encodeURIComponent(r.orderId));
   } catch (ex) { err.textContent = ex.message; }finally{target.busy=false;f.querySelector('.modal-foot .btn.primary').disabled=false;}

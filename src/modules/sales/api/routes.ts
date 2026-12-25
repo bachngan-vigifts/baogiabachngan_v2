@@ -211,6 +211,9 @@ async function loadOrder(c: Ctx, id: string, db: StaffEnv['db'] | Tx = c.env.db)
 /** Editing approved documents remains manager-only, independently of Sapo export. */
 const canEditOrderFor = (m: { id: string; role: string }, o: typeof salesOrders.$inferSelect) =>
   o.status !== 'cancelled' && (m.role === 'manager' || (m.role === 'employee' && o.status === 'draft' && (o.ownerId === m.id || o.createdBy === m.id)));
+const choiceOpen = (o: typeof salesOrders.$inferSelect) =>
+  o.channel==='crm' && o.lineInventory && o.saleSapoChoice!=null && o.status==='draft' &&
+  !o.approvedAt && !o.sapoOrderId && !o.sapoOrderCode && !o.sapoPushedAt;
 const linkedSapo = (c: Ctx, o: typeof salesOrders.$inferSelect) => ({ status: 'existing', id: o.sapoOrderId, code: o.sapoOrderCode,
   url: `${(c.env.sapoAdminBase || DEFAULT_SAPO_BASE).replace(/\/+$/, '')}/orders/${encodeURIComponent(o.sapoOrderId!)}`, warnings: [] });
 async function canEditOrderInDepartment(c: Ctx, o: typeof salesOrders.$inferSelect, db: StaffEnv['db'] | Tx = c.env.db, includeSupport=true) {
@@ -368,7 +371,7 @@ async function contractCustomerCode(db: StaffEnv['db'] | Tx, quote: QuoteRow) {
  * Tạo đơn đặt hàng từ một báo giá (dùng chung cho nhân viên và trang khách hàng). Mỗi báo giá chỉ một đơn đang hiệu lực
  * (409 ORDER_EXISTS). `status`: nhân viên tạo = 'confirmed'; khách đặt hàng = 'draft' (chờ nhân viên phụ trách xác nhận).
  */
-export async function createOrderFromQuote(db: StaffEnv['db'], quote: QuoteRow, o: { createdBy: string; status: 'confirmed' | 'draft'; debtWarningAccepted?: boolean; submitted?: boolean; note?: string; deliveryDate?: string | null; orderDate?: string; deliveryAddress?: string; receiverName?: string; receiverPhone?: string;
+export async function createOrderFromQuote(db: StaffEnv['db'], quote: QuoteRow, o: { saleSapoChoice?:boolean; createdBy: string; status: 'confirmed' | 'draft'; debtWarningAccepted?: boolean; submitted?: boolean; note?: string; deliveryDate?: string | null; orderDate?: string; deliveryAddress?: string; receiverName?: string; receiverPhone?: string;
   /** Kho bán (đã kiểm quyền bằng pickSaleWarehouse). */ warehouseId?: string | null;
   orderNo?: string;
   /** Chạy cuối giao dịch tạo đơn (vd. đẩy đơn sang Sapo); lỗi → huỷ, không có đơn. */
@@ -409,12 +412,18 @@ export async function createOrderFromQuote(db: StaffEnv['db'], quote: QuoteRow, 
     if(byLine && o.status==='confirmed')await check(prepared,quote.id);
     await tx.insert(salesOrders).values({
       id, orderNo, quoteId: quote.id, quoteNo: quote.quoteNo, quoteType: quote.quoteType, customerId,
+      saleSapoChoice:byLine ? o.saleSapoChoice ?? false : null,
       receiverName: o.receiverName ?? '', receiverPhone: o.receiverPhone ?? '',
       customerName: text(data.customer) || quote.customer, contact: text(data.contact), phone: text(data.phone, 100), email: text(data.email, 254),
       taxCode: text(data.customerTaxCode, 100), address: o.deliveryAddress === undefined ? text(orderDeliveryAddress(data), 2000) : text(o.deliveryAddress, 2000),
       ...(byLine ? {lineInventory:true,stockMode:tracked?'managed' as const:'untracked' as const,holdsStock:tracked}:{}),
       ownerId: quote.assigneeId ?? quote.creatorId, createdBy: o.createdBy, warehouseId: o.warehouseId ?? null, orderDate,
       expectedDeliveryDate: o.deliveryDate === null ? null : isDate(o.deliveryDate) ? o.deliveryDate : isDate(data.deliveryDate) ? data.deliveryDate : null, status: o.status, approvedAt: o.status === 'confirmed' ? nowIso() : null, submittedAt: o.submitted === false ? null : now, ...t, note: text(o.note ?? orderNotesFromQuote(data), 20000), createdAt: now, updatedAt: now,
+    });
+    if (byLine) await tx.insert(auditLogs).values({
+      id:crypto.randomUUID(), actorId:o.createdBy, module:'sales', action:'sale-sapo-choice',
+      entityType:'sales_orders', entityId:id, createdAt:now,
+      data:JSON.stringify({before:null,after:o.saleSapoChoice ?? false,revision:1,quoteId:quote.id})
     });
     await tx.insert(salesOrderLines).values(prepared);
     await ensureLineCosts(tx, id, 'create', o.createdBy); // giá vốn lúc bán (snapshot)
@@ -954,6 +963,7 @@ export function registerSalesRoutes(router: Router<StaffEnv>, options: { purchas
       order: { ...order, warehouseName: order.warehouseId ? (await db.select({ name: warehouses.name }).from(warehouses).where(eq(warehouses.id, order.warehouseId)).limit(1))[0]?.name ?? '' : '', posFees: order.channel === 'pos' ? snapshotPosFees(JSON.parse(order.posSnapshot || '{}')) : null, customerCode: cust?.code ?? '', customerEmail: cust?.email ?? '', ownerName: person(order.ownerId)?.name ?? '', ownerPhone: person(order.ownerId)?.phone ?? '',
         createdByName: person(order.createdBy)?.name ?? '', createdByCustomer: person(order.createdBy)?.role === 'customer',
         invoiceRequestedByName: order.invoiceRequestedBy ? person(order.invoiceRequestedBy)?.name ?? '' : '', invoiceIssuedByName: order.invoiceIssuedBy ? person(order.invoiceIssuedBy)?.name ?? '' : '',
+        canEditSapoChoice:choiceOpen(order) && editable,
         canIssueInvoice: canIssueInvoice(viewer(c)), canCreateSapo: !order.lineInventory && !order.sapoOrderId && order.stockMode !== 'untracked' && (canSalesCreateSapo(viewer(c), order) || editable), canEdit: editable, canCancel:cancellable,
         // Đơn Sapo đã đẩy (mã đang giữ chỗ "pending:…" khi đang đẩy thì chưa tính).
         sapoOrderCode: order.sapoOrderId ? order.sapoOrderCode : null,
@@ -1012,13 +1022,17 @@ export function registerSalesRoutes(router: Router<StaffEnv>, options: { purchas
     // Đơn sinh từ báo giá luôn là NHÁP – kể cả Manager tạo – chờ Manager duyệt.
     // Có tạo đơn Sapo (mặc định): sau khi lưu đơn, giao n8n/OpenClaw tạo đơn Sapo; `pushSapo: false` → chỉ tạo đơn web. HĐKT là luồng riêng: POST /contracts { quoteId }.
     // Đơn / HĐKT Sale không quản lý tồn: không đẩy Sapo (Sapo sẽ tự trừ tồn) – docs/SALE-KHONG-QUAN-LY-TON.md.
+    if (body.saleChoiceOnly===true && (!isSaleTemplate(JSON.parse(quote.data)) || quote.quoteType!=='B2B'))
+      throw new AppError(409,'Mẫu báo giá đã đổi. Mở lại hồ sơ.');
+    if (isSaleTemplate(JSON.parse(quote.data)) && body.pushSapo !== undefined && typeof body.pushSapo !== 'boolean')
+      throw new AppError(400,'Chọn Có hoặc Không cho Sapo.');
     const viaClaw = wantsSapoPush(c, body) && !isSaleTemplate(JSON.parse(quote.data));
     if (viaClaw) assertSapoClawReady(c);
     let sapo: SapoPushOutcome = null;
     // Nhân viên sinh đơn: NHÁP, chỉ gửi Manager khi bấm "Gửi duyệt" (POST /orders/:id/submit). Manager sinh đơn: coi như đã gửi.
     const submitted = me.role === 'manager';
     const warehouseId = await pickSaleWarehouse(c.env.db, quote.assigneeId ?? quote.creatorId, me, body.warehouseId);
-    const id = await createOrderFromQuote(c.env.db, quote, { createdBy: me.id, status: 'draft', submitted, warehouseId, ...input,
+    const id = await createOrderFromQuote(c.env.db, quote, { saleSapoChoice:body.pushSapo===true, createdBy: me.id, status: 'draft', submitted, warehouseId, ...input,
       debtWarningAccepted: body.debtWarningAccepted === true, orderNo: customOrderNo || undefined,
       inTx: async (tx, orderId) => { await saveQuoteStockPlan(tx,orderId,me.id,body.stockPlan); await bindProductionFiles(tx,c,quote,orderId,body.productionFileIds); } });
     if (viaClaw) sapo = await sendOrderToClaw(c, id, 'order');
@@ -1077,6 +1091,30 @@ export function registerSalesRoutes(router: Router<StaffEnv>, options: { purchas
   }, 'business');
 
   /** Push an existing document; never create another CRM order/contract. Row lock serializes double clicks. */
+  // Records intent only. No preview, queue, retry, stock or external call.
+  router.post('/orders/:id/sapo-choice', async c => {
+    const body=await readJson(c.req,1024);
+    if(typeof body.pushSapo!=='boolean' || !Number.isSafeInteger(body.revision) || body.orderId!==c.params.id)
+      throw new AppError(400,'Thiếu lựa chọn hoặc phiên bản đơn hàng.');
+    const choice=body.pushSapo;
+    return c.env.db.transaction(async tx=>{
+      const [o]=await tx.select().from(salesOrders).where(and(eq(salesOrders.id,c.params.id!),orderScope(c))).for('update');
+      if(!o) throw new AppError(404,'Không tìm thấy đơn hàng.');
+      if(!choiceOpen(o) || o.revision!==body.revision)
+        throw new AppError(409,'Đơn đã thay đổi hoặc đã khóa. Mở lại hồ sơ.');
+      if(!await canEditOrderInDepartment(c,o,tx)) throw new AppError(403,'Không có quyền sửa đơn nháp.');
+      if(o.saleSapoChoice===choice) return json({saleSapoChoice:choice,revision:o.revision});
+      const revision=o.revision+1, now=nowIso();
+      await tx.update(salesOrders).set({saleSapoChoice:choice,revision,updatedAt:now}).where(eq(salesOrders.id,o.id));
+      await tx.insert(auditLogs).values({
+        id:crypto.randomUUID(),actorId:viewer(c).id,module:'sales',action:'sale-sapo-choice',
+        entityType:'sales_orders',entityId:o.id,createdAt:now,
+        data:JSON.stringify({before:o.saleSapoChoice,after:choice,revision})
+      });
+      return json({saleSapoChoice:choice,revision});
+    });
+  }, 'business');
+
   router.post('/orders/:id/sapo', async c => {
     await readJson(c.req, 1_024);if(c.params.id!.startsWith('web:'))return json(await createWebSapo(c));
     const order = await loadOrder(c, c.params.id!);
@@ -1524,13 +1562,17 @@ export function registerSalesRoutes(router: Router<StaffEnv>, options: { purchas
     const now = nowIso(), id = crypto.randomUUID(), { year, month } = vietnamDate();
     const warehouseId = await pickSaleWarehouse(c.env.db, quote.assigneeId ?? quote.creatorId, me, body.warehouseId);
     // Đơn / HĐKT Sale không quản lý tồn: không đẩy Sapo (Sapo sẽ tự trừ tồn) – docs/SALE-KHONG-QUAN-LY-TON.md.
+    if (body.saleChoiceOnly===true && (!isSaleTemplate(JSON.parse(quote.data)) || quote.quoteType!=='B2B'))
+      throw new AppError(409,'Mẫu báo giá đã đổi. Mở lại hồ sơ.');
+    if (isSaleTemplate(JSON.parse(quote.data)) && body.pushSapo !== undefined && typeof body.pushSapo !== 'boolean')
+      throw new AppError(400,'Chọn Có hoặc Không cho Sapo.');
     const viaClaw = wantsSapoPush(c, body) && !isSaleTemplate(JSON.parse(quote.data));
     if (viaClaw) assertSapoClawReady(c);
     let contractNo = '', sapo: SapoPushOutcome = null;
     let orderId = '';
     try {
       const deliveryAddress = body.deliveryAddress === undefined ? sourceTerms.deliveryAddress ?? '' : text(body.deliveryAddress,2000);
-      orderId = await createOrderFromQuote(c.env.db, quote, { createdBy: me.id, status: 'draft', debtWarningAccepted: body.debtWarningAccepted === true, submitted: me.role === 'manager', warehouseId, deliveryAddress, note:text([syncOrderDeliveryNotes(orderNotesFromQuote(data),{deliveryAddress},data),text(body.note,20000)].filter(Boolean).join('\n\n'),20000), inTx: async (tx, oid) => {
+      orderId = await createOrderFromQuote(c.env.db, quote, { saleSapoChoice:body.pushSapo===true, createdBy: me.id, status: 'draft', debtWarningAccepted: body.debtWarningAccepted === true, submitted: me.role === 'manager', warehouseId, deliveryAddress, note:text([syncOrderDeliveryNotes(orderNotesFromQuote(data),{deliveryAddress},data),text(body.note,20000)].filter(Boolean).join('\n\n'),20000), inTx: async (tx, oid) => {
         await saveQuoteStockPlan(tx,oid,me.id,body.stockPlan); await bindProductionFiles(tx,c,quote,oid,body.productionFileIds);
         const [order] = await tx.select().from(salesOrders).where(eq(salesOrders.id, oid)).limit(1);
         const counterId = `HDKT:${year}:${month}:${entity}`;

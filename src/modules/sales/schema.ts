@@ -75,6 +75,7 @@ export const salesOrders = pgTable('sales_orders', {
   /** 'capped': giữ theo order_stock_holds (≤ có thể bán); 'legacy': đơn trước 28/10/2026 giữ toàn bộ phần chưa giao tới khi áp dụng kế hoạch chuyển đổi. */
   holdMode: text('hold_mode', { enum: ['legacy', 'capped'] }).notNull().default('capped'),
   /** 'untracked': đơn / HĐKT sinh từ báo giá Sale – không rà nguồn, không giữ hàng, không ghi sổ kho khi xuất / trả (docs/SALE-KHONG-QUAN-LY-TON.md). */
+  saleSapoChoice: boolean('sale_sapo_choice'),
   lineInventory: boolean('line_inventory').notNull().default(false),
   stockMode: text('stock_mode', { enum: ['managed', 'untracked'] }).notNull().default('managed'),
   /** Xuất hoá đơn: yêu cầu (tự động khi giao xong / nhân viên bấm) → việc cho nhóm Kế toán → kế toán nhập số hoá đơn. */
