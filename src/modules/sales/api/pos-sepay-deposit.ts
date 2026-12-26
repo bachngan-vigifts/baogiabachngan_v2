@@ -8,7 +8,7 @@ import { and, desc, eq, gte, inArray, isNull, sql } from 'drizzle-orm';
 import { AppError } from '../../../core/errors.ts';
 import { sepayTransactions as bank } from '../../integrations/schema.ts';
 import { sepayPaidDate } from '../../integrations/domain/sepay-payment.ts';
-import { normalizePosReference, posQrOrderNumbers, matchesPosQrReference } from '../domain/pos-qr-reference.ts';
+import { normalizePosReference, posQrOrderNumbers, matchesPosQrReference, posQrOrderNumbersInContent, matchesPosQrReferenceInContent } from '../domain/pos-qr-reference.ts';
 import { sepayPosIntent } from '../domain/sepay-page.ts';
 import { sepayPosReceiptSources } from '../domain/sepay-pos-receipt.ts';
 import { posShifts, posPaymentRequests } from '../pos-schema.ts';
@@ -27,12 +27,12 @@ type Selection = { id: string; reason: string };
  */
 export async function orphanQrCredit(db: CashDb, registerId: string, content: string, amount: number, bankId?: string): Promise<string | null> {
   if (webQrReferences(content).length || /GIAOHANGNHANH|\bGHN\b/i.test(content.normalize('NFD').replace(/\p{M}/gu,'').replace(/[^A-Z0-9]+/gi,' '))) return null;
-  const normalized = normalizePosReference(content), numbers = posQrOrderNumbers(normalized);
+  const normalized = normalizePosReference(content), numbers = posQrOrderNumbersInContent(content);
   if (numbers.length !== 1 || /(?:DH|HDKT|HKT|BG|CRM|WEB)\d/.test(normalized.replace(normalizePosReference(numbers[0]!), ''))) return null;
   const rows = await db.select({ request: posPaymentRequests, registerId: posShifts.registerId, shiftClosedAt: posShifts.closedAt }).from(posPaymentRequests)
     .innerJoin(posShifts, eq(posShifts.id, posPaymentRequests.shiftId))
     .where(sql`${posPaymentRequests.cart}::jsonb->>'reservedOrderNo' = ${numbers[0]!}`);
-  const hits = rows.filter(r => matchesPosQrReference(r.request, normalized));
+  const hits = rows.filter(r => matchesPosQrReferenceInContent(r.request, content));
   const hit = hits[0];
   if (hits.length !== 1 || !hit || hit.registerId !== registerId || hit.request.amount !== amount) return null;
   // A discount + gift QR requires the manager handover path, never amount-only selection.

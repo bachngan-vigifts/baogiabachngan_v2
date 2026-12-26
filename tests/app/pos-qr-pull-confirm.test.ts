@@ -104,3 +104,13 @@ test('nháp mất mã QR đã nhận tiền: bấm tạo QR lại trả về ch�
   const q2 = await s2.call('/pos/qr', s2.emp, 'POST', { ...counter, key: crypto.randomUUID() });
   assert.equal(q2.data.id, q1.data.id, 'tại quầy cũng trả lại QR đã nhận');
 });
+
+test('ngân hàng nối số tài khoản bằng dấu chấm ngay sau mã QR (…POSLOCK00226122026.159063909): vẫn nhận đúng mã, tự xác nhận QR', async () => {
+  const f = await setup(), shift = await f.open(), body = f.cart(shift.id, { method: 'transfer' });
+  const qr = await f.call('/pos/qr', f.emp, 'POST', body); assert.equal(qr.status, 200, JSON.stringify(qr.data));
+  await f.db.update(posPaymentRequests).set({ createdAt: new Date(Date.now() - 10000).toISOString() }).where(eq(posPaymentRequests.id, qr.data.id));
+  const code = qr.data.content.replace(/^.*?(POS\S+)$/, '$1').replace(/_/g, '');
+  const id = await pulled(f, qr.data.amount, `MBVCB.17715329819.702644.Thanh toan don ${code}.123456 tai VCB-GD-DApi702644-261226-09:49:33`);
+  assert.equal(await confirmPulledQrCredit(f.db, id), qr.data.id, JSON.stringify(code));
+  const status = await f.call('/pos/qr/' + qr.data.id + '/status', f.emp); assert.equal(status.data.paid, true);
+});

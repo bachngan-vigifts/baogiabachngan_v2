@@ -43,6 +43,7 @@ import {
 import {
   normalizePosReference,
   posQrOrderNumbers,
+  posQrOrderNumbersInContent,
 } from "../domain/pos-qr-reference.ts";
 import {
   sepayPosIntent,
@@ -91,7 +92,7 @@ export async function nearbySepayTargets(
     posIntent = sepayPosIntent(p.content);
   const webId = targetId?.startsWith("web:") ? targetId.slice(4) : undefined;
   const posId = targetId && !webId ? targetId : undefined;
-  const posNos = posQrOrderNumbers(normalizePosReference(p.content));
+  const posNos = posQrOrderNumbersInContent(p.content);
   const [posRows, webRows] = await Promise.all([
     webId ||
     (!targetId && (refs.length || (docIntent(p.content) && !posIntent)))

@@ -7,7 +7,7 @@ import { and, inArray, eq, isNull, ne, sql } from 'drizzle-orm';
 import { AppError } from '../../../core/errors.ts';
 import { sepayTransactions as bank } from '../../integrations/schema.ts';
 import { sepayPaidDate } from '../../integrations/domain/sepay-payment.ts';
-import { normalizePosReference, posQrOrderNumbers, reservedPosOrderNo } from '../domain/pos-qr-reference.ts';
+import { normalizePosReference, posQrOrderNumbers, reservedPosOrderNo, posQrOrderNumbersInContent } from '../domain/pos-qr-reference.ts';
 import { vietnamDate } from '../domain/sales.ts';
 import { posPaymentRequests as requests, posRegisters, posShifts } from '../pos-schema.ts';
 import {stockMoves} from "../../inventory/schema.ts";
@@ -104,7 +104,7 @@ export async function qrEvidence(db:CashDb, shiftId:string, orderNo:string, sele
 export async function qrReviewHints(db:CashDb, register:typeof posRegisters.$inferSelect, shiftId:string,
   rows:{content:string;payload:string;amount:number;transactionAt:string}[]) {
   const refs=rows.flatMap(row=>{
-    const [no]=posQrOrderNumbers(normalizePosReference(row.content));
+    const [no]=posQrOrderNumbersInContent(row.content);
     return no && onlyIssuedReference(row.content,no) ? [{no,row}] : [];
   });
   if(!refs.length)return [];

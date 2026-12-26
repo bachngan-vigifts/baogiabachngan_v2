@@ -22,7 +22,7 @@ import {ledgerWarehouses} from './pos-stock.ts';
 import {webOrderBucket} from '../domain/web-order-outcome.ts';
 import { applyWebsiteCancel, websiteCancelled } from './web-order-customer-cancel.ts';
 import { nextPosOrderNo } from './pos-number.ts';
-import { posQrContent, reservedPosOrderNo, normalizePosReference, matchesPosQrReference, posQrOrderNumbers } from '../domain/pos-qr-reference.ts';
+import { posQrContent, reservedPosOrderNo, normalizePosReference, matchesPosQrReference, posQrOrderNumbers, posQrOrderNumbersInContent, matchesPosQrReferenceInContent } from '../domain/pos-qr-reference.ts';
 import { posCustomerIssue } from '../domain/pos-customer.ts';
 import { filterPosOrderBoard } from '../domain/pos-order-board.ts';
 import { posStockSources } from './pos-stock-sources.ts';
@@ -330,10 +330,10 @@ export function registerPosRoutes(router: Router<StaffEnv>) {
         .innerJoin(posShifts, eq(posShifts.id, posPaymentRequests.shiftId))
         .innerJoin(posRegisters, eq(posRegisters.id, posShifts.registerId))
         .where(or(
-          ...posQrOrderNumbers(normalized).map(no => sql`${posPaymentRequests.cart}::jsonb->>'reservedOrderNo' = ${no}`),
+          ...posQrOrderNumbersInContent(rawCode + ' ' + content).map(no => sql`${posPaymentRequests.cart}::jsonb->>'reservedOrderNo' = ${no}`),
           sql`position(('POS' || left(upper(replace(${posPaymentRequests.id},'-','')),12)) in ${normalized}) > 0`,
         )).orderBy(desc(posPaymentRequests.createdAt));
-      const matches = rows.filter(x => matchesPosQrReference(x.request, normalized));
+      const matches = rows.filter(x => matchesPosQrReferenceInContent(x.request, rawCode + ' ' + content));
       if (matches.length > 1) throw new AppError(409, 'Nội dung chuyển khoản khớp nhiều yêu cầu QR.');
       const hit = matches[0];
       if (!hit) throw new AppError(404, 'Không tìm thấy yêu cầu QR POS tương ứng.');
