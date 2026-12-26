@@ -1,3 +1,4 @@
+import {confirmedFixture} from "../helpers/pos-confirmed-fixture.ts";
 import {sql} from 'drizzle-orm';
 import {auditLogs} from '../../src/core/db/schema.ts';
 import {webStoreOrders} from '../../src/modules/sales/pos-schema.ts';
@@ -375,4 +376,52 @@ test('QR timing is rechecked after webhook at both previews, recovery, selection
  assert.equal((await p.submit()).status,201);
  assert.equal((await p.submit()).data.replayed,true);
  assert.equal((await f.db.select().from(customerPayments)).length,1);
+});
+
+test('staff can resume confirmed QR only in the original shift for exact 999600 basket and fees',async()=>{
+ const f=await confirmedFixture(),{issued,body}=f;
+ const preview=(extra={})=>f.call('/pos/confirmed-qr-preview',f.emp,'POST',{...body,qrOrderNo:issued.orderNo,...extra});
+ const submit=(extra={})=>f.call('/pos/checkout',f.emp,'POST',{...body,paymentRequestId:issued.id,confirmedQrOrderNo:issued.orderNo,...extra});
+ assert.equal((await preview()).status,403);
+ assert.equal((await submit()).status,403);
+ await f.grant();
+ assert.equal((await preview()).status,409);
+ await f.sepayPay(issued);
+ const list=await f.call('/pos/sepay-deposit-candidates?'+new URLSearchParams({shiftId:f.shift.id,registerId:f.registerId,amount:'999600',qrReview:'1'}),f.emp);
+ assert.equal(list.data.qrHints[0].reason,'confirmed');
+ assert.equal(list.data.candidates.length,0);
+ const p=await preview();
+ assert.equal(p.status,200,JSON.stringify(p.data));
+ assert.equal(p.data.qrId,issued.id);
+ assert.equal(p.data.amount,999600);
+ assert.equal((await f.call('/pos/qr-selection-preview',f.emp,'POST',{...body,qrOrderNo:issued.orderNo})).status,403);
+ for(const extra of [{customerId:'unknown'},{registerId:'wrong'},{shiftId:'wrong'},{serviceFees:[{name:'phí khác',quantity:3,unitPrice:20000}]},{serviceFees:[]}]){
+  assert.ok((await preview(extra)).status>=400);assert.ok((await submit(extra)).status>=400);
+ }
+ for(const extra of [{paymentRequestId:'wrong'},{confirmedQrOrderNo:'other'},{method:'cash'},{counterDeposit:true,initialAmount:999600}])assert.ok((await submit(extra)).status>=400);
+ const [event]=await f.db.select().from(bank);
+ await f.db.update(bank).set({amount:999599}).where(eq(bank.id,event!.id));
+ assert.equal((await submit()).status,409);
+ await f.db.update(bank).set({amount:999600}).where(eq(bank.id,event!.id));
+ assert.equal((await f.db.select().from(customerPayments)).length,0);
+ const otherKey=crypto.randomUUID();
+ const pair=await Promise.all([submit(),submit({key:otherKey})]);
+ assert.equal((await submit({key:pair[0]!.status===201?body.key:otherKey})).data.replayed,true);
+ assert.deepEqual(pair.map(r=>r.status).sort(),[201,409],JSON.stringify(pair.map(r=>r.data.error)));
+ assert.equal((await preview()).status,409);
+ const [sale]=await f.db.select().from(salesOrders);
+ assert.equal(sale!.orderNo,issued.orderNo);
+ assert.equal((await f.db.select().from(customerPayments)).length,1);
+ assert.equal((await f.db.select().from(stockMoves).where(eq(stockMoves.refId,sale!.id))).length,1);
+ assert.equal((await f.db.select().from(bank))[0]!.orderId,sale!.id);
+});
+test('confirmed staff QR does not cross closed shifts',async()=>{
+ const f=await confirmedFixture();
+ await f.grant();await f.sepayPay(f.issued);
+ await f.db.update(posShifts).set({closedAt:new Date().toISOString(),countedCash:0,cashDifference:0,reportSnapshot:'{}'}).where(eq(posShifts.id,f.shift.id));
+ const current=await f.open();
+ const b={...f.body,shiftId:current.id,qrOrderNo:f.issued.orderNo};
+ assert.equal((await f.call('/pos/confirmed-qr-preview',f.emp,'POST',b)).status,409);
+ assert.equal((await f.call('/pos/checkout',f.emp,'POST',{...b,paymentRequestId:f.issued.id,confirmedQrOrderNo:f.issued.orderNo})).status,409);
+ assert.equal((await f.db.select().from(customerPayments)).length,0);
 });
