@@ -5987,8 +5987,8 @@ function packingToday() {
   return new Date(Date.now()+7*3600000).toISOString().slice(0,10);
 }
 function readCartons() {
-  const dates=$$('#packing-body .carton-date'), packed=$('#packing-date'), total=$('#carton-total');
-  const countOk=$('#carton-count-ok'),dateOk=$('#carton-date-ok');
+  const dates=$$('#packing-body .carton-date'), packed=$('#packing-body #packing-date'), total=$('#packing-body #carton-total');
+  const countOk=$('#packing-body #carton-count-ok'),dateOk=$('#packing-body #carton-date-ok');
   const validDate=f=>/^[1-9]\d{3}-\d{2}-\d{2}$/.test(f.value)&&f.validity.valid;
   packed.max=packingToday();
   const missing=dates.find(f=>!validDate(f));
@@ -6055,8 +6055,8 @@ document.addEventListener('change', e => {
 });
 document.addEventListener('input', e => {
   if (!e.target.matches?.('#packing-body .pick-count, #packing-body .carton-date, .carton-check input') || !activeSlip(slipDraft)) return;
-  if(e.target.matches('.pick-count,#carton-total')) $('#carton-count-ok').checked=false;
-  if(e.target.matches('.carton-date,#packing-date')) $('#carton-date-ok').checked=false;
+  if(e.target.matches('.pick-count,#carton-total')) $('#packing-body #carton-count-ok').checked=false;
+  if(e.target.matches('.carton-date,#packing-date')) $('#packing-body #carton-date-ok').checked=false;
   drawSlipGate();
 });
 // Quét mã ở bước Lấy hàng: mỗi mã khớp cộng 1 vào ô "SL thực lấy" (pick-scan.js); không gửi gì lên máy chủ.
