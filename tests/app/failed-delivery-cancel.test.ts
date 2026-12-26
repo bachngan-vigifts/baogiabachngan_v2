@@ -1,3 +1,4 @@
+import {confirmCartons} from '../helpers/confirm-cartons.ts';
 import {test} from 'node:test';
 import assert from 'node:assert/strict';
 import {eq} from 'drizzle-orm';
@@ -12,7 +13,7 @@ import {deliveries,packingSlips,salesOrders,customerPayments} from '../../src/mo
 async function shipped(){
  const f=await fixture(),c=f.cookies;
  ok(await f.call('/purchase-orders/a1/receipts',c.kho,'POST',{clientKey:crypto.randomUUID(),warehouse:'KHO VIGIFTS',createSapo:false,lines:[{lineId:'line-a1',goodQty:5}]}),201);
- for(const i of [0,1]){const p=await f.pack(i);ok(await f.call('/packing/'+p.id+'/confirm',c.kho,'POST',{warehouseId:'vig',photos:[photo]}));}
+ for(const i of [0,1]){const p=await f.pack(i);ok(await confirmCartons(f.call,'/packing/'+p.id+'/confirm',c.kho,'POST',{warehouseId:'vig',photos:[photo]}));}
  ok(await f.call(`/deliveries/${f.trip.id}/status`,c.emp,'PUT',{status:'in_transit'}));
  const cancel=(cookie=c.mgr,extra:Record<string,unknown>={})=>f.call(`/orders/${f.order.id}/cancel-after-failed-delivery`,cookie,'POST',{key:'failed-cancel-0001',reason:'Khách không nhận hàng',confirmedReceived:true,...extra});
  return {...f,cancel};

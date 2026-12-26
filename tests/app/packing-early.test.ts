@@ -1,3 +1,4 @@
+import {confirmCartons} from '../helpers/confirm-cartons.ts';
 import {memoryFileStore} from '../../src/core/storage/file-store.ts';
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
@@ -105,7 +106,7 @@ for(const mode of ['đúng dòng','chọn lại phiếu cũ','cùng nguồn vư�
   assert.equal(reserve.data.code,'SOURCE_OVER_CAPACITY',JSON.stringify(reserve.data));
   assert.equal((await call('/packing/'+slip.id+'/send',mgr,'POST',{})).status,200);
   const photo='data:image/jpeg;base64,'+Buffer.from([255,216,255,224,1,2,3,4,5,6,7,8,9,10,11,12,13,14,15,16]).toString('base64');
-  const confirm=(warehouseId='receive')=>call('/packing/'+slip.id+'/confirm',c.kho,'POST',{warehouseId,photos:[photo],pickedCounts:{[slip.lines[0].id]:1300}});
+  const confirm=(warehouseId='receive')=>confirmCartons(call,'/packing/'+slip.id+'/confirm',c.kho,'POST',{warehouseId,photos:[photo],pickedCounts:{[slip.lines[0].id]:1300}});
   const blocked=await confirm();
   assert.equal(blocked.data.code,'EARLY_RECEIPT_REQUIRED',JSON.stringify(blocked.data));
   const balance=async()=>Number((await client.query<{qty:number}>("select qty from stock_balances where warehouse_id='receive'")).rows[0]?.qty);

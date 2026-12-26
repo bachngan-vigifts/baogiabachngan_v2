@@ -1,3 +1,4 @@
+import {confirmCartons} from '../helpers/confirm-cartons.ts';
 import {approveFixtureOrder} from '../helpers/approval-cost-fixture.ts';
 import {test} from 'node:test';
 import assert from 'node:assert/strict';
@@ -31,7 +32,7 @@ async function setup(){
   if(holdIt)await f.hold(o.id);
   const slip=ok(await f.call(`/orders/${o.id}/packing`,c.emp,'POST',{allocations:[{orderLineId:lines[0]!.id,qty,source:'warehouse'}]}),201).slips[0];
   ok(await f.call('/packing/'+slip.id+'/send',c.emp,'POST',{}));return {order:o,slip};};
- const confirm=(slipId:string,cookie=c.kho,overrideHolds?:unknown)=>f.call('/packing/'+slipId+'/confirm',cookie,'POST',{warehouseId:'vig',photos:[photo],...(overrideHolds?{overrideHolds}:{})});
+ const confirm=(slipId:string,cookie=c.kho,overrideHolds?:unknown)=>confirmCartons(f.call,'/packing/'+slipId+'/confirm',cookie,'POST',{warehouseId:'vig',photos:[photo],...(overrideHolds?{overrideHolds}:{})});
  const overrides=async()=>(await f.db.select().from(auditLogs).where(eq(auditLogs.action,'stock-hold-override'))).length;
  return {...f,transfer,done,receive,orderB,confirm,overrides};
 }

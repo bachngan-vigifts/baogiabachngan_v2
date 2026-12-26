@@ -1,3 +1,4 @@
+import {confirmCartons} from '../helpers/confirm-cartons.ts';
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { eq } from 'drizzle-orm';
@@ -570,7 +571,7 @@ test('POS: COD đóng gói rồi giao chỉ trừ kho một lần; chuyển kho�
     qty: line.qty,
   });
   const photo = 'data:image/jpeg;base64,' + Buffer.from('anh-dong-goi').toString('base64');
-  const packed = await call('/packing/' + slipId + '/confirm', mgr, 'POST', {
+  const packed = await confirmCartons(call,'/packing/' + slipId + '/confirm', mgr, 'POST', {
     warehouseId: 'pos-wh',
     photos: [photo],
   });

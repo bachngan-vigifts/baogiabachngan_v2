@@ -1,3 +1,4 @@
+import {confirmCartons} from '../../tests/helpers/confirm-cartons.ts';
 /** Four workflows on the real local CRM router/PGlite. No production orders or carrier requests. */
 import assert from 'node:assert/strict';
 import {createServer} from 'node:http';
@@ -37,7 +38,7 @@ try{for(const width of [390,1280]){
   await page.screenshot({path:shots+'/stock-542-'+width+'.png'});await pack.locator('[data-close]').first().click();
   const made=await f.call('/orders/'+orderId+'/packing',f.mgr,'POST',{sendToWarehouse:true,allocations:[{orderLineId:data.lines[0].id,qty:300,source:'warehouse'}]});assert.equal(made.status,201);const slip=made.data.slips[0];
   await page.reload();const exportCard=page.locator('[data-progress-stage=export]');await exportCard.locator('.progress-doc-links a').waitFor();assert.equal(await exportCard.locator('.progress-doc-links a').textContent(),slip.slipNo);await exportCard.locator('.progress-doc-links a').click();await page.waitForFunction(()=>location.hash.startsWith('#/packing/'));await page.locator('#slip-confirm').waitFor();
-  assert.equal((await f.call('/packing/'+slip.id+'/confirm',f.mgr,'POST',{warehouseId:'pos-wh',photos:['data:image/jpeg;base64,YW5o']})).status,200);
+  assert.equal((await confirmCartons(f.call,'/packing/'+slip.id+'/confirm',f.mgr,'POST',{warehouseId:'pos-wh',photos:['data:image/jpeg;base64,YW5o']})).status,200);
   await page.evaluate(id=>location.hash='#/orders/'+id,orderId);await page.locator('[data-progress-stage=sample] [data-progress=sample]').waitFor();await page.locator('[data-progress=sample]').click();await page.waitForFunction(()=>document.querySelector('[data-progress-stage=sample]').classList.contains('done'));
   assert.ok((await page.locator('[data-progress-stage=sample]').textContent()).includes('Sale Admin kiểm thử'));assert.equal(await page.locator('[data-progress-stage=export] [data-progress=export]').count(),0);
   await page.locator('[data-progress=production]').click();await page.waitForFunction(()=>document.querySelector('[data-progress-stage=production]').classList.contains('done'));

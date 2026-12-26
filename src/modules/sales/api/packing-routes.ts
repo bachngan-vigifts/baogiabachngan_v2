@@ -147,6 +147,27 @@ export async function hasDeliverySchedule(db: StaffEnv['db'] | Tx, orderId: stri
 }
 export const NO_SCHEDULE = 'Lên lịch giao trước rồi mới yêu cầu đóng gói / in phiếu đóng gói, phiếu giao hàng.';
 
+function cartonCheck(data:unknown,lines:{id:string;qty:number}[]){
+  const v=data as Record<string,unknown>|null;
+  const validDate=(date:unknown):date is string=>{
+    if(typeof date!=='string'||!/^[1-9]\d{3}-\d{2}-\d{2}$/.test(date))return false;
+    const parsed=new Date(date+'T00:00:00Z');
+    return Number.isFinite(parsed.valueOf())&&parsed.toISOString().slice(0,10)===date;
+  };
+  if(!v||!Number.isSafeInteger(v.total)||(v.total as number)<1)
+    throw new AppError(400,'Nhập tay tổng số thùng bằng số nguyên dương.','CARTON_COUNT');
+  if(!validDate(v.packingDate)||v.packingDate>vietnamDate().iso)
+    throw new AppError(400,'Chọn ngày đóng gói thực tế, không sau hôm nay.','PACKING_DATE');
+  const dates=v.printedDates as Record<string,unknown>;
+  if(!dates||typeof dates!=='object'||Array.isArray(dates)||!lines.length||Object.keys(dates).length!==lines.length||
+    lines.some(line=>!Object.hasOwn(dates,line.id)||!validDate(dates[line.id])))
+    throw new AppError(400,'Nhập đúng ngày in trên thùng cho từng dòng sản phẩm.','CARTON_DATE');
+  if(v.countConfirmed!==true||v.dateConfirmed!==true)
+    throw new AppError(400,'Cần xác nhận đã kiểm đếm đủ số thùng và kiểm tra ngày in trên thùng.','CARTON_CONFIRM');
+  return {total:v.total,packingDate:v.packingDate,printedDates:dates,countConfirmed:true,dateConfirmed:true,
+    quantities:Object.fromEntries(lines.map(l=>[l.id,l.qty]))};
+}
+
 export function registerPackingRoutes(router: Router<StaffEnv>, options: {
   checkEarlyIssue:(tx:Tx,slipId:string,orderId:string,warehouse:string|null)=>Promise<string[]|undefined>;
   earlyChoices: (db:StaffEnv['db']|Tx, member:SessionState['member'], skus:string[], orderId:string, locks?:string[], warnings?:Map<string,string>, progress?:Map<string,{ticket:string;qty:number;received:number}[]>,quick?:QuickPickup[]) =>
@@ -420,7 +441,10 @@ export function registerPackingRoutes(router: Router<StaffEnv>, options: {
       ? await c.env.db.select({ id: warehouses.id, name: warehouses.name }).from(warehouses)
         .where(and(eq(warehouses.id, fixedId), eq(warehouses.kind, 'stock'), eq(warehouses.active, true))).limit(1)
       : [];
+    const [check]=slip.packedAt ? await c.env.db.select({data:auditLogs.data}).from(auditLogs)
+      .where(and(eq(auditLogs.entityType,'packing_slips'),eq(auditLogs.entityId,slip.id),eq(auditLogs.action,'carton_check'))).limit(1) : [];
     return json({
+      cartonCheck:check?JSON.parse(check.data):null,
       slip: { ...slip, sourceLabel: PACKING_SOURCE_LABEL[slip.source], createdByName: name(slip.createdBy), sentByName: name(slip.sentBy), packedByName: name(slip.packedBy) },
       lines: lines.map(l => ({ ...l, ...(tracked?{inventoryPolicy:tracked.has(l.orderLineId)?'managed':'untracked'}:{}), barcodes: barcodesBySku.get(l.sku.trim()) ?? [], suggestion: packingSuggestion(l.qty, l.unit, { perCarton: l.perCarton, cartonWeight: l.cartonWeight }).text })), photos,
       // Kho không xem được đơn: chỉ đưa thông tin cần để đóng & giao.
@@ -503,7 +527,7 @@ export function registerPackingRoutes(router: Router<StaffEnv>, options: {
 
   /** Kho xác nhận đã đóng hàng: bắt buộc 1–3 ảnh. Người lập phiếu được báo; việc của kho tự hoàn thành. */
   router.post('/packing/:id/confirm', async c => {
-    const m = viewer(c), body = await readJson(c.req, PHOTO_MAX * PHOTO_MAX_CHARS + 8_000), { slip, order } = await loadSlip(c, c.params.id!);
+    const m = viewer(c), body = await readJson(c.req, PHOTO_MAX * PHOTO_MAX_CHARS + 160_000), { slip, order } = await loadSlip(c, c.params.id!);
     if (['draft','cancelled'].includes(order.status)) throw new AppError(409, 'Đơn hàng / HĐKT chưa duyệt hoặc đã huỷ, không xác nhận đóng hàng được.');
     if (!canConfirm(m, slip.status)) throw new AppError(slip.status === 'sent' ? 403 : 409, slip.status === 'sent' ? 'Chỉ nhóm Kho hoặc Manager xác nhận đóng hàng.' : 'Phiếu chưa gửi kho hoặc đã xác nhận.');
     const photos = Array.isArray(body.photos) ? body.photos : [];
@@ -585,11 +609,14 @@ export function registerPackingRoutes(router: Router<StaffEnv>, options: {
       if(active&&lines.some(l=>!live.some(r=>r.id===l.orderLineId&&r.sku===l.sku&&sameSaleUnit(r.unit,l.unit))))throw new AppError(409,'Mã hoặc đơn vị trên phiếu khác đơn hàng. Nhờ Manager đối chiếu.','LINE_REVIEW');
       const issuedLines=active?lines.filter(l=>active.has(l.orderLineId)):lines;
       if(active&&Boolean(issuedLines.length)!==Boolean(stockWarehouseId))throw new AppError(409,'Kiểm tra lại kho xuất.');
+      const cartons=cartonCheck(body.cartonCheck,lines);
       const done = await tx.update(packingSlips).set({ status: 'packed', packedAt: now, packedBy: m.id, packedNote: text(body.note, 1000), stockWarehouseId, updatedAt: now, revision: sql`${packingSlips.revision} + 1` })
         .where(and(eq(packingSlips.id, slip.id), eq(packingSlips.status, 'sent'), eq(packingSlips.revision, slip.revision))).returning({ id: packingSlips.id });
       if (!done.length || (body.expectedRevision !== undefined && body.expectedRevision !== slip.revision)) {
         throw new AppError(409, 'Phiếu đã thay đổi hoặc đã được xác nhận. Vui lòng mở lại phiếu.');
       }
+      await tx.insert(auditLogs).values({id:crypto.randomUUID(),actorId:m.id,module:'sales',action:'carton_check',
+        entityType:'packing_slips',entityId:slip.id,createdAt:now,data:JSON.stringify(cartons)});
       await tx.insert(packingSlipPhotos).values((photos as string[]).map(dataUrl => ({ id: crypto.randomUUID(), slipId: slip.id, dataUrl, bytes: Math.floor(dataUrl.length * 3 / 4), createdBy: m.id, createdAt: now })));
       if (stockWarehouseId) {
         // A legacy approval may have issued only part of the order. Consume exactly its

@@ -26,7 +26,7 @@ const server=createServer(async(req,res)=>{try{
  const type=path.endsWith('.js')?'text/javascript':path.endsWith('.css')?'text/css':path.endsWith('.png')?'image/png':path.endsWith('.svg')?'image/svg+xml':'text/html';res.writeHead(200,{'content-type':type}).end(bytes);
 }catch{res.writeHead(404).end('Fixture resource unavailable');}}).listen(Number(process.env.PACKING_SCAN_TEST_PORT||45731),'127.0.0.1');
 await new Promise(r=>server.once('listening',r));
-const origin='http://127.0.0.1:'+server.address().port,browser=await chromium.launch();
+const origin='http://127.0.0.1:'+server.address().port,browser=await chromium.launch({executablePath:process.env.CHROMIUM_PATH});
 // Ảnh PNG 1×1 hợp lệ cho bước chụp ảnh.
 const png=Buffer.from('iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mNk+M9QDwADhgGAWjR9awAAAABJRU5ErkJggg==','base64');
 if(shots)await mkdir(shots,{recursive:true});
@@ -75,6 +75,11 @@ try{
   await page.locator('#slip-photo-input').setInputFiles({name:'a.png',mimeType:'image/png',buffer:png});
   await page.waitForFunction(()=>document.querySelector('#slip-photo-preview img'));
   const wh=page.locator('#slip-confirm-wh');if(await wh.isEnabled()&&!(await wh.inputValue()))await wh.selectOption('adjust-wh');
+  await page.fill('.carton-date','2025-01-01');
+  await page.fill('#packing-date','2025-01-02');
+  await page.fill('#carton-total','1');
+  await page.check('#carton-count-ok');
+  await page.check('#carton-date-ok');
   await page.locator('#slip-confirm').click();
   await page.waitForFunction(()=>true);await page.waitForTimeout(500);
   assert.ok(sent,'Đã gửi /confirm');assert.deepEqual(sent.pickedCounts,{'scan-line':3});

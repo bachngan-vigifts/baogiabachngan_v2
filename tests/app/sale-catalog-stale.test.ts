@@ -1,3 +1,4 @@
+import {confirmCartons} from '../helpers/confirm-cartons.ts';
 import {test} from 'node:test';
 import assert from 'node:assert/strict';
 import {products,warehouses} from '../../src/modules/catalog/schema.ts';
@@ -61,7 +62,7 @@ test('Sale nhập tay – kiểm lại đơn vị và mã gốc khi duyệt, l�
    const slip=ok(await pack()).slips[0];
    ok(await f.call('/packing/'+slip.id+'/send',mgr,'POST',{}));
    const before=await snapshot();
-   const issue=()=>f.call('/packing/'+slip.id+'/confirm',mgr,'POST',{photos:[photo],...(linked?{warehouseId:'wlab'}:{})});
+   const issue=()=>confirmCartons(f.call,'/packing/'+slip.id+'/confirm',mgr,'POST',{photos:[photo],...(linked?{warehouseId:'wlab'}:{})});
    if(process.env.TEST_PG_URL){
      // A separate writer has not committed its unit change or manual SKU insert.
      await f.db.transaction(async tx=>{

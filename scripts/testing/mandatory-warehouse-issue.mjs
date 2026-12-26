@@ -73,6 +73,24 @@ try{
   assert.equal(await page.locator('#slip-confirm-wh').count(),1,source);
   assert.equal(await page.locator('#slip-confirm').isDisabled(),true,'photo/counts alone cannot bypass warehouse');
   await page.locator('#slip-confirm-wh').selectOption('vig');
+  const dates=page.locator('.carton-date'),btn=page.locator('#slip-confirm');
+  assert.ok(await btn.isDisabled());
+  await dates.first().fill('2024-02-29');
+  await dates.last().fill('2025-01-02');
+  await page.fill('#packing-date','2025-01-03');
+  await page.fill('#carton-total','4');
+  await page.check('#carton-count-ok');
+  assert.ok(await btn.isDisabled());
+  await page.check('#carton-date-ok');
+  await dates.last().fill('2025-01-01');
+  assert.ok(!await page.isChecked('#carton-date-ok'));
+  await page.check('#carton-date-ok');
+  await page.fill('#carton-total','1.5');
+  assert.ok(!await page.isChecked('#carton-count-ok'));
+  await page.check('#carton-count-ok');
+  assert.ok(await btn.isDisabled());
+  await page.fill('#carton-total','4');
+  await page.check('#carton-count-ok');
   assert.equal(await page.locator('#slip-confirm').isEnabled(),true);assert.match(await page.locator('#slip-confirm').textContent(),/Xác nhận xuất kho/);
   if(source==='warehouse'){
     await upload('slow-extra');
@@ -88,12 +106,18 @@ try{
     assert.ok(await page.locator('#slip-confirm').isDisabled());
   }
   await fields.first().fill('29');
+  assert.ok(!await page.isChecked('#carton-count-ok'));
+  await page.check('#carton-count-ok');
   if(source==='warehouse')await page.evaluate(()=>window.holdConfirmation=true);
   await page.locator('#slip-confirm').click();await page.waitForFunction(()=>window.posts.length===1);
   const [post]=await page.evaluate(()=>window.posts);assert.equal(post.path,'/packing/mock/confirm');assert.equal(post.body.warehouseId,'vig');assert.deepEqual(post.body.photos,['data:image/jpeg;base64,ZmluYWw=']);assert.deepEqual(post.body.pickedCounts,{a:29,b:3});
+  assert.deepEqual(post.body.cartonCheck,{total:4,packingDate:'2025-01-03',countConfirmed:true,dateConfirmed:true,printedDates:{a:'2024-02-29',b:'2025-01-01'}});
   if(source==='warehouse'){
     assert.ok(await page.locator('#slip-photo-input').isDisabled());
     await page.evaluate(()=>openPacking('mock'));
+    assert.equal(await page.inputValue('#carton-total'),'');
+    assert.equal(await dates.first().inputValue(),'');
+    assert.ok(!await page.isChecked('#carton-date-ok'));
     await upload('next');
     await fields.first().fill('12');
     await page.evaluate(()=>window.finishConfirmation());

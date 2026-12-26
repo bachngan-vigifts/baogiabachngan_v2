@@ -13,12 +13,20 @@ test('Count the remaining shipment by line, even with repeated SKU; reject stale
   await f.db.insert(packingSlipLines).values([2,3].map((qty,i) => ({
     id:'part'+i,slipId:'next',orderLineId:'adjust-line',sku:'PACK-ADJUST',name:'Bộ',unit:'Bộ',qty,
   })));
-  const confirm = (pickedCounts: object, expectedRevision = 1) => f.call('/packing/next/confirm', f.kho, 'POST', {
-    warehouseId:'adjust-wh', expectedWarehouseId:'adjust-wh', photos:['data:image/jpeg;base64,YW5o'], pickedCounts, expectedRevision,
+  const check={total:4,packingDate:'2025-04-30',printedDates:{part0:'2024-02-29',part1:'2025-04-01'},countConfirmed:true,dateConfirmed:true};
+  const confirm = (pickedCounts: object, expectedRevision = 1, cartonCheck:unknown=check) => f.call('/packing/next/confirm', f.kho, 'POST', {
+    warehouseId:'adjust-wh', expectedWarehouseId:'adjust-wh', photos:['data:image/jpeg;base64,YW5o'], pickedCounts, expectedRevision, cartonCheck,
   });
   const counts = {part0:2,part1:3};
   assert.equal((await confirm({part0:3,part1:2})).status,409);
   assert.equal((await confirm(counts,0)).status,409);
+  for(const invalid of [null,...[0,-1,1.5,'3',Number.MAX_SAFE_INTEGER+1].map(total=>({...check,total})),
+    {...check,packingDate:'2099-12-31'},{...check,packingDate:'2025-02-29'},
+    {...check,countConfirmed:false},{...check,dateConfirmed:'true'},
+    ...[{part0:'2024-02-29'}, {...check.printedDates,part2:'2025-04-01'}, {...check.printedDates,part1:'2025-04-31'}].map(printedDates=>({...check,printedDates}))]){
+    const bad=await confirm(counts,1,invalid);
+    assert.equal(bad.status,400);assert.match(bad.data.code,/^(CARTON_|PACKING_DATE)/);
+  }
   if (process.env.TEST_PG_URL) {
     // Pause the real confirmation between its first read and its ledger lock.
     let pending!: ReturnType<typeof confirm>;
@@ -39,10 +47,13 @@ test('Count the remaining shipment by line, even with repeated SKU; reject stale
   assert.equal(await f.balance(),40);
   const before = (await f.call('/packing/next',f.kho)).data;
   assert.equal(before.slip.status,'sent');
-  assert.equal(before.photos.length,0);
+  assert.equal(before.photos.length,0);assert.equal(before.cartonCheck,null);
   assert.equal((await confirm(counts)).status,200);
   assert.equal((await confirm(counts)).status,409);
   assert.equal(await f.balance(),35);
+  const saved=(await f.call('/packing/next',f.kho)).data;
+  assert.deepEqual(saved.cartonCheck,{...check,quantities:counts});
+  assert.notEqual(saved.slip.packedAt,check.packingDate);
   const [line] = await f.db.select().from(salesOrderLines).where(eq(salesOrderLines.id,'adjust-line'));
   assert.equal(line?.qty,20);
 });

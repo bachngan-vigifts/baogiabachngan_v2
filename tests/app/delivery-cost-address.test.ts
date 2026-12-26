@@ -1,3 +1,4 @@
+import {confirmCartons} from '../helpers/confirm-cartons.ts';
 import {test} from 'node:test';
 import assert from 'node:assert/strict';
 import {eq} from 'drizzle-orm';
@@ -36,7 +37,7 @@ test('API: delivered needs carrier + cost; deliveries list shows the ward; a man
  const f=await setupWarehouseOps(),d=await makeCrm(f,'COST_AREA',2,'00123','pos-wh',true),orderId=d.order.id,lineId=d.lines[0].id;
  const made=await f.call('/deliveries',f.emp,'POST',{orderId,plannedDate:'2026-10-26',address:'45 Lý Thường Kiệt, Phường 7, Quận 10, Hồ Chí Minh',lines:[{orderLineId:lineId,qty:2}]});assert.equal(made.status,201,JSON.stringify(made.data));const id=made.data.id;
  const pack=await f.call('/orders/'+orderId+'/packing',f.mgr,'POST',{sendToWarehouse:true,allocations:[{orderLineId:lineId,qty:2,source:'warehouse'}]});assert.equal(pack.status,201,JSON.stringify(pack.data));
- assert.equal((await f.call('/packing/'+pack.data.slips[0].id+'/confirm',f.mgr,'POST',{warehouseId:'pos-wh',photos:['data:image/jpeg;base64,YW5o']})).status,200);
+ assert.equal((await confirmCartons(f.call,'/packing/'+pack.data.slips[0].id+'/confirm',f.mgr,'POST',{warehouseId:'pos-wh',photos:['data:image/jpeg;base64,YW5o']})).status,200);
  let listed=await f.call('/deliveries?id='+id,f.emp);assert.equal(listed.status,200);
  assert.deepEqual(listed.data.deliveries[0].addressArea,{status:'converted',provinceName:'Thành phố Hồ Chí Minh',wardCode:listed.data.deliveries[0].addressArea.wardCode,wardName:'Phường Diên Hồng',area:'Quận 10'});
  const noCost=await f.call('/deliveries/'+id+'/status',f.emp,'PUT',{status:'delivered'});assert.equal(noCost.status,400);assert.equal(noCost.data.code,'DELIVERY_COST_REQUIRED');

@@ -1,3 +1,4 @@
+import {confirmCartons} from '../helpers/confirm-cartons.ts';
 import {eq} from 'drizzle-orm';
 import {test} from 'node:test';
 import assert from 'node:assert/strict';
@@ -87,7 +88,7 @@ test('Sale cũ • Manager phân loại trước khi lập lịch, chỉ xuất 
   const p='/packing/'+slip.id;
   ok(await f.call(p+'/send',mgr,'POST',{}));
   const needs=ok(await f.call(p,mgr)).requiresWarehouseIssue;
-  const confirm=()=>f.call(p+'/confirm',mgr,'POST',{photos:[photo],...(needs?{warehouseId:'wlab'}:{})});
+  const confirm=()=>confirmCartons(f.call,p+'/confirm',mgr,'POST',{photos:[photo],...(needs?{warehouseId:'wlab'}:{})});
   if(needs){
    const before=await snapshot();
    if(process.env.TEST_PG_URL){

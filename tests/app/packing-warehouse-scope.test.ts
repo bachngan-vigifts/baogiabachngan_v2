@@ -1,3 +1,4 @@
+import {confirmCartons} from '../helpers/confirm-cartons.ts';
 import {memoryFileStore} from '../../src/core/storage/file-store.ts';
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
@@ -96,7 +97,7 @@ for(const mode of ['wrong','legacy','race','cancel','po-change','order-change','
  const slip=(await call(path,mgr)).data.slips.find((s:any)=>s.planSource==='incoming');
   assert.equal((await call('/packing/'+slip.id+'/send',mgr,'POST',{})).status,200);
   const photo='data:image/jpeg;base64,'+Buffer.from([255,216,255,224,1,2,3,4,5,6,7,8,9,10,11,12,13,14,15,16]).toString('base64');
-  const confirm=(warehouseId='receive')=>call('/packing/'+slip.id+'/confirm',c.kho,'POST',{warehouseId,photos:[photo],pickedCounts:{[slip.lines[0].id]:1000}});
+  const confirm=(warehouseId='receive')=>confirmCartons(call,'/packing/'+slip.id+'/confirm',c.kho,'POST',{warehouseId,photos:[photo],pickedCounts:{[slip.lines[0].id]:1000}});
  if(mode==='post-plan'){
    await simulateLegacy();
    const frozen=await balance();

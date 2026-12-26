@@ -1,3 +1,4 @@
+import {confirmCartons} from '../helpers/confirm-cartons.ts';
 import {test} from 'node:test';
 import assert from 'node:assert/strict';
 import {and,eq} from 'drizzle-orm';
@@ -30,7 +31,7 @@ test('542 physical Vigifts units cover the own 300-unit hold; other warehouses/i
  await postMoves(f.db,'mgr',[{sku,warehouseId:'vig',qty:300,kind:'adjust',refType:'adjustment',refId:'ops-restore'}]);
  const made=await plan();assert.equal(made.status,201,JSON.stringify(made.data));
  await postMoves(f.db,'mgr',[{sku,warehouseId:'vig',qty:-300,kind:'adjust',refType:'adjustment',refId:'ops-change-after-save'}]);
- const slipId=made.data.slips[0].id,result=await f.call('/packing/'+slipId+'/confirm',f.mgr,'POST',{warehouseId:'vig',photos:['data:image/jpeg;base64,YW5o']});assert.equal(result.status,409);assert.equal(result.data.code,'STOCK_SHORT');
+ const slipId=made.data.slips[0].id,result=await confirmCartons(f.call,'/packing/'+slipId+'/confirm',f.mgr,'POST',{warehouseId:'vig',photos:['data:image/jpeg;base64,YW5o']});assert.equal(result.status,409);assert.equal(result.data.code,'STOCK_SHORT');
  assert.equal((await f.db.select().from(packingSlips).where(eq(packingSlips.id,slipId)))[0]!.status,'sent');
  assert.equal((await f.db.select().from(stockMoves).where(and(eq(stockMoves.refType,'packing_slip'),eq(stockMoves.refId,slipId)))).length,0);
 });

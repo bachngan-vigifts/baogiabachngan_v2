@@ -1,3 +1,4 @@
+import {confirmCartons} from '../helpers/confirm-cartons.ts';
 import {test} from 'node:test';
 import assert from 'node:assert/strict';
 import {and,eq} from 'drizzle-orm';
@@ -22,12 +23,12 @@ for(const early of [false,true])test(`${early?'lấy trước đã đồng ý':'
  const claim=ok(await f.call('/integrations/sapo/goods-receipt-jobs/claim','', 'POST',{crm_receipt_id:receipt.receiptId}));
  const result={schema_version:1,action:'goods_receipt_result',idempotency_key:receipt.receiptId,crm_order_id:'a1',crm_receipt_id:receipt.receiptId,lease_token:claim.lease_token,ok:true,sapo_purchase_order_id:'1234',sapo_receipt_id:'5678',sapo_receipt_code:'PCN-TEST',sapo_receipt_url:'https://bachngankiengiang.mysapogo.com/admin/purchase_orders/1234'};
  ok(await f.call('/integrations/sapo/goods-receipt-result','', 'POST',result));ok(await f.call('/integrations/sapo/goods-receipt-result','', 'POST',result));assert.equal(await f.balance(),5);
- const first=await f.pack(0);ok(await f.call('/packing/'+first.id+'/confirm',c.kho,'POST',{warehouseId:'vig',photos:[photo]}));assert.equal(await f.balance(),3);
+ const first=await f.pack(0);ok(await confirmCartons(f.call,'/packing/'+first.id+'/confirm',c.kho,'POST',{warehouseId:'vig',photos:[photo]}));assert.equal(await f.balance(),3);
  assert.equal(ok(await f.call('/orders/'+f.order.id,c.emp)).progress.stages.find((s:any)=>s.key==='export').done,false,'xuất một dòng SKU lặp không hoàn thành cả đơn');
  assert.equal((await f.call(`/deliveries/${f.trip.id}/status`,c.emp,'PUT',{status:'delivered',carrier:'Xe công ty',shippingFee:50000})).data.code,'STOCK_NOT_PACKED');
  assert.equal((await f.call(`/orders/${f.order.id}/progress`,c.mgr,'POST',{stage:'all'})).data.code,'STOCK_NOT_PACKED');
- const second=await f.pack(1);ok(await f.call('/packing/'+second.id+'/confirm',c.kho,'POST',{warehouseId:'vig',photos:[photo]}));assert.equal(await f.balance(),0);
- ok(await f.call('/packing/'+second.id+'/confirm',c.kho,'POST',{warehouseId:'vig',photos:[photo]}),409);assert.equal(await f.balance(),0);
+ const second=await f.pack(1);ok(await confirmCartons(f.call,'/packing/'+second.id+'/confirm',c.kho,'POST',{warehouseId:'vig',photos:[photo]}));assert.equal(await f.balance(),0);
+ ok(await confirmCartons(f.call,'/packing/'+second.id+'/confirm',c.kho,'POST',{warehouseId:'vig',photos:[photo]}),409);assert.equal(await f.balance(),0);
  ok(await f.call(`/deliveries/${f.trip.id}/status`,c.emp,'PUT',{status:'in_transit'}));ok(await f.call(`/deliveries/${f.trip.id}/status`,c.emp,'PUT',{status:'delivered',carrier:'Xe công ty',shippingFee:50000}));assert.equal(await f.balance(),0);assert.equal(await f.balance('other'),10);
  ok(await f.call(`/deliveries/${f.trip.id}/status`,c.emp,'PUT',{status:'delivered',carrier:'Xe công ty',shippingFee:50000}),409);ok(await f.call(`/orders/${f.order.id}/status`,c.mgr,'PUT',{status:'cancelled'}),409);assert.equal(await f.balance(),0);
  const report=ok(await f.call('/warehouse-workflow-audit'));assert.equal(report.balances.total,0);assert.equal(report.receipts.total,0);assert.equal(report.dispatchedOrders.rows.some((r:any)=>r.orderId===f.order.id),false);
@@ -35,7 +36,7 @@ for(const early of [false,true])test(`${early?'lấy trước đã đồng ý':'
 test('đơn cũ không kho/không kế hoạch không được giao thiếu xuất; tiến trình cũ không giả lập xuất; báo cáo chỉ đọc',async()=>{
  const f=await fixture(),c=f.cookies;
  const storeSlip=await f.pack(0,'store');
- const storeResult=await f.call('/packing/'+storeSlip.id+'/confirm',c.kho,'POST',{warehouseId:'other',photos:[photo]});
+ const storeResult=await confirmCartons(f.call,'/packing/'+storeSlip.id+'/confirm',c.kho,'POST',{warehouseId:'other',photos:[photo]});
  assert.equal(storeResult.status,400);assert.equal(await f.balance('other'),10);
  await f.db.update(salesOrders).set({warehouseId:null,status:'confirmed'}).where(eq(salesOrders.id,f.order.id));
  assert.equal((await f.call(`/deliveries/${f.trip.id}/status`,c.emp,'PUT',{status:'delivered',carrier:'Xe công ty',shippingFee:50000})).data.code,'STOCK_NOT_PACKED');
@@ -69,20 +70,20 @@ test('không huỷ phiếu nhập khi OpenClaw đang xử lý hoặc chưa xác 
 for(const source of ['supplier','agent','store','other'])test(`${source}: bắt buộc nhập kho rồi xuất, không nguồn nào bỏ qua ledger`,async()=>{
  const f=await fixture(),c=f.cookies;
  const first=await f.pack(0,source);
- assert.equal((await f.call('/packing/'+first.id+'/confirm',c.kho,'POST',{photos:[photo]})).status,400);
- assert.equal((await f.call('/packing/'+first.id+'/confirm',c.kho,'POST',{warehouseId:'other',photos:[photo]})).status,400,'không lấy kho khác thay kho bán');
- assert.equal((await f.call('/packing/'+first.id+'/confirm',c.kho,'POST',{warehouseId:'vig',photos:[photo]})).data.code,'STOCK_SHORT','kho nguồn có tồn không thay được nhập/điều chuyển vào kho xuất');
+ assert.equal((await confirmCartons(f.call,'/packing/'+first.id+'/confirm',c.kho,'POST',{photos:[photo]})).status,400);
+ assert.equal((await confirmCartons(f.call,'/packing/'+first.id+'/confirm',c.kho,'POST',{warehouseId:'other',photos:[photo]})).status,400,'không lấy kho khác thay kho bán');
+ assert.equal((await confirmCartons(f.call,'/packing/'+first.id+'/confirm',c.kho,'POST',{warehouseId:'vig',photos:[photo]})).data.code,'STOCK_SHORT','kho nguồn có tồn không thay được nhập/điều chuyển vào kho xuất');
  assert.equal(ok(await f.call('/packing/'+first.id,c.kho)).slip.status,'sent');
  assert.equal((await f.db.select().from(stockMoves)).some(m=>m.refId===first.id),false);
  ok(await f.call('/purchase-orders/a1/receipts',c.kho,'POST',{clientKey:crypto.randomUUID(),warehouse:'KHO VIGIFTS',lines:[{lineId:'line-a1',goodQty:5}]}),201);
  assert.equal(await f.balance(),5);
  const held=async()=>ok(await f.call('/stock-holds?warehouseId=vig',c.mgr)).holds.filter((h:any)=>h.orderId===f.order.id).reduce((n:number,h:any)=>n+h.qty,0);
  assert.equal(await held(),5,'duyệt khi chưa có hàng: hàng về tự giữ bù cho đơn đang thiếu');
- ok(await f.call('/packing/'+first.id+'/confirm',c.kho,'POST',{warehouseId:'vig',photos:[photo]}));assert.equal(await f.balance(),3);assert.equal(await held(),3);
+ ok(await confirmCartons(f.call,'/packing/'+first.id+'/confirm',c.kho,'POST',{warehouseId:'vig',photos:[photo]}));assert.equal(await f.balance(),3);assert.equal(await held(),3);
  assert.equal((await f.call(`/deliveries/${f.trip.id}/status`,c.emp,'PUT',{status:'in_transit'})).data.code,'STOCK_NOT_PACKED');
- const second=await f.pack(1,source);ok(await f.call('/packing/'+second.id+'/confirm',c.kho,'POST',{warehouseId:'vig',photos:[photo]}));
+ const second=await f.pack(1,source);ok(await confirmCartons(f.call,'/packing/'+second.id+'/confirm',c.kho,'POST',{warehouseId:'vig',photos:[photo]}));
  assert.equal(await f.balance(),0);assert.equal(await held(),0);
- ok(await f.call('/packing/'+second.id+'/confirm',c.kho,'POST',{warehouseId:'vig',photos:[photo]}),409);assert.equal(await f.balance(),0);
+ ok(await confirmCartons(f.call,'/packing/'+second.id+'/confirm',c.kho,'POST',{warehouseId:'vig',photos:[photo]}),409);assert.equal(await f.balance(),0);
  ok(await f.call(`/deliveries/${f.trip.id}/status`,c.emp,'PUT',{status:'delivered',carrier:'Xe công ty',shippingFee:50000}));assert.equal(await f.balance(),0);assert.equal(await f.balance('other'),10);
 });
 
@@ -118,11 +119,11 @@ test('221 kho + 29 NCC nhập kho: 229 - 221 + 29 - 29 = 8, xác nhận lại kh
  await f.db.update(incomingShipmentLines).set({quantity:29}).where(eq(incomingShipmentLines.id,'line-a1'));
  await f.db.update(salesOrders).set({warehouseId:null}).where(eq(salesOrders.id,f.order.id));
  const first=await f.pack(0),second=await f.pack(1,'supplier');
- ok(await f.call('/packing/'+first.id+'/confirm',c.kho,'POST',{warehouseId:'vig',photos:[photo]}));assert.equal(await f.balance(),8);
- assert.equal((await f.call('/packing/'+second.id+'/confirm',c.kho,'POST',{warehouseId:'vig',photos:[photo]})).data.code,'STOCK_SHORT');
+ ok(await confirmCartons(f.call,'/packing/'+first.id+'/confirm',c.kho,'POST',{warehouseId:'vig',photos:[photo]}));assert.equal(await f.balance(),8);
+ assert.equal((await confirmCartons(f.call,'/packing/'+second.id+'/confirm',c.kho,'POST',{warehouseId:'vig',photos:[photo]})).data.code,'STOCK_SHORT');
  ok(await f.call('/purchase-orders/a1/receipts',c.kho,'POST',{clientKey:crypto.randomUUID(),warehouse:'KHO VIGIFTS',lines:[{lineId:'line-a1',goodQty:29}]}),201);assert.equal(await f.balance(),37);
- ok(await f.call('/packing/'+second.id+'/confirm',c.kho,'POST',{warehouseId:'vig',photos:[photo]}));assert.equal(await f.balance(),8);
- ok(await f.call('/packing/'+second.id+'/confirm',c.kho,'POST',{warehouseId:'vig',photos:[photo]}),409);assert.equal(await f.balance(),8);
+ ok(await confirmCartons(f.call,'/packing/'+second.id+'/confirm',c.kho,'POST',{warehouseId:'vig',photos:[photo]}));assert.equal(await f.balance(),8);
+ ok(await confirmCartons(f.call,'/packing/'+second.id+'/confirm',c.kho,'POST',{warehouseId:'vig',photos:[photo]}),409);assert.equal(await f.balance(),8);
  assert.equal((await crmStockFulfilment(f.db,[f.order.id])).get(f.order.id)?.complete,true);
 });
 
@@ -141,8 +142,8 @@ test('legacy chỉ trừ trước 2/5: không miễn trừ cả phiếu 3 còn l
  const f=await fixture(),c=f.cookies;
  await postMoves(f.db,'mgr',[{sku,warehouseId:'vig',qty:5,kind:'opening',refType:'opening',refId:'legacy-opening'}]);
  await postMoves(f.db,'mgr',[{sku,warehouseId:'vig',qty:-2,kind:'sale',refType:'sales_order',refId:f.order.id}]);
- const first=await f.pack(0,'supplier');ok(await f.call('/packing/'+first.id+'/confirm',c.kho,'POST',{warehouseId:'vig',photos:[photo]}));assert.equal(await f.balance(),3);
- const second=await f.pack(1,'agent');ok(await f.call('/packing/'+second.id+'/confirm',c.kho,'POST',{warehouseId:'vig',photos:[photo]}));assert.equal(await f.balance(),0);
+ const first=await f.pack(0,'supplier');ok(await confirmCartons(f.call,'/packing/'+first.id+'/confirm',c.kho,'POST',{warehouseId:'vig',photos:[photo]}));assert.equal(await f.balance(),3);
+ const second=await f.pack(1,'agent');ok(await confirmCartons(f.call,'/packing/'+second.id+'/confirm',c.kho,'POST',{warehouseId:'vig',photos:[photo]}));assert.equal(await f.balance(),0);
  assert.equal((await f.db.select().from(stockMoves)).filter(m=>m.refId===second.id).reduce((n,m)=>n+m.qty,0),-3);
  assert.equal((await crmStockFulfilment(f.db,[f.order.id])).get(f.order.id)?.complete,true);
 });
@@ -184,7 +185,7 @@ test('HĐKT: Thiếu hàng xuất, lệnh hoàn tất bị chặn tại bước 
 test('HĐKT: Xuất đủ hàng cho phép hoàn tất và giữ nguyên điều khoản',async()=>{
   const {f,read,before,complete}=await signedContractFixture();
   await postMoves(f.db,'mgr',[{sku,warehouseId:'vig',qty:5,kind:'opening',refType:'opening',refId:'contract-stock-opening'}]);
-  for(const i of [0,1]){const p=await f.pack(i,'supplier');ok(await f.call('/packing/'+p.id+'/confirm',f.cookies.kho,'POST',{warehouseId:'vig',photos:[photo]}));}
+  for(const i of [0,1]){const p=await f.pack(i,'supplier');ok(await confirmCartons(f.call,'/packing/'+p.id+'/confirm',f.cookies.kho,'POST',{warehouseId:'vig',photos:[photo]}));}
   ok(await f.call('/contracts/contract-stock',f.cookies.mgr,'PUT',complete));
   const after=await read();
   assert.equal(after.status,'completed');
