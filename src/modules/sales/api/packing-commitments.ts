@@ -13,8 +13,9 @@ export const packingHooks:{received?:(db:PosDb,plans:Plan[])=>Promise<Map<string
 
 // One physical plan per order, SKU and active stock warehouse. Only its uncovered
 // part competes with new holds. Receipt-backed pickups are separate from regular holds.
-export async function packingCommitments(db:PosDb,skus:string[],holds:Hold[],lineHolds:LineHold[]){
-  if(!skus.length)return [];
+type HoldLoader = (planSkus: string[]) => Promise<{ holds: Hold[]; lineHolds: LineHold[] }>;
+export async function packingCommitments(db:PosDb,skus:string[]|undefined,holdsOrLoad:Hold[]|HoldLoader,lineHolds:LineHold[]=[]){
+  if(skus && !skus.length)return [];
   const plans=await db.select({id:packingSlips.id,orderId:salesOrders.id,warehouseId:warehouses.id,
     lineId:packingSlipLines.orderLineId,sku:packingSlipLines.sku,qty:packingSlipLines.qty,plan:packingSlips.planSource,data:auditLogs.data})
     .from(packingSlips).innerJoin(salesOrders,eq(salesOrders.id,packingSlips.orderId))
@@ -26,9 +27,13 @@ export async function packingCommitments(db:PosDb,skus:string[],holds:Hold[],lin
         and ${salesOrderLines.orderId}=${salesOrders.id} and ${salesOrderLines.inventoryPolicy}='untracked'))`,
       ne(salesOrders.stockMode,'untracked'),ne(salesOrders.status,'cancelled'),
       eq(packingSlips.source,'warehouse'),inArray(packingSlips.status,['draft','sent']),
-      inArray(packingSlipLines.sku,skus),
+      skus ? inArray(packingSlipLines.sku,skus) : undefined,
       sql`not exists(select 1 from ${stockMoves} where ${stockMoves.refType}='sales_order'
         and split_part(${stockMoves.refId},'#',1)=${salesOrders.id})`));
+  if(!plans.length)return [];
+  // The POS snapshot can request all SKUs. Only load detailed holds for actually open
+  // plan SKUs rather than scanning all order holds a second time.
+  const budget=typeof holdsOrLoad==='function' ? await holdsOrLoad([...new Set(plans.map(p=>p.sku))]) : {holds:holdsOrLoad,lineHolds};
   const pickups=plans.filter(p=>p.plan==='incoming');
   if(pickups.length && !packingHooks.received)throw new Error('Không thể kiểm tra phiếu nhận hàng.');
   const received=pickups.length?await packingHooks.received!(db,pickups):new Map<string,number>();
@@ -47,12 +52,12 @@ export async function packingCommitments(db:PosDb,skus:string[],holds:Hold[],lin
   for(const p of groups.values())p.extra=p.qty;
   // Capped holds cover only their own line. Older SKU-wide holds keep their existing scope.
   const detailed=new Set<string>();
-  for(const h of lineHolds){
+  for(const h of budget.lineHolds){
     const k=key(h),p=groups.get(k);
     detailed.add(k);
     if(p)p.extra-=Math.min(h.qty,p.regular.get(h.lineId)??0);
   }
-  for(const h of holds){
+  for(const h of budget.holds){
     if(detailed.has(key(h)))continue;
     const p=groups.get(key(h));
     if(p)p.extra=Math.max(0,p.extra-h.qty);

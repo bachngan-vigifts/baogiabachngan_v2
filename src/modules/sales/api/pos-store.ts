@@ -331,7 +331,16 @@ export async function plannedBudget(db:PosDb,skus:string[],warehouseId:string,or
   return {reserved,plans,ownHolds:details.filter(h=>h.orderId===orderId&&h.warehouseId===warehouseId)};
 }
 
-export async function reservedBySku(db: PosDb, skus: string[] | undefined, warehouseId?: string, exceptOrderId?: string, plans:Commitment[]=[]) {
+export async function reservedBySku(db: PosDb, skus: string[] | undefined, warehouseId?: string, exceptOrderId?: string, plans?:Commitment[]) {
+  if (skus && !skus.length) return new Map<string,number>();
+  // Every stock consumer (POS, packing, transfer, supplier return) must include the
+  // uncovered part of an open physical plan, notably received early pickups. Callers
+  // that already computed these under the hold lock pass their exact budget.
+  const commitments=plans ?? await packingCommitments(db,skus,async(planSkus)=>{
+    const lineHolds:LineHold[]=[];
+    const holds=await orderHolds(db,planSkus,undefined,undefined,true,lineHolds);
+    return {holds,lineHolds};
+  });
   const now = posNow();
   const [quotes, allOrders] = await Promise.all([
     db
@@ -347,14 +356,14 @@ export async function reservedBySku(db: PosDb, skus: string[] | undefined, wareh
   // phần mà tồn trống ở các kho khác không đủ che: hàng giữ cho khách sỉ ở kho VIGIFTS không làm kho cửa hàng hiện "Hết hàng" (23/10/2026).
   const global = new Map(quotes.map(r => [r.sku, r.qty]));
   for (const r of orders) if (r.unassigned) global.set(r.sku, (global.get(r.sku) ?? 0) + r.qty);
-  const share = warehouseId && global.size ? await quoteHoldShare(db, [...global].map(([sku, qty]) => ({ sku, qty })), warehouseId, allOrders, plans) : global;
+  const share = warehouseId && global.size ? await quoteHoldShare(db, [...global].map(([sku, qty]) => ({ sku, qty })), warehouseId, allOrders, commitments) : global;
   for (const [sku, qty] of share) if (qty > 0) out.set(sku, (out.get(sku) ?? 0) + qty);
   for (const r of orders) {
     if (r.unassigned) continue;
     const quantity = r.qty; // orderHolds already removes quantities issued by packing or POS delivery.
     out.set(r.sku, (out.get(r.sku) ?? 0) + quantity);
   }
-  for(const p of plans)if(p.warehouseId===warehouseId && p.orderId!==exceptOrderId && p.extra>0)
+  for(const p of commitments)if((!warehouseId||p.warehouseId===warehouseId) && p.orderId!==exceptOrderId && p.extra>0)
     out.set(p.sku,(out.get(p.sku)??0)+p.extra);
   return out;
 }

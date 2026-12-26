@@ -5,7 +5,7 @@
  */
 const el = (tag, cls, text) => { const n = document.createElement(tag); if (cls) n.className = cls; if (text != null) n.textContent = String(text); return n; };
 const num = n => n == null ? '—' : Number(n).toLocaleString('vi-VN', { maximumFractionDigits: 3 });
-const KIND = { order: 'Đơn hàng', contract: 'HĐKT', quote: 'Báo giá giữ', purchase: 'Đặt hàng NCC', transfer: 'Điều chuyển' };
+const KIND = { order: 'Đơn hàng', contract: 'HĐKT', quote: 'Báo giá giữ', packing: 'Đóng gói chờ xuất · Đơn', purchase: 'Đặt hàng NCC', transfer: 'Điều chuyển' };
 const dmy = iso => iso ? String(iso).slice(0, 10).split('-').reverse().join('/') : '';
 
 function docList(docs, empty) {
@@ -32,7 +32,7 @@ export async function mountProductStockDetail(host, { api, sku }) {
   thead.append(tr); table.append(thead, body); wrap.append(table);
   let openKey = '';
   const rows = [...d.warehouses.map(w => ({ ...w, key: w.id })),
-    ...(d.unassigned.heldDocs.length || d.unassigned.incoming > 0 ? [{ key: '_unassigned', name: 'Chưa gắn kho', onHand: null, held: d.unassigned.heldDocs.reduce((n, x) => n + x.qty, 0), incoming: d.unassigned.incoming, sellable: null, heldDocs: d.unassigned.heldDocs, incomingDocs: d.unassigned.incomingDocs, note: 'Báo giá giữ hàng tính trên tổng tồn mọi kho (đã dồn vào cột Đang giao dịch của từng kho theo phần thiếu); đơn mua chưa chọn kho nhận.' }] : [])];
+    ...(d.unassigned.heldDocs.length || d.unassigned.incoming > 0 ? [{ key: '_unassigned', name: 'Chưa gắn kho', onHand: null, held: d.unassigned.heldDocs.reduce((n, x) => n + x.qty, 0), incoming: d.unassigned.incoming, sellable: null, heldDocs: d.unassigned.heldDocs, incomingDocs: d.unassigned.incomingDocs, note: 'Giữ chung chưa gắn kho được tính một lần trong tổng khả dụng; mỗi kho riêng chỉ chịu phần kho khác không đủ che. Đơn mua chưa chọn kho nhận.' }] : [])];
   function draw() {
     body.replaceChildren();
     for (const w of rows) {
@@ -64,10 +64,10 @@ export async function mountProductStockDetail(host, { api, sku }) {
       }
     }
     const foot = el('tr', 'pd-stock-total');
-    foot.append(el('th', '', 'Tổng'), el('th', 'num', num(d.totals.onHand)), el('th', 'num', num(d.totals.held)), el('th', 'num', num(d.totals.incoming)), el('th', 'num', num(d.totals.sellable)));
+    foot.append(el('th', '', 'Tổng khả dụng chung'), el('th', 'num', num(d.totals.onHand)), el('th', 'num', num(d.totals.held)), el('th', 'num', num(d.totals.incoming)), el('th', 'num', num(d.totals.sellable)));
     body.append(foot);
   }
   draw();
-  host.replaceChildren(el('p', 'muted small', 'Có thể bán = Tồn kho − Đang giao dịch (đơn / HĐKT đã duyệt giữ tới khi giao, POS, báo giá đang giữ). Hàng đang về chưa cộng vào có thể bán. Bấm số để xem chứng từ.'), wrap);
+  host.replaceChildren(el('p', 'muted small', 'Mỗi kho: có thể bán nếu chỉ xuất từ kho đó. Tổng: số có thể bán đồng thời trong các kho đang xem, tính giữ chung một lần (không cộng các cột khả dụng riêng). Hàng đang về chưa tính vào có thể bán. Bấm số để xem chứng từ.'), wrap);
   return d;
 }
