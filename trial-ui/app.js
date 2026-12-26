@@ -2080,6 +2080,12 @@ function refreshQuoteStockWarnings() {
 function calculate() {
   refreshQuoteStockWarnings();
   const doc = currentDoc(), t = totals(doc);
+  // Dòng trống có sẵn SL 1. Chỉ cộng khi đã nhập tên hoặc mã hàng.
+  const totalQty = doc.rows.reduce((sum, row) => {
+    const qty = Number(row.qty);
+    return (row.name?.trim() || row.sku?.trim()) && Number.isFinite(qty) && qty > 0 ? sum + qty : sum;
+  }, 0);
+  $('#quote-total-qty').textContent = '· Tổng số lượng ' + fmtNum(totalQty, 12);
   syncPaymentNotes(t.total);
   editor.rows.forEach((r, i) => {
     const tr = $(`#line-list tr[data-i="${i}"]`); if (!tr) return;
