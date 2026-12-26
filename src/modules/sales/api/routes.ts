@@ -2183,6 +2183,11 @@ export function registerSalesRoutes(router: Router<StaffEnv>, options: { purchas
     if (!PAYMENT_METHODS.includes(method)) throw new AppError(400, 'Hình thức thanh toán không hợp lệ.');
     // Chuyển khoản chỉ vào sổ qua đối soát SePay: phiếu thu CK nhập tay khiến giao dịch SePay về sau không ghép được.
     if (method === 'transfer') throw new AppError(409, TRANSFER_SEPAY_ONLY, 'TRANSFER_SEPAY_ONLY');
+    // "Khác" không có tiền mặt hay giao dịch ngân hàng làm gốc: chỉ Manager ghi, kèm lý do để không thành phiếu thu ảo.
+    if (method === 'other') {
+      if (me.role !== 'manager') throw new AppError(403, 'Chỉ Manager được ghi phiếu thu hình thức "Khác".', 'OTHER_PAYMENT_MANAGER_ONLY');
+      if (text(body.note, 2000).trim().length < 10) throw new AppError(400, 'Ghi rõ lý do thu hình thức "Khác" (ít nhất 10 ký tự).', 'OTHER_PAYMENT_REASON_REQUIRED');
+    }
     // Mã chống lặp: POS bắt buộc; đơn CRM có gửi thì dùng luôn (mạng chập chờn bấm lại không ghi thu hai lần).
     const sentKey = text(body.key,100), requestKey = posReceipt || /^[a-zA-Z0-9_-]{16,100}$/.test(sentKey) ? sentKey : null;
     if(posReceipt && (!requestKey || !/^[a-zA-Z0-9_-]{16,100}$/.test(requestKey) || !Number.isSafeInteger(amount) || !['cash','transfer'].includes(method) || body.confirmed!==true)) throw new AppError(400,'Xác nhận đã thực nhận tiền, chọn tiền mặt/chuyển khoản và cung cấp mã chống lặp hợp lệ.');

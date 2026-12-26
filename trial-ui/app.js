@@ -6747,13 +6747,14 @@ $('#delivery-form').addEventListener('submit', async e => {
 });
 function updatePaymentCashNote() {
   const cash=$('#payment-form').method.value==='cash' && sales.detail?.canCollectCashWithoutDrawer===true;
+  const other=$('#payment-form').method.value==='other';$('#payment-other-reason').hidden=!other;$('#payment-form').note.required=other;
   const held=cash&&!isManager(),note=$('#payment-cash-note');note.hidden=!cash;
   note.textContent=held?'Tiền mặt nhân viên còn giữ. Chỉ khi Manager thực nhận và xác nhận mới hoàn tất thanh toán, giảm công nợ.':'Ghi nhận tiền mặt Manager đã thực nhận, giảm công nợ; không cộng vào két cửa hàng.';
   $('#payment-form .modal-foot .btn.primary').textContent=held?'Ghi nhận tiền nhân viên giữ':'Lưu phiếu thu';
 }
 $('#payment-form').method.addEventListener('change', updatePaymentCashNote);
 $('#order-new-payment').addEventListener('click', () => {
-  const f = $('#payment-form'), r = sales.detail.receivable; f.reset(); $('#payment-pos-confirm').hidden=sales.order.channel!=='pos'; f.confirmed.required=sales.order.channel==='pos'; f.method.querySelector('option[value=other]').disabled=sales.order.channel==='pos'; $('#payment-error').textContent = '';
+  const f = $('#payment-form'), r = sales.detail.receivable; f.reset(); $('#payment-pos-confirm').hidden=sales.order.channel!=='pos'; f.confirmed.required=sales.order.channel==='pos'; f.method.querySelector('option[value=other]').disabled=sales.order.channel==='pos'||!isManager(); $('#payment-error').textContent = '';
   $('#payment-title').textContent = 'Thu tiền ' + (docNo() || sales.order.orderNo); f.amount.value = fmtNum(Math.max(0,r.balance-(sales.detail.cashHeld||0))); f.paidAt.value = todayIso(); f.paidAt.max = todayIso();
   updatePaymentCashNote();
   $('#payment-dialog').showModal();
@@ -6764,7 +6765,8 @@ $('#payment-form').addEventListener('submit', async e => {
   if (btn) btn.disabled = true; // chống bấm hai lần ghi trùng phiếu thu
   try {
     // Mã theo nội dung (request-keys.js): mạng rớt sau khi đã lưu, đóng hộp mở lại nhập y hệt → không ghi thu lần hai.
-    const content = { orderId: sales.order.id, amount: parseNum(f.amount.value), paidAt: f.paidAt.value, method: f.method.value, reference: f.reference.value };
+    const content = { orderId: sales.order.id, amount: parseNum(f.amount.value), paidAt: f.paidAt.value, method: f.method.value, reference: f.reference.value, ...(f.method.value==='other'?{note:f.note.value.trim()}:{}) };
+    if(content.note!==undefined&&content.note.length<10){err.textContent='Ghi rõ lý do thu hình thức "Khác" (ít nhất 10 ký tự).';return;}
     const result=await sendOnce('payment', content, key => api('/payments', 'POST', { key, confirmed:f.confirmed.checked, ...content }));
     $('#payment-dialog').close(); toast(result?.status==='held'?'Đã ghi nhận tiền mặt nhân viên còn giữ; chờ Manager xác nhận.':'Đã ghi nhận thanh toán.'); openOrder(sales.order.id);
   } catch (ex) { err.textContent = ex.message; } finally { if (btn) btn.disabled = false; }

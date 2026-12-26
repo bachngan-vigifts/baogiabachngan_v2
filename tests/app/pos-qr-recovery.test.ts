@@ -328,7 +328,7 @@ test('PG: simultaneous webhook, selection, recovery, manual reference and refund
  t.mock.timers.enable({apis:['Date'],now:Date.parse('2026-12-18T12:10:00Z')});
  const f=await fixture(),p=claim(f),{refund}=await refundFixture(f),orderId=await manualOrder(f);
  const [a,b,,manual,other]=await Promise.all([p.submit(),f.submit(),f.sepayPay(f.credit),
-   f.call('/payments',f.mgr,'POST',{orderId,amount:1000,method:'other',reference:'SEPAY:'+f.credit.providerId}),refund()]);
+   f.call('/payments',f.mgr,'POST',{orderId,amount:1000,method:'other', note: 'Bù trừ công nợ theo biên bản',reference:'SEPAY:'+f.credit.providerId}),refund()]);
  assert.deepEqual([a.status,b.status].sort(),[201,409]);
  assert.equal(manual.status,409,JSON.stringify(manual.data));
  assert.equal(other.status,409,JSON.stringify(other.data));

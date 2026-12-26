@@ -35,7 +35,7 @@ test('chi tiết nhân viên: KPI tháng, khách / báo giá / đơn / HĐKT / g
   await call(`/quotes/${q.data.id}/approve`, mgr, 'POST', { revision: reviewed.data.revision });
   const o = await call('/orders', emp, 'POST', { quoteId: q.data.id }); assert.equal(o.status, 201);
   await approveFixtureOrder({db,call},`/orders/${o.data.id}/status`,mgr,'PUT',{ status: 'confirmed', verified: true, costWarningsReviewed: true }); // Manager duyệt đơn (đơn tạo ra luôn là nháp)
-  assert.equal((await call('/payments', emp, 'POST', { orderId: o.data.id, amount: 1_000_000, paidAt: day(2), method: 'other' })).status, 201);
+  assert.equal((await call('/payments', mgr, 'POST', { orderId: o.data.id, amount: 1_000_000, paidAt: day(2), method: 'other', note: 'Bù trừ công nợ theo biên bản' })).status, 201);
 
   // Quyền: nhân viên không xem hồ sơ người khác, không sửa lương.
   assert.equal((await call('/members/mgr/overview', emp)).status, 403);
