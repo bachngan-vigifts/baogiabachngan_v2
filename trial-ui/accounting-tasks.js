@@ -184,8 +184,8 @@ export function initAccountingTasks({ root, api, toast, userId, back, sendOnce =
       async v => { await api(`/orders/${id}/invoice`, 'PUT', { invoiceNo: v.invoiceNo.trim(), invoiceDate: v.invoiceDate }); await done('Đã ghi số hoá đơn.'); });
     if (s.kind === 'debt') return quickDialog(`Ghi thu · ${s.docNo}`, `Quá hạn ${money(s.overdue)} · còn phải thu ${money(s.balance)}`,
       [{ name: 'amount', label: 'Số tiền', type: 'number', min: 1, max: s.balance, value: s.overdue || s.balance, required: true }, { name: 'paidAt', label: 'Ngày thu', type: 'date', value: todayIso(), max: todayIso(), required: true },
-       { name: 'method', label: 'Hình thức', options: RECEIPT_METHODS }, { name: 'reference', label: 'Số chứng từ / ghi chú' }],
-      async v => { const content = { orderId: s.targetId, amount: Number(v.amount), paidAt: v.paidAt, method: v.method, reference: v.reference };
+       { name: 'method', label: 'Hình thức', options: RECEIPT_METHODS }, { name: 'reference', label: 'Số chứng từ / ghi chú' }, { name: 'note', label: 'Lý do nếu chọn "Khác" (chỉ Manager, ít nhất 10 ký tự)' }],
+      async v => { const content = { orderId: s.targetId, amount: Number(v.amount), paidAt: v.paidAt, method: v.method, reference: v.reference, ...(v.method === 'other' ? { note: String(v.note || '').trim() } : {}) };
         await sendOnce('payment', content, key => api('/payments', 'POST', { key, ...content })); await done('Đã ghi nhận thanh toán.'); });
     if (s.kind === 'purchase') return quickDialog(`Ghi trả NCC · ${s.docNo}`, `Kỳ hạn ${date(s.dueDate)}: ${money(s.periodAmount)} · còn nợ ${money(s.balance)}. Cần đính kèm chứng từ: mở đơn mua.`,
       [{ name: 'amount', label: 'Số tiền', type: 'number', min: 1, max: s.balance, value: s.periodAmount || s.balance, required: true }, { name: 'paidDate', label: 'Ngày trả', type: 'date', value: todayIso(), max: todayIso(), required: true },

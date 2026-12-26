@@ -123,18 +123,18 @@ test('luồng bán hàng: báo giá → đơn đặt hàng → HĐKT → lịch 
   assert.equal(hop.qty, 50);
 
   // Công nợ: thu cọc, không thu vượt, đơn đã thu thì không huỷ được.
-  assert.equal((await call('/payments', emp, 'POST', { orderId: o.data.id, amount: 0, method: 'other' })).status, 400);
+  assert.equal((await call('/payments', mgr, 'POST', { orderId: o.data.id, amount: 0, method: 'other', note: 'Bù trừ công nợ theo biên bản' })).status, 400);
   // Chuyển khoản không ghi tay (kể cả không gửi hình thức – mặc định CK): chỉ vào sổ qua đối soát SePay.
   for (const body of [{ orderId: o.data.id, amount: 1000, method: 'transfer' }, { orderId: o.data.id, amount: 1000 }]) {
     const blocked = await call('/payments', emp, 'POST', body);
     assert.deepEqual([blocked.status, blocked.data.code], [409, 'TRANSFER_SEPAY_ONLY']);
   }
-  const payKey = 'pay-key-0000000001', pay = { key: payKey, orderId: o.data.id, amount: 7_452_000, paidAt: '2026-10-06', method: 'other', reference: 'UNC 123' };
-  const paid1 = await call('/payments', emp, 'POST', pay);
+  const payKey = 'pay-key-0000000001', pay = { key: payKey, orderId: o.data.id, amount: 7_452_000, paidAt: '2026-10-06', method: 'other', note: 'Bù trừ công nợ theo biên bản', reference: 'UNC 123' };
+  const paid1 = await call('/payments', mgr, 'POST', pay);
   assert.equal(paid1.status, 201);
   // Mất mạng bấm lại cùng hộp thoại (cùng mã): trả lại phiếu cũ, không ghi thu hai lần.
-  assert.equal((await call('/payments', emp, 'POST', pay)).data.id, paid1.data.id);
-  assert.equal((await call('/payments', emp, 'POST', { orderId: o.data.id, amount: 99_000_000, method: 'other' })).status, 400);
+  assert.equal((await call('/payments', mgr, 'POST', pay)).data.id, paid1.data.id);
+  assert.equal((await call('/payments', mgr, 'POST', { orderId: o.data.id, amount: 99_000_000, method: 'other', note: 'Bù trừ công nợ theo biên bản' })).status, 400);
   const debts = (await call('/receivables', emp)).data;
   assert.equal(debts.receivables.length, 1);
   assert.equal(debts.receivables[0].paid, 7_452_000); assert.equal(debts.receivables[0].balance, 17_388_000);
@@ -214,7 +214,7 @@ test('lịch sử sản phẩm: bán, xuất kho giao hàng, chứng từ kho Sa
   assert.deepEqual([h.history.filter((x: any) => x.kind === 'purchase').length, by('purchase') && h.history.find((x: any) => x.kind === 'purchase').status], [1, 'cancelled']);
   // Trả đủ đơn đã giao trước khi tạo thêm đơn cho cùng khách (không còn nợ quá hạn).
   const firstTotal = (await call(`/orders/${first}`, mgr)).data.order.total;
-  assert.equal((await call('/payments', mgr, 'POST', {orderId:first,amount:firstTotal,method:'other'})).status,201);
+  assert.equal((await call('/payments', mgr, 'POST', {orderId:first,amount:firstTotal,method:'other', note: 'Bù trừ công nợ theo biên bản'})).status,201);
   // Nhiều đơn: lịch sử nhanh 20 dòng mới nhất, KHÔNG xoá phát sinh cũ – "Xem thêm" (before=) ra đủ; đơn huỷ bị bỏ khỏi lịch sử.
   const ids: string[] = [];
   for (let i = 2; i <= 20; i++) ids.push(await order(i));

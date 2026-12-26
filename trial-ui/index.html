@@ -1356,6 +1356,7 @@
       <label>Hình thức<select name="method"><option value="cash">Tiền mặt</option><option value="other">Khác</option></select></label>
       <p class="muted small" id="payment-transfer-note">Chuyển khoản không ghi tay: vào trang <a href="#/sepay">Đối soát SePay</a> để ghép giao dịch ngân hàng với đơn.</p>
       <label>Số chứng từ / ghi chú<input name="reference" placeholder="Ví dụ: UNC 0123"></label>
+      <label id="payment-other-reason" hidden>Lý do thu hình thức "Khác" (chỉ Manager)<textarea name="note" rows="2" minlength="10" maxlength="2000" placeholder="Ví dụ: Bù trừ công nợ theo biên bản ngày 26/12"></textarea></label>
       <label id="payment-pos-confirm" hidden><input type="checkbox" name="confirmed"> Cửa hàng đã thực nhận khoản tiền này (ghi lại vào ca đang mở)</label>
       <p class="muted small" id="payment-cash-note" hidden>Tiền mặt nhân viên còn giữ; chờ Manager thực nhận và xác nhận mới hoàn tất thanh toán.</p>
       <p class="error" id="payment-error" role="alert"></p>

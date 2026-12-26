@@ -60,7 +60,7 @@ test('xoá HĐKT đã huỷ (kèm lịch thanh toán); đơn đã thu tiền th�
   // Đơn đã thu tiền: không huỷ được → không xoá được.
   const id2 = (await call('/orders', emp, 'POST', { quoteId: await quote('B2B_DEL3') })).data.id as string;
   await approveFixtureOrder({db,call},`/orders/${id2}/status`,mgr,'PUT',{ status: 'confirmed', verified: true, costWarningsReviewed: true });
-  const pay = await call('/payments', mgr, 'POST', { orderId: id2, amount: 100000, paidAt: '2026-10-09', method: 'other' });
+  const pay = await call('/payments', mgr, 'POST', { orderId: id2, amount: 100000, paidAt: '2026-10-09', method: 'other', note: 'Bù trừ công nợ theo biên bản' });
   assert.equal(pay.status, 201, JSON.stringify(pay.data));
   assert.equal((await call(`/orders/${id2}/status`, mgr, 'PUT', { status: 'cancelled' })).status, 409);
   assert.equal((await call(`/orders/${id2}`, mgr, 'DELETE')).status, 409);

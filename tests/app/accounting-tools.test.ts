@@ -71,7 +71,7 @@ test('quyền Kế toán: xem các trang nghiệp vụ, nhận hàng NCC theo c�
 
 test('huỷ phiếu thu: chỉ Manager / quyền Huỷ phiếu thu, bắt buộc lý do; phiếu huỷ không tính đã thu; ghi lại phiếu mới được', async () => {
   const s = await setup(), orderId = await confirmedOrder(s, 'BG_VOID');
-  const pay = await s.call('/payments', s.kt, 'POST', { orderId, amount: 5000, method: 'other' });
+  const pay = await s.call('/payments', s.mgr, 'POST', { orderId, amount: 5000, method: 'other', note: 'Bù trừ công nợ theo biên bản' });
   assert.equal(pay.status, 201, JSON.stringify(pay.data));
   assert.equal((await s.call(`/payments/${pay.data.id}/void`, s.emp, 'POST', { reason: 'nhầm' })).status, 403, 'nhân viên Sale không huỷ được');
   assert.equal((await s.call(`/payments/${pay.data.id}/void`, s.kt, 'POST', { reason: '' })).status, 400, 'bắt buộc lý do');
@@ -82,7 +82,7 @@ test('huỷ phiếu thu: chỉ Manager / quyền Huỷ phiếu thu, bắt buộc
   const d = (await s.call(`/orders/${orderId}`, s.kt)).data;
   assert.equal(d.receivable.paid, 0, 'phiếu huỷ không tính vào đã thu');
   assert.equal(d.payments[0].voidReason, 'Ghi nhầm số tiền'); assert.equal(d.payments[0].voidedByName, 'Tên ketoan'); assert.equal(d.canVoidPayment, true);
-  assert.equal((await s.call('/payments', s.kt, 'POST', { orderId, amount: d.receivable.due, method: 'other' })).status, 201, 'thu lại đủ sau khi huỷ phiếu nhầm');
+  assert.equal((await s.call('/payments', s.mgr, 'POST', { orderId, amount: d.receivable.due, method: 'other', note: 'Bù trừ công nợ theo biên bản' })).status, 201, 'thu lại đủ sau khi huỷ phiếu nhầm');
 });
 
 test('công nợ: tuổi nợ quá hạn theo khoảng ngày, hạn thu, người phụ trách', async () => {
@@ -122,7 +122,7 @@ test('công nợ NCC theo nhà cung cấp + sổ thu / chi (phiếu huỷ đánh
   const p = (await s.call('/supplier-payables', s.kt)).data;
   assert.deepEqual(p.suppliers.map((x: any) => [x.supplierName, x.orders, x.balance, x.overdue]), [['NCC Một', 1, 700, 700]], 'đơn huỷ không tính');
   const orderId = await confirmedOrder(s, 'BG_SO');
-  await s.call('/payments', s.kt, 'POST', { orderId, amount: 2000, paidAt: '2026-10-05', method: 'other' });
+  await s.call('/payments', s.mgr, 'POST', { orderId, amount: 2000, paidAt: '2026-10-05', method: 'other', note: 'Bù trừ công nợ theo biên bản' });
   assert.equal((await s.call('/cashbook?from=2026-10-01&to=2026-10-31', s.emp)).status, 403);
   const cb = (await s.call('/cashbook?from=2026-10-01&to=2026-10-31', s.kt)).data;
   assert.deepEqual(cb.entries.map((e: any) => [e.date, e.kind, e.amount, e.voided]), [['2026-10-05', 'in', 2000, false], ['2026-10-05', 'out', 300, false], ['2026-10-06', 'out', 50, true]]);
@@ -156,8 +156,8 @@ test('nhóm nhận việc theo quyền: Sale Admin (có quyền ghi trả NCC) t
 
 test('Cần kiểm tra (chỉ đọc): thu trùng cùng đơn / số tiền / ngày, yêu cầu xuất HĐ quá 7 ngày; người ngoài Kế toán không xem được', async () => {
   const s = await setup(), orderId = await confirmedOrder(s, 'BG_CHECK');
-  for (const key of ['dup-check-key-0001', 'dup-check-key-0002']) assert.equal((await s.call('/payments', s.kt, 'POST', { orderId, amount: 1000, key, method: 'other' })).status, 201);
-  assert.equal((await s.call('/payments', s.kt, 'POST', { orderId, amount: 2000, key: 'dup-check-key-0003', method: 'other' })).status, 201, 'số tiền khác: không tính trùng');
+  for (const key of ['dup-check-key-0001', 'dup-check-key-0002']) assert.equal((await s.call('/payments', s.mgr, 'POST', { orderId, amount: 1000, key, method: 'other', note: 'Bù trừ công nợ theo biên bản' })).status, 201);
+  assert.equal((await s.call('/payments', s.mgr, 'POST', { orderId, amount: 2000, key: 'dup-check-key-0003', method: 'other', note: 'Bù trừ công nợ theo biên bản' })).status, 201, 'số tiền khác: không tính trùng');
   const { salesOrders } = await import('../../src/modules/sales/schema.ts');
   await s.db.update(salesOrders).set({ invoiceStatus: 'requested', invoiceRequestedAt: '2020-01-01T00:00:00.000Z' }).where(eq(salesOrders.id, orderId));
   const r = await s.call('/tasks/accounting/checks', s.kt); assert.equal(r.status, 200, JSON.stringify(r.data));
@@ -173,7 +173,7 @@ test('tóm tắt cuối ngày: số thu theo hình thức, xem trên trang; lị
   const { vietnamDate } = await import('../../src/modules/sales/domain/sales.ts'), today = vietnamDate().iso;
   assert.equal((await s.call('/payments', s.kt, 'POST', { orderId, amount: 3000, method: 'transfer', key: 'daily-key-000001' })).status, 409, 'chuyển khoản không ghi tay');
   await sepayReceipt(s.db, orderId, 3000, { paidAt: today, createdBy: 'ketoan' });
-  assert.equal((await s.call('/payments', s.kt, 'POST', { orderId, amount: 2000, method: 'other', key: 'daily-key-000002' })).status, 201);
+  assert.equal((await s.call('/payments', s.mgr, 'POST', { orderId, amount: 2000, method: 'other', note: 'Bù trừ công nợ theo biên bản', key: 'daily-key-000002' })).status, 201);
   const d = await s.call('/tasks/accounting/daily', s.kt); assert.equal(d.status, 200, JSON.stringify(d.data));
   assert.deepEqual([d.data.date, d.data.customerReceipts.amount, d.data.customerReceipts.count, d.data.customerReceipts.byMethod.transfer.amount], [today, 5000, 2, 3000]);
   assert.equal((await s.call('/tasks/accounting/daily?date=2999-01-01', s.kt)).status, 400, 'ngày tương lai');
