@@ -7,7 +7,7 @@ import {and,eq,sql} from 'drizzle-orm';
 import {sepayTransactions as bank} from '../../integrations/schema.ts';
 import {parseSepayBankTransaction,type SepayPayment} from '../../integrations/domain/sepay-payment.ts';
 import {posPaymentRequests,posRegisters,posShifts} from '../pos-schema.ts';
-import {normalizePosReference,reservedPosOrderNo,posQrOrderNumbers,matchesPosQrReference} from '../domain/pos-qr-reference.ts';
+import { normalizePosReference, reservedPosOrderNo, posQrOrderNumbers, matchesPosQrReference, posQrOrderNumbersInContent, matchesPosQrReferenceInContent } from '../domain/pos-qr-reference.ts';
 import {sepayReconciliationStates as states} from '../sepay-allocation-schema.ts';
 import {providerMatches,assertUnclaimed,conflict,matchesStore,qrBinding,sameBinding,pendingQr} from './sepay-credit-guard.ts';
 import {onlyIssuedReference} from './pos-qr-recovery.ts';
@@ -58,7 +58,7 @@ export async function qrDestinationHeld(db:CashDb,q:RequestRow){
   const rows=await db.select({content:bank.content}).from(bank).where(and(eq(bank.status,'review'),
     eq(bank.reason,destinationReview), sepayCredit?.id ? eq(bank.id,sepayCredit.id) :
       sql`position(${normalizePosReference(no!)} in regexp_replace(upper(${bank.content}),'[^A-Z0-9]','','g'))>0`));
-  return rows.some(row=>sepayCredit?.id || matchesPosQrReference(q,normalizePosReference(row.content)));
+  return rows.some(row=>sepayCredit?.id || matchesPosQrReferenceInContent(q,row.content));
 }
 
 // Resolve the store from the authenticated register and its warehouse. Never
@@ -182,11 +182,11 @@ export async function confirmPulledQrCredit(db:CashDb,eventId:string,callback?:S
   const [hint]=await db.select().from(bank).where(eq(bank.id,eventId)).limit(1);
   if(!hint || hint.transferType!=='in' || hint.orderId || hint.paymentId || hint.webOrderId || !pendingQr(hint))return null;
   const normalized=normalizePosReference(hint.content);
-  const numbers=posQrOrderNumbers(normalized);
+  const numbers=posQrOrderNumbersInContent(hint.content);
   if(numbers.length!==1)return null;
   const rows=await db.select().from(posPaymentRequests)
     .where(sql`${posPaymentRequests.cart}::jsonb->>'reservedOrderNo' = ${numbers[0]!}`);
-  const matches=rows.filter(q=>matchesPosQrReference(q,normalized));
+  const matches=rows.filter(q=>matchesPosQrReferenceInContent(q,hint.content));
   if(matches.length!==1)return null;
   const id=matches[0]!.id;
   try{

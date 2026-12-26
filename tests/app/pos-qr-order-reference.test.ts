@@ -5,7 +5,7 @@ import { setup } from '../helpers/pos-fixture.ts';
 import { posPaymentRequests } from '../../src/modules/sales/pos-schema.ts';
 import { salesOrders, customerPayments } from '../../src/modules/sales/schema.ts';
 import { stockMoves } from '../../src/modules/inventory/schema.ts';
-import { matchesPosQrReference, normalizePosReference, posQrContent, reservedPosOrderNo } from '../../src/modules/sales/domain/pos-qr-reference.ts';
+import { matchesPosQrReference, matchesPosQrReferenceInContent, normalizePosReference, posQrContent, posQrOrderNumbersInContent, reservedPosOrderNo } from '../../src/modules/sales/domain/pos-qr-reference.ts';
 import { orderNoForCheckout } from '../../src/modules/sales/api/pos-number.ts';
 
 test('QR references show the order number, match bank-normalized text exactly and retain legacy UUID QR', () => {
@@ -63,4 +63,16 @@ test('QR reserves a unique real POS number; cashier concurrency, SePay, replay, 
   const legacyId = 'abcdefab-1234-4321-0000-111111111111';
   await f.db.insert(posPaymentRequests).values({ id: legacyId, shiftId: shift.id, requestKey: crypto.randomUUID(), cart: '{}', fingerprint: 'legacy', amount: qa.data.amount, createdAt: now, expiresAt: '2099-01-01T00:00:00Z' });
   const legacy = await hook({ id:'legacy',content: 'POS abcdefab1234' }); assert.equal(legacy.status,409,'QR cũ thiếu thông tin quầy cần đối chiếu');
+});
+
+test('mã QR POS dính số phía sau do ngân hàng nối bằng dấu chấm vẫn đọc đúng, không sinh mã giả', () => {
+  const content = 'MBVCB.17715329819.702644.Thanh toan don POSLOCK00226122026.159063909 tai ACB-GD-DApi702644-261226-09:49:33';
+  assert.deepEqual(posQrOrderNumbersInContent(content), ['POS_LOCK_002_26122026']);
+  const q = (no: string) => ({ id: 'x', cart: JSON.stringify({ reservedOrderNo: no }) });
+  assert.ok(matchesPosQrReferenceInContent(q('POS_LOCK_002_26122026'), content));
+  assert.equal(matchesPosQrReferenceInContent(q('POS_LOCK_004_26122026'), content), false);
+  assert.equal(matchesPosQrReferenceInContent(q('POS_LOCK_0022_6122026'), content), false);
+  // Không có dấu ngăn cách: vẫn như cũ.
+  assert.deepEqual(posQrOrderNumbersInContent('Thanh toan don POS_ML_015_25122026 FT123'), ['POS_ML_015_25122026']);
+  assert.deepEqual(posQrOrderNumbersInContent('CK tien hang khong ma'), []);
 });

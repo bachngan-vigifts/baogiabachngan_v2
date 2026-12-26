@@ -31,7 +31,27 @@ export function matchesPosQrReference(request: { id: string; cart: string }, nor
 // Ngân hàng bỏ dấu "_": POSML00123112026 → POS_ML_001_23112026 (có mã cửa hàng), POS00123112026 → POS_001_23112026.
 export const posQrOrderNumbers = (normalized: string): string[] => [...new Set((normalized.match(/POS(?:LOCK|ML)?[0-9]{11,}/g) || []).flatMap(token => {
   const store = /^POS(LOCK|ML)/.exec(token)?.[1], digits = token.slice(store ? 3 + store.length : 3);
-  if (store) return [`POS_${store}_${digits.slice(0, -8)}_${digits.slice(-8)}`];
+  // Ngân hàng có thể gắn số liền sau mã (vd "POSLOCK00226122026.159063909" → bỏ dấu thành một dãy số):
+  // thử mọi điểm cắt, chỉ giữ số thứ tự ≥ 3 chữ số + ngày ddmmyyyy hợp lệ.
+  if (store) return Array.from({ length: digits.length - 10 }, (_, i) => digits.slice(0, 11 + i))
+    .filter(part => /^20[2-9][0-9]$/.test(part.slice(-4)))
+    .map(part => `POS_${store}_${part.slice(0, -8)}_${part.slice(-8)}`)
+    .filter(no => reservedPosOrderNo(JSON.stringify({ reservedOrderNo: no })) != null);
   return [`POS_${digits.slice(0, 8)}_${digits.slice(8)}`, `POS_${digits.slice(0, -8)}_${digits.slice(-8)}`]
     .filter(no => reservedPosOrderNo(JSON.stringify({ reservedOrderNo: no })) != null);
 }))];
+
+/**
+ * Nội dung chuyển khoản → các dạng đã chuẩn hoá để dò mã QR POS: cả chuỗi, và từng đoạn giữa các dấu câu
+ * (ngân hàng hay nối số tài khoản / mã giao dịch bằng dấu chấm ngay sau mã: "…POSLOCK00226122026.159063909 tai ACB").
+ */
+const REFERENCE_BREAK = /[.,;:/\\|()[\]{}#+=*'"!?]+/;
+export const posReferenceForms = (content: string): string[] =>
+  [...new Set([normalizePosReference(content), ...content.split(REFERENCE_BREAK).map(normalizePosReference)].filter(Boolean))];
+export const posQrOrderNumbersInContent = (content: string): string[] => {
+  // Ưu tiên mã nằm gọn trong một đoạn (có dấu câu ngăn cách): dãy số dính phía sau không còn tạo mã giả.
+  const [whole, ...parts] = posReferenceForms(content), exact = [...new Set(parts.flatMap(posQrOrderNumbers))];
+  return exact.length ? exact : posQrOrderNumbers(whole ?? '');
+};
+export const matchesPosQrReferenceInContent = (request: { id: string; cart: string }, content: string): boolean =>
+  posReferenceForms(content).some(form => matchesPosQrReference(request, form));

@@ -5,12 +5,12 @@ import { can, type PermissionMember } from "../../staff/domain/permissions.ts";
 import { fold } from "../../../core/text/fold.ts";
 import {
   normalizePosReference,
-  posQrOrderNumbers,
+  posQrOrderNumbersInContent,
 } from "./pos-qr-reference.ts";
 export function sepayPosIntent(content: string): boolean {
   const normalized = normalizePosReference(content);
   return (
-    posQrOrderNumbers(normalized).length > 0 ||
+    posQrOrderNumbersInContent(content).length > 0 ||
     /POS[A-F0-9]{12}/.test(normalized)
   );
 }
