@@ -123,6 +123,9 @@ for(const mode of ['cancel','issue'] as const)test('phiếu xin lấy trước: 
  ok(await call('/cash/config',mgr,'POST',{openingAmount:500000,reason:'Tiền đầu kỳ kiểm thử'}));
  const shift=ok(await call('/pos/shifts/open',mgr,'POST',{key:crypto.randomUUID(),registerId:register.id,openingCash:500000}),201);
  const customer=ok(await call('/pos/customers',mgr,'POST',{name:'Khách thử POS',phone:'0901234567'}),201);
+ const snapshotStock=ok(await call('/pos/stock-snapshot?registerId='+register.id+'&pricePolicyId=retail-vat',mgr));
+ const row=snapshotStock.rows.find((r:any[])=>r[0]===sku);
+ assert.deepEqual([row[2],row[3]],[1800,1800],'snapshot all SKU also reserves received plan');
  const cart={key:crypto.randomUUID(),customerId:customer.id,registerId:register.id,shiftId:shift.id,pricePolicyId:'retail-vat',rows:[{sku,qty:1,discountType:'percent',discountValue:0}],method:'cash',tendered:108000};
  const {salesOrders,customerPayments}=await import('../../src/modules/sales/schema.ts');
  const {stockMoves}=await import('../../src/modules/inventory/schema.ts');

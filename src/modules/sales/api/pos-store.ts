@@ -1,4 +1,4 @@
-import {packingCommitments,type Commitment,type LineHold} from './packing-commitments.ts';
+import {packingCommitments,packingPlanInputs,packingCommitmentsFromRows,type ReservationInput,type PackingPlanRow,type Commitment,type LineHold} from './packing-commitments.ts';
 import { auditLogs } from '../../../core/db/schema.ts';
 import {checkConfirmedQr} from './pos-qr-credit.ts';
 import {sepayPaidDate} from "../../integrations/domain/sepay-payment.ts";
@@ -336,20 +336,25 @@ export async function reservedBySku(db: PosDb, skus: string[] | undefined, wareh
   // Every stock consumer (POS, packing, transfer, supplier return) must include the
   // uncovered part of an open physical plan, notably received early pickups. Callers
   // that already computed these under the hold lock pass their exact budget.
-  const commitments=plans ?? await packingCommitments(db,skus,async(planSkus)=>{
+  const now = posNow();
+  // Quote holds and open packing plan candidates share one read round trip. This
+  // preserves the snapshot query budget when there are no plans, without caching
+  // existence or skipping the receipt-backed commitment check.
+  const quoteInputs=db.select({entry:sql<ReservationInput>`jsonb_build_object('kind','quote','sku',${stockHolds.sku},'qty',sum(${stockHolds.qty}))`.as('entry')})
+    .from(stockHolds).where(and(skus ? inArray(stockHolds.sku, skus) : undefined, eq(stockHolds.status, 'active'), sql`${stockHolds.expiresAt}>${now}`))
+    .groupBy(stockHolds.sku);
+  const [inputRows, allOrders] = await Promise.all([
+    plans===undefined?db.select({entry:sql<ReservationInput>`reservation_input.entry`})
+      .from(sql`(${quoteInputs} union all ${packingPlanInputs(db,skus)}) reservation_input`):quoteInputs,
+    orderHolds(db, skus, warehouseId, undefined, true),
+  ]);
+  const inputs=inputRows.map(r=>r.entry);
+  const quotes=inputs.filter(r=>r.kind==='quote');
+  const commitments=plans ?? await packingCommitmentsFromRows(db,inputs.filter((r):r is PackingPlanRow=>r.kind==='plan'),async(planSkus)=>{
     const lineHolds:LineHold[]=[];
     const holds=await orderHolds(db,planSkus,undefined,undefined,true,lineHolds);
     return {holds,lineHolds};
   });
-  const now = posNow();
-  const [quotes, allOrders] = await Promise.all([
-    db
-      .select({ sku: stockHolds.sku, qty: sql<number>`sum(${stockHolds.qty})`.mapWith(Number) })
-      .from(stockHolds)
-      .where(and(skus ? inArray(stockHolds.sku, skus) : undefined, eq(stockHolds.status, 'active'), sql`${stockHolds.expiresAt}>${now}`))
-      .groupBy(stockHolds.sku),
-    orderHolds(db, skus, warehouseId, undefined, true),
-  ]);
   const orders=exceptOrderId?allOrders.filter(order=>order.orderId!==exceptOrderId):allOrders;
   const out = new Map<string, number>();
   // Giữ hàng KHÔNG gắn kho – báo giá giữ hàng và đơn / HĐKT cũ chưa chọn kho bán – tính trên TỔNG tồn mọi kho. Kho quầy chỉ gánh
