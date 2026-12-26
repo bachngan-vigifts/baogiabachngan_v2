@@ -2862,6 +2862,7 @@ export function initPos({ api, root, toast, user, confirmBox, go, onCloseShift, 
       if(choose.disabled || !active() || !st.preview)return;
       run(()=>pickBankCredit(Number(input.value),identity,(entry,reason,identity)=>{
         if(!input.isConnected || qr.busy() || st.qr)return;
+        if(entry.confirmedDepositQr){if(!qr.adoptConfirmed(entry))toast('Giỏ/QR đã đổi. Kiểm tra lại, không thu lần hai.','err');return;}
         selected={entry,reason,identity};
         changed();
       },'counter-deposit'));
@@ -3024,6 +3025,18 @@ export function initPos({ api, root, toast, user, confirmBox, go, onCloseShift, 
       picker.body.append(el('p','pos-note',money(amount)+' · Đúng tài khoản quầy · 14 ngày gần nhất'),status);
       picker.show();
       try{
+        const restored=await api('/pos/confirmed-deposit-qr-preview','POST',{...payload(),depositAmount:amount});
+        if(!picker.dlg.open)return;
+        if(identity!==depositIdentity()||depositQr?.busy()){status.textContent='Giỏ hoặc QR đã đổi. Đóng và mở lại để kiểm tra.';return;}
+        if(restored?.qr){
+          const d=restored.qr;
+          if(d.amount!==amount||!d.id||!d.orderNo||!d.transactionAt)throw Error('Chưa xác minh QR cọc gốc.');
+          status.textContent='Đúng QR cọc của giỏ này · '+d.orderNo+' · '+money(amount)+' · '+bankTime(d.transactionAt)+'. Không thu lại.';
+          picker.body.append(button('Chọn QR đã nhận tiền','btn primary',()=>{
+            if(!picker.dlg.open||identity!==depositIdentity()||depositQr?.busy()||!depositQr.adoptConfirmed(d))return toast('Giỏ/QR đã đổi. Kiểm tra lại, không thu lần hai.','err');
+            picker.close();if(reviewing)edit();updateDeposit();saveDraft();
+          }));return;
+        }
         const q=new URLSearchParams({registerId:st.register.id,shiftId:st.shift.id,amount:String(amount)});
         const result=await api('/pos/sepay-deposit-candidates?purpose=cod&'+q);
         if(!picker.dlg.open)return;
@@ -3219,7 +3232,7 @@ export function initPos({ api, root, toast, user, confirmBox, go, onCloseShift, 
     if (st.qr?.paid) return toast('QR đã nhận tiền, bấm Thu tiền & in để hoàn tất.', 'err');
     if (st.qr?.id && Date.now() < Date.parse(st.qr.expiresAt)) return toast('Giỏ đang có mã QR chờ khách chuyển. Chờ QR hết hạn rồi mới chọn giao dịch SePay, tránh thu hai lần.', 'err');
     return pickBankCredit(Number(st.preview.payable ?? st.preview.total), counterSepayIdentity, (picked, reason, identity) => {
-      st.sepayPick = {id:picked.id, reason, identity, providerId:picked.providerId, qrOrderNo:picked.qrOrderNo,giftReview:picked.giftReview};
+      st.sepayPick = {id:picked.id, reason, identity, confirmedQrId:picked.confirmedQrId, providerId:picked.providerId, qrOrderNo:picked.qrOrderNo,giftReview:picked.giftReview};
       nodes.confirm.checked = true;
       nodes.transferLabel.textContent = 'Đã chọn giao dịch SePay ' + (picked.qrOrderNo ? picked.qrOrderNo+' · '+(picked.confirmedGifts?'Quà gốc '+picked.confirmedGifts.map(g=>g.sku+' × '+g.qty).join(', ')+' · ':'') : '') + money(picked.amount) + ' · ' + new Date(picked.transactionAt).toLocaleString('vi-VN', { timeZone: 'Asia/Ho_Chi_Minh' });
       refreshPay();
@@ -3233,6 +3246,19 @@ export function initPos({ api, root, toast, user, confirmBox, go, onCloseShift, 
     picker.body.append(el('p', 'pos-note', money(amount) + ' · Đúng tài khoản quầy · 14 ngày gần nhất'), status);
     picker.show();
     try {
+      if(purpose==='counter-deposit'){
+        const restored=await api('/pos/confirmed-deposit-qr-preview','POST',{...payload(),depositAmount:amount});
+        if(!picker.dlg.open)return;
+        if(identity!==currentIdentity()){status.textContent='Giỏ đã đổi. Đóng và mở lại để kiểm tra.';return;}
+        if(restored?.qr){const d=restored.qr;
+          if(d.amount!==amount||!d.id||!d.orderNo||!d.transactionAt)throw Error('Chưa xác minh QR cọc gốc.');
+          status.textContent='Đúng QR cọc của giỏ này · '+d.orderNo+' · '+money(amount)+'. Không thu lại.';
+          picker.body.append(button('Chọn QR đã nhận tiền','btn primary',()=>{
+            if(!picker.dlg.open||identity!==currentIdentity()||!active())return toast('Giỏ đã đổi. Mở lại danh sách.','err');
+            onSelect({...d,confirmedDepositQr:true},'',identity);picker.close();
+          }));return;
+        }
+      }
       const q = new URLSearchParams({ registerId: st.register.id, shiftId: st.shift.id, amount: String(amount) });
       if (!purpose) q.set('qrReview','1');
       const endpoint = purpose === 'counter-deposit' ? '/pos/counter-deposit/sepay-candidates?' : '/pos/sepay-deposit-candidates?';
@@ -3256,6 +3282,28 @@ export function initPos({ api, root, toast, user, confirmBox, go, onCloseShift, 
             picker.close();
             recoverBankQr(hint.orderNo);
           }));
+        }
+        if (hint.reason==='confirmed' && user()?.role!=='manager') {
+          const detail=el('div','pos-note');
+          detail.setAttribute('role','status');
+          const valid=()=>picker.dlg.open && identity===currentIdentity() && active() && !st.busy && !st.pending && !st.qr?.paid;
+          const check=button('Kiểm tra QR với giỏ này','btn secondary',async()=>{
+            if(!valid())return toast('Giỏ hoặc ca đã đổi. Mở lại danh sách.','err');
+            check.disabled=true;
+            detail.textContent='Đang kiểm tra giỏ và khoản thu…';
+            try{
+              const d=await api('/pos/confirmed-qr-preview','POST',{...payload(),qrOrderNo:hint.orderNo});
+              if(!valid() || d.orderNo!==hint.orderNo || d.amount!==amount || !d.qrId || !d.transactionAt)
+                throw Error('Chưa xác minh được QR. Mở lại danh sách.');
+              const choose=button('Chọn QR đã nhận tiền','btn primary',()=>{
+                if(!valid())return toast('Giỏ hoặc ca đã đổi. Mở lại danh sách.','err');
+                onSelect({...d,confirmedQrId:d.qrId,qrOrderNo:d.orderNo},'',identity);
+                picker.close();
+              });
+              detail.replaceChildren(el('p','','Đúng giỏ gốc · '+money(amount)+' · '+new Date(d.transactionAt).toLocaleString('vi-VN',{timeZone:'Asia/Ho_Chi_Minh'})+'. Bấm Thanh toán để lập đơn. Không thu lại.'),choose);
+            }catch(e){detail.textContent=(e.message||'Không xác minh được QR.')+' Nhờ quản lý kiểm tra, không thu lại.';check.disabled=false;}
+          });
+          box.append(check,detail);
         }
         if (['review','other-shift','confirmed'].includes(hint.reason) && user()?.role === 'manager') {
           const detail = el('div');
@@ -3383,7 +3431,7 @@ export function initPos({ api, root, toast, user, confirmBox, go, onCloseShift, 
       method: st.method,
       tendered: Number(nodes.tender.value || 0),
       confirmed: st.method === 'transfer',
-      ...(sepayPick ? { sepayDeposit: { id: sepayPick.id, reason: sepayPick.reason, confirmed: true, ...(sepayPick.qrOrderNo ? {qrOrderNo:sepayPick.qrOrderNo,providerId:sepayPick.providerId,giftReview:sepayPick.giftReview,handoverChecked:true} : {}) } } : {}),
+      ...(sepayPick?.confirmedQrId ? {paymentRequestId:sepayPick.confirmedQrId,confirmedQrOrderNo:sepayPick.qrOrderNo} : sepayPick ? { sepayDeposit: { id: sepayPick.id, reason: sepayPick.reason, confirmed: true, ...(sepayPick.qrOrderNo ? {qrOrderNo:sepayPick.qrOrderNo,providerId:sepayPick.providerId,giftReview:sepayPick.giftReview,handoverChecked:true} : {}) } } : {}),
       // QR đang hiện (chưa hết hạn) luôn đi kèm, kể cả khi thu ngân tự xác nhận trước SePay: đơn giữ đúng số trên nội dung chuyển khoản.
       ...(st.method === 'transfer' && !sepayPick && (qrId || st.qr?.paid || (st.qr?.id && Date.now() < Date.parse(st.qr.expiresAt))) ? { paymentRequestId: qrId || st.qr.id } : {}),
     });

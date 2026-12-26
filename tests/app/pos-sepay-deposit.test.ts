@@ -1,3 +1,5 @@
+import { productPrices } from '../../src/modules/catalog/schema.ts';
+import { positionPermissions } from '../../src/modules/staff/schema.ts';
 import { posRegisters } from '../../src/modules/sales/pos-schema.ts';
 import { stockBalances } from '../../src/modules/inventory/schema.ts';
 import { test } from 'node:test';
@@ -190,4 +192,44 @@ test('COD: QR cọc đã hết hạn chưa nhận tiền vẫn chọn được g
   const [tx]=await f.db.select().from(sepayTransactions).where(eq(sepayTransactions.id,id));
   assert.deepEqual([tx!.status,tx!.orderId],['matched',sale.data.id]);
   assert.equal((await f.db.select().from(customerPayments)).length,1);
+});
+
+
+test('same shift COD restores confirmed 451640 QR with shipping 33000, no generic credit or double receipt',async()=>{
+ const f=await setup(),shift=await f.open();
+ await f.db.update(productPrices).set({price:418640}).where(eq(productPrices.policyId,'retail-vat'));
+ const b=f.cart(shift.id,{method:'transfer',confirmed:true,fulfillmentMode:'cod',depositAmount:451640,shippingFee:33000,
+ rows:[{sku:'00123',qty:1,discountType:'percent',discountValue:0}],delivery:{deliveryMethod:'anh_chinh',address:'Địa chỉ kiểm thử'}});
+ const qr=await f.call('/pos/qr',f.emp,'POST',b);assert.equal(qr.status,200,JSON.stringify(qr.data));
+ assert.equal(qr.data.amount,451640);
+ const preview=(extra={},who=f.emp)=>f.call('/pos/confirmed-deposit-qr-preview',who,'POST',{...b,...extra});
+ assert.equal((await preview()).status,403);
+ await f.db.insert(positionPermissions).values(['page.sepay','sepay.reconcile-incoming'].map(permission=>({positionId:'sales-lock',permission}))).onConflictDoNothing();
+ assert.equal((await preview()).data.qr,null);
+ await f.sepayPay(qr.data);
+ const p=await preview();assert.equal(p.status,200,JSON.stringify(p.data));assert.equal(p.data.qr.id,qr.data.id);
+ assert.equal(p.data.qr.amount,451640);
+ const list=await f.call('/pos/sepay-deposit-candidates?purpose=cod&'+new URLSearchParams({shiftId:shift.id,registerId:f.registerId,amount:'451640'}),f.emp);
+ assert.deepEqual(list.data.candidates,[]);
+ for(const extra of [{shippingFee:33001},{depositAmount:451639},{rows:[{sku:'00123',qty:2}]},{customerId:'wrong'}]){
+   const r=await preview(extra);assert.ok(r.status>=400||r.data.qr===null,JSON.stringify(r.data));
+ }
+ assert.equal((await f.db.select().from(salesOrders)).length,0);
+ assert.equal((await f.db.select().from(customerPayments)).length,0);
+ const checkout={...b,paymentRequestId:p.data.qr.id};
+ const pair=await Promise.all([f.call('/pos/checkout',f.emp,'POST',checkout),f.call('/pos/checkout',f.emp,'POST',{...checkout,key:crypto.randomUUID()})]);
+ assert.deepEqual(pair.map(x=>x.status).sort(),[201,409],JSON.stringify(pair.map(x=>x.data)));
+ const [sale]=await f.db.select().from(salesOrders),[pay]=await f.db.select().from(customerPayments),[credit]=await f.db.select().from(sepayTransactions);
+ assert.equal(sale!.orderNo,qr.data.orderNo);assert.equal(pay!.amount,451640);assert.equal(pay!.paymentSource,'pos_cod_deposit');assert.equal(credit!.paymentId,pay!.id);
+ assert.equal((await f.db.select().from(customerPayments)).length,1);assert.equal((await preview()).data.qr,null);
+});
+test('confirmed partial advance lookup is original shift only and cannot use a changed bank record',async()=>{
+ const f=await setup(),shift=await f.open(),b=f.cart(shift.id,{method:'transfer',confirmed:true,counterDeposit:true,initialAmount:50000,depositAmount:50000});
+ const qr=await f.call('/pos/qr',f.emp,'POST',b);assert.equal(qr.status,200,JSON.stringify(qr.data));await f.sepayPay(qr.data);
+ const preview=(extra={})=>f.call('/pos/confirmed-deposit-qr-preview',f.mgr,'POST',{...b,...extra});
+ assert.equal((await preview()).data.qr.id,qr.data.id);
+ const [event]=await f.db.select().from(sepayTransactions);await f.db.update(sepayTransactions).set({amount:50001}).where(eq(sepayTransactions.id,event!.id));
+ assert.equal((await preview()).status,409);await f.db.update(sepayTransactions).set({amount:50000}).where(eq(sepayTransactions.id,event!.id));
+ assert.equal((await preview()).data.qr.id,qr.data.id);
+ const counter:Record<string,unknown>={...b};delete counter.depositAmount;const saved=await f.call('/pos/checkout',f.emp,'POST',{...counter,paymentRequestId:qr.data.id});assert.equal(saved.status,201,JSON.stringify(saved.data));assert.equal((await f.db.select().from(customerPayments)).length,1);
 });

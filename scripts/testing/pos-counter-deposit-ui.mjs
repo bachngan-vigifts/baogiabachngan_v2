@@ -9,6 +9,7 @@ const html=`<!doctype html><html lang="vi"><meta charset="utf-8"><meta name="vie
 import {initMoneyInputs} from '/money-input.js';initMoneyInputs();import {installBusyButtons,withBusy} from '/busy-buttons.js';installBusyButtons();import {initPos} from '/pos.js';location.hash='#/pos';window.calls=[];window.notices=[];window.printCount=0;
 const sample={lines:[{name:'Bộ trà thử nghiệm',sku:'SP1',qty:1,listUnitPrice:773280,listAmount:773280,total:773280}],subtotal:716000,tax:57280,total:773280};
 window.paid=false;window.shareWait=new Promise(r=>window.releaseShare=r);const mockApi=async(path,method='GET',body)=>{calls.push({path,method,body});
+ if(path==='/pos/confirmed-deposit-qr-preview')return {qr:null};
  if(path.startsWith('/pos/options'))return {canSelectSepayDeposit:true,registers:[{id:'r',name:'Quầy thử nghiệm',pricePolicyId:'retail'}],current:{id:'s',registerId:'r',memberId:'emp'},policies:[],shifts:[],templates:[]};
  if(path.startsWith('/pos/catalog'))return {products:[{sku:'SP1',name:'Bộ trà thử nghiệm',price:773280,available:10}],nextOffset:null};
  if(path.startsWith('/pos/customers'))return {canListRetail:true,customers:[{id:'test-customer',name:'Khách thử nghiệm',phone:'0900000000'}]};

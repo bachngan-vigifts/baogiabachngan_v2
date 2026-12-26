@@ -12,6 +12,7 @@ import {initMoneyInputs} from '/money-input.js';initMoneyInputs();
 import {initPos} from '/pos.js';location.hash='#/pos';window.calls=[];window.notices=[];
 const sample={lines:[{name:'Bộ trà thử nghiệm',sku:'SP1',qty:1,listUnitPrice:4860000,listAmount:4860000,total:4860000}],subtotal:4500000,tax:360000,total:4860000};
 const api=async(path,method='GET',body)=>{calls.push({path,method,body});
+ if(path==='/pos/confirmed-deposit-qr-preview')return {qr:null};
  if(path.startsWith('/pos/options'))return {canSelectSepayDeposit:true,registers:[{id:'r',name:'Quầy thử nghiệm',pricePolicyId:'retail'}],current:{id:'s',registerId:'r',memberId:'emp'},policies:[],shifts:[],templates:[]};
  if(path.startsWith('/pos/catalog'))return {products:[{sku:'SP1',name:'Bộ trà thử nghiệm',price:4860000,available:10}],nextOffset:null};
  if(path.startsWith('/pos/customers'))return {canListRetail:true,customers:[{id:'test-customer',name:'Khách thử nghiệm',phone:'0900000000'}]};

@@ -124,7 +124,11 @@ export function depositQrControls({el,button,modal,api,money,input,method,confir
     polling=true;try{await check(request);}finally{polling=false;}
   }
   box.append(presets,create,status);refresh();
-  return {box,refresh,snapshot:()=>request||attempt?{...request,creationAttempt:attempt}:null,requestId:()=>sameOwner()&&matches()&&state==='paid'&&request.paid?request.id:undefined,
+  return {box,refresh,adoptConfirmed(d){
+    if(disposed||creating||polling||!valid()||method.value!=='transfer'||!sameOwner()||!d?.id||d.amount!==Number(input.value)||
+       (request && request.id!==d.id) || (!request && attempt))return false;
+    request={...d,identity:identity(),paid:true};attempt=null;state='paid';confirmed.checked=true;changed();refresh();return true;
+  },snapshot:()=>request||attempt?{...request,creationAttempt:attempt}:null,requestId:()=>sameOwner()&&matches()&&state==='paid'&&request.paid?request.id:undefined,
     /** QR còn hạn đang chờ tiền, hoặc đã nhận tiền: không chọn giao dịch SePay khác (tránh thu hai lần). */
     busy:()=>!!request&&(request.paid||state==='paid'||state==='blocked'||(state!=='expired'&&Date.parse(request.expiresAt)>Date.now())),dispose:()=>{disposed=true;clearInterval(timer);}};
 }

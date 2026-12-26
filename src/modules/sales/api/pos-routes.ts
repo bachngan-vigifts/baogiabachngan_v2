@@ -1,5 +1,5 @@
 import {receiveQrCredit,qrDestination,qrDestinationHeld} from './pos-qr-credit.ts';
-import {selectedQrEvidence} from './pos-store.ts';
+import {selectedQrEvidence,confirmedCounterQr,confirmedDepositQr} from './pos-store.ts';
 import { bankDestination, depositDestination } from './pos-bank-destination.ts';
 import { qrEvidence, type Recovery } from './pos-qr-recovery.ts';
 import { requireCancelApproval, markCancelApprovalUsed } from './cancel-request-routes.ts';
@@ -1273,6 +1273,27 @@ export function registerPosRoutes(router: Router<StaffEnv>) {
   router.get('/pos/counter-deposit/sepay-candidates',depositCandidates('counter-deposit'),'business');
   router.get('/pos/sepay-deposit-candidates', async c => {
     return depositCandidates(c.url.searchParams.get('purpose') === 'cod' ? 'counter-deposit' : 'legacy')(c);
+  },'business');
+  router.post('/pos/confirmed-deposit-qr-preview',async c=>{
+    const m=member(c);
+    if(!canReconcileSepay(m))throw new AppError(403,'Chưa có quyền chọn khoản thu SePay.');
+    const b=await readJson(c.req,64000);
+    return c.env.db.transaction(async tx=>{
+      const shift=await saleShiftOf(tx,m,posText(b.shiftId));
+      assertOpen(shift,m);
+      if(shift.registerId!==b.registerId || shift.businessDate!==vietnamDate().iso)throw new AppError(409,'Kiểm tra lại quầy và ca hiện tại.');
+      return json({qr:await confirmedDepositQr(tx,b,m.id)});
+    });
+  },'business');
+  router.post('/pos/confirmed-qr-preview',async c=>{
+    const m=member(c);
+    if(!canReconcileSepay(m))throw new AppError(403,'Chưa có quyền chọn khoản thu SePay.');
+    const b=await readJson(c.req,64000);
+    const shift=await saleShiftOf(c.env.db,m,posText(b.shiftId));
+    assertOpen(shift,m);
+    if(shift.registerId!==b.registerId || shift.businessDate!==vietnamDate().iso)
+      throw new AppError(409,'Kiểm tra lại quầy và ca hiện tại.');
+    return json(await confirmedCounterQr(c.env.db,b,posText(b.qrOrderNo,80),m.id));
   },'business');
   router.post('/pos/qr-selection-preview',async c=>{
     const m=member(c);
