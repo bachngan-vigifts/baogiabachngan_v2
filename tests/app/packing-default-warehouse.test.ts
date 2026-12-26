@@ -1,3 +1,4 @@
+import {confirmCartons} from '../helpers/confirm-cartons.ts';
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { eq } from 'drizzle-orm';
@@ -22,7 +23,7 @@ test('Kho sees only the available mandatory issue warehouse for CRM orders and c
   await f.db.update(warehouses).set({ stockPrivate: true }).where(eq(warehouses.id, expected.id));
   assert.equal((await read()).fixedIssueWarehouse, null);
   assert.deepEqual((await f.read()).fixedIssueWarehouse, expected);
-  const confirm = () => f.call('/packing/adjust-slip/confirm', f.kho, 'POST', {
+  const confirm = () => confirmCartons(f.call,'/packing/adjust-slip/confirm', f.kho, 'POST', {
     warehouseId: expected.id, expectedWarehouseId: expected.id, photos: ['data:image/jpeg;base64,YW5o'],
   });
   assert.equal((await confirm()).status, 403);

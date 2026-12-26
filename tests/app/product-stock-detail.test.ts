@@ -1,3 +1,4 @@
+import {confirmCartons} from '../helpers/confirm-cartons.ts';
 import {test} from 'node:test';
 import assert from 'node:assert/strict';
 import {eq} from 'drizzle-orm';
@@ -156,7 +157,7 @@ for(const mode of ['cancel','issue'] as const)test('phiếu xin lấy trước: 
  }else{
   if(slip.status==='draft')ok(await call('/packing/'+slip.id+'/send',mgr,'POST',{}));
   const photo='data:image/jpeg;base64,'+Buffer.from([255,216,255,224,1,2,3,4,5,6,7,8,9,10,11,12,13,14,15,16]).toString('base64');
-  const confirm=()=>call('/packing/'+slip.id+'/confirm',c.kho,'POST',{warehouseId:'receive',photos:[photo],pickedCounts:{[slip.lines[0].id]:1300}});
+  const confirm=()=>confirmCartons(call,'/packing/'+slip.id+'/confirm',c.kho,'POST',{warehouseId:'receive',photos:[photo],pickedCounts:{[slip.lines[0].id]:1300}});
   ok(await confirm());
   const issued=await detail();
   assert.deepEqual([issued.totals.onHand,issued.totals.held,issued.totals.sellable],[500,500,0]);
@@ -174,7 +175,7 @@ test('phiếu đóng kho đã được order hold che: không cộng trùng, xu�
  assert.deepEqual([before.totals.onHand,before.totals.held,before.totals.sellable],[20,5,15]);
  assert.equal(before.warehouses.find((w:any)=>w.id==='vig').heldDocs.filter((d:any)=>d.kind==='packing').length,0);
  const {photo}=await import('../helpers/warehouse-lifecycle-fixture.ts');
- ok(await f.call('/packing/'+first.id+'/confirm',c.kho,'POST',{warehouseId:'vig',photos:[photo]}));
+ ok(await confirmCartons(f.call,'/packing/'+first.id+'/confirm',c.kho,'POST',{warehouseId:'vig',photos:[photo]}));
  const after=ok(await f.call(`/products/${sku}/stock-detail`,c.mgr));
  assert.deepEqual([after.totals.onHand,after.totals.held,after.totals.sellable],[18,3,15]);
 });

@@ -1,3 +1,4 @@
+import {confirmCartons} from '../helpers/confirm-cartons.ts';
 import {test} from 'node:test';
 import assert from 'node:assert/strict';
 import {eq} from 'drizzle-orm';
@@ -87,7 +88,7 @@ test('Sale tồn 0: kiểm tra quyết định theo dòng và đối chiếu dan
   assert.equal((await f.call('/packing/'+slip.id,mgr)).data.requiresWarehouseIssue,false);
   await f.call('/packing/'+slip.id+'/send',mgr,'POST',{});
   await change('Lock');
-  const confirm=()=>f.call('/packing/'+slip.id+'/confirm',mgr,'POST',{photos:[photo]});
+  const confirm=()=>confirmCartons(f.call,'/packing/'+slip.id+'/confirm',mgr,'POST',{photos:[photo]});
   assert.equal((await confirm()).data.code,'LINE_REVIEW');
   await change('ABC');
   const movesBefore=await f.db.select().from(stockMoves);

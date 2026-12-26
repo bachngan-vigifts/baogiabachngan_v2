@@ -1,3 +1,4 @@
+import {confirmCartons} from '../helpers/confirm-cartons.ts';
 import {approveFixtureOrder} from '../helpers/approval-cost-fixture.ts';
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
@@ -68,8 +69,8 @@ test('tiến trình: duyệt → kho xác nhận đóng gói → việc In mẫu
     ?? (await call(`/orders/${id}/packing`, emp)).data.slips[0];
   await call(`/packing/${slip.id}/send`, emp, 'POST', {});
   assert.ok((await call("/tasks?refresh=1",kho)).data.tasks.some((t:any)=>t.source==="packing" && t.description.includes("Phối hợp nguồn mẫu")));
-  assert.equal((await call(`/packing/${slip.id}/confirm`, kho, 'POST', { photos: [photo] })).status, 400, 'nguồn Kho: phải chọn kho xuất');
-  assert.equal((await call(`/packing/${slip.id}/confirm`, kho, 'POST', { photos: [photo], warehouseId: 'ct' })).status, 200);
+  assert.equal((await confirmCartons(call,`/packing/${slip.id}/confirm`, kho, 'POST', { photos: [photo] })).status, 400, 'nguồn Kho: phải chọn kho xuất');
+  assert.equal((await confirmCartons(call,`/packing/${slip.id}/confirm`, kho, 'POST', { photos: [photo], warehouseId: 'ct' })).status, 200);
   const card = (await call('/inventory/card?sku=LY1&warehouseId=ct', mgr)).data;
   assert.deepEqual(card.lines.map((l: any) => [l.kind, l.qty, l.refNo]), [['issue', -10, slip.slipNo], ['opening', 100, '']], 'xác nhận đóng hàng → phiếu xuất vào sổ kho');
   p = await progress(id);

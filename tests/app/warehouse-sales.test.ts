@@ -1,3 +1,4 @@
+import {confirmCartons} from '../helpers/confirm-cartons.ts';
 import {approveFixtureOrder} from '../helpers/approval-cost-fixture.ts';
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
@@ -71,11 +72,11 @@ test('đơn / HĐKT: duyệt chỉ giữ hàng; xác nhận xuất đúng kho m�
   await s.db.insert(packingSlips).values({ id: 'ps1', slipNo: 'PĐG1', orderId, status: 'sent', createdBy: 'emp', createdAt: now, updatedAt: now });
   await s.db.insert(packingSlipLines).values({ id: 'psl1', slipId: 'ps1', orderLineId: line!.id, sku: 'LY1', name: 'Ly sứ', unit: 'cái', qty: 10 } as never);
   const photo = 'data:image/jpeg;base64,' + 'A'.repeat(200);
-  assert.equal((await s.call('/packing/ps1/confirm', s.kho, 'POST', { warehouseId: 'ml', photos: [photo] })).status, 400, 'xuất sai kho bán');
-  const ok = await s.call('/packing/ps1/confirm', s.kho, 'POST', { warehouseId: 'vig', photos: [photo] });
+  assert.equal((await confirmCartons(s.call,'/packing/ps1/confirm', s.kho, 'POST', { warehouseId: 'ml', photos: [photo] })).status, 400, 'xuất sai kho bán');
+  const ok = await confirmCartons(s.call,'/packing/ps1/confirm', s.kho, 'POST', { warehouseId: 'vig', photos: [photo] });
   assert.equal(ok.status, 200, JSON.stringify(ok.data));
   assert.equal(await bal(s, 'vig'), 40, 'xác nhận xuất mới trừ 10');
-  assert.equal((await s.call('/packing/ps1/confirm', s.kho, 'POST', { warehouseId: 'vig', photos: [photo] })).status, 409);
+  assert.equal((await confirmCartons(s.call,'/packing/ps1/confirm', s.kho, 'POST', { warehouseId: 'vig', photos: [photo] })).status, 409);
   assert.equal(await bal(s, 'vig'), 40, 'bấm lại không trừ trùng');
   // Manager đổi kho bán đơn đã duyệt: chuyển phần đã trừ sang kho mới.
   assert.equal((await s.call(`/orders/${orderId}/warehouse`, s.emp, 'PUT', { warehouseId: 'ml' })).status, 403);
@@ -283,15 +284,15 @@ test('kế hoạch báo giá: duyệt trước, xuất từng phần; thiếu ng
   const photo='data:image/jpeg;base64,'+'A'.repeat(200);
   const stockSlip=slips.find(x=>x.totalQty===50)!, waiting=slips.find(x=>x.totalQty===20)!;
   for(const slip of [stockSlip,waiting])assert.equal((await s.call(`/packing/${slip.id}/send`,s.emp,'POST',{})).status,200);
-  const confirm=await s.call(`/packing/${stockSlip.id}/confirm`,s.kho,'POST',{warehouseId:'vig',photos:[photo]});
+  const confirm=await confirmCartons(s.call,`/packing/${stockSlip.id}/confirm`,s.kho,'POST',{warehouseId:'vig',photos:[photo]});
   assert.equal(confirm.status,200,JSON.stringify(confirm.data));assert.equal(await bal(s,'vig'),0);
   assert.equal((await s.call(`/deliveries/${scheduled.data.id}/status`,s.emp,'PUT',{status:'in_transit'})).status,200);
   const tooSoon=await s.call(`/deliveries/${second.data.id}/status`,s.emp,'PUT',{status:'in_transit'});assert.equal(tooSoon.data.code,'STOCK_NOT_PACKED');
-  const short=await s.call(`/packing/${waiting.id}/confirm`,s.kho,'POST',{warehouseId:'vig',photos:[photo]});
+  const short=await confirmCartons(s.call,`/packing/${waiting.id}/confirm`,s.kho,'POST',{warehouseId:'vig',photos:[photo]});
   assert.equal(short.status,409);assert.equal(short.data.code,'STOCK_SHORT');
   assert.equal((await s.db.select().from(packingSlips).where(eq(packingSlips.id,waiting.id)))[0]!.status,'sent');
   await postMoves(s.db,'mgr',[{sku:'LY1',warehouseId:'vig',qty:20,kind:'adjust',refType:'adjustment',refId:'replenished'}]);
-  assert.equal((await s.call(`/packing/${waiting.id}/confirm`,s.kho,'POST',{warehouseId:'vig',photos:[photo]})).status,200);
+  assert.equal((await confirmCartons(s.call,`/packing/${waiting.id}/confirm`,s.kho,'POST',{warehouseId:'vig',photos:[photo]})).status,200);
   assert.equal(await bal(s,'vig'),0);
   assert.equal((await s.call(`/deliveries/${second.data.id}/status`,s.emp,'PUT',{status:'in_transit'})).status,200);
   const cancelling=await s.call(`/orders/${id}/status`,s.mgr,'PUT',{status:'cancelled'});
@@ -327,7 +328,7 @@ test('kế hoạch đã đóng nhưng chưa bàn giao: huỷ hoàn đúng các p
  assert.equal((await s.db.select().from(deliveries).where(eq(deliveries.orderId,id))).length,1);
  for(const p of await s.db.select().from(packingSlips).where(eq(packingSlips.orderId,id))){
   assert.equal((await s.call(`/packing/${p.id}/send`,s.emp,'POST',{})).status,200);
-  assert.equal((await s.call(`/packing/${p.id}/confirm`,s.kho,'POST',{warehouseId:'vig',photos:['data:image/jpeg;base64,'+'A'.repeat(200)]})).status,200);
+  assert.equal((await confirmCartons(s.call,`/packing/${p.id}/confirm`,s.kho,'POST',{warehouseId:'vig',photos:['data:image/jpeg;base64,'+'A'.repeat(200)]})).status,200);
  }
  assert.equal(await bal(s,'vig'),40);
  assert.equal((await s.call(`/orders/${id}/status`,s.mgr,'PUT',{status:'cancelled'})).status,200);assert.equal(await bal(s,'vig'),50);
@@ -463,7 +464,7 @@ test('tồn đầu 0 + nhập 5: duyệt đơn không trừ; xuất 2 rồi 3 v�
     const slipId='partial-'+i;
     await s.db.insert(packingSlips).values({id:slipId,slipNo:'PDG_PART_'+i,orderId:id,status:'sent',source:'warehouse',createdBy:'emp',createdAt:now,updatedAt:now});
     await s.db.insert(packingSlipLines).values({id:'part-line-'+i,slipId,orderLineId:line!.id,sku:'LY1',name:'Ly',unit:'cái',qty});
-    const response=await s.call(`/packing/${slipId}/confirm`,s.kho,'POST',{warehouseId:'vig',photos:[photo]});
+    const response=await confirmCartons(s.call,`/packing/${slipId}/confirm`,s.kho,'POST',{warehouseId:'vig',photos:[photo]});
     assert.equal(response.status,200,JSON.stringify(response.data));
     assert.equal(await bal(s,'vig'),i===1?3:0); assert.equal(await held(),i===1?3:0);
   }
@@ -478,7 +479,7 @@ test('legacy debit không trừ lần hai khi xác nhận xuất; đổi kho b�
   const [line]=await s.db.select().from(salesOrderLines).where(eq(salesOrderLines.orderId,id));
   await s.db.insert(packingSlips).values({id:'legacy-pack',slipNo:'LEGACY_PACK',orderId:id,status:'sent',source:'warehouse',createdBy:'emp',createdAt:now,updatedAt:now});
   await s.db.insert(packingSlipLines).values({id:'legacy-line',slipId:'legacy-pack',orderLineId:line!.id,sku:'LY1',name:'Ly',unit:'cái',qty:5});
-  const response=await s.call('/packing/legacy-pack/confirm',s.kho,'POST',{warehouseId:'vig',photos:['data:image/jpeg;base64,'+'A'.repeat(200)]});
+  const response=await confirmCartons(s.call,'/packing/legacy-pack/confirm',s.kho,'POST',{warehouseId:'vig',photos:['data:image/jpeg;base64,'+'A'.repeat(200)]});
   assert.equal(response.status,200,JSON.stringify(response.data));assert.equal(await bal(s,'vig'),45);
   const cancel=await s.call(`/orders/${id}/status`,s.mgr,'PUT',{status:'cancelled'});assert.equal(cancel.status,200,JSON.stringify(cancel.data));assert.equal(await bal(s,'vig'),50);
 });
@@ -510,7 +511,7 @@ test('thiếu tồn không cản duyệt nhưng chặn xác nhận xuất và ro
   const [line]=await s.db.select().from(salesOrderLines).where(eq(salesOrderLines.orderId,id));
   await s.db.insert(packingSlips).values({id:'short-issue',slipNo:'SHORT_ISSUE',orderId:id,status:'sent',source:'warehouse',createdBy:'emp',createdAt:now,updatedAt:now});
   await s.db.insert(packingSlipLines).values({id:'short-issue-line',slipId:'short-issue',orderLineId:line!.id,sku:'LY1',name:'Ly',unit:'cái',qty:51});
-  const result=await s.call('/packing/short-issue/confirm',s.kho,'POST',{warehouseId:'vig',photos:['data:image/jpeg;base64,'+'A'.repeat(200)]});
+  const result=await confirmCartons(s.call,'/packing/short-issue/confirm',s.kho,'POST',{warehouseId:'vig',photos:['data:image/jpeg;base64,'+'A'.repeat(200)]});
   assert.equal(result.status,409);assert.equal(result.data.code,'STOCK_SHORT');assert.equal(await bal(s,'vig'),50);
   const [slip]=await s.db.select().from(packingSlips).where(eq(packingSlips.id,'short-issue'));assert.equal(slip!.status,'sent');
   const {packingSlipPhotos}=await import('../../src/modules/sales/schema.ts');assert.equal((await s.db.select().from(packingSlipPhotos).where(eq(packingSlipPhotos.slipId,'short-issue'))).length,0);

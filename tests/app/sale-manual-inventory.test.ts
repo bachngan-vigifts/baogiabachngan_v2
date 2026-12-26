@@ -1,3 +1,4 @@
+import {confirmCartons} from '../helpers/confirm-cartons.ts';
 import {eq,and} from 'drizzle-orm';
 import {auditLogs} from '../../src/core/db/schema.ts';
 import {orderStockHolds} from '../../src/modules/sales/schema.ts';
@@ -62,7 +63,7 @@ test('Sale nhập tay: Manager xác nhận từng dòng hoặc gắn mã thật,
    assert.equal(slips.length,2);
    for(const slip of slips){
      ok(await f.call('/packing/'+slip.id+'/send',mgr,'POST',{}));
-     ok(await f.call('/packing/'+slip.id+'/confirm',mgr,'POST',{photos:[photo],warehouseId:'wlab'}));
+     ok(await confirmCartons(f.call,'/packing/'+slip.id+'/confirm',mgr,'POST',{photos:[photo],warehouseId:'wlab'}));
    }
    const qty=async()=>(await f.db.select().from(stockBalances).where(and(eq(stockBalances.sku,'LAB'),eq(stockBalances.warehouseId,'wlab'))))[0]!.qty;
    assert.equal(await qty(),1);

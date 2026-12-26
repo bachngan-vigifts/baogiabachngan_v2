@@ -1,3 +1,4 @@
+import {confirmCartons} from '../helpers/confirm-cartons.ts';
 import {quotations} from '../../src/modules/quotes/schema.ts';
 import {approveFixtureOrder} from '../helpers/approval-cost-fixture.ts';
 import { test } from 'node:test';
@@ -105,13 +106,13 @@ test('huỷ phiếu nhận: hàng đã đi tiếp bị chặn; đủ tồn huỷ
 
 for(const opened of [false,true]) test(`đóng gói CRM nguồn kho: ${opened?'vượt tồn':'chưa chốt'} không đổi phiếu/ảnh/sổ`,async()=>{
   const f=await fixture(opened);await seedSlip(f,11);const before=await f.snapshot();
-  const r=await f.call('/packing/p/confirm',f.mgr,'POST',{warehouseId:'a',photos:[photo]});
+  const r=await confirmCartons(f.call,'/packing/p/confirm',f.mgr,'POST',{warehouseId:'a',photos:[photo]});
   assert.equal(r.status,409,JSON.stringify(r.data));assert.equal(r.data.code,opened?'STOCK_SHORT':'WAREHOUSE_NOT_OPENED');assert.deepEqual(await f.snapshot(),before);
 });
 
 test('đóng gói CRM đủ tồn: ghi đúng một lần; điều chỉnh dương vẫn hoạt động',async()=>{
   const f=await fixture();await seedSlip(f,3);
-  assert.equal((await f.call('/packing/p/confirm',f.mgr,'POST',{warehouseId:'a',photos:[photo]})).status,200);
+  assert.equal((await confirmCartons(f.call,'/packing/p/confirm',f.mgr,'POST',{warehouseId:'a',photos:[photo]})).status,200);
   assert.equal((await f.db.select().from(stockBalances).where(eq(stockBalances.warehouseId,'a')))[0]!.qty,7);
   assert.equal((await f.db.select().from(packingSlipPhotos)).length,1);
   assert.equal((await f.call('/inventory/adjustments',f.mgr,'POST',{ clientKey: crypto.randomUUID(), warehouseId:'a',reason:'Kiểm kê',lines:[{sku:'X',qty:1}]})).status,201);

@@ -1,3 +1,4 @@
+import {confirmCartons} from '../helpers/confirm-cartons.ts';
 import {memoryFileStore} from '../../src/core/storage/file-store.ts';
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
@@ -71,7 +72,7 @@ for(const mode of ['split','partial','race','cancel']) test('PXH 800 + 500: '+mo
     const rest=await receive(draft.data.id,500);
     assert.equal(rest.status,201);
     const photo='data:image/jpeg;base64,'+Buffer.from([255,216,255,224,1,2,3,4,5,6,7,8,9,10,11,12,13,14,15,16]).toString('base64');
-    const issue=()=>call('/packing/'+slip.id+'/confirm',c.kho,'POST',{warehouseId:'receive',photos:[photo],pickedCounts:{[slip.lines[0].id]:500}});
+    const issue=()=>confirmCartons(call,'/packing/'+slip.id+'/confirm',c.kho,'POST',{warehouseId:'receive',photos:[photo],pickedCounts:{[slip.lines[0].id]:500}});
     const undo=()=>call('/supplier-receipts/'+rest.data.receiptId+'/cancel',mgr,'POST',{reason:'Kiểm tra huỷ đồng thời'});
     const [issued,cancelled]=await Promise.all([issue(),undo()]);
     assert.deepEqual([issued.status,cancelled.status].sort(),[200,409]);

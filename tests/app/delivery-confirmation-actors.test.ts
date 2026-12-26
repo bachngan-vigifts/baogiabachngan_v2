@@ -1,3 +1,4 @@
+import {confirmCartons} from '../helpers/confirm-cartons.ts';
 import {test} from 'node:test';
 import assert from 'node:assert/strict';
 import {and,eq} from 'drizzle-orm';
@@ -14,7 +15,7 @@ test('owner and Sale Admin confirm real delivery with durable actor/time; broad 
  for(const stage of ['approve','export','delivered','all'])assert.equal((await f.call('/orders/'+orderId+'/progress',f.sa,'POST',{stage})).status,403,stage);
  assert.equal((await f.call('/orders/'+orderId+'/progress',f.sa,'POST',{stage:'sample'})).status,409,'printing shortcut cannot bypass actual stock issue');
  const pack=await f.call('/orders/'+orderId+'/packing',f.mgr,'POST',{sendToWarehouse:true,allocations:[{orderLineId:lineId,qty:2,source:'warehouse'}]});assert.equal(pack.status,201,JSON.stringify(pack.data));
- const confirmed=await f.call('/packing/'+pack.data.slips[0].id+'/confirm',f.mgr,'POST',{warehouseId:'pos-wh',photos:['data:image/jpeg;base64,YW5o']});assert.equal(confirmed.status,200,JSON.stringify(confirmed.data));
+ const confirmed=await confirmCartons(f.call,'/packing/'+pack.data.slips[0].id+'/confirm',f.mgr,'POST',{warehouseId:'pos-wh',photos:['data:image/jpeg;base64,YW5o']});assert.equal(confirmed.status,200,JSON.stringify(confirmed.data));
  assert.equal((await f.call('/orders/'+orderId+'/progress',f.sa,'POST',{stage:'sample'})).status,200);
  const production=await f.call('/orders/'+orderId+'/progress',f.sa,'POST',{stage:'production'});assert.equal(production.status,200);assert.equal(production.data.progress.stages.find((s:any)=>s.key==='production').byName,'Sale Admin kiểm thử');
  const sent=await f.call('/deliveries/'+id+'/status',f.emp,'PUT',{status:'in_transit',confirmedBy:'mgr',confirmedAt:'2000-01-01'});assert.equal(sent.status,200,JSON.stringify(sent.data));

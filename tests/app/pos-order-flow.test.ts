@@ -1,3 +1,4 @@
+import {confirmCartons} from '../helpers/confirm-cartons.ts';
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { eq, sql } from 'drizzle-orm';
@@ -285,7 +286,7 @@ test('ship pending chặn đóng gói/giao; nhận đủ COD0, packing rồi gia
   if ((await f.db.select().from(packingSlips))[0]!.status === 'draft')
     ok(await f.call('/packing/' + slipId + '/send', f.mgr, 'POST', {}));
   ok(
-    await f.call('/packing/' + slipId + '/confirm', f.mgr, 'POST', {
+    await confirmCartons(f.call,'/packing/' + slipId + '/confirm', f.mgr, 'POST', {
       warehouseId: 'pos-wh',
       photos: ['data:image/jpeg;base64,' + 'A'.repeat(100)],
     }),
@@ -576,7 +577,7 @@ test('đã đóng gói phải trả hàng: duyệt dừng giao nhưng chỉ nh�
   ok(made, 201);
   const slipId = made.data.slips[0].id;
   ok(
-    await f.call('/packing/' + slipId + '/confirm', f.mgr, 'POST', {
+    await confirmCartons(f.call,'/packing/' + slipId + '/confirm', f.mgr, 'POST', {
       warehouseId: 'pos-wh',
       photos: ['data:image/jpeg;base64,' + 'A'.repeat(100)],
     }),

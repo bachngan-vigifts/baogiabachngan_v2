@@ -1,3 +1,4 @@
+import {confirmCartons} from '../helpers/confirm-cartons.ts';
 import {test} from 'node:test';
 import assert from 'node:assert/strict';
 import {and,eq} from 'drizzle-orm';
@@ -38,7 +39,7 @@ async function fixture(a=11,b=100){
  }
  async function slipInfo(p:any){return Promise.all(p.slips.map(async(s:any)=>({id:s.id,...ok(await f.call('/packing/'+s.id,mgr))})));}
  async function send(s:any){return f.call('/packing/'+s.id+'/send',mgr,'POST',{});}
- async function confirm(s:any,w?:string){return f.call('/packing/'+s.id+'/confirm',mgr,'POST',{photos:[photo],...(w?{warehouseId:w}:{})})}
+ async function confirm(s:any,w?:string){return confirmCartons(f.call,'/packing/'+s.id+'/confirm',mgr,'POST',{photos:[photo],...(w?{warehouseId:w}:{})})}
  async function deliver(p:any){ok(await f.call('/deliveries/'+p.deliveryId+'/status',mgr,'PUT',{status:'in_transit'}));ok(await f.call('/deliveries/'+p.deliveryId+'/status',mgr,'PUT',{status:'delivered',carrier:'Xe DEMO',shippingFee:50000}));}
  return {...f,mgr,emp,ncc,read,balance,holds,movements,order,pack,slipInfo,send,confirm,deliver};
 }

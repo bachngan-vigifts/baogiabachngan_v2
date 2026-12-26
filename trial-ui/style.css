@@ -3650,3 +3650,13 @@ body.chat-fab-tucked .reminder-launcher { transform:translateY(calc(100% + 120px
   .source-item { justify-content: space-between; }
   .source-item + .source-item { border: 0; padding: 0; }
 }
+
+.slip-lines label.pick-date { grid-column: 1/-1; display:flex; gap:12px; align-items:center; flex-wrap:wrap; color:var(--muted); font-size:14px; }
+.slip-lines .pick-date input { width: 168px; max-width:100%; min-height:40px; }
+.carton-check { border:1px solid var(--line); border-radius:8px; padding:12px; margin:12px 0; min-width:0; }
+.carton-check legend { padding:0 6px; font-weight:600; }
+.carton-check > div { display:grid; grid-template-columns:repeat(auto-fit,minmax(min(100%,190px),1fr)); gap:12px; }
+.carton-check > div input { width:100%; min-width:0; min-height:44px; }
+#packing-body .carton-check > label { display:flex; align-items:flex-start; gap:10px; padding:9px 0; cursor:pointer; line-height:1.45; }
+#packing-body .carton-check input[type=checkbox] { flex:0 0 21px; width:21px; height:21px; min-height:0; margin:0; }
+.slip-checked { color:var(--green); margin:8px 0; }

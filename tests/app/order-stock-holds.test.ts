@@ -1,3 +1,4 @@
+import {confirmCartons} from '../helpers/confirm-cartons.ts';
 import {approveFixtureOrder} from '../helpers/approval-cost-fixture.ts';
 import {test,beforeEach,afterEach,mock} from 'node:test';
 import assert from 'node:assert/strict';
@@ -72,7 +73,7 @@ test('xuất kho tiêu hao đúng phần giữ của dòng; huỷ giữ thủ c�
  const f=await setup(),c=f.cookies;
  await postMoves(f.db,'mgr',[{sku,warehouseId:'vig',qty:5,kind:'receipt',refType:'supplier_receipt',refId:'arrive-5'}]);
  ok(await f.hold(f.order.id),201);assert.equal(await f.heldOf(f.order.id),5);
- const p=await f.pack(0);ok(await f.call('/packing/'+p.id+'/confirm',c.kho,'POST',{warehouseId:'vig',photos:[photo]}));
+ const p=await f.pack(0);ok(await confirmCartons(f.call,'/packing/'+p.id+'/confirm',c.kho,'POST',{warehouseId:'vig',photos:[photo]}));
  assert.deepEqual((await f.view(f.order.id)).lines.map((l:any)=>[l.remaining,l.held]),[[0,0],[3,3]],'dòng 1 xuất 2: hết giữ dòng 1, dòng 2 còn giữ 3');
  assert.equal((await f.call(`/orders/${f.order.id}/holds/extend`,c.emp,'POST',{})).status,403);
  // Dòng giữ kiểu cũ có hạn: Manager bấm "Giữ tới khi giao".

@@ -1,3 +1,4 @@
+import {confirmCartons} from '../helpers/confirm-cartons.ts';
 import {approveFixtureOrder} from '../helpers/approval-cost-fixture.ts';
 import {confirmLocalIssue} from '../helpers/confirmed-local-issue.ts';
 import { test } from 'node:test';
@@ -60,7 +61,7 @@ test('phiếu trả sau xuất và nút nhận hoàn đơn huỷ không được
  const f=await setup(),s=await f.open();
  const o=ok(await f.call('/pos/checkout',f.emp,'POST',f.cart(s.id,{saleFlow:'prepaid',delivery})),201),[l]=await f.db.select().from(salesOrderLines);
  const made=ok(await f.call('/orders/'+o.id+'/packing',f.mgr,'POST',{allocations:[{orderLineId:l!.id,qty:1,source:'warehouse'}],sendToWarehouse:true}),201);
- ok(await f.call('/packing/'+made.slips[0].id+'/confirm',f.mgr,'POST',{warehouseId:'pos-wh',photos:['data:image/jpeg;base64,'+'A'.repeat(100)]}));
+ ok(await confirmCartons(f.call,'/packing/'+made.slips[0].id+'/confirm',f.mgr,'POST',{warehouseId:'pos-wh',photos:['data:image/jpeg;base64,'+'A'.repeat(100)]}));
  const r=ok(await f.call('/pos/returns',f.emp,'POST',{key:crypto.randomUUID(),shiftId:s.id,orderId:o.id,reason:'Thu hồi đơn',lines:[{orderLineId:l!.id,qty:1}]}),201);
  ok(await f.call('/pos/returns/'+r.id+'/approve',f.mgr,'POST',{}));
  ok(await f.call('/pos/returns/'+r.id+'/receive',f.emp,'POST',{shiftId:s.id,confirmed:true}));assert.equal(await balance(f),10);
@@ -105,7 +106,7 @@ test('huỷ đóng gói đọc trạng thái cũ: kho vừa xác nhận trước
  const f=await contract(),[l]=await f.db.select().from(salesOrderLines);
  ok(await f.call('/deliveries',f.mgr,'POST',{orderId:f.k.orderId,...delivery,lines:[{orderLineId:l!.id,qty:2}]}),201);
  const p=ok(await f.call('/orders/'+f.k.orderId+'/packing',f.mgr,'POST',{allocations:[{orderLineId:l!.id,qty:2,source:'warehouse'}],sendToWarehouse:true}),201).slips[0];
- beforeTransaction(f,async()=>{ok(await f.call('/packing/'+p.id+'/confirm',f.mgr,'POST',{warehouseId:'pos-wh',photos:['data:image/jpeg;base64,'+'A'.repeat(100)]}));});
+ beforeTransaction(f,async()=>{ok(await confirmCartons(f.call,'/packing/'+p.id+'/confirm',f.mgr,'POST',{warehouseId:'pos-wh',photos:['data:image/jpeg;base64,'+'A'.repeat(100)]}));});
  ok(await f.call('/packing/'+p.id+'/cancel',f.mgr,'POST',{}),409);
  assert.equal((await f.db.select().from(packingSlips))[0]!.status,'packed');assert.equal(await balance(f),8);
 });

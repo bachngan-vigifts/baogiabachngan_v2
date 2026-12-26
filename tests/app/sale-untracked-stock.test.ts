@@ -1,3 +1,4 @@
+import {confirmCartons} from '../helpers/confirm-cartons.ts';
 import {test} from 'node:test';
 import assert from 'node:assert/strict';
 import {eq,sql} from 'drizzle-orm';
@@ -36,7 +37,7 @@ test('đơn Sale không quản lý tồn: bán khi kho 0, đóng hàng không ch
  for(const i of [0,1]){
   const slip=await f.pack(i);
   const view=ok(await f.call('/packing/'+slip.id,c.kho));assert.equal(view.requiresWarehouseIssue,false);assert.equal(view.order.stockMode,'untracked');
-  ok(await f.call('/packing/'+slip.id+'/confirm',c.kho,'POST',{photos:[photo]}));
+  ok(await confirmCartons(f.call,'/packing/'+slip.id+'/confirm',c.kho,'POST',{photos:[photo]}));
  }
  assert.equal(await f.balance(),0);assert.deepEqual(await movesOf(f),[]);
  ok(await f.call(`/deliveries/${f.trip.id}/status`,c.emp,'PUT',{status:'in_transit'}));

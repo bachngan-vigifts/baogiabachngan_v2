@@ -1,3 +1,4 @@
+import {confirmCartons} from '../helpers/confirm-cartons.ts';
 import {memoryFileStore} from '../../src/core/storage/file-store.ts';
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
@@ -72,7 +73,7 @@ for(const mode of ["stale","adjust","release","expiry","cancel","race","both"]) 
     return;
   }
   assert.equal((await call(url+'/send',mgr,'POST',{})).status,200);
-  const confirm=()=>call(url+'/confirm',c.kho,'POST',{warehouseId:'receive',photos:[photo],pickedCounts:Object.fromEntries(slip.lines.map((l:{id:string;qty:number})=>[l.id,l.qty]))});
+  const confirm=()=>confirmCartons(call,url+'/confirm',c.kho,'POST',{warehouseId:'receive',photos:[photo],pickedCounts:Object.fromEntries(slip.lines.map((l:{id:string;qty:number})=>[l.id,l.qty]))});
   if(mode==='stale'){
     await move(-446);
     const denied=await confirm();

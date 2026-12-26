@@ -5908,6 +5908,7 @@ async function openPacking(id, previewDelivery = false) {
       ${k.carrierName ? `<p class="slip-ship">Gửi xe: <b>${esc(k.carrierName)}</b>${k.carrierPhone ? ' · ' + tel(k.carrierPhone) : ''}</p>` : ''}
       <p class="slip-due">Hạn giao ${o.expectedDeliveryDate ? duePill(o.expectedDeliveryDate, { done: k.status === 'packed', fmt: fmtDate }) : '—'}</p>
       ${k.note ? `<p class="slip-note">Ghi chú của Sale: ${esc(k.note)}</p>` : ''}
+      ${d.cartonCheck ? `<p class="slip-checked">Ngày đóng gói <b>${esc(fmtDate(d.cartonCheck.packingDate))}</b> · <b>${fmtNum(d.cartonCheck.total)} thùng</b> · Đã xác nhận kiểm đếm và ngày in trên thùng</p>` : ''}
       ${d.canConfirm ? `<div class="slip-progress"><div class="slip-track" aria-hidden="true"><span id="pick-bar"></span></div><p class="pick-progress" id="pick-progress"></p></div>
       <ol class="slip-steps" id="slip-steps"><li data-step="1">1. Lấy hàng</li><li data-step="2">2. Chụp ảnh</li><li data-step="3">3. ${lastStep}</li></ol>` : ''}</section>
     ${d.canConfirm ? `<section class="card slip-lines-card"><h2 class="card-title"><span class="step-no">1</span> Lấy hàng – nhập SL thực lấy từng dòng</h2>
@@ -5917,10 +5918,11 @@ async function openPacking(id, previewDelivery = false) {
       <ul class="slip-lines">
       ${d.lines.map((l, i) => `<li class="pick-row"><div class="pick-info"><span class="pick-name">${esc(l.name)}</span>${l.sku ? `<small>${esc(l.sku)}</small>` : ''}${spec(l) ? `<small>${spec(l)}</small>` : ''}${l.weight ? `<small>${kg(l.weight)}</small>` : ''}</div>
         <div class="pick-need"><b class="pick-qty">${fmtNum(l.qty, 12)}</b><small>${esc(l.unit)}</small></div>
-        <div class="pick-actual"><label><span>SL thực lấy</span><input class="pick-count" data-line="${esc(l.id)}" data-qty="${l.qty}" inputmode="decimal" autocomplete="off" required placeholder="Nhập SL" aria-label="SL thực lấy dòng ${i+1}, ${esc(l.name)}" aria-describedby="pick-status-${i}"></label><small id="pick-status-${i}" aria-live="polite"></small></div></li>`).join('')}</ul>
+        <div class="pick-actual"><label><span>SL thực lấy</span><input class="pick-count" data-line="${esc(l.id)}" data-qty="${l.qty}" inputmode="decimal" autocomplete="off" required placeholder="Nhập SL" aria-label="SL thực lấy dòng ${i+1}, ${esc(l.name)}" aria-describedby="pick-status-${i}"></label><small id="pick-status-${i}" aria-live="polite"></small></div>
+        <label class="pick-date">Ngày in trên thùng <input type="date" class="carton-date" data-line="${esc(l.id)}" required autocomplete="off" aria-label="Ngày in trên thùng dòng ${i+1}, ${esc(l.name)}"></label></li>`).join('')}</ul>
       <p class="slip-total">Tổng ${fmtNum(k.totalQty, 12)}${k.totalWeight ? ' · ' + kg(k.totalWeight) : ''}</p></section>`
     : `<section class="card"><h2 class="card-title">Hàng cần đóng</h2><div class="table-wrap"><table class="data-table"><thead><tr><th>Sản phẩm</th><th class="right">SL</th>${hasSpec ? '<th>Quy cách gợi ý</th>' : ''}${hasWeight ? '<th class="right">Cân nặng</th>' : ''}</tr></thead><tbody>
-      ${d.lines.map(l => `<tr><td>${esc(l.name)}<small>${esc(l.sku || '')}</small></td><td class="right"><b class="pick-qty">${fmtNum(l.qty, 12)}</b> ${esc(l.unit)}</td>${hasSpec ? `<td>${spec(l) || '—'}</td>` : ''}${hasWeight ? `<td class="right">${l.weight ? kg(l.weight) : '—'}</td>` : ''}</tr>`).join('')}</tbody>
+      ${d.lines.map(l => `<tr><td>${esc(l.name)}<small>${esc(l.sku || '')}</small>${d.cartonCheck?.printedDates[l.id]?`<small>Ngày in trên thùng: ${esc(fmtDate(d.cartonCheck.printedDates[l.id]))}</small>`:''}</td><td class="right"><b class="pick-qty">${fmtNum(l.qty, 12)}</b> ${esc(l.unit)}</td>${hasSpec ? `<td>${spec(l) || '—'}</td>` : ''}${hasWeight ? `<td class="right">${l.weight ? kg(l.weight) : '—'}</td>` : ''}</tr>`).join('')}</tbody>
       <tfoot><tr><td><b>Tổng</b></td><td class="right"><b>${fmtNum(k.totalQty, 12)}</b></td>${hasSpec ? '<td></td>' : ''}${hasWeight ? `<td class="right"><b>${k.totalWeight ? kg(k.totalWeight) : '—'}</b></td>` : ''}</tr></tfoot></table></div></section>`}
     ${d.photos.length ? `<div class="card"><h2 class="card-title">Ảnh hàng đã đóng</h2><div class="pack-photos">${d.photos.map(p => `<img src="${esc(p.dataUrl)}" alt="Ảnh hàng đã đóng" loading="lazy">`).join('')}</div></div>` : ''}
     ${d.canConfirm ? `<section class="card pack-steps">
@@ -5931,7 +5933,13 @@ async function openPacking(id, previewDelivery = false) {
       <section class="card pack-steps"><h2 class="card-title"><span class="step-no">3</span> ${lastStep}</h2>
       ${o.stockMode === 'untracked' ? '<p class="muted small">Đơn Sale không quản lý tồn: xác nhận chỉ ghi đã đóng hàng, không trừ kho.</p>' : ''}
       ${needsWarehouse ? '<p class="muted small" id="slip-wh-hint">Hàng từ NCC, đại lý hoặc điều chuyển phải nhập đủ vào kho xuất trước khi giao.</p><label class="sr-only" for="slip-confirm-wh">Xuất từ kho</label><select id="slip-confirm-wh" class="big-select" required><option value="">— Chọn kho xuất —</option></select>' : ''}
-      <label>Ghi chú (tuỳ chọn)<input id="slip-confirm-note" maxlength="1000" placeholder="Ví dụ: 3 thùng, đã dán tem"></label></section>` : ''}
+      <fieldset class="carton-check"><legend>Kiểm tra thùng hàng</legend>
+        <div><label>Ngày đóng gói<input type="date" id="packing-date" required autocomplete="off" max="${packingToday()}"></label>
+        <label>Tổng số thùng<input id="carton-total" inputmode="numeric" pattern="[0-9]+" required autocomplete="off" placeholder="Nhập số thùng thực tế"></label></div>
+        <label><input type="checkbox" id="carton-count-ok" autocomplete="off" required> Tôi xác nhận đã kiểm đếm đủ số thùng đã nhập.</label>
+        <label><input type="checkbox" id="carton-date-ok" autocomplete="off" required> Tôi xác nhận ngày đã nhập ở từng dòng đúng với ngày in trên thùng.</label>
+      </fieldset>
+      <label>Ghi chú (tuỳ chọn)<input id="slip-confirm-note" maxlength="1000" placeholder="Ví dụ: Đã dán tem"></label></section>` : ''}
     ${more}
     ${d.canConfirm ? `<div class="slip-bar"><p class="muted small" id="slip-confirm-hint"></p><button type="button" class="btn primary big-btn" id="slip-next" hidden></button>
       <button class="btn primary big-btn" id="slip-confirm" disabled>${needsWarehouse ? 'Xác nhận xuất kho' : 'Xác nhận đã đóng xong'}</button></div>` : ''}`;
@@ -5975,6 +5983,23 @@ function drawSlipPhotos(draft) {
   drawSlipGate();
 }
 // Đếm lại khi mở phiếu. Không dùng dấu tick đã lưu theo vị trí dòng.
+function packingToday() {
+  return new Date(Date.now()+7*3600000).toISOString().slice(0,10);
+}
+function readCartons() {
+  const dates=$$('#packing-body .carton-date'), packed=$('#packing-body #packing-date'), total=$('#packing-body #carton-total');
+  const countOk=$('#packing-body #carton-count-ok'),dateOk=$('#packing-body #carton-date-ok');
+  const validDate=f=>/^[1-9]\d{3}-\d{2}-\d{2}$/.test(f.value)&&f.validity.valid;
+  packed.max=packingToday();
+  const missing=dates.find(f=>!validDate(f));
+  if(missing)return {target:missing,hint:'nhập ngày in trên từng thùng'};
+  if(!validDate(packed))return {target:packed,hint:'chọn ngày đóng gói không sau hôm nay'};
+  if(!/^\d+$/.test(total.value)||!Number.isSafeInteger(Number(total.value))||Number(total.value)<1)
+    return {target:total,hint:'nhập tổng số thùng là số nguyên dương'};
+  if(!countOk.checked||!dateOk.checked)return {target:!countOk.checked?countOk:dateOk,hint:'xác nhận kiểm đếm và ngày in'};
+  return {value:{total:Number(total.value),packingDate:packed.value,printedDates:Object.fromEntries(dates.map(f=>[f.dataset.line,f.value])),
+    countConfirmed:countOk.checked,dateConfirmed:dateOk.checked}};
+}
 function drawSlipGate() {
   const draft = slipDraft;
   if (!activeSlip(draft)) return;
@@ -5999,7 +6024,7 @@ function drawSlipGate() {
   const prog = document.getElementById('pick-progress');
   prog.textContent = 'Đã lấy đủ ' + matched + '/' + fields.length + ' dòng.';
   prog.classList.toggle('done', !left);
-  const missing = [!fields.length ? 'kiểm tra lại phiếu' : left ? 'nhập đúng SL thực lấy cho ' + left + ' dòng' : '', draft.pending ? 'chờ xử lý ảnh' : draft.error ? 'chọn lại ảnh bị lỗi' : draft.photos.length ? '' : 'chụp ít nhất 1 ảnh', whSel && !whSel.value ? (whSel.disabled ? 'kiểm tra kho xuất với quản lý' : 'chọn kho xuất') : ''].filter(Boolean);
+  const missing = [!fields.length ? 'kiểm tra lại phiếu' : left ? 'nhập đúng SL thực lấy cho ' + left + ' dòng' : '', draft.pending ? 'chờ xử lý ảnh' : draft.error ? 'chọn lại ảnh bị lỗi' : draft.photos.length ? '' : 'chụp ít nhất 1 ảnh', whSel && !whSel.value ? (whSel.disabled ? 'kiểm tra kho xuất với quản lý' : 'chọn kho xuất') : '', readCartons().hint].filter(Boolean);
   btn.disabled = missing.length > 0 || draft.saving;
   document.getElementById('slip-confirm-hint').textContent = missing.length ? 'Cần ' + missing.join(', ') + '.' : 'Sẵn sàng – bấm nút dưới để báo đã đóng xong.';
   drawSlipSteps(draft, btn, whSel, fields.length, matched, missing.length);
@@ -6009,26 +6034,30 @@ function drawSlipGate() {
 function drawSlipSteps(draft, btn, whSel, total, matched, missing) {
   const bar = document.getElementById('pick-bar'); if (bar) bar.style.width = (total ? matched / total * 100 : 0) + '%';
   const photoReady = !draft.pending && !draft.error && draft.photos.length > 0;
-  const step = !total || matched < total ? 1 : photoReady ? 3 : 2;
+  const cartons=readCartons();
+  const step = !total || matched < total || cartons.target?.matches('.carton-date') ? 1 : photoReady ? 3 : 2;
   for (const li of $$('#slip-steps [data-step]')) { const n = Number(li.dataset.step); li.classList.toggle('done', n < step); if (n === step) li.setAttribute('aria-current', 'step'); else li.removeAttribute('aria-current'); }
   const next = document.getElementById('slip-next'); if (!next) return;
   const ready = !missing; btn.hidden = !ready; next.hidden = ready; if (ready) return;
   const pickWh = whSel && !whSel.value && !whSel.disabled;
-  const [go, label] = !total ? ['', 'Kiểm tra lại phiếu'] : step === 1 ? ['lines', 'Nhập SL còn thiếu (' + (total - matched) + ' dòng)'] : step === 2 ? [draft.pending ? '' : 'photo', draft.pending ? 'Đang xử lý ảnh…' : 'Tiếp: Chụp ảnh'] : pickWh ? ['wh', 'Tiếp: Chọn kho xuất'] : ['', 'Liên hệ quản lý về kho xuất'];
+  const [go, label] = !total ? ['', 'Kiểm tra lại phiếu'] : step === 1 && matched === total ? ['cartons','Nhập ngày in trên thùng'] : step === 1 ? ['lines', 'Nhập SL còn thiếu (' + (total - matched) + ' dòng)'] : step === 2 ? [draft.pending ? '' : 'photo', draft.pending ? 'Đang xử lý ảnh…' : 'Tiếp: Chụp ảnh'] : pickWh ? ['wh', 'Tiếp: Chọn kho xuất'] : whSel && !whSel.value ? ['', 'Liên hệ quản lý về kho xuất'] : ['cartons','Tiếp: Kiểm tra thùng hàng'];
   next.dataset.goto = go; next.textContent = label; next.disabled = !go || draft.saving;
 }
 document.addEventListener('click', e => {
   const next = e.target.closest?.('#slip-next'); if (!next || next.disabled) return;
   const go = next.dataset.goto;
   if (go === 'photo') { const input = document.getElementById('slip-photo-input'); if (input && !input.disabled) input.click(); return; }
-  const target = go === 'lines' ? $$('.pick-count').find(f => !f.closest('.pick-row').classList.contains('picked')) : go === 'wh' ? document.getElementById('slip-confirm-wh') : null;
+  const target = go === 'cartons' ? readCartons().target : go === 'lines' ? $$('.pick-count').find(f => !f.closest('.pick-row').classList.contains('picked')) : go === 'wh' ? document.getElementById('slip-confirm-wh') : null;
   if (target) { target.scrollIntoView({ block: 'center' }); target.focus(); }
 });
 document.addEventListener('change', e => {
   if (e.target.id === 'slip-confirm-wh') drawSlipGate();
 });
 document.addEventListener('input', e => {
-  if (e.target.matches?.('.pick-count')) drawSlipGate();
+  if (!e.target.matches?.('#packing-body .pick-count, #packing-body .carton-date, .carton-check input') || !activeSlip(slipDraft)) return;
+  if(e.target.matches('.pick-count,#carton-total')) $('#packing-body #carton-count-ok').checked=false;
+  if(e.target.matches('.carton-date,#packing-date')) $('#packing-body #carton-date-ok').checked=false;
+  drawSlipGate();
 });
 // Quét mã ở bước Lấy hàng: mỗi mã khớp cộng 1 vào ô "SL thực lấy" (pick-scan.js); không gửi gì lên máy chủ.
 const pickScan = raw => { const draft = slipDraft; if (!activeSlip(draft) || draft.saving) return; const root = $('#packing-body'); scanPickCode(raw, { root, lines: draft.view.lines, toast, live: document.getElementById('pick-scan-live') }); };
@@ -6084,6 +6113,10 @@ document.addEventListener('click', async e => {
   }
   const pickedCounts = drawSlipGate();
   if (!pickedCounts) return;
+  const cartonCheck=readCartons().value;
+  if(!cartonCheck)return;
+  const cartonFields=$$('#packing-body .carton-date, .carton-check input');
+  cartonFields.forEach(f=>f.disabled=true);
   const id = packingView.slip.id;
   const whSel = document.getElementById('slip-confirm-wh');
   const fields = $$('.pick-count', e.target.closest('section'));
@@ -6095,7 +6128,7 @@ document.addEventListener('click', async e => {
   if (whSel && !whSel.disabled) try { localStorage.setItem('bn-pack-wh', whSel.value); } catch { /* bỏ qua */ }
   let confirmed = false;
   const payload = {
-    pickedCounts, expectedRevision: packingView.slip.revision,
+    cartonCheck, pickedCounts, expectedRevision: packingView.slip.revision,
     photos: [...draft.photos], note: document.getElementById('slip-confirm-note').value,
     ...(whSel ? { warehouseId: whSel.value, expectedWarehouseId: packingView.fixedIssueWarehouse?.id ?? null } : {}),
   };
@@ -6120,6 +6153,7 @@ document.addEventListener('click', async e => {
       draft.saving = false;
       draft.input.disabled = false;
       $$('#slip-photo-preview button').forEach(button => button.disabled = false);
+      cartonFields.forEach(f=>f.disabled=false);
       fields.forEach(field => field.readOnly = false);
       if (e.target.isConnected) drawSlipGate();
     }

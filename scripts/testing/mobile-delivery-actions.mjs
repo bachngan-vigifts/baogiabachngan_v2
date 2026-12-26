@@ -1,3 +1,4 @@
+import {confirmCartons} from '../../tests/helpers/confirm-cartons.ts';
 /** Điện thoại: "Đang giao" / "Đã giao" hiện ngay trên thẻ chuyến giao, không phải mở Chi tiết; Huỷ vẫn trong Chi tiết. PGlite cục bộ. */
 import assert from 'node:assert/strict';
 import {createServer} from 'node:http';
@@ -13,7 +14,7 @@ await postMoves(f.db,'mgr',[{sku:'00123',warehouseId:'pos-wh',qty:532,kind:'open
 const data=await makeCrm(f,'MDA',300,'00123','pos-wh',false),orderId=data.order.id;
 const trip=await f.call('/deliveries',f.emp,'POST',{orderId,plannedDate:'2026-10-26',lines:[{orderLineId:data.lines[0].id,qty:300}]});assert.equal(trip.status,201,JSON.stringify(trip.data));
 const made=await f.call('/orders/'+orderId+'/packing',f.mgr,'POST',{allocations:[{orderLineId:data.lines[0].id,qty:300,source:'warehouse'}],sendToWarehouse:true});assert.equal(made.status,201,JSON.stringify(made.data));
-const packed=await f.call('/packing/'+made.data.slips[0].id+'/confirm',f.mgr,'POST',{warehouseId:'pos-wh',photos:['data:image/jpeg;base64,'+'A'.repeat(100)]});assert.equal(packed.status,200,JSON.stringify(packed.data));
+const packed=await confirmCartons(f.call,'/packing/'+made.data.slips[0].id+'/confirm',f.mgr,'POST',{warehouseId:'pos-wh',photos:['data:image/jpeg;base64,'+'A'.repeat(100)]});assert.equal(packed.status,200,JSON.stringify(packed.data));
 const server=createServer(async(req,res)=>{try{const u=new URL(req.url,'http://l'),path=u.pathname;
  if(path.startsWith('/api/staff/')){const ch=[];for await(const c of req)ch.push(c);const body=ch.length?JSON.parse(Buffer.concat(ch).toString()):undefined;const t=req.headers.authorization?.replace(/^Bearer /,'')||'';const r=await f.call(path.slice(10)+u.search,t?'__Host-bn-session='+t:'',req.method,body);res.writeHead(r.status,{'content-type':'application/json'}).end(JSON.stringify(r.data));return;}
  let data=await readFile(root+(path==='/'?'index.html':path));if(path==='/')data=Buffer.from(data.toString().replace('<head>','<head><meta name="bn-api" content="/api/staff">'));
