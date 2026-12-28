@@ -3313,7 +3313,6 @@ let pickerDetailsExpanded = false;
 const pickerRowState = new Map(); // Local inputs only; cleared for every dialog session.
 /** Chỉ hàng Lock&Lock có kho NCC (tồn bên nhà cung cấp); hãng khác ẩn cho gọn. */
 const hasSupplierStock = p => brandDiscountKey(p?.brand || p?.name) === 'lock'; // chưa có nhãn hiệu trên Sapo thì nhận theo tên
-installQuickLookup({api,esc,fmtNum,money,seesPrices,priceOf,preferred:()=>preferredPolicy,session:()=>state.packingSession?.signal,hasSupplierStock});
 const kindStock = (p, kind) => { const ws = state.warehouses.filter(w => w.kind === kind && p.stock?.[w.id] !== undefined); return ws.length ? ws.reduce((t, w) => t + Number(p.stock[w.id] || 0), 0) : null; };
 const stockText = v => v === null ? '—' : fmtNum(v);
 /** Ô "Hàng chờ về": có số > 0 thì bấm được → hộp các đơn mua NCC đang về của mã (số đơn, NCC, ngày hẹn). */
@@ -7285,6 +7284,7 @@ function custodyView(){return custodyLoading ||= import('./product-custody.js').
 // Trang chủ tải module khi mở; phần còn lại của CRM không phải tải giao diện này.
 var homeUi = null, homeLoading = null, homeReminderUi = null, homeReminderLoading = null;
 function openHomeReminder(){const who=state.user?.id;if(!who)return;return (homeReminderLoading ||= import('./home-reminder.js').then(({initHomeReminder})=>homeReminderUi=initHomeReminder({api,userId:()=>state.user?.id,toast,confirmBox,onCreated:()=>homeUi?.refresh()}))).then(ui=>{if(who===state.user?.id)return ui.open();}).catch(e=>toast(e.message,'err'));}
+installQuickLookup({api,esc,fmtNum,money,seesPrices,priceOf,preferred:()=>preferredPolicy,session:()=>state.packingSession?.signal,hasSupplierStock});
 $('#reminder-launcher').addEventListener('click',openHomeReminder);
 function homeNavigation(){return [...document.querySelectorAll('.side-nav [data-nav]')].filter(a=>!a.hidden&&!a.closest('[hidden]')&&linkAllowed(a.getAttribute('href'))).map(a=>{const group=a.closest('.nav-group'),heading=group?.querySelector('h2');return{key:a.dataset.nav,label:a.querySelector('span')?.textContent?.trim()||a.textContent.trim(),href:a.getAttribute('href'),groupId:heading?.id||'',group:(heading?.querySelector('.nav-group-toggle>span:first-child')?.textContent||heading?.textContent)?.trim()||'Chức năng khác'};});}
 function homeActions(){return [
