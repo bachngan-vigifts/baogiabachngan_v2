@@ -20,6 +20,12 @@ export function installDialogHistory(win = window) {
     return !isOpen(dialog);
   }
 
+  // Reload restores a history marker, but not the old modal or its stack.
+  // Clear the stale marker so closing the next editor cannot skip this page.
+  if (tokenOf() && !doc.querySelector('dialog[open]')) {
+    history.replaceState({ ...history.state, crmPopup: null }, '');
+  }
+
   function reconcile() {
     let trailing = 0;
     for (let i = stack.length - 1; i >= 0 && !isOpen(stack[i].dialog); i--) trailing++;

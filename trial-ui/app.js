@@ -1,3 +1,4 @@
+import {editTemplate,readTemplate} from './quote-print-editor.js';
 import { sourceSummaryHtml } from './source-summary.js';
 import {quoteSellerNotes} from './quote-seller-notes.js';
 import {approvalDateFields,mountApprovalDate,validApprovalDate} from './approval-delivery-date.js';
@@ -2770,13 +2771,13 @@ function loadTemplateFonts() {
  * Bản in theo MẪU WEB CŨ (HRC / B2B / VIGIFTS): vẽ bằng chính bộ dựng trang của web cũ (hrc-pdf.js) lên canvas A4 rồi in qua
  * trình duyệt – ảnh hiển thị như in nhanh nên luôn có, kể cả ảnh chỉ xem được khi đăng nhập web cũ.
  */
-async function printQuoteTemplate(state, verify) {
+async function printQuoteTemplate(state, verify, layout) {
   globalThis.QuoteSellerIdentity.assertPaymentOwner(state);
   await Promise.all([loadPdfTools(), loadTemplateFonts()]);
   const images = await Promise.all(state.rows.map(r => loadDisplayImage(r.image)));
   const banner = await loadCanvasImage(state.type === 'VIGIFTS' ? 'vigifts-letterhead.png' : 'hrc-letterhead.jpg');
   const data = state.type === 'HRC' ? { ...state, rows: globalThis.EditableQuotePdf.hrcRows(state) } : state;
-  const pages = globalThis.HrcPdf.createPages({ state: data, images, banner, createCanvas: (w, h) => Object.assign(document.createElement('canvas'), { width: w, height: h }) });
+  const pages = globalThis.HrcPdf.createPages({ layout, state: data, images, banner, createCanvas: (w, h) => Object.assign(document.createElement('canvas'), { width: w, height: h }) });
   await verify();
   resetPrintSheet();
   $('#print-sheet').replaceChildren(...pages);
@@ -2796,6 +2797,7 @@ async function downloadQuotePdf(hideDiscount) {
     const verify = quoteExportGuard();
     await verify();
     await loadPdfTools();
+    const layout=printLayout(d.type,'a4');
     const state = { ...d, ...(d.type === 'HRC' ? { hideHrcDiscountColumn: !!hideDiscount } : {}), ...(d.type === 'B2B' ? { hideB2bDiscountColumn: !!hideDiscount } : {}) };
     const images = await loadQuoteImages(d.rows);
     // Ảnh máy chủ không đọc được nội dung (vd ảnh web cũ khi chưa cài secret LEGACY_STAFF_*): KHÔNG báo lỗi mà in theo đúng
@@ -2803,12 +2805,12 @@ async function downloadQuotePdf(hideDiscount) {
     // → hộp in mở ra, chọn "Lưu dưới dạng PDF". Cùng bố cục, cùng cột (kể cả bản ẩn cột CK).
     if (d.rows.some((r, i) => r.image && !images[i])) {
       if (tab && !tab.closed) tab.close();
-      await printQuoteTemplate(state, verify);
+      await printQuoteTemplate(state, verify, layout);
       toast('Đã mở bản in theo mẫu PDF (ảnh lấy như In nhanh): chọn "Lưu dưới dạng PDF" / "Save as PDF" để tải file.');
       return;
     }
     const banner = await loadCanvasImage(d.type === 'VIGIFTS' ? 'vigifts-letterhead.png' : 'hrc-letterhead.jpg');
-    const bytes = await globalThis.EditableQuotePdf.create({ state, images, banner });
+    const bytes = await globalThis.EditableQuotePdf.create({ state, images, banner, layout });
     
     await verify();
     // Tên file không dấu: vài trình duyệt / máy bỏ tên có dấu và lưu thành "download".
@@ -2848,6 +2850,7 @@ $('#print-quote').addEventListener('click', async () => {
   const verify = quoteExportGuard();
   try { await verify(); } catch (error) { return toast(error.message, 'err'); }
   const doc = { type: d.type, vat: d.vat, rows: d.rows }, t = totals(doc);
+  const layout=printLayout(d.type,'quick');
   const showPrint = d.type !== 'HRC' && d.rows.some(r => Number(r.printFee) > 0);
   const showDisc = d.rows.some(r => Number(r.discount) > 0);
   const showTax = new Set(d.rows.map(r => Number.isFinite(r.taxRate) ? r.taxRate : d.vat)).size > 1;
@@ -2859,8 +2862,9 @@ $('#print-quote').addEventListener('click', async () => {
       <div class="ps-brand"><span class="ps-mark">${d.type === 'VIGIFTS' ? 'VG' : 'BN'}</span><div><b>${esc(bankPolicy.sellerFor(d.type).name)}</b><br><small>MST ${esc(bankPolicy.sellerFor(d.type).tax)}</small></div></div>
       <div class="ps-meta">Số: <b>${esc(d.quoteNo)}</b><br>Ngày: ${fmtDate(d.date)}${d.deliveryDate ? `<br>Giao dự kiến: ${fmtDate(d.deliveryDate)}` : ''}</div>
     </div>
-    <h1>BẢNG BÁO GIÁ</h1>
+    <h1${layout?.color?' style="color:'+layout.color+'"':''}>${esc(layout?.title||'BẢNG BÁO GIÁ')}</h1>
     <p class="ps-sub">Kính gửi: ${esc(d.customer)}</p>
+    ${[layout?.intro,layout?.lead].filter(Boolean).map(v=>'<p>'+esc(v)+'</p>').join('')}
     <div class="ps-info">
       ${d.contact ? `<p>Người liên hệ: <b>${esc(d.contact)}</b></p>` : ''}${d.phone ? `<p>Điện thoại: ${esc(d.phone)}</p>` : ''}
       ${d.email ? `<p>Email: ${esc(d.email)}</p>` : ''}${d.customerTaxCode ? `<p>MST: ${esc(d.customerTaxCode)}</p>` : ''}
@@ -2883,7 +2887,7 @@ $('#print-quote').addEventListener('click', async () => {
     <p class="ps-words">Bằng chữ: ${esc(moneyWords(t.total))}.</p>
     ${d.notes.trim() ? `<div class="ps-notes"><b>Ghi chú:</b>\n${esc(d.notes.trim())}</div>` : ''}
     <div class="ps-sign"><div><p><b>XÁC NHẬN CỦA KHÁCH HÀNG</b></p><p><i>(Ký, ghi rõ họ tên)</i></p><div class="space"></div></div>
-      <div><p><b>NGƯỜI LẬP BÁO GIÁ</b></p><p><i>(Ký, ghi rõ họ tên)</i></p><div class="space"></div><p><b>${esc(d.owner)}</b>${d.ownerPhone ? `<br>${esc(d.ownerPhone)}` : ''}</p></div></div>`;
+      <div><p><b>${esc(layout?.signer||'NGƯỜI LẬP BÁO GIÁ')}</b></p><p><i>(Ký, ghi rõ họ tên)</i></p><div class="space"></div><p><b>${esc(d.owner)}</b>${d.ownerPhone ? `<br>${esc(d.ownerPhone)}` : ''}</p></div></div>`;
   // Bản demo chạy trong khung không cho mở hộp thoại in → xem trước bản in trên màn hình.
   if (window.BN_DEMO) { $('#print-preview-body').replaceChildren(...$('#print-sheet').childNodes); $('#print-preview').addEventListener('close', () => $('#print-preview-body').replaceChildren(), {once:true}); $('#print-preview').showModal(); return; }
   printSheet({ quote: true, title: `Bao-gia-${d.quoteNo}`.replace(/[^\w.-]+/g, '-') });
@@ -6889,7 +6893,17 @@ $('#quote-capture').addEventListener('click', async () => {
   try { await openMobileQuoteCapture({doc:collectQuote()}); }
   catch (ex) { toast(ex.message, 'err'); }
 });
+function printLayout(type,format) {
+  return isManager() ? readTemplate(state.user.id,type,format) : null;
+}
+$('#edit-quote-print').addEventListener('click',()=>{
+  if(!isManager() || approvalBlock())return;
+  const {type,id:quoteId}=editor, id=state.user.id, session=token;
+  editTemplate({id,type,toast,current:()=>isManager() && token===session && state.user.id===id &&
+    editor.id===quoteId && editor.type===type && !approvalBlock()});
+});
 $('#quote-download').addEventListener('click', e => {
+  $('#edit-quote-print').hidden=!isManager();
   e.stopPropagation();
   const block = approvalBlock(); if (block) return toast(block, 'err');
   $('#pdf-quote-nock').hidden = editor.type === 'VIGIFTS'; // mẫu VIGIFTS không có cột CK
@@ -7256,7 +7270,7 @@ async function downloadSaleQuote(format) {
     const prices=new Map(suggestions.map(p=>[p.sku,p.average]));data={...data,rows:data.rows.map(r=>({...r,suggestedAverage:prices.get(r.sku)??null}))};
     if(format==='pdf')await loadPdfTools();
     const module=await import('./sale-quote-export.js'),options={images:module.canvasExportImages(await loadQuoteImages(data.rows))};
-    if(format==='pdf'){const banner=await loadCanvasImage(data.type === 'VIGIFTS' ? 'vigifts-letterhead.png' : 'hrc-letterhead.jpg');if(!banner)throw Error('Chưa tải được tiêu đề báo giá. Tải lại trang rồi xuất PDF Sale.');options.banner=module.canvasExportImages([banner])[0];}
+    if(format==='pdf'){const banner=await loadCanvasImage(data.type === 'VIGIFTS' ? 'vigifts-letterhead.png' : 'hrc-letterhead.jpg');if(!banner)throw Error('Chưa tải được tiêu đề báo giá. Tải lại trang rồi xuất PDF Sale.');options.layout=printLayout(data.type,'sale');options.banner=module.canvasExportImages([banner])[0];}
     const bytes=await (format==='pdf'?module.salePdfBytes(data,options):module.saleExcelBytes(data,options));
     await verify();
     const mime=format==='pdf'?'application/pdf':'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet';

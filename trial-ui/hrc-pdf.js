@@ -42,7 +42,7 @@ globalThis.HrcPdf = (() => {
     }
     return result;
   }
-  function createPages({ state, images, banner, createCanvas, width = 1240, height = 1754 }) {
+  function createPages({ layout, state, images, banner, createCanvas, width = 1240, height = 1754 }) {
     globalThis.QuoteSellerIdentity.assertPaymentOwner(state);
     if (!banner) throw new Error('Chưa tải được ảnh tiêu đề HRC. Anh tải lại trang rồi xuất PDF.');
     // A4: top 15 mm; left, right and bottom 10 mm. All drawing uses this printable area.
@@ -67,6 +67,12 @@ globalThis.HrcPdf = (() => {
     function text(value, x, baseline, options = {}) {
       c.font = font(options.size, options.bold, options.italic); c.fillStyle = options.color || '#000';
       c.textAlign = options.align || 'left'; c.textBaseline = 'alphabetic'; c.fillText(String(value ?? ''), x, baseline);
+    }
+    function heading(label, baseline, size) {
+      const title=layout?.title||label;
+      c.font=font(size,true);
+      const fit=Math.min(size,Math.floor((W-2*M)*size/c.measureText(title).width));
+      text(title,W/2,baseline,{size:fit,bold:true,align:'center',color:layout?.color});
     }
     function block(value, options = {}) {
       const size = options.size || 21, lineHeight = options.lineHeight || 28, x = options.x ?? M + 24, w = options.width || right - x;
@@ -100,13 +106,13 @@ globalThis.HrcPdf = (() => {
       if(continued){y=0;return;}
       if(isVigifts){
         c.drawImage(banner,M+35,0,W-70,(W-70)*banner.height/banner.width);
-        text('BẢNG CHÀO GIÁ',W/2,174,{size:30,bold:true,align:'center'});
+        heading('BẢNG CHÀO GIÁ',174,30);
         text(`Ngày ${(state.date||'').split('-').reverse().join('/')}`,W/2,199,{size:20,align:'center'});
         y=216;
         customerSummary();
         block(`Kính gửi: ${state.customer||'Quý khách hàng'};`,{x:M,bold:true,size:20,lineHeight:26});
-        block('Rất cám ơn sự quan tâm của Quý khách đến sản phẩm của Công ty chúng tôi.',{x:M,size:18,lineHeight:24});
-        block('Theo yêu cầu của Quý khách, chúng tôi xin gửi bảng chào giá các sản phẩm theo chi tiết như sau:',{x:M,size:18,lineHeight:24});
+        block(layout?.intro ?? 'Rất cám ơn sự quan tâm của Quý khách đến sản phẩm của Công ty chúng tôi.',{x:M,size:18,lineHeight:24});
+        block(layout?.lead ?? 'Theo yêu cầu của Quý khách, chúng tôi xin gửi bảng chào giá các sản phẩm theo chi tiết như sau:',{x:M,size:18,lineHeight:24});
         return;
       }
       const bannerWidth = W - 2 * M - 120;
@@ -115,13 +121,13 @@ globalThis.HrcPdf = (() => {
         const seller = globalThis.QuoteSellerIdentity.sellerFor(state.type);
         text(seller.name + ' · MST ' + seller.tax, W / 2, 175, { size: 16, align: 'center' });
       }
-      text(isB2b ? 'BẢNG CHÀO GIÁ' : 'BẢNG BÁO GIÁ', W / 2, 216, { size: 35, bold: true, align: 'center' });
+      heading(isB2b ? 'BẢNG CHÀO GIÁ' : 'BẢNG BÁO GIÁ',216,35);
       y = 240;
       customerSummary();
       if(isB2b)y += 8;
       block(`Kính gửi: ${state.customer || 'Quý khách hàng'};`, { x: M, bold: true, size: 23, lineHeight: 29 });
-      block('Rất cảm ơn sự quan tâm của Quý khách đến sản phẩm của Công ty chúng tôi.', { x: M, size: 23, lineHeight: 31 });
-      block('Theo yêu cầu của Quý khách, chúng tôi xin gửi bảng chào giá các sản phẩm sứ theo chi tiết như sau:', { x: M, size: 22, lineHeight: 30 }); y += 8;
+      block(layout?.intro ?? 'Rất cảm ơn sự quan tâm của Quý khách đến sản phẩm của Công ty chúng tôi.', { x: M, size: 23, lineHeight: 31 });
+      block(layout?.lead ?? 'Theo yêu cầu của Quý khách, chúng tôi xin gửi bảng chào giá các sản phẩm sứ theo chi tiết như sau:', { x: M, size: 22, lineHeight: 30 }); y += 8;
     }
     function customerSummary(){
       const staffShift=width*20/210;
@@ -192,11 +198,14 @@ globalThis.HrcPdf = (() => {
     }
     if(isVigifts){
       if(y+105>bottom)newPage(true);
+      if(layout)text(layout.signer,W*.73,y+66,{size:16,bold:true,align:'center'});
       text('CÔNG TY TNHH SXTM QUẢNG CÁO VIGIFTS',W*.73,y+38,{size:18,bold:true,align:'center'});
     }else{
     if (y + 100 > bottom) newPage(true);
     const signatureX = W * .72;
-    text('Phụ trách kinh doanh', signatureX, y + 28, { bold: true, size: 23, align: 'center' });
+    const signer=layout?.signer||'Phụ trách kinh doanh';
+    c.font=font(23,true);
+    text(signer, signatureX, y + 28, { bold: true, size: Math.min(23,Math.floor((right-signatureX)*46/c.measureText(signer).width)), align: 'center' });
     }
     pages.forEach((page, index) => {
       const ctx = page.getContext('2d'); ctx.font = font(17); ctx.fillStyle = '#666'; ctx.textAlign = 'center';
