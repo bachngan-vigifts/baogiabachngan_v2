@@ -12,7 +12,7 @@ const text=(s:string)=>[...s.matchAll(/<w:t\b[^>]*>([^<]*)<\/w:t>/g)].map(m=>m[1
 const quote=(brand:string)=>({quote_type:brand==='vigifts'?'VIGIFTS':'B2B',quote_date:'2026-12-01',customer:{name:'CÔNG TY THỬ'},subtotal:2775000,vat_amount:222000,total:2997000,items:[{name:'Bộ thử',unit:'Bộ',quantity:2.5,price_after_discount:1110000,line_total:2775000,tax_percent:8,bundle_contents:'Tô 20 cm 01 Cái',print_description:'Logo A & B',packaging_description:'Hộp giấy'}]});
 const details={documentQualityVersion:1,signedDate:'2026-12-09',advanceRequestDate:'2026-12-13',issuePlace:'Cần Thơ',handoverYear:2026,deliveryProvince:'Đồng Tháp',deliveryAddress:'Theo thoả thuận.',depositRate:50};
 for(const brand of ['bach-ngan','vigifts'])for(const type of ['HDKT','TAM_UNG','BBNT'])test(`${brand}/${type}: valid Word XML, dates, whitespace, descriptions and VND`,async()=>{
- const file=type==='BBNT'?'mau-bien-ban-ban-giao-nghiem-thu.docx':`mau-hop-dong-${brand}-${type==='HDKT'?'hdkt':'tam-ung'}.docx`;
+ const file=type==='BBNT'?(brand==='vigifts'?'mau-bien-ban-vigifts-ban-giao-nghiem-thu.docx':'mau-bien-ban-ban-giao-nghiem-thu.docx'):`mau-hop-dong-${brand}-${type==='HDKT'?'hdkt':'tam-ung'}.docx`;
  const output=await g.ContractDocument.build({quote:quote(brand),details,contractNumber:'FIXTURE',documentType:type,templateBytes:readFileSync(new URL(file,ui))});
  const xml=xmlOf(output),t=text(xml);new SaxesParser({xmlns:true}).write(xml).close();
  for(const node of xml.matchAll(/<w:t\b([^>]*)>([^<]*)<\/w:t>/g))if(/^\s|\s$/.test(node[2]!))assert.match(node[1]!,/xml:space="preserve"/);

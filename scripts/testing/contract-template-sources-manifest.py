@@ -7,7 +7,7 @@ result={}
 W='{http://schemas.openxmlformats.org/wordprocessingml/2006/main}'
 for brand,slug in [('BN','bach-ngan'),('VG','vigifts')]:
  result[brand]={}
- for kind,path in [('HDKT',f'mau-hop-dong-{slug}-hdkt.docx'),('TAM_UNG',f'mau-hop-dong-{slug}-tam-ung.docx'),('BBNT','mau-bien-ban-ban-giao-nghiem-thu.docx')]:
+ for kind,path in [('HDKT',f'mau-hop-dong-{slug}-hdkt.docx'),('TAM_UNG',f'mau-hop-dong-{slug}-tam-ung.docx'),('BBNT','mau-bien-ban-ban-giao-nghiem-thu.docx' if brand=='BN' else 'mau-bien-ban-vigifts-ban-giao-nghiem-thu.docx')]:
   data=(root/'trial-ui'/path).read_bytes()
   with zipfile.ZipFile(root/'trial-ui'/path) as z: xml=ET.fromstring(z.read('word/document.xml'))
   text='\n'.join(''.join(t.text or '' for t in p.iter(W+'t')) for p in xml.iter(W+'p'))

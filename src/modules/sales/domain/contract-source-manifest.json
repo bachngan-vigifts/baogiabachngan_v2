@@ -47,10 +47,11 @@
     "BBNT": {
       "goodsTable": true,
       "path": "mau-bien-ban-ban-giao-nghiem-thu.docx",
-      "sourceHash": "b5ed4cfa7c7389a755aec2e3b4bb7ec35deec83fc8f9c1c17b79cd6966f53899",
+      "sourceHash": "959fa0f596be9520c0e0cd3e41bb3ab9ecbfdfd2410b3bf8c675794c487e1613",
       "fields": [
         "<<End>>",
         "<<Start: [Related Chi tiết đơn hàngs]>>",
+        "<<[Bên A ký tên]>>",
         "<<[Bên A]>>",
         "<<[Bên giao MST]>>",
         "<<[Bên giao tên]>>",
@@ -116,11 +117,12 @@
     },
     "BBNT": {
       "goodsTable": true,
-      "path": "mau-bien-ban-ban-giao-nghiem-thu.docx",
-      "sourceHash": "b5ed4cfa7c7389a755aec2e3b4bb7ec35deec83fc8f9c1c17b79cd6966f53899",
+      "path": "mau-bien-ban-vigifts-ban-giao-nghiem-thu.docx",
+      "sourceHash": "8d737b9169f3e6307d719ad55057ac783daa9d7b73f512d5c312f3ce650be519",
       "fields": [
         "<<End>>",
         "<<Start: [Related Chi tiết đơn hàngs]>>",
+        "<<[Bên A ký tên]>>",
         "<<[Bên A]>>",
         "<<[Bên giao MST]>>",
         "<<[Bên giao tên]>>",
