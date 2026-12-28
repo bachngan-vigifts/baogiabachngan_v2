@@ -17,7 +17,7 @@ globalThis.EditableQuotePdf=(()=>{
   if(Number(row.cartonWeight)>0)parts.push(`nặng ${Number(row.cartonWeight).toLocaleString('vi-VN')} kg/thùng`);
   return {...row,name:[row.name,parts.length?`Đóng gói: ${parts.join('; ')}`:''].filter(Boolean).join('\n')};
  });
- function createHrcVector({pdf,regular,bold,state,images,banner,imageAssets,bannerAsset}) {
+ function createHrcVector({pdf,regular,bold,state,images,banner,imageAssets,bannerAsset,layout}) {
   const sourceWidth=1240, sourceHeight=1754, scale=W/sourceWidth;
   const assets=new Map(images.map((image,index)=>[image,imageAssets[index]]));
   assets.set(banner,bannerAsset);
@@ -40,10 +40,10 @@ globalThis.EditableQuotePdf=(()=>{
    return {width:sourceWidth,height:sourceHeight,getContext:()=>context};
   }
   const rows=hrcRows(state);
-  HrcPdf.createPages({state:{...state,rows},images,banner,createCanvas,width:sourceWidth,height:sourceHeight});
+  HrcPdf.createPages({layout,state:{...state,rows},images,banner,createCanvas,width:sourceWidth,height:sourceHeight});
   return pdf.save();
  }
- async function create({state,images,banner,saleRows=null,saleColumns=[],resources}){
+ async function create({state,images,banner,saleRows=null,saleColumns=[],resources,layout}){
   globalThis.QuoteSellerIdentity.assertPaymentOwner(state);
   const isSale=Array.isArray(saleRows);
   if(isSale&&(saleRows.length!==state.rows.length||saleColumns.length!==8))throw Error('Bảng PDF Sale không khớp dữ liệu báo giá.');
@@ -57,7 +57,7 @@ globalThis.EditableQuotePdf=(()=>{
   const encodedAssets=new Map();
   const embed=async image=>{if(image?.dataUrl){if(!encodedAssets.has(image.dataUrl))encodedAssets.set(image.dataUrl,image.dataUrl.startsWith('data:image/png')?pdf.embedPng(image.dataUrl):pdf.embedJpg(image.dataUrl));return encodedAssets.get(image.dataUrl);}const bytes=await imageBytes(image);return bytes?pdf.embedJpg(bytes):null;};
   const imageAssets=await Promise.all(images.map(embed)),bannerAsset=await embed(banner);
-  if(state.type==='HRC'&&!isSale)return createHrcVector({pdf,regular,bold,state,images,banner,imageAssets,bannerAsset});
+  if(state.type==='HRC'&&!isSale)return createHrcVector({pdf,regular,bold,state,images,banner,imageAssets,bannerAsset,layout});
   const isVigifts=isSale||state.type==='VIGIFTS';
   // Vigifts keeps its own compact table so discount is visible beside the price.
   const columns=isSale?[20,68,158,30,86,66,55,88]:isVigifts?[22,58,130,27,22,45,27,36,36,45]:isB2b?(showB2bDiscountColumn?[18,122,24,22,62,39,26,34,43,45]:[22,142,30,30,78,48,37,50,51]):[20,60,140,35,40,63,70,68];
@@ -71,7 +71,18 @@ globalThis.EditableQuotePdf=(()=>{
   const seller=globalThis.QuoteSellerIdentity.sellerFor(state.type);
   const identity=seller.name+' · MST '+seller.tax;
   write(identity,(W-regular.widthOfTextAtSize(identity,8))/2,(bannerAsset?67:8)+topInset,{size:8,color:blue});
-  const titleTop=(bannerAsset?79:20)+topInset;write(isVigifts?'BẢNG CHÀO GIÁ':isB2b?'BẢNG CHÀO GIÁ':'BẢNG BÁO GIÁ',W/2-(isB2b?48:45),titleTop,{size:14,bold:true,color:blue});write(`Ngày ${(state.date||'').split('-').reverse().join('/')}`,W/2-35,titleTop+19,{size:8});if(continued){write('Tiếp theo',M,titleTop+36,{size:8,italic:true});y=titleTop+48;return;}const customer=[`Số BG: ${state.quoteNo||''}`,`Tên khách hàng: ${state.customer||''}`,`Người liên hệ: ${state.contact||''}${state.phone?' · '+state.phone:''}`];const staff=[`Phụ trách: ${state.owner||''}`,`SĐT: ${state.ownerPhone||''}`];customer.forEach((text,index)=>write(text,M,titleTop+38+index*12,{size:7.4,bold:true}));staff.forEach((text,index)=>{const w=bold.widthOfTextAtSize(text,7.4);write(text,W-M-staffShift-w,titleTop+38+index*12,{size:7.4,bold:true});});write(`Kính gửi: ${state.customer||'Quý khách hàng'};`,M,titleTop+79,{size:8.5,bold:true});write('Rất cảm ơn sự quan tâm của Quý khách đến sản phẩm của Công ty chúng tôi.',M,titleTop+94,{size:7.5});write('Theo yêu cầu của Quý khách, chúng tôi xin gửi bảng chào giá các sản phẩm theo chi tiết như sau:',M,titleTop+107,{size:7.5});y=titleTop+121;};
+  const titleTop=(bannerAsset?79:20)+topInset;if(layout){
+    const size=Math.min(14,14*(W-2*M)/bold.widthOfTextAtSize(layout.title,14));
+    const color=layout.color?PDFLib.rgb(...[1,3,5].map(i=>parseInt(layout.color.slice(i,i+2),16)/255)):blue;
+    write(layout.title,(W-bold.widthOfTextAtSize(layout.title,size))/2,titleTop,{size,bold:true,color});
+  }else write(isVigifts?'BẢNG CHÀO GIÁ':isB2b?'BẢNG CHÀO GIÁ':'BẢNG BÁO GIÁ',W/2-(isB2b?48:45),titleTop,{size:14,bold:true,color:blue});write(`Ngày ${(state.date||'').split('-').reverse().join('/')}`,W/2-35,titleTop+19,{size:8});if(continued){write('Tiếp theo',M,titleTop+36,{size:8,italic:true});y=titleTop+48;return;}const customer=[`Số BG: ${state.quoteNo||''}`,`Tên khách hàng: ${state.customer||''}`,`Người liên hệ: ${state.contact||''}${state.phone?' · '+state.phone:''}`];const staff=[`Phụ trách: ${state.owner||''}`,`SĐT: ${state.ownerPhone||''}`];customer.forEach((text,index)=>write(text,M,titleTop+38+index*12,{size:7.4,bold:true}));staff.forEach((text,index)=>{const w=bold.widthOfTextAtSize(text,7.4);write(text,W-M-staffShift-w,titleTop+38+index*12,{size:7.4,bold:true});});write(`Kính gửi: ${state.customer||'Quý khách hàng'};`,M,titleTop+79,{size:8.5,bold:true});if(layout){
+    y=titleTop+94;
+    for(const paragraph of [layout.intro,layout.lead].filter(Boolean)){
+      for(const text of wrap(regular,paragraph,7.5,W-2*M)){write(text,M,y,{size:7.5});y+=13;}
+    }
+    y+=1;return;
+  }
+  write('Rất cảm ơn sự quan tâm của Quý khách đến sản phẩm của Công ty chúng tôi.',M,titleTop+94,{size:7.5});write('Theo yêu cầu của Quý khách, chúng tôi xin gửi bảng chào giá các sản phẩm theo chi tiết như sau:',M,titleTop+107,{size:7.5});y=titleTop+121;};
   const tableHeader=()=>{let x=M;const labels=isSale?saleColumns:isVigifts?['STT','HÌNH ẢNH','TÊN HÀNG','ĐVT','SL','ĐƠN GIÁ','CK','PHÍ IN','GIÁ SAU CK','THÀNH TIỀN']:isB2b?(showB2bDiscountColumn?['STT','TÊN HÀNG','ĐVT','SL','HÌNH ẢNH','ĐƠN GIÁ','CK','PHÍ IN','GIÁ SAU CK','THÀNH TIỀN']:['STT','TÊN HÀNG','ĐVT','SL','HÌNH ẢNH','ĐƠN GIÁ','PHÍ IN','GIÁ SAU GIẢM','THÀNH TIỀN']):['STT','MÃ HÀNG','TÊN HÀNG','ĐVT','SL','ĐƠN GIÁ','THÀNH TIỀN','HÌNH ẢNH'];labels.forEach((label,index)=>{cell(label,x,y,widths[index],isSale?36:27,{fill:header,size:6.5,bold:true});x+=widths[index];});y+=isSale?36:27;};
   const b2bDescription=row=>[row.name,`- Thương hiệu: ${row.brand||'Gốm sứ Minh Long I'}`,`- Mã hàng: ${row.sku}`,row.bundleContents?`- Bộ gồm: ${row.bundleContents}`:'',`- In ấn logo: ${row.printFee>0?(row.printDescription||'Có tính phí in ấn logo'):'Chưa bao gồm chi phí in ấn logo'}`,`- Đóng gói: ${row.packagingDescription||'theo tiêu chuẩn nhà sản xuất'}`].filter(Boolean).join('\n');
   const hrcDescription=row=>{const number=value=>new Intl.NumberFormat('vi-VN',{maximumFractionDigits:3}).format(Number(value));const parts=[];if(Number(row.perCarton)>0)parts.push(`${number(row.perCarton)} ${row.unit||'cái'}/thùng`);if(Number(row.cartonWeight)>0)parts.push(`nặng ${number(row.cartonWeight)} kg/thùng`);return [row.name,parts.length?`Đóng gói: ${parts.join('; ')}`:''].filter(Boolean).join('\n');};
@@ -106,7 +117,10 @@ globalThis.EditableQuotePdf=(()=>{
    write('Đơn giá và phí in hiển thị 2 số thập phân. Thành tiền tính theo giá gốc sau chiết khấu và phí in trước khi làm tròn.',M,y+3,{size:8});
    y+=16;
   }
-  const totals=QuoteMath.totals(state),lastWidth=widths[widths.length-1],labelWidth=widths.slice(0,-1).reduce((sum,width)=>sum+width,0),totalRowHeight=isB2b?15:24;if(y+totalRowHeight*3+10>H-80){title(true);}for(const [label,value] of [['Tổng thành tiền',totals.subtotal],[totals.label,totals.tax],['Tổng thanh toán',totals.total]]){cell(label,M,y,labelWidth,totalRowHeight,{size:8,bold:true,align:'right'});cell(number(value),M+labelWidth,y,lastWidth,totalRowHeight,{size:8,bold:true,align:'right'});y+=totalRowHeight;}y+=10;const amountWords=globalThis.HrcPdf.amountInWords(totals.total),noteWidth=W-M*2,noteSize=9.8,noteLineHeight=13;for(const text of wrap(isSale?bold:regular,'Số tiền bằng chữ: '+amountWords+'.',9,noteWidth)){write(text,M,y,{size:9,bold:true});y+=12;}y+=7;const vigNotes=true,keyNote=/^(giá trên chỉ có hiệu lực|thanh toán|tạm ứng|số tài khoản)/i;for(const note of String(state.notes||'').split('\n').filter(Boolean)){if(vigNotes){const important=keyNote.test(note.replace(/^\s*[-•]\s*/,'')),font=important?bold:regular,body=note.replace(/^\s*[-•]\s*/,'');for(const [index,text] of wrap(font,body,noteSize,noteWidth-12).entries()){if(y+14>H-45){title(true);}if(index===0)write('•',M,y,{size:noteSize});write(text,M+12,y,{size:noteSize,bold:important});y+=14;}y+=5;continue;}const noteBold=/hiệu lực|thời gian giao hàng|địa chỉ giao hàng|thanh toán|tạm ứng|số tài khoản/i;for(const text of wrap(noteBold.test(note)?bold:regular,note,noteSize,noteWidth)){if(y+noteLineHeight>H-45){title(true);}write(text,M,y,{size:noteSize,bold:noteBold.test(text)});y+=noteLineHeight;}}write('Phụ trách kinh doanh',W-145,Math.min(y+32,H-(isVigifts?H*10/297+8:26)),{size:8,bold:true});return await pdf.save();
+  const totals=QuoteMath.totals(state),lastWidth=widths[widths.length-1],labelWidth=widths.slice(0,-1).reduce((sum,width)=>sum+width,0),totalRowHeight=isB2b?15:24;if(y+totalRowHeight*3+10>H-80){title(true);}for(const [label,value] of [['Tổng thành tiền',totals.subtotal],[totals.label,totals.tax],['Tổng thanh toán',totals.total]]){cell(label,M,y,labelWidth,totalRowHeight,{size:8,bold:true,align:'right'});cell(number(value),M+labelWidth,y,lastWidth,totalRowHeight,{size:8,bold:true,align:'right'});y+=totalRowHeight;}y+=10;const amountWords=globalThis.HrcPdf.amountInWords(totals.total),noteWidth=W-M*2,noteSize=9.8,noteLineHeight=13;for(const text of wrap(isSale?bold:regular,'Số tiền bằng chữ: '+amountWords+'.',9,noteWidth)){write(text,M,y,{size:9,bold:true});y+=12;}y+=7;const vigNotes=true,keyNote=/^(giá trên chỉ có hiệu lực|thanh toán|tạm ứng|số tài khoản)/i;for(const note of String(state.notes||'').split('\n').filter(Boolean)){if(vigNotes){const important=keyNote.test(note.replace(/^\s*[-•]\s*/,'')),font=important?bold:regular,body=note.replace(/^\s*[-•]\s*/,'');for(const [index,text] of wrap(font,body,noteSize,noteWidth-12).entries()){if(y+14>H-45){title(true);}if(index===0)write('•',M,y,{size:noteSize});write(text,M+12,y,{size:noteSize,bold:important});y+=14;}y+=5;continue;}const noteBold=/hiệu lực|thời gian giao hàng|địa chỉ giao hàng|thanh toán|tạm ứng|số tài khoản/i;for(const text of wrap(noteBold.test(note)?bold:regular,note,noteSize,noteWidth)){if(y+noteLineHeight>H-45){title(true);}write(text,M,y,{size:noteSize,bold:noteBold.test(text)});y+=noteLineHeight;}}if(layout){
+    const width=bold.widthOfTextAtSize(layout.signer,8);
+    write(layout.signer,W-M-width,Math.min(y+32,H-(isVigifts?H*10/297+8:26)),{size:8,bold:true});
+  }else write('Phụ trách kinh doanh',W-145,Math.min(y+32,H-(isVigifts?H*10/297+8:26)),{size:8,bold:true});return await pdf.save();
  }
  return {create,hrcRows};
 })();

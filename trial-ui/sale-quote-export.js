@@ -15,11 +15,11 @@ export function saleExportRows(state) {
 }
 function requiredImages(state,images){if(state.template==='sale'&&state.rows.some((_,i)=>!images[i]?.dataUrl))throw Error('Không tải đủ ảnh thiết kế. Mở lại báo giá hoặc đính kèm lại ảnh rồi xuất file.');}
 const cells=row=>[row.index,'',row.name,row.quantity,row.average,row.unitPrice,row.printFee,row.amount];
-export async function buildSalePdf(state,assets,{images=[],banner}={}){
+export async function buildSalePdf(state,assets,{images=[],banner,layout}={}){
  const rows=saleExportRows(state);requiredImages(state,images);
  if(!banner)throw Error('Chưa tải được tiêu đề báo giá. Tải lại trang rồi xuất PDF Sale.');
  if(!globalThis.EditableQuotePdf)throw Error('Chưa tải được mẫu PDF. Tải lại trang rồi thử lại.');
- return globalThis.EditableQuotePdf.create({state,images,banner,saleRows:rows,saleColumns:SALE_EXPORT_COLUMNS,resources:assets});
+ return globalThis.EditableQuotePdf.create({state,images,banner,layout,saleRows:rows,saleColumns:SALE_EXPORT_COLUMNS,resources:assets});
 }
 export function buildSaleWorkbook(state,ExcelJS,{images=[]}={}){
  const rows=saleExportRows(state);requiredImages(state,images);const book=new ExcelJS.Workbook(),sheet=book.addWorksheet('Bao gia Sale');
