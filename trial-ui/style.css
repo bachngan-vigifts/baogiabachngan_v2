@@ -3711,3 +3711,12 @@ body.chat-fab-tucked .reminder-launcher { transform:translateY(calc(100% + 120px
 #lookup-results section ul { padding-left:18px; margin:4px 0; }
 #lookup-results section li { padding:5px 0; }
 @media(max-width:640px) { #lookup-results [data-docs] { min-height:44px; } }
+
+#lookup-dialog .lookup-quote-tray:not([hidden]) { display:flex; align-items:center; flex-wrap:wrap; gap:8px; border-top:1px solid var(--line); padding:10px 16px; }
+.lookup-quote-tray > div { display:flex; gap:6px; flex-wrap:wrap; flex:1 1 160px; max-height:76px; overflow:auto; }
+.lookup-quote-tray [data-drop] { background:var(--blue-50); color:inherit; padding:7px; border:0; border-radius:6px; cursor:pointer; overflow-wrap:anywhere; }
+#lookup-results [data-add-quote] { white-space:nowrap; align-self:center; }
+@media(max-width:640px) {
+  #lookup-results article > div:first-child b { flex-basis:100%; }
+  #lookup-results [data-add-quote] { min-height:44px; margin-left:auto; }
+}

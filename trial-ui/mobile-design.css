@@ -273,7 +273,7 @@
 @media screen and (max-width:850px){
  #view-editor #save-quote-m { background:var(--brand-navy);border-color:var(--brand-navy); }
  #view-editor .editor-head .back svg { display:block;color:var(--brand-navy);stroke:currentColor;width:20px;height:20px;flex:none; }
- .crm-form-mode #quick-lookup { display:none!important; }
+ .crm-form-mode:has(#view-editor:not([hidden])) #quick-lookup { right:14px; }
  .crm-form-mode #chat-launcher { right:82px; bottom:calc(var(--nav-h,62px) + var(--savebar-h,68px) + 12px); }
 }
 /* Workflow review: all overrides below are deliberately mobile-only. */

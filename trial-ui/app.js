@@ -1101,6 +1101,12 @@ function route() {
   window.scrollTo(0, 0); document.querySelector('.main')?.scrollTo(0, 0); // điện thoại: vùng nội dung tự cuộn
   if (view === 'home') showHome(); else homeUi?.hide();
   if (view === 'editor') openEditor(id);
+  else if (editor.loading) {
+    // Invalidate the abandoned load here. Its finally must not unlock a later editor.
+    ++editorLoadSequence;
+    editor.loading = false;
+    qf.inert = false;
+  }
   thuChiTabs(view);
   if (view === 'cash') cashView().load().catch(e=>toast(e.message,'err'));
   if (view !== 'shift-reports') shiftReportsUi?.close();
@@ -1539,7 +1545,10 @@ async function openEditor(id) {
     fillEditor(null, 0, pending || newQuoteData());
     if (pending) markDirty();
     syncEditorQuoteNo();
-    setTimeout(() => { if (current() && !qf.contains(document.activeElement)) (pending?.customer ? field('quoteNo') : field('customer')).focus(); }, 50);
+    // Focusing the customer on mobile scrolls the draft and hides the lookup launcher.
+    if (!(pending?.rows?.length && matchMedia('(max-width: 850px)').matches)) {
+      setTimeout(() => { if (current() && !qf.contains(document.activeElement)) (pending?.customer ? field('quoteNo') : field('customer')).focus(); }, 50);
+    }
     return;
   }
   if (editor.id === id && !editor.loading && editor.dirty) return; // quay lại đúng báo giá đang sửa
@@ -2898,7 +2907,7 @@ const POLICY_KEY = 'bn-price-policy';
 let preferredPolicy = '';
 try { preferredPolicy = localStorage.getItem(POLICY_KEY) || ''; } catch { /* bỏ qua */ }
 // Sapo/import policy IDs vary; exclude retail VAT by normalized name only for quotes.
-const quotePolicies = () => state.policies.filter(p => !/^gia(ban)?levat$/.test(String(p.name || '').normalize('NFD').replace(/[\u0300-\u036f]/g, '').toLowerCase().replace(/[^a-z0-9]/g, '')));
+const quotePolicies = (policies=state.policies) => policies.filter(p => !/^gia(ban)?levat$/.test(String(p.name || '').normalize('NFD').replace(/[\u0300-\u036f]/g, '').toLowerCase().replace(/[^a-z0-9]/g, '')));
 const quotePolicy = () => (quotePolicies().find(p => p.id === preferredPolicy) || quotePolicies()[0])?.id || '';
 const currentPolicy = () => (state.policies.find(p => p.id === preferredPolicy) || state.policies[0])?.id || '';
 /** Giá theo bảng giá đang chọn; nếu trống thì lấy bảng giá đầu tiên có giá. */
@@ -3204,8 +3213,8 @@ async function loadBrandDiscounts({ strict = false } = {}) {
  * thì quy về giá chưa thuế; Manager được điền sẵn giá vốn theo chiết khấu mua vào mặc định của thương hiệu.
  * Trả null (kèm thông báo) nếu bảng giá chưa có giá hoặc sản phẩm chịu thuế mà chưa có thuế đầu ra.
  */
-function rowFromProduct(p, { allowMissingPrice = false } = {}) {
-  const policy = state.policies.find(x => x.id === quotePolicy()), raw = priceOf(p, quotePolicy());
+function rowFromProduct(p, { allowMissingPrice = false, lookupPolicy, freshQuote = false } = {}) {
+  const policy = lookupPolicy || state.policies.find(x => x.id === quotePolicy()), raw = priceOf(p, policy?.id ?? quotePolicy());
   if (raw === null && !allowMissingPrice) { toast(`${p.sku}: bảng giá "${policy?.name || ''}" chưa có giá. Chọn bảng giá khác.`, 'err'); return null; }
   if (p.taxable && !Number.isFinite(p.taxOut)) { toast(`${p.sku}: chưa có thuế đầu ra. Cập nhật thuế trên Sapo trước.`, 'err'); return null; }
   const tax = p.taxable ? p.taxOut : 0;
@@ -3213,13 +3222,14 @@ function rowFromProduct(p, { allowMissingPrice = false } = {}) {
   const price = raw === null ? '' : netPrice(raw, tax, included);
   const row = { ...blankRow(), name: p.name, sku: p.sku, unit: p.unit || '', brand: p.brand || '', pattern: p.pattern || '', price, taxRate: tax, pricePolicy: policy?.name || '', packagingDescription: PACKAGING_DEFAULT };
   // CK theo thương hiệu của khách (Minh Long / Lys / Lock) – thay CK mặc định của dòng khi khách có thiết lập.
-  const brandKey = brandDiscountKey(row.brand), configured = brandKey && editor.brandDiscounts?.[brandKey];
+  const brandKey = brandDiscountKey(row.brand), configured = !freshQuote && brandKey && editor.brandDiscounts?.[brandKey];
+  if (freshQuote) Object.assign(row, {discount:0, discountType:'percent'});
   if(typeof configured === 'number' && Number.isFinite(configured) && configured>=0 && configured<=100){
     const brandDisc = customerDiscount(row.brand,editor.brandDiscounts,row.discountType==='amount'?'amount':'percent',price===''?0:price);
     row.discount = row.discountType==='amount'&&price===''&&configured>0?'':row.discountType==='amount'?Math.round(brandDisc):brandDisc;
   }
   if (isManager()) { const d = defaultCostDiscount(p); if (d !== null) { row.purchaseDiscount = d; if(price!=='')row.costPrice = purchasePrice(price, d); } }
-  if (editor.base?.template === 'sale' && location.hash.startsWith('#/quotes/')) { row.discount = 0; row.discountType = 'percent'; }
+  if (!freshQuote && editor.base?.template === 'sale' && location.hash.startsWith('#/quotes/')) { row.discount = 0; row.discountType = 'percent'; }
   else if (savableImage(p.imageUrl)) row.image = p.imageUrl;
   for (const k of ['perCarton', 'cartonWeight', 'cartonLength', 'cartonWidth', 'cartonHeight']) if (Number(p[k]) > 0) row[k] = Number(p[k]);
   return row;
@@ -7423,7 +7433,21 @@ function custodyView(){return custodyLoading ||= import('./product-custody.js').
 // Trang chủ tải module khi mở; phần còn lại của CRM không phải tải giao diện này.
 var homeUi = null, homeLoading = null, homeReminderUi = null, homeReminderLoading = null;
 function openHomeReminder(){const who=state.user?.id;if(!who)return;return (homeReminderLoading ||= import('./home-reminder.js').then(({initHomeReminder})=>homeReminderUi=initHomeReminder({api,userId:()=>state.user?.id,toast,confirmBox,onCreated:()=>homeUi?.refresh()}))).then(ui=>{if(who===state.user?.id)return ui.open();}).catch(e=>toast(e.message,'err'));}
-installQuickLookup({api,can,esc,fmtNum,money,seesPrices,priceOf,preferred:()=>preferredPolicy,session:()=>state.packingSession?.signal,hasSupplierStock});
+function openLookupQuote(items) {
+  if (!can('page.quotes') || !items.length) return 'Bạn chưa có quyền lập báo giá.';
+  const append = location.hash === '#/quotes/new';
+  if (editor.loading || editor.pending || (append && (editor.id || qf.inert || $('#view-editor').hidden)))
+    return 'Chờ báo giá tải xong rồi thử lại.';
+  if (!append && editor.dirty) return 'Hãy lưu báo giá đang sửa trước khi tạo báo giá mới.';
+  if (currentHash.startsWith('#/stocktake') && stocktakeUi?.hasDraft()) return 'Hãy xử lý bản kiểm kê đang nhập trước.';
+  const rows = items.map(({product, policy})=>rowFromProduct(product,{lookupPolicy:policy,freshQuote:!append}));
+  if (rows.some(row=>!row)) return 'Kiểm tra lại giá và thuế của sản phẩm đã chọn.';
+  if (append) return addRowsToQuote(rows) ? '' : 'Báo giá tối đa 300 dòng.';
+  editor.pending = newQuoteData({rows});
+  go('#/quotes/new');
+  return '';
+}
+installQuickLookup({quotePolicies,openLookupQuote,api,can,esc,fmtNum,money,seesPrices,priceOf,preferred:()=>preferredPolicy,session:()=>state.packingSession?.signal,hasSupplierStock});
 $('#reminder-launcher').addEventListener('click',openHomeReminder);
 function homeNavigation(){return [...document.querySelectorAll('.side-nav [data-nav]')].filter(a=>!a.hidden&&!a.closest('[hidden]')&&linkAllowed(a.getAttribute('href'))).map(a=>{const group=a.closest('.nav-group'),heading=group?.querySelector('h2');return{key:a.dataset.nav,label:a.querySelector('span')?.textContent?.trim()||a.textContent.trim(),href:a.getAttribute('href'),groupId:heading?.id||'',group:(heading?.querySelector('.nav-group-toggle>span:first-child')?.textContent||heading?.textContent)?.trim()||'Chức năng khác'};});}
 function homeActions(){return [
