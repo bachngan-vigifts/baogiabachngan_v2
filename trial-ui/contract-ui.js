@@ -1,6 +1,6 @@
 import {customerProvince} from './customer-province.js';
 import {MAX_TEMPLATE_BYTES} from './contract-source-policy.js';
-import {printingInfo,quoteStockSku} from './quote-math.js';
+import {after,printingInfo,quoteStockSku} from './quote-math.js';
 import {initContractFormatting,paragraphRuns} from './contract-format.js';
 // HĐKT theo mẫu Word của web báo giá cũ: xem trước + chỉnh sửa rồi tải.
 // Bộ tải về là 1 file .zip gồm 3 file Word: HDKT.docx (hợp đồng), TAM_UNG.docx (đề nghị tạm ứng), BBNT.docx (biên bản nghiệm thu).
@@ -90,14 +90,16 @@ export function contractDetails(detail) {
 export const contractPrinting = (detail,rows=[]) => typeof detail.submissionReview?.printing==='boolean'?detail.submissionReview.printing:printingInfo({type:detail.order.quoteType,rows}).enabled;
 
 /** Legacy orders have no persisted quote-row ID. Only unambiguous identity may supply notes. */
-export function contractProductDescriptions(lines, rows, draft = false, choices = new Map(), signing = false) {
+export function contractProductDescriptions(lines, rows, draft = false, choices = new Map(), signing = false, quoteType, resolved = new Map()) {
   const text = v => String(v ?? '').trim();
   const label = v => !draft ? text(v) : text(v).normalize('NFC').replace(/\s+/gu, ' ');
   const identity = r => JSON.stringify([quoteStockSku(r), label(r.name), label(r.unit)]);
   const group = r => JSON.stringify([quoteStockSku(r), label(r.unit)]);
   const notes = r => ({ description: text(r.manualDescription), bundle_contents: text(r.bundleContents), print_description: text(r.printDescription), packaging_description: text(r.packagingDescription) });
   const hasNotes = rows.some(r => Object.values(notes(r)).some(Boolean));
+  const matched = new Map();
   return lines.map(line => {
+    if (matched.has(line)) return notes(matched.get(line));
     let matches = rows.filter(r => identity(r) === identity(line));
     if (draft && (signing || (quoteStockSku(line) && hasNotes))) {
       const candidates = rows.filter(r => group(r) === group(line) && (quoteStockSku(line) || identity(r)===identity(line)));
@@ -111,13 +113,32 @@ export function contractProductDescriptions(lines, rows, draft = false, choices 
       if (needsChoice && candidates.length) {
         if (peers.length !== candidates.length)
           throw Error('Cần đối chiếu số dòng giữa đơn và báo giá cho mã ' + quoteStockSku(line) + '.');
-        const selected = peers.map(l => choices.get(l));
-        if (!selected.every(r => candidates.includes(r)) || new Set(selected).size !== peers.length) {
-          const error = Error('Cần đối chiếu ghi chú cho ' + quoteStockSku(line) + '. Chọn riêng từng dòng báo giá rồi cập nhật bản xem.');
-          error.noteConflict = {peers, candidates, notes};
+        // Match in both directions. Never use row order, list price or quantity alone.
+        const agrees = (l,r) => quoteStockSku(l) && !l.inventoryManual && label(l.unit) && label(l.name) &&
+          identity(l) === identity(r) && Number(l.qty) > 0 && Number(l.qty) === Number(r.qty) &&
+          ['HRC','B2B','VIGIFTS','SALE'].includes(quoteType) && Number(r.price) > 0 &&
+          Number.isFinite(l.unitPrice) && l.unitPrice === after(r,{type:quoteType});
+        const automatic = new Map();
+        for (const l of peers) {
+          const options = candidates.filter(r => agrees(l,r));
+          if (options.length === 1 && peers.filter(p => agrees(p,options[0])).length === 1)
+            automatic.set(l,options[0]);
+        }
+        const remaining = peers.filter(l => !automatic.has(l));
+        const used = new Set(automatic.values());
+        const available = candidates.filter(r => !used.has(r));
+        const selected = remaining.map(l => choices.get(l));
+        if (!selected.every(r => available.includes(r)) || new Set(selected).size !== remaining.length) {
+          const error = Error('Cần đối chiếu ghi chú cho ' + (quoteStockSku(line) || line.name) + '. Chọn riêng từng dòng báo giá rồi cập nhật bản xem.');
+          error.noteConflict = {peers:remaining, candidates:available, notes};
           throw error;
         }
-        matches = [choices.get(line)];
+        for (const peer of peers) {
+          const row = automatic.get(peer) || choices.get(peer);
+          matched.set(peer,row);
+          resolved.set(peer,row);
+        }
+        matches = [matched.get(line)];
       }
     }
     const variants = new Map(matches.map(r => { const value = notes(r); return [JSON.stringify(value), value]; }));
@@ -129,7 +150,7 @@ export function contractProductDescriptions(lines, rows, draft = false, choices 
 }
 
 /** Đổi đơn + HĐKT (+ dòng báo giá để lấy Bộ gồm / In ấn / Đóng gói) sang dạng báo giá mà bộ dựng của web cũ dùng. */
-export function legacyQuote(detail, quoteRows, edits, clauseState, choices, signing=false) {
+export function legacyQuote(detail, quoteRows, edits, clauseState, choices, signing=false, resolved) {
   const o = detail.order, k = detail.contract;
   if (!Array.isArray(detail.lines)) throw Error('Chưa tải được chi tiết sản phẩm của đơn. Tải lại trước khi xem hoặc xuất hồ sơ.');
   if (!detail.lines.length) throw Error('Đơn chưa có dòng sản phẩm. Không thể xuất hợp đồng chỉ có tổng tiền.');
@@ -140,7 +161,7 @@ export function legacyQuote(detail, quoteRows, edits, clauseState, choices, sign
     const saved=snapshot.mapped.find(m=>m.lineId===line.id);
     if(!saved)throw Error('Thiếu dòng trong hồ sơ đã ký. Cần đối chiếu bản gốc.');
     return contractProductDescriptions([line],[{...line,...saved.notes}])[0];
-  }) : contractProductDescriptions(detail.lines, rows, signing || (k?.status === 'draft' && !k.signedDate), signing || k?.canEdit === true ? choices : undefined,signing);
+  }) : contractProductDescriptions(detail.lines, rows, signing || (k?.status === 'draft' && !k.signedDate), signing || k?.canEdit === true ? choices : undefined,signing,o.quoteType,resolved);
   return {
     confirmedContractTerms: k?.data?.confirmedTermsVersion === 1,
     // Only reprint an archived date. Never promote it to the signing event.
@@ -341,7 +362,33 @@ export async function openContractDocs({ detail, api, toast, onSaved, signing=fa
   // Old orders carry no stable source row ID. Bind choices to the objects in this
   // loaded snapshot only. Reopening must not reuse a mapping from a different revision.
   const choices = new Map();
-  const quote = () => legacyQuote(detail, quoteRows, edits, clauseState, choices, signing);
+  const resolved = new Map();
+  const quote = () => {
+    resolved.clear();
+    return legacyQuote(detail, quoteRows, edits, clauseState, choices, signing, resolved);
+  };
+  function previewHelp(message, allowChoice) {
+    const doc = $d('.cd-frame').contentDocument;
+    doc.body.replaceChildren();
+    doc.body.style.cssText='margin:0;display:grid;place-items:center;min-height:100vh;background:#edf0f5;font:15px/1.55 system-ui;color:#203454';
+    const card=doc.createElement('section');
+    card.style.cssText='max-width:420px;margin:16px;padding:22px;background:white;border-radius:10px;text-align:center;overflow-wrap:anywhere';
+    card.setAttribute('role','status');
+    const title=doc.createElement('strong'), detailText=doc.createElement('p');
+    title.textContent=allowChoice?'Đối chiếu ghi chú sản phẩm':'Chưa thể hiển thị hợp đồng';
+    detailText.textContent=message;
+    card.append(title,detailText);
+    if(allowChoice){
+      const fields=[...dlg.querySelectorAll('[data-notes] select')];
+      const target=fields.find(s=>!s.value || fields.some(other=>other!==s && choices.get(detail.lines[other.dataset.line])===choices.get(detail.lines[s.dataset.line])));
+      const button=doc.createElement('button');
+      button.style.cssText='border:0;background:#065dc4;color:white;border-radius:6px;padding:12px 16px;font:inherit;cursor:pointer';
+      button.textContent=target?'Chọn dòng báo giá':'Cập nhật bản xem';
+      button.onclick=()=>{if(busy)return;if(target){target.scrollIntoView({block:'center'});target.focus();}else render();};
+      card.append(button);
+    }
+    doc.body.append(card);
+  }
   function showNoteConflict({peers, candidates, notes}) {
     const panel = $d('[data-notes]');
     if (panel.querySelector('[data-line="'+detail.lines.indexOf(peers[0])+'"]')) return;
@@ -362,12 +409,12 @@ export async function openContractDocs({ detail, api, toast, onSaved, signing=fa
         summary.textContent = select.value === '' ? '' : select.selectedOptions[0].textContent;
         previewReady = false;
         $d('[data-print]').disabled = true;
-        $d('.cd-frame').contentDocument.body.replaceChildren();
+        previewHelp('Mỗi dòng báo giá chỉ được chọn một lần. Chọn đúng ghi chú rồi cập nhật bản xem.',true);
         status('Bấm Cập nhật bản xem để kiểm tra ghi chú.');
       };
       label.append(select,summary); panel.append(label);
     }
-    panel.scrollIntoView({block:'nearest'});
+    if (!panel.closest('[hidden]')) panel.scrollIntoView({block:'nearest'});
   }
   async function prepareDoc(type){
     if(templateMode){
@@ -421,7 +468,7 @@ export async function openContractDocs({ detail, api, toast, onSaved, signing=fa
       quote();
       const signedDate=todayIso();
       if(!confirm('Xác nhận HĐKT '+k.contractNo+' đã ký ngày '+dmy(signedDate)+' và khóa các dòng đã đối chiếu?'))return;
-      const sourceChoices=detail.lines.filter(line=>choices.has(line)).map(line=>({lineId:line.id,index:quoteRows.indexOf(choices.get(line))}));
+      const sourceChoices=detail.lines.filter(line=>resolved.has(line)).map(line=>({lineId:line.id,index:quoteRows.indexOf(resolved.get(line))}));
       const result=await api('/contracts/'+encodeURIComponent(k.id),'PUT',{
         status:'signed',signedDate,revision:k.revision,quoteRevision:loadedRevision,sourceChoices,returnDetail:true
       });
@@ -495,7 +542,10 @@ export async function openContractDocs({ detail, api, toast, onSaved, signing=fa
       previewReady=true;
       if(templateMode?inlineMaster():canEdit){$d('[data-format]').hidden=!formatExpanded;disposeFormat=initContractFormatting({host:$d('[data-format]'),doc,record:recordParagraph,onError:m=>toast(m,'err')});}
       status('');
-    } catch (e) { if (seq === renderSeq) { status(e.message); if ((canEdit || signing) && e.noteConflict) showNoteConflict(e.noteConflict); } }finally{if(seq===renderSeq)lockUi(false);}
+    } catch (e) { if (seq === renderSeq) { status(e.message);
+      const canChoose = (canEdit || signing) && e.noteConflict;
+      if (canChoose) showNoteConflict(e.noteConflict);
+      previewHelp(e.noteConflict && !canChoose ? 'Cần người có quyền chỉnh sửa đối chiếu ghi chú sản phẩm trước khi xem.' : e.message,canChoose); } }finally{if(seq===renderSeq)lockUi(false);}
   }
   dlg.querySelectorAll('[data-doc]').forEach(b => b.addEventListener('click', () => {
     if(busy)return;current = b.dataset.doc; dlg.querySelectorAll('[data-doc]').forEach(x => x.setAttribute('aria-selected', String(x === b))); render();
