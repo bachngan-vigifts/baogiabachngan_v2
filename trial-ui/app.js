@@ -1,3 +1,4 @@
+/* #1121 · Đồng bộ URL tra nhanh, báo giá và giao diện di động. */
 import {editTemplate,readTemplate} from './quote-print-editor.js';
 import { sourceSummaryHtml } from './source-summary.js';
 import {quoteSellerNotes} from './quote-seller-notes.js';

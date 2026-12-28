@@ -1,3 +1,4 @@
+/* #1121 · Đồng bộ URL tra nhanh, báo giá và giao diện di động. */
 /** Keep selections in this lookup session until the user opens a draft. */
 export function installQuickLookup({quotePolicies,openLookupQuote,api,can,esc,fmtNum,money,seesPrices,priceOf,preferred,session,hasSupplierStock}) {
   const byId=id=>document.getElementById(id);
