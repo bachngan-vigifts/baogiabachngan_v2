@@ -79,6 +79,24 @@ test('Logo HĐKT requires explicit sample/bulk; Manager cost-only edits preserve
  ok(await f.call('/quotes/'+f.q.id,f.mgr,'PUT',{revision:later.revision,data:later.data}));
  order=(await f.db.select().from(salesOrders).where(eq(salesOrders.id,f.id)))[0]!;
  assert.equal(order.expectedDeliveryDate,'2026-12-25');assert.equal(order.address,'Địa chỉ mới được Manager cập nhật','historical staff review does not freeze Manager delivery edits after approval');
+ const stale=ok(await f.call('/quotes/'+f.q.id,f.mgr));
+ const nextAddress='Địa chỉ từ tab cũ';
+ stale.data.notes='- Địa chỉ giao hàng: '+nextAddress;
+ for(const deliveryConfirmation of [undefined,{fromQuotePrompt:true,address:nextAddress,buyerId:stale.data.customerId||''}]){
+  const response=await f.call('/quotes/'+f.q.id,f.mgr,'PUT',{revision:stale.revision,data:stale.data,deliveryConfirmation});
+  assert.equal(ok(response,409).code,'DELIVERY_ADDRESS_CONFLICT');
+ }
+ assert.equal((await f.db.select().from(salesOrders).where(eq(salesOrders.id,f.id)))[0]!.address,order.address);
+ assert.equal((await f.db.select().from(salesContracts).where(eq(salesContracts.orderId,f.id)))[0]!.deliveryAddress,order.address);
+ for(const fromPrompt of [true,false]){
+  const restored=ok(await f.call('/quotes/'+f.q.id,f.mgr));
+  restored.data.deliveryDate=changed.data.deliveryDate;restored.data.notes='';
+  const deliveryConfirmation=fromPrompt?{fromQuotePrompt:true,address:'',buyerId:restored.data.customerId||''}:undefined;
+  ok(await f.call('/quotes/'+f.q.id,f.mgr,'PUT',{revision:restored.revision,data:restored.data,deliveryConfirmation}));
+  const [locked]=await f.db.select().from(salesOrders).where(eq(salesOrders.id,f.id));
+  assert.equal(locked!.address,order.address);assert.equal(locked!.expectedDeliveryDate,'2026-12-25');
+  assert.equal((await f.db.select().from(salesContracts).where(eq(salesContracts.orderId,f.id)))[0]!.deliveryAddress,order.address);
+ }
 });
 
 test('B2B, Vigifts and Sale share the required confirmations for both generated orders and contracts',async()=>{
@@ -152,4 +170,37 @@ test('Màn duyệt đọc sẵn từ báo giá: yêu cầu in, cách in, ship, g
  assert.equal(info.printRows.length,1);assert.equal(info.printRows[0].printDescription,'In logo miễn phí');
  assert.equal(typeof info.notes,'string');
  const raw=JSON.stringify(info);assert.ok(!raw.includes('NCC kiểm thử')&&!raw.includes('costPrice'),'không lộ NCC / giá vốn trong phần đọc chung');
+});
+
+test('Quote address prompt preserves linked destinations and locks signed contracts',async()=>{
+ const f=await fixture(false,true),path='/quotes/'+f.q.id,place='12 Đường A';
+ await f.db.update(salesOrders).set({address:place}).where(eq(salesOrders.id,f.id));
+ await f.db.update(salesContracts).set({deliveryAddress:place}).where(eq(salesContracts.orderId,f.id));
+ const save=async(address:string,note='ABC')=>{
+  const q=ok(await f.call(path,f.mgr));
+  return f.call(path,f.mgr,'PUT',{revision:q.revision,data:{...q.data,notes:'- Địa chỉ giao hàng: '+address+'\n- Ghi chú riêng: '+note},
+   deliveryConfirmation:{fromQuotePrompt:true,buyerId:q.data.customerId||'',address}});
+ };
+ const check=async()=>{
+  assert.equal((await f.db.select().from(salesOrders).where(eq(salesOrders.id,f.id)))[0]!.address,place);
+  assert.equal((await f.db.select().from(salesContracts).where(eq(salesContracts.orderId,f.id)))[0]!.deliveryAddress,place);
+ };
+ for(const mode of ['omitted','legacy','false']){
+  const q=ok(await f.call(path,f.mgr));
+  const address='Địa chỉ B';
+  const deliveryConfirmation=mode==='omitted'?undefined:{buyerId:q.data.customerId||'',address,...(mode==='false'?{fromQuotePrompt:false}:{})};
+  const r=await f.call(path,f.mgr,'PUT',{revision:q.revision,data:{...q.data,notes:'- Địa chỉ giao hàng: '+address},deliveryConfirmation});
+  assert.equal(ok(r,409).code,'DELIVERY_ADDRESS_CONFLICT');
+  assert.equal(ok(await f.call(path,f.mgr)).revision,q.revision);
+  await check();
+ }
+ assert.equal(ok(await save('Khác'),409).code,'DELIVERY_ADDRESS_CONFLICT');
+ for(const generic of ['Theo thoả thuận.','Theo thỏa thuận.'])ok(await save(generic),400);
+ ok(await save(''));await check();
+ ok(await save(place));await check();
+ const [contract]=await f.db.select().from(salesContracts).where(eq(salesContracts.orderId,f.id));
+ await f.db.update(salesContracts).set({data:JSON.stringify({...JSON.parse(contract!.data),packageIssue:{id:'issued'}})}).where(eq(salesContracts.orderId,f.id));
+ assert.equal(ok(await save(place,'Issued'),409).code,'CONTRACT_DOCUMENT_LOCKED');await check();
+ await f.db.update(salesContracts).set({data:contract!.data,status:'signed',signedDate:'2026-11-20'}).where(eq(salesContracts.orderId,f.id));
+ assert.equal(ok(await save(place,'XYZ'),409).code,'CONTRACT_DOCUMENT_LOCKED');await check();
 });

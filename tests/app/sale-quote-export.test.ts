@@ -123,3 +123,20 @@ test('new PDF entry points use canonical legal identity, preserve saved data, an
   await assert.rejects(()=>render({...doc,notes:'Đơn vị bán hàng: '+other.name}),/pháp nhân/);
  }
 });
+
+test('PDF displays two decimals, raw Sale unit precision still drives subtotal',async()=>{
+ for(const type of ['HRC','B2B','VIGIFTS','sale']){
+  const doc={...state(type==='sale'?'B2B':type),...(type==='sale'?{template:'sale'}:{}),rows:[{designImage:true,...rows[0],name:'Demo',qty:400,price:53350,discount:25,printFee:0,suggestedAverage:53350}]};
+  const render=async()=> (await pdfText(await (type==='sale'?c.buildPdf(doc,assets,{images:[images[0]],banner}):
+    c.EditableQuotePdf.create({state:doc,images:[images[0]],banner,resources:assets})))).map(x=>x.str).join(' ');
+  const text=await render();
+  for(const expected of ['53.350,00đ','40.012,50đ','16.005.000'])assert.ok(text.includes(expected),type+' '+expected+' '+text);
+  if(type==='sale'){
+   doc.rows[0]!.price=53350.004;
+   const before=JSON.stringify(doc),fractional=await render();
+   assert.equal(totals(doc as never).subtotal.toFixed(2),'16005001.20');
+   for(const expected of ['40.012,50đ','16.005.001','trước khi làm tròn'])assert.ok(fractional.includes(expected),fractional);
+   assert.equal(JSON.stringify(doc),before);
+  }
+ }
+});

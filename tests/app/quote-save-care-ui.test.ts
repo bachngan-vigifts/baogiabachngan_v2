@@ -31,3 +31,18 @@ test('Failed validation/save or response belonging to an abandoned editor never 
 test('Invalid shipping blocks persistence and care without bypassing the validation guard',async()=>{
  for(const id of ['#ship-rate','#ship-extra']){const h=harness();h.el(id).valid=false;await h.ctx.saveForTest({promptCare:true});assert.equal(h.requests.length,0);assert.equal(h.offers.length,0);assert.equal(h.el(id).focused,true);assert.deepEqual(h.toasts,['Cước không hợp lệ']);}
 });
+
+test('all templates ask on save, reject old placeholders, permit blank, preserve literal notes and cancel',async()=>{
+ for(const kind of ['HRC','B2B','VIGIFTS','sale'])for(const old of ['Theo thoả thuận.','Theo thỏa thuận.']){
+  const h=harness(),source={...h.ctx.editor.base,type:kind==='sale'?'B2B':kind,template:kind,notes:'- Địa chỉ giao hàng: '+old+'\n- Ghi chú riêng: OK'};
+  h.ctx.collectQuote=()=>structuredClone(source);
+  const answers=[old,'Chưa xác định',''],initial:string[]=[];
+  h.ctx.window.prompt=(_:string,v:string)=>{initial.push(v);return answers.shift()??null;};
+  await h.ctx.saveForTest();
+  assert.deepEqual(initial,['','','']);
+  assert.equal(h.requests[0].b.data.notes,'- Địa chỉ giao hàng: \n- Ghi chú riêng: OK');
+  await h.ctx.saveForTest();assert.equal(h.requests.length,1);
+  h.ctx.window.prompt=()=> 'Khu $&';
+  await h.ctx.saveForTest();assert.equal(h.requests[1].b.data.notes,'- Địa chỉ giao hàng: Khu $&\n- Ghi chú riêng: OK');
+ }
+});

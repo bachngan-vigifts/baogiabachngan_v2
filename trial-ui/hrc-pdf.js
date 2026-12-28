@@ -59,7 +59,7 @@ globalThis.HrcPdf = (() => {
       ? ['STT', 'HÌNH ẢNH', 'SẢN PHẨM /\nMÃ HÀNG', 'ĐVT', 'SỐ\nLƯỢNG', 'ĐƠN GIÁ', 'ĐƠN GIÁ\nCK', 'THÀNH TIỀN']
       : ['STT', 'HÌNH ẢNH', 'SẢN PHẨM /\nMÃ HÀNG', 'ĐVT', 'SỐ\nLƯỢNG', 'ĐƠN GIÁ', 'CK', 'ĐƠN GIÁ\nCK', 'THÀNH TIỀN'];
     const amount = n => new Intl.NumberFormat('vi-VN', { maximumFractionDigits: 0 }).format(n);
-    const unitAmount = n => new Intl.NumberFormat('vi-VN', { maximumFractionDigits: 0 }).format(Number(n) || 0);
+    const unitAmount = n => new Intl.NumberFormat('vi-VN', { minimumFractionDigits: 2, maximumFractionDigits: 2 }).format(Number(n) || 0) + 'đ';
     const after = r => QuoteMath.after(r,state);
     const {subtotal,tax,total,label:taxLabel}=QuoteMath.totals(state);
     const words = amountInWords(total);
@@ -152,7 +152,7 @@ globalThis.HrcPdf = (() => {
     newPage(); tableHeader();
     state.rows.forEach((r, index) => {
       const description = QuoteMath.manualLineDescription(r) ?? (isVigifts?[r.name,`- Thương hiệu: ${r.brand||'Chưa ghi'}`,`- In ấn logo: ${r.printFee>0?(r.printDescription||'Có tính phí in ấn logo'):'Chưa bao gồm chi phí in ấn logo'}`,`- Mã hàng: ${r.sku}`,`- Đóng gói: ${r.packagingDescription||'theo tiêu chuẩn nhà sản xuất'}`].join('\n'):[r.name,'- Thương hiệu: Gốm sứ Minh Long I',`- Mã hàng: ${r.sku}`,r.bundleContents?`- Bộ gồm: ${r.bundleContents}`:'',`- In ấn logo: ${r.printFee>0?(r.printDescription||'Có tính phí in ấn logo'):'Chưa bao gồm chi phí in ấn logo'}`,`- Đóng gói: ${r.packagingDescription||'theo tiêu chuẩn nhà sản xuất'}`].filter(Boolean).join('\n'));
-      const discount = r.discountType === 'amount' ? `${unitAmount(r.discount)} đ` : Number(r.discount) ? `${Number(r.discount)}%` : '-';
+      const discount = r.discountType === 'amount' ? `${unitAmount(r.discount)}` : Number(r.discount) ? `${Number(r.discount)}%` : '-';
       const hrcProduct = QuoteMath.manualLineDescription(r) ?? [r.name, r.sku ? `Mã hàng: ${r.sku}` : ''].filter(Boolean).join('\n');
       const values = isB2b
         ? (showB2bDiscountColumn

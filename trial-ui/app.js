@@ -2599,7 +2599,7 @@ function setDeliveryAddressNote(notes, address) {
   const line = '- Địa chỉ giao hàng: ' + address;
   const text = String(notes || '');
   if (/^[ \t]*[-+–•]?[ \t]*Địa (?:chỉ|điểm) giao hàng[ \t]*[:：]/im.test(text))
-    return text.replace(/^[ \t]*[-+–•]?[ \t]*Địa (?:chỉ|điểm) giao hàng[ \t]*[:：][^\r\n]*/im, line);
+    return text.replace(/^[ \t]*[-+–•]?[ \t]*Địa (?:chỉ|điểm) giao hàng[ \t]*[:：][^\r\n]*/im, () => line);
   return text.trim() ? text.replace(/\s*$/, '\n') + line : line;
 }
 async function saveQuote({promptCare=false}={}) {
@@ -2636,18 +2636,30 @@ async function saveQuote({promptCare=false}={}) {
     }
     {
       // Nhân viên phải xác nhận địa chỉ giao hàng mỗi lần lưu. Mặc định lấy từ dòng "Địa chỉ giao hàng" trong ghi chú.
-      const GENERIC_PLACE = /^\s*(theo th[oỏ]a?\s*thu[aậ]n|ch[ưu]a\s*(c[óo]|nh[ậa]p)|c[ậa]p nh[ậa]t sau)[.!]?\s*$/i;
+      const genericPlace = value => /^(?:theo thoa thuan|chua (?:co|nhap|xac dinh)|cap nhat sau)[.!]?$/.test(
+        String(value||'').normalize('NFD').replace(/[\u0300-\u036f]/g,'').toLowerCase().replace(/đ/g,'d').trim().replace(/\s+/g,' '));
+      const addressLabels = String(data.notes||'').match(/^[ \t]*[-+–•]?[ \t]*Địa (?:chỉ|điểm) giao hàng[ \t]*[:：]/gim);
+      if (addressLabels?.length>1) throw Error('Có nhiều dòng địa chỉ giao hàng. Giữ một dòng đúng trước khi lưu.');
+      const stored = String(data.contractDocument?.details?.deliveryAddress||'').trim();
       const currentPlace = String(data.notes || '').match(/^[ \t]*[-+–•]?[ \t]*Địa (?:chỉ|điểm) giao hàng[ \t]*[:：][ \t]*([^\r\n]*)/im)?.[1]?.trim()
-        || data.contractDocument?.details?.deliveryAddress || '';
-      let answer = window.prompt('Xác nhận địa chỉ giao hàng cho ' + (data.customer || 'khách hàng') + '. Để trống nếu chưa xác định. Bấm Huỷ để quay lại báo giá.', GENERIC_PLACE.test(currentPlace) ? '' : currentPlace);
-      while (answer !== null && GENERIC_PLACE.test(answer)) {
+        || '';
+      const changingBuyer = editor.id && data.customerId !== editor.base?.customerId;
+      const noteAddress = genericPlace(currentPlace) ? '' : currentPlace;
+      const confirmed = genericPlace(stored) ? '' : stored;
+      if (!changingBuyer && confirmed && noteAddress && confirmed!==noteAddress)
+        throw Error('Địa chỉ ghi chú khác địa chỉ hồ sơ. Kiểm tra lại trước khi lưu.');
+      const initial = changingBuyer ? '' : confirmed || noteAddress;
+      let answer = window.prompt('Xác nhận địa chỉ giao hàng cho ' + (data.customer || 'khách hàng') + '. Để trống nếu chưa xác định. Bấm Huỷ để quay lại báo giá.', initial);
+      while (answer !== null && genericPlace(answer)) {
         answer = window.prompt('Nhập địa chỉ giao hàng cụ thể, không ghi "Theo thỏa thuận". Để trống nếu chưa xác định.', '');
       }
       if (answer === null) { saving = false; updateQuoteActions(); return; }
       const address = answer.trim();
-      data.notes = setDeliveryAddressNote(data.notes, address);
+      if (address.length>2000 || /[\r\n]/.test(address)) throw Error('Nhập địa chỉ trên một dòng, tối đa 2.000 ký tự.');
+      if (!changingBuyer && confirmed && address!==confirmed && !window.confirm('Thay địa chỉ đã lưu trong hồ sơ báo giá “'+confirmed+'” bằng “'+(address||'Chưa xác định')+'”?')) return;
+      if (currentPlace!==address || !addressLabels) data.notes = setDeliveryAddressNote(data.notes, address);
       if (data.contractDocument?.details) data.contractDocument = { ...data.contractDocument, details: { ...data.contractDocument.details, deliveryAddress: address } };
-      if (linkedOrder && data.customerId) deliveryConfirmation = {buyerId:data.customerId,address};
+      if (editor.id) deliveryConfirmation = {buyerId:data.customerId||'',address,fromQuotePrompt:true};
     }
     const saved = editor.id
       ? await api('/quotes/' + encodeURIComponent(editor.id), 'PUT', { revision: editor.revision, data, rememberCustomer: true, customerFields, deliveryConfirmation })

@@ -466,7 +466,7 @@ async function linkedOrder(tx: Tx, quoteId: string) {
   const [order] = await tx.select().from(salesOrders).where(and(eq(salesOrders.quoteId, quoteId), ne(salesOrders.status, 'cancelled'))).limit(1).for('update');
   return order ?? null;
 }
-export async function syncDraftOrderFromQuote(tx: Tx, quote: QuoteRow, member: { id: string; role: string }, previous?: QuoteRow) {
+export async function syncDraftOrderFromQuote(tx: Tx, quote: QuoteRow, member: { id: string; role: string }, previous?: QuoteRow, deliveryConfirmation?: unknown) {
   const order = await linkedOrder(tx, quote.id);
   if (!order) return;
   if (order.status !== 'draft' && member.role !== 'manager') {
@@ -507,9 +507,51 @@ export async function syncDraftOrderFromQuote(tx: Tx, quote: QuoteRow, member: {
   if (buyerDelivery) deliveryAddress = explicitDelivery ?? (changedBuyer ? '' : k?.deliveryAddress ?? '');
   if (confirmedTerms) deliveryAddress = explicitDelivery ?? '';
   if (keepAddress) deliveryAddress = k!.deliveryAddress;
+  // A quote prompt never authorizes replacing a different confirmed destination.
+  // Compare against locked records, not the browser's potentially stale copy.
+  const prompt = deliveryConfirmation as {fromQuotePrompt?:unknown;buyerId?:unknown;address?:unknown}|null;
+  let contractPlace: string | undefined;
+  const actual = (v:string|null|undefined) => {
+    const value = (v||'').trim();
+    return /^(?:theo thoa thuan|chua (?:co|nhap|xac dinh)|cap nhat sau)[.!]?$/.test(
+      value.normalize('NFD').replace(/[\u0300-\u036f]/g,'').toLowerCase().replace(/đ/g,'d').replace(/\s+/g,' ')) ? '' : value;
+  };
   const submittedReview=readSubmissionRecord(order.submissionReview);
+  // A Manager may amend a confirmed destination only while both locked records
+  // still match the original staff review. Never infer an edit from a fallback.
+  const reviewedPlace = actual(submittedReview?.deliveryAddress);
+  const managerAmendment = member.role === 'manager' && order.status === 'confirmed' &&
+    !changedBuyer && !!reviewedPlace && !k?.signedDate &&
+    actual(order.address) === reviewedPlace && (!k || actual(k.deliveryAddress) === reviewedPlace) &&
+    !!actual(explicitDelivery) && actual(explicitDelivery) !== actual(oldTerms?.deliveryAddress) &&
+    quoteNoteTerms(data.notes).address === explicitDelivery;
+  if (prompt?.fromQuotePrompt === true) {
+    const address = prompt.address;
+    if (typeof address !== 'string' || address.length>2000 || /[\r\n]/.test(address) ||
+        (prompt.buyerId||null)!==(data.customerId||null) || address!==quoteNoteTerms(data.notes).address ||
+        (explicitDelivery||'')!==address) throw new AppError(409,'Đối chiếu lại địa chỉ giao hàng và ghi chú trước khi lưu.');
+    if (address && !actual(address)) throw new AppError(400,'Nhập địa chỉ cụ thể hoặc để trống.');
+    const existing = changedBuyer ? '' : actual(order.address);
+    const contractAddress = changedBuyer ? '' : actual(k?.deliveryAddress);
+    if (address && !managerAmendment && [existing,contractAddress].some(place=>place && place.normalize('NFC')!==address.normalize('NFC')))
+      throw new AppError(409,'Địa chỉ khác đơn / HĐKT đã liên kết. Đối chiếu nơi giao trên hồ sơ trước khi lưu.','DELIVERY_ADDRESS_CONFLICT');
+    deliveryAddress = address || existing;
+    contractPlace = address || contractAddress;
+  } else if (!changedBuyer && !(managerAmendment && deliveryConfirmation === undefined)) {
+    // Older tabs omit fromQuotePrompt. They cannot replace an independently saved
+    // destination, even via the fallback to the customer's registered address.
+    const existing = actual(order.address), contractAddress = actual(k?.deliveryAddress);
+    const proposed = actual(explicitDelivery);
+    if (proposed && proposed !== actual(oldTerms?.deliveryAddress) &&
+        [existing,contractAddress].some(place => place && place.normalize('NFC') !== proposed.normalize('NFC')))
+      throw new AppError(409,'Địa chỉ khác đơn / HĐKT đã liên kết. Tải lại báo giá và đối chiếu nơi giao.','DELIVERY_ADDRESS_CONFLICT');
+    if (existing) deliveryAddress = existing;
+    if (contractAddress) contractPlace = contractAddress;
+  }
   const [reviewSourceHash,deliverySourceHash]=submittedReview?await Promise.all([submissionQuoteFingerprint(data),submissionDeliveryFingerprint(data)]):[null,null];
   const invalidateSubmission=order.status==='draft'&&submittedReview&&submittedReview.quoteFingerprint!==reviewSourceHash;
+  // A matching historical review is not a source of current delivery facts.
+  // Preserve the locked records, including subsequent Manager corrections.
   const keepReviewedDelivery=!changedBuyer&&submittedReview&&submittedReview.deliveryFingerprint===deliverySourceHash;
   if (!lines.length) throw new AppError(400, `Báo giá đã sinh ${docRef(order.id, order.orderNo, (await contractNosOf(tx, [order.id])).get(order.id)).label}: phải còn ít nhất một dòng có số lượng.`);
   const t = orderTotals(lines), now = nowIso();
@@ -582,12 +624,13 @@ export async function syncDraftOrderFromQuote(tx: Tx, quote: QuoteRow, member: {
   await ensureLineCosts(tx, order.id, 'amend', member.id);
   await tx.update(salesOrders).set({ ...(changedBuyer ? {customerId:buyerId,invoiceEmail:'',receiverName:'',receiverPhone:''} : {}), ...((changedBuyer || confirmedTerms && !keepReviewedDelivery && deliveryAddress !== order.address) ? {note:syncOrderDeliveryNotes(order.note,{deliveryAddress},data)} : {}), ...((changedBuyer || invalidateSubmission)?{submittedAt:null,submissionReview:null}:{}),...t, quoteNo: quote.quoteNo, quoteType: quote.quoteType,
     customerName: text(data.customer) || quote.customer, contact: text(data.contact), phone: text(data.phone, 100), email: text(data.email, 254),
-    taxCode: text(data.customerTaxCode, 100), address: keepReviewedDelivery?submittedReview.deliveryAddress:text(deliveryAddress,2000),
-    ...(keepReviewedDelivery?{expectedDeliveryDate:submittedReview.deliveryDate}:isDate(data.deliveryDate) ? { expectedDeliveryDate: data.deliveryDate } : {}), updatedAt: now, revision: sql`${salesOrders.revision} + 1` }).where(eq(salesOrders.id, order.id));
+    taxCode: text(data.customerTaxCode, 100), ...(keepReviewedDelivery ? {} : {address:text(deliveryAddress,2000)}),
+    ...(!keepReviewedDelivery && isDate(data.deliveryDate) ? { expectedDeliveryDate: data.deliveryDate } : {}), updatedAt: now, revision: sql`${salesOrders.revision} + 1` }).where(eq(salesOrders.id, order.id));
   const linkedTerms = contractTermsFromQuote(data);
   // A quote edit must not replace the only copy of a legacy proposed date.
   delete linkedTerms.signedDate;
   if (confirmedTerms || buyerDelivery) linkedTerms.deliveryAddress = deliveryAddress;
+  if (contractPlace !== undefined) linkedTerms.deliveryAddress = contractPlace;
   if (confirmedTerms && linkedTerms.depositRate === oldTerms?.depositRate) delete linkedTerms.depositRate;
   if (confirmedTerms && linkedTerms.paymentDays === oldTerms?.paymentDays) delete linkedTerms.paymentDays;
   const financialTerms = { ...(linkedTerms.depositRate !== undefined ? { depositRate: linkedTerms.depositRate } : {}), ...(linkedTerms.paymentDays !== undefined ? { paymentDays: linkedTerms.paymentDays } : {}) };
@@ -606,7 +649,7 @@ export async function syncDraftOrderFromQuote(tx: Tx, quote: QuoteRow, member: {
       doc.buyerSnapshot=buyer;
     }
     doc.details = { ...(doc.details || {}), ...Object.fromEntries(Object.entries(linkedTerms).filter(([, v]) => v !== undefined)) };
-    await tx.update(salesContracts).set({ ...(confirmedTerms && linkedTerms.paymentMethod && linkedTerms.paymentMethod !== oldTerms?.paymentMethod ? {paymentMethod:linkedTerms.paymentMethod} : {}), ...(changedBuyer ? {customerId:buyerId} : {}), ...financialTerms, ...(keepReviewedDelivery?{deliveryAddress:submittedReview.deliveryAddress}:linkedTerms.deliveryAddress!==undefined?{deliveryAddress:linkedTerms.deliveryAddress}:{}), value: t.total, depositAmount: Math.round(t.total * (linkedTerms.depositRate ?? k.depositRate) / 100), data: JSON.stringify(doc), updatedAt: now, revision: sql`${salesContracts.revision} + 1` }).where(eq(salesContracts.id, k.id));
+    await tx.update(salesContracts).set({ ...(confirmedTerms && linkedTerms.paymentMethod && linkedTerms.paymentMethod !== oldTerms?.paymentMethod ? {paymentMethod:linkedTerms.paymentMethod} : {}), ...(changedBuyer ? {customerId:buyerId} : {}), ...financialTerms, ...(!keepReviewedDelivery && linkedTerms.deliveryAddress!==undefined?{deliveryAddress:linkedTerms.deliveryAddress}:{}), value: t.total, depositAmount: Math.round(t.total * (linkedTerms.depositRate ?? k.depositRate) / 100), data: JSON.stringify(doc), updatedAt: now, revision: sql`${salesContracts.revision} + 1` }).where(eq(salesContracts.id, k.id));
   }
   if (!k || t.total !== order.total || (financialTerms.depositRate ?? k.depositRate) !== k.depositRate ||
       (financialTerms.paymentDays ?? k.paymentDays) !== k.paymentDays)
