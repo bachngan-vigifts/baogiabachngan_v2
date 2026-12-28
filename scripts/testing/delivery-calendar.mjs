@@ -5,7 +5,7 @@ import {readFile,mkdir} from 'node:fs/promises';
 import {fileURLToPath} from 'node:url';
 import {warehousePhotos} from '../../src/modules/inventory/schema.ts';
 import {setup} from '../../tests/helpers/pos-fixture.ts';
-import {salesOrders,salesOrderLines,deliveries,deliveryLines} from '../../src/modules/sales/schema.ts';
+import {salesOrders,salesOrderLines,deliveries,deliveryLines,packingSlips,packingSlipLines} from '../../src/modules/sales/schema.ts';
 const {chromium}=await import(process.env.PLAYWRIGHT_MODULE||'playwright');
 const f=await setup(), today=new Date().toLocaleDateString('sv-SE',{timeZone:'Asia/Ho_Chi_Minh'}),now=new Date().toISOString();
 await f.db.insert(salesOrders).values({id:'calendar-order',orderNo:'CAL-DEMO',quoteType:'HRC',customerName:'Công ty minh họa',ownerId:'emp',createdBy:'emp',orderDate:today,status:'confirmed',createdAt:now,updatedAt:now});
@@ -108,4 +108,74 @@ try{for(const width of [1440,390]){
  console.log('PASS '+width+'px: real calendar, day/week/month, product/address filters, empty state, product table, escaped labels, existing actions, no JS errors/overflow');await context.close();
 }
 assert.deepEqual(writes.filter(x=>!x.path.endsWith('/csp-report')),[],'viewing/filtering must not write business data');
+for (const width of [1440,390]) {
+ const id='quick-'+width,line=id+'-line',slip=id+'-pack';
+ await f.db.insert(salesOrders).values({id,orderNo:id,quoteType:'B2B',stockMode:'untracked',customerName:'Khách thử',ownerId:'emp',createdBy:'emp',orderDate:today,status:'confirmed',createdAt:now,updatedAt:now});
+ await f.db.insert(salesOrderLines).values({id:line,orderId:id,lineNo:1,sku:'CAL-SKU',name:'Ly thử',unit:'Cái',qty:2,unitPrice:1000,taxRate:8,amount:2000});
+ await f.db.insert(deliveries).values({id,deliveryNo:id,orderId:id,plannedDate:today,status:'planned',createdBy:'emp',createdAt:now,updatedAt:now});
+ await f.db.insert(deliveryLines).values({deliveryId:id,orderLineId:line,qty:2});
+ await f.db.insert(packingSlips).values({id:slip,slipNo:slip,orderId:id,plannedDeliveryDate:today,totalQty:2,status:'sent',createdBy:'emp',createdAt:now,updatedAt:now});
+ await f.db.insert(packingSlipLines).values({id:slip,slipId:slip,orderLineId:line,sku:'CAL-SKU',name:'Ly thử',unit:'Cái',qty:2});
+ const context=await browser.newContext({viewport:{width,height:850},locale:'vi-VN',hasTouch:width<500});
+ await context.route('**/*',r=>r.request().url().startsWith(origin+'/')?r.continue():r.abort());
+ await context.addInitScript(({user,token})=>{localStorage.setItem('bn-v2-session',token);localStorage.setItem('bn-v2-session-profile',JSON.stringify({session:token,user}));},{user,token:f.mgr.split('=')[1]});
+ const page=await context.newPage(),errors=[];
+ page.on('pageerror',e=>errors.push(e.message));
+ page.setDefaultTimeout(18000);
+ try {
+ await page.goto(origin+'/#/deliveries');
+ const cell=page.locator('.dc-day.selected'), day=page.locator('.dc-day-dialog[open]'), row=day.locator('.dc-day-row').filter({hasText:id});
+ const start=writes.length;
+ await cell.locator('.dc-more').click();
+ await row.waitFor();
+ assert.equal(await day.locator('[data-to=cancelled]').count(),0);
+ assert.equal(await day.locator('[data-ship=calendar-2],[data-ship=calendar-3]').count(),0);
+ assert.ok(await day.locator('.modal-body').evaluate(el=>el.scrollWidth<=el.clientWidth));
+ await page.keyboard.press('Escape');
+ await cell.click({position:{x:4,y:4}});
+ const lookup='**/deliveries/*/packing*';
+ await page.route(lookup,r=>r.fulfill({status:409,contentType:'application/json',body:JSON.stringify({error:'Chuyến đã thay đổi'})}),{times:1});
+ await row.locator('.dc-pack').click();
+ await page.locator('.dc-pack-dialog .modal-body').getByText(/Chuyến đã thay đổi/).waitFor();
+ await page.keyboard.press('Escape');
+ assert.equal(writes.length,start);
+ await row.locator('.dc-pack').click();
+ const pack=page.locator('.dc-pack-dialog[open]');
+ await pack.locator('.dc-slip-choice').click();
+ await pack.locator('#slip-confirm').waitFor({state:'attached'});
+ assert.ok(await pack.locator('#slip-confirm').isDisabled());
+ assert.ok(await pack.locator('section.modal-body').evaluate(el=>el.scrollWidth<=el.clientWidth+1),'packing form fits viewport');
+ await page.keyboard.press('Escape');
+ await pack.waitFor({state:'detached'});
+ assert.equal(await page.locator('#view-packing #packing-body').count(),1);
+ assert.equal(writes.length,start);
+ await row.locator('.dc-pack').click();
+ await pack.locator('.dc-slip-choice').click();
+ await pack.locator('.pick-count').fill('2');
+ await pack.locator('.carton-date').fill(today);
+ await pack.locator('#packing-date').fill(today);
+ await pack.locator('#carton-total').fill('1');
+ for (const selector of ['#carton-count-ok','#carton-date-ok']) await pack.locator(selector).check();
+ const buffer=await page.evaluate(()=>document.createElement('canvas').toDataURL().split(',')[1]);
+ await pack.locator('#slip-photo-input').setInputFiles({name:'box.png',mimeType:'image/png',buffer:Buffer.from(buffer,'base64')});
+ await pack.locator('#slip-confirm').click();
+ await pack.waitFor({state:'detached'});
+ await row.locator('[data-to=in_transit]').click();
+ await row.locator('[data-to=in_transit]').waitFor({state:'detached'});
+ await row.locator('[data-to=delivered]').click();
+ await page.locator('.photo-box [data-act=no]').click();
+ await row.locator('[data-to=delivered]').click();
+ await page.locator('.photo-box [name=carrier]').fill('Xe công ty');
+ await page.locator('.photo-box [name=fee]').fill('30000');
+ await page.locator('.photo-box [data-act=ok]').click();
+ await row.getByText('Đã giao',{exact:true}).first().waitFor();
+ await row.locator('[data-ship]').waitFor({state:'detached'});
+ await row.waitFor();
+ assert.equal(await row.locator('.dc-pack').count(),0);
+ assert.deepEqual(writes.slice(start).filter(w=>!['/api/staff/warehouse-workspace/source-sync','/api/staff/csp-report'].includes(w.path)).map(w=>w.path.split('/').pop()),['confirm','status','status']);
+ assert.deepEqual(errors,[]);
+ console.log('PASS quick actions '+width);
+ } catch(e){console.error(errors,await page.locator('dialog[open]').allTextContents().then(a=>a.join(' ').slice(-900)),writes.slice(-4));throw e;}
+ finally{await context.close();}
+}
 }finally{await browser.close();server.close();await f.client.close();}

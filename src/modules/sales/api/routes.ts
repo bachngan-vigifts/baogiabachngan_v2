@@ -2109,6 +2109,12 @@ export function registerSalesRoutes(router: Router<StaffEnv>, options: { purchas
       assertNoPendingGhnEdit(freshDeliveryOrder.posSnapshot);
       if(!canConfirmDelivery(me,freshDeliveryOrder))throw new AppError(403,'Quyền phụ trách chuyến giao vừa thay đổi.');
       const [carrierDelivery] = await tx.select().from(deliveries).where(eq(deliveries.id,row.d.id)).for('update');
+      if ((body.calendarDay !== undefined || body.calendarVersion !== undefined) &&
+          (!can(me,'page.deliveries') || freshDeliveryOrder.channel!=='crm' || !['in_transit','delivered'].includes(status) ||
+          carrierDelivery?.plannedDate !== body.calendarDay ||
+          carrierDelivery?.updatedAt !== body.calendarVersion)) {
+        throw new AppError(409,'Chuyến đã thay đổi. Đóng bảng và tải lại lịch giao trước khi xác nhận.');
+      }
       if (flowOrder?.channel === 'pos' && carrierDelivery && isGhnTracked(carrierDelivery) && status !== 'cancelled')
         throw new AppError(409,'Vận đơn GHN tự cập nhật theo hãng vận chuyển. Bấm Đồng bộ GHN để lấy trạng thái mới nhất; không đánh dấu giao hàng thủ công.','GHN_STATUS_MANAGED');
       if(status==='in_transit'||status==='delivered')await lockSaleCatalog(tx,freshDeliveryOrder);

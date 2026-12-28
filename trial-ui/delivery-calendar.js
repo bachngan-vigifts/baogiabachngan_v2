@@ -33,11 +33,62 @@ export function renderDeliveryProducts(root, rows, onOpen) {
 }
 
 /** Live calendar: consumes the same permission-scoped response as the delivery table. */
-export function createDeliveryCalendar({ root, onRange, actions, orderLink }) {
+export function createDeliveryCalendar({ root, onRange, actions, quickActions, canPack, onPack, orderLink }) {
   let anchor = deliveryToday(), selected = anchor, mode = 'month', rows = [], dialog = null, from = '', to = '';
   const range = () => { const days = deliveryCalendarDays(anchor, mode); return [days[0], days.at(-1)]; };
   const close = () => { if (dialog) { dialog.close(); dialog.remove(); dialog = null; } };
   const tone = deliveryTone;
+  let truncated = false;
+  function packButton(container, trip) {
+    if (canPack?.() && ['planned','in_transit'].includes(trip.status)) {
+      container.append(button('Đóng gói','btn secondary small dc-pack',()=>onPack(trip)));
+    }
+  }
+  function openDay(day) {
+    close();
+    selected = day;
+    draw();
+    const trips = rows.filter(t=>t.plannedDate===day);
+    dialog = el('dialog',null,'modal delivery-calendar-dialog dc-day-dialog');
+    dialog.dataset.mobileActions = 'off';
+    const head = el('div',null,'modal-head');
+    head.append(el('h2',dateLabel(day)+' · '+trips.length+' chuyến'),button('×','icon-btn',close));
+    head.firstChild.id = 'dc-day-title';
+    head.lastChild.setAttribute('aria-label','Đóng lịch ngày');
+    dialog.setAttribute('aria-labelledby','dc-day-title');
+    const body = el('div',null,'modal-body');
+    if (truncated) body.append(el('p','Lịch chỉ tải 500 chuyến. Thu hẹp bộ lọc để xem đủ.','danger-text'));
+    if (!trips.length) body.append(el('p','Không có chuyến phù hợp bộ lọc trong ngày này.','muted'));
+    for (const trip of trips) {
+      const row = el('article',null,'dc-day-row'), info = el('div'), controls = el('div',null,'dc-controls');
+      const title = button(trip.deliveryNo+' · '+trip.customerName,'dc-open-trip',()=>details(trip));
+      info.append(title,el('div',[trip.timeSlot||'Chưa có giờ',trip.contractNo||trip.orderNo,trip.address||trip.customerAddress].filter(Boolean).join(' · '),'muted small'));
+      const products = trip.products || [];
+      if (products.length) {
+        const items = el(products.length>1?'details':'div',null,'dc-day-items');
+        if (products.length>1) items.append(el('summary',products.length+' dòng sản phẩm'));
+        for (const p of products) items.append(el('div',p.name+' × '+p.qty.toLocaleString('vi-VN')+' '+p.unit));
+        info.append(items);
+      }
+      if (quickActions) controls.innerHTML = quickActions(trip);
+      for (const b of controls.querySelectorAll('[data-ship]')) {
+        b.dataset.calendarDay = day;
+        b.dataset.calendarVersion = trip.updatedAt;
+      }
+      const status = el('div',null,'dc-day-state');
+      status.append(fulfilmentBadge(trip.status));
+      if (deliveryIsOverdue(trip)) status.append(fulfilmentBadge('overdue'));
+      packButton(status,trip);
+      const done = controls.querySelector('[data-to="delivered"]');
+      if (done) { done.classList.remove('secondary'); done.classList.add('primary'); }
+      row.append(info,status,controls);
+      body.append(row);
+    }
+    dialog.append(head,body);
+    dialog.addEventListener('cancel',close);
+    document.body.append(dialog);
+    dialog.showModal();
+  }
   function details(trip) {
     close(); dialog = el('dialog', null, 'modal delivery-calendar-dialog');
     dialog.dataset.mobileActions = 'off';
@@ -76,6 +127,7 @@ export function createDeliveryCalendar({ root, onRange, actions, orderLink }) {
       slips.addEventListener('click', e => { if (e.target.closest('button')) close(); });
       links.append(slips);
     }
+    packButton(body,trip);
     if (links.children.length) body.append(links);
     body.append(...foot.querySelectorAll('.ship-confirmation, .ship-photos'));
     const complete = foot.querySelector('[data-to="delivered"]');
@@ -123,12 +175,13 @@ export function createDeliveryCalendar({ root, onRange, actions, orderLink }) {
     if (mode !== 'day') for (const name of ['T2','T3','T4','T5','T6','T7','CN']) grid.append(el('b', name, 'dc-weekday'));
     for (const day of days) {
       const trips = rows.filter(r => r.plannedDate === day), cell = el('div', null, 'dc-day' + (day === selected ? ' selected' : '') + (day.slice(0, 7) !== anchor.slice(0, 7) ? ' outside' : ''));
-      const select = button(String(Number(day.slice(8))), 'dc-day-number' + (day === deliveryToday() ? ' today' : ''), () => { selected = day; draw(); });
+      const select = button(String(Number(day.slice(8))), 'dc-day-number' + (day === deliveryToday() ? ' today' : ''), () => openDay(day));
       select.setAttribute('aria-label', `${dateLabel(day)}, ${trips.length} chuyến`); select.setAttribute('aria-pressed', String(day === selected)); cell.append(select);
-      if (from && (day < from || day > to)) { cell.append(el('small', 'Ngoài khoảng lọc', 'muted')); }
+      if (from && (day < from || day > to)) { select.disabled = true; cell.append(el('small', 'Ngoài khoảng lọc', 'muted')); }
       else {
+        cell.addEventListener('click',e=>{ if (!e.target.closest('button')) openDay(day); });
         for (const trip of trips.slice(0, mode === 'day' ? trips.length : 3)) cell.append(event(trip));
-        if (trips.length > 3 && mode !== 'day') cell.append(button(`+${trips.length - 3} chuyến`, 'dc-more', () => { selected = day; draw(); }));
+        if (trips.length > 3 && mode !== 'day') cell.append(button(`+${trips.length - 3} chuyến`, 'dc-more', () => openDay(day)));
       }
       grid.append(cell);
     }
@@ -143,8 +196,8 @@ export function createDeliveryCalendar({ root, onRange, actions, orderLink }) {
     else anchor = deliveryDay(anchor, delta * (mode === 'week' ? 7 : 1));
     changeRange();
   }
-  return { range, close, details, render(data, options = {}) {
-    close(); rows = [...data].sort((a,b) => a.plannedDate.localeCompare(b.plannedDate) || a.timeSlot.localeCompare(b.timeSlot) || a.deliveryNo.localeCompare(b.deliveryNo));
+  return { range, close, details, openDay, render(data, options = {}) {
+    close(); truncated = options.truncated; rows = [...data].sort((a,b) => a.plannedDate.localeCompare(b.plannedDate) || a.timeSlot.localeCompare(b.timeSlot) || a.deliveryNo.localeCompare(b.deliveryNo));
     from = options.from || ''; to = options.to || '';
     if (from && to && (anchor < from || anchor > to)) { anchor = from; selected = from; }
     draw();

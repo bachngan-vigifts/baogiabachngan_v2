@@ -14,6 +14,6 @@ export interface OrderProductLine {
 }
 export interface OrderProductsResponse {
   lines: OrderProductLine[]; total: number; limit: number; offset: number; calculatedDate: string;
-  counts: { all: number; work: number; partial: number; overdue: number; unscheduled: number; delivered: number };
+  counts: { sample: number; production: number; packed: number; all: number; work: number; partial: number; overdue: number; unscheduled: number; delivered: number };
   filterOptions: { owners: { id: string; name: string }[] }; scope: 'native-orders';
 }

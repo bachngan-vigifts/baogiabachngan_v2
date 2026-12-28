@@ -28,7 +28,7 @@ import {managedIds,saleTransaction,sameSaleUnit} from './sale-inventory.ts';
 import { postMoves, lockLedger, assertWarehousesOpened, saleMovesPosted } from '../../inventory/api/ledger.ts';
 import { customers } from '../../customers/schema.ts';
 import { notify, notifyMany } from '../../notifications/api/routes.ts';
-import { deliveries, packingSlipLines, packingSlipPhotos, packingSlips, salesOrderLines, salesOrders, salesContracts, shippingCarriers } from '../schema.ts';
+import { deliveries, deliveryLines, packingSlipLines, packingSlipPhotos, packingSlips, salesOrderLines, salesOrders, salesContracts, shippingCarriers } from '../schema.ts';
 import { quotations } from '../../quotes/schema.ts';
 import { printingWorkshops as DEFAULT_WORKSHOPS } from '../../quotes/domain/quote-math.ts';
 import { printingWorkshops } from '../../printing/schema.ts';
@@ -62,6 +62,58 @@ export const isWarehouse = (m: { role: string; positionId?: string | null }) => 
 /** Kho đóng gói (quyền "Phiếu đóng gói" – trang Phân quyền): xem mọi phiếu, xác nhận đóng xong. */
 const isPacker = (m: Member) => can(m, 'page.packing');
 const EPS = 1e-9;
+// A packing slip belongs to an order, not a trip. Offer candidates only, never infer a link by SKU.
+async function calendarTrip(db: StaffEnv['db'] | Tx, m: Member, id: string, lock = false) {
+  if (!isPacker(m) || !can(m,'page.deliveries')) throw new AppError(403,'Bạn không có quyền đóng gói từ lịch giao.');
+  const query = db.select({orderId: deliveries.orderId, warehouse: salesOrders.warehouseId, date: deliveries.plannedDate, version: deliveries.updatedAt, status: deliveries.status})
+    .from(deliveries).innerJoin(salesOrders,eq(salesOrders.id,deliveries.orderId))
+    .where(and(eq(deliveries.id,id),eq(salesOrders.channel,'crm'),inArray(salesOrders.status,['confirmed','delivering']),isWarehouse(m) ? undefined : orderScopeFor(m))).limit(1);
+  const [trip] = await (lock ? query.for('share',{of:deliveries,skipLocked:true}) : query);
+  if (!trip || !['planned','in_transit'].includes(trip.status)) throw new AppError(409,'Chuyến không còn khả dụng. Tải lại lịch giao.');
+  if (trip.warehouse && (await hiddenStockWarehouses(db,m)).has(trip.warehouse))
+    throw new AppError(403,'Bạn không có quyền xem kho của đơn.');
+  const trips = await db.select({id:deliveries.id,date:deliveries.plannedDate,line:deliveryLines.orderLineId,qty:deliveryLines.qty})
+    .from(deliveries).innerJoin(deliveryLines,eq(deliveryLines.deliveryId,deliveries.id))
+    .where(eq(deliveries.orderId,trip.orderId));
+  const capacity = new Map<string,{date:string;left:Map<string,number>}>();
+  for (const row of trips) {
+    if (!capacity.has(row.id)) capacity.set(row.id,{date:row.date,left:new Map()});
+    capacity.get(row.id)!.left.set(row.line,row.qty);
+  }
+  // No foreign key on historical slips. Never guess between two compatible trips,
+  // including a previously cancelled trip. Bind new schedules in the same transaction.
+  const bindings = await db.select({slip:auditLogs.entityId,data:auditLogs.data})
+    .from(auditLogs).innerJoin(packingSlips,eq(packingSlips.id,auditLogs.entityId))
+    .where(and(eq(packingSlips.orderId,trip.orderId),eq(auditLogs.entityType,'packing_slips'),eq(auditLogs.action,'packing-trip')));
+  const bound = new Map<string,string>();
+  for (const row of bindings) {
+    const key = JSON.parse(row.data).deliveryId;
+    bound.set(row.slip,bound.has(row.slip) && bound.get(row.slip)!==key ? '' : key);
+  }
+  const packed = await db.select({id:packingSlips.id,date:packingSlips.plannedDeliveryDate,line:packingSlipLines.orderLineId,qty:packingSlipLines.qty})
+    .from(packingSlips).innerJoin(packingSlipLines,eq(packingSlipLines.slipId,packingSlips.id))
+    .where(and(eq(packingSlips.orderId,trip.orderId),eq(packingSlips.shipTo,'customer'),eq(packingSlips.status,'packed')));
+  const remaining = new Map(capacity.get(id)?.left);
+  for (const row of packed) {
+    if (bound.has(row.id) ? bound.get(row.id)!==id : row.date && row.date!==trip.date) continue;
+    remaining.set(row.line,(remaining.get(row.line)??0)-row.qty);
+  }
+  return {...trip, bound, fits(slip: {id:string;status:string;plannedDeliveryDate:string|null;shipTo:string}, lines: {orderLineId:string;qty:number}[]) {
+    if (slip.shipTo !== 'customer' || !lines.length) return false;
+    const need = new Map<string,number>();
+    for (const l of lines) need.set(l.orderLineId,(need.get(l.orderLineId)??0)+l.qty);
+    const enough = (stock:Map<string,number>) => [...need].every(([line,qty])=>qty>0 && (stock.get(line)??0)+EPS>=qty);
+    const matches = [...capacity].filter(([key,t]) =>
+      (!bound.has(slip.id)||bound.get(slip.id)===key) && (!slip.plannedDeliveryDate||slip.plannedDeliveryDate===t.date) && enough(t.left));
+    return matches.length===1 && matches[0]![0]===id && (slip.status==='packed'||enough(remaining));
+  }};
+}
+
+async function bindPackingTrip(tx:Tx, actorId:string, entityId:string, deliveryId:string, createdAt:string) {
+  await tx.insert(auditLogs).values({id:crypto.randomUUID(),actorId,module:'sales',action:'packing-trip',
+    entityType:'packing_slips',entityId,data:JSON.stringify({deliveryId}),createdAt});
+}
+
 /** Ảnh xác nhận: 1–3 ảnh JPEG / WebP / PNG dạng data URL, mỗi ảnh tối đa ~600 KB (đã nén ở trình duyệt). */
 export const PHOTO_MIN = 1, PHOTO_MAX = 3, PHOTO_MAX_CHARS = 800_000;
 const PHOTO_RE = /^data:image\/(jpeg|webp|png);base64,[A-Za-z0-9+/]+=*$/;
@@ -397,6 +449,7 @@ export function registerPackingRoutes(router: Router<StaffEnv>, options: {
         await tx.insert(packingSlipLines).values(rows);
         if(group[0]!.earlyId) await tx.insert(auditLogs).values({id,actorId:me.id,module:'sales',action:'packing-early-plan',
           entityType:'purchase-early-allocations',entityId:group[0]!.earlyId,data:JSON.stringify({...group[0]!.binding,orderId:order.id,orderLineId:group[0]!.line.id,qty:group[0]!.qty,slipNo}),createdAt:now});
+        if (deliveryId && ship.shipTo==='customer') await bindPackingTrip(tx,me.id,id,deliveryId,now);
         created.push({ id, slipNo });
       }
       if(locked.lineInventory&&deliveryId&&body.schedule)
@@ -408,6 +461,19 @@ export function registerPackingRoutes(router: Router<StaffEnv>, options: {
   }, 'business');
 
   /** Chi tiết phiếu (trang #/packing/<id>): kho xem để đóng hàng; kèm ảnh xác nhận. */
+  router.get('/deliveries/:id/packing', async c => {
+    const db = c.env.db, trip = await calendarTrip(db,viewer(c),c.params.id!);
+    const slips = await db.select().from(packingSlips).where(and(eq(packingSlips.orderId,trip.orderId),
+      inArray(packingSlips.status,['sent','packed']))).orderBy(asc(packingSlips.slipNo));
+    const lines = slips.length ? await db.select().from(packingSlipLines).where(inArray(packingSlipLines.slipId,slips.map(s=>s.id))) : [];
+    return json({orderId:trip.orderId,date:trip.date,version:trip.version,slips:slips.flatMap(s=>{
+      const items = lines.filter(l=>l.slipId===s.id);
+      return trip.fits(s,items) ? [{id:s.id,revision:s.revision,slipNo:s.slipNo,status:s.status,
+        source:PACKING_SOURCE_LABEL[s.source],plannedDate:s.plannedDeliveryDate,
+        items:items.map(({name,qty,unit})=>({name,qty,unit}))}] : [];
+    })});
+  }, 'business');
+
   router.get('/packing/:id', async c => {
     const m = viewer(c), { slip, order } = await loadSlip(c, c.params.id!);
     const [lines, photos, people, contracts] = await Promise.all([
@@ -569,6 +635,14 @@ export function registerPackingRoutes(router: Router<StaffEnv>, options: {
       const [fresh] = await tx.select({status:salesOrders.status,quoteId:salesOrders.quoteId,warehouseId:salesOrders.warehouseId,stockMode:salesOrders.stockMode}).from(salesOrders).where(eq(salesOrders.id,order.id)).for('update');
       if (!fresh || ['draft','cancelled'].includes(fresh.status) || fresh.warehouseId !== order.warehouseId || fresh.stockMode !== order.stockMode) throw new AppError(409,'Đơn hàng vừa thay đổi. Mở lại phiếu trước khi xác nhận.');
       await guardLegacy(tx,order);
+      if (body.calendarDeliveryId !== undefined || body.calendarDeliveryDate !== undefined || body.calendarVersion !== undefined) {
+        const trip = await calendarTrip(tx,m,text(body.calendarDeliveryId),true);
+        if (trip.orderId !== order.id || trip.date !== body.calendarDeliveryDate || trip.version !== body.calendarVersion ||
+            body.expectedRevision !== slip.revision || !trip.fits(slip,slipLines)) {
+          throw new AppError(409,'Phiếu không còn phù hợp với chuyến. Tải lại lịch giao.');
+        }
+        if (!trip.bound.has(slip.id)) await bindPackingTrip(tx,m.id,slip.id,text(body.calendarDeliveryId),now);
+      }
       if (order.channel === 'crm' && body.expectedWarehouseId !== undefined && body.expectedWarehouseId !== fresh.warehouseId) {
         throw new AppError(409, 'Kho bán vừa thay đổi. Mở lại phiếu trước khi xác nhận.');
       }

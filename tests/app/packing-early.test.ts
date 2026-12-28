@@ -107,6 +107,14 @@ for(const mode of ['đúng dòng','chọn lại phiếu cũ','cùng nguồn vư�
   assert.equal((await call('/packing/'+slip.id+'/send',mgr,'POST',{})).status,200);
   const photo='data:image/jpeg;base64,'+Buffer.from([255,216,255,224,1,2,3,4,5,6,7,8,9,10,11,12,13,14,15,16]).toString('base64');
   const confirm=(warehouseId='receive')=>confirmCartons(call,'/packing/'+slip.id+'/confirm',c.kho,'POST',{warehouseId,photos:[photo],pickedCounts:{[slip.lines[0].id]:1300}});
+  const trip=results.find(r=>r.status===201)!.data.deliveryId;
+  const calendar=await call('/deliveries/'+trip+'/packing',mgr);
+  assert.equal(calendar.status,200,JSON.stringify(calendar.data));
+  const choice=calendar.data.slips.find((s:any)=>s.id===slip.id);
+  const early=await confirmCartons(call,'/packing/'+slip.id+'/confirm',mgr,'POST',{
+    warehouseId:'receive',expectedWarehouseId:(await call('/packing/'+slip.id,mgr)).data.fixedIssueWarehouse?.id??null,photos:[photo],pickedCounts:{[slip.lines[0].id]:1300},
+    calendarDeliveryId:trip,calendarDeliveryDate:calendar.data.date,calendarVersion:calendar.data.version,expectedRevision:choice.revision});
+  assert.equal(early.data.code,'EARLY_RECEIPT_REQUIRED',JSON.stringify(early.data));
   const blocked=await confirm();
   assert.equal(blocked.data.code,'EARLY_RECEIPT_REQUIRED',JSON.stringify(blocked.data));
   const balance=async()=>Number((await client.query<{qty:number}>("select qty from stock_balances where warehouse_id='receive'")).rows[0]?.qty);
