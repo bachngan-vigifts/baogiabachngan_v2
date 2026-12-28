@@ -143,3 +143,35 @@ test('reservation and warehouse change racing cannot create old-warehouse holds 
  assert.equal(h.reduce((n,x)=>n+x.qty,0),current==='A'?6:4);
  assert.deepEqual(await f.movements(),[]);
 });
+
+test('lịch giao: hai chuyến giống nhau, đúng phiếu và kho, bảo toàn giữ hàng khi xác nhận đồng thời',async()=>{
+ const f=await fixture(), competitor=await f.order(5,0), order=await f.order();
+ const before=await f.holds(competitor.id);
+ const rounds=[ok(await f.pack(order,[3,2])),ok(await f.pack(order,[3,2]))];
+ for(const p of rounds) for(const slip of p.slips) ok(await f.send(slip));
+ for(const p of rounds){
+  const path='/deliveries/'+p.deliveryId;
+  const view=ok(await f.call(path+'/packing',f.mgr));
+  assert.deepEqual(view.slips.map((s:any)=>s.id).sort(),p.slips.map((s:any)=>s.id).sort());
+  const wrong=rounds.find(other=>other!==p);
+  for(const slip of await f.slipInfo(p)){
+   const body={calendarDeliveryId:p.deliveryId,calendarDeliveryDate:DAY,calendarVersion:view.version,
+    photos:[photo],expectedRevision:view.slips.find((s:any)=>s.id===slip.id).revision,pickedCounts:Object.fromEntries(slip.lines.map((l:any)=>[l.id,l.qty])),
+    ...(slip.requiresWarehouseIssue?{warehouseId:'A',expectedWarehouseId:'A'}:{})};
+   const submit=(change={})=>confirmCartons(f.call,'/packing/'+slip.id+'/confirm',f.mgr,'POST',{...body,...change});
+   const start=await f.movements();
+   assert.equal((await submit({calendarDeliveryId:wrong.deliveryId})).status,409);
+   assert.equal((await submit({cartonCheck:{}})).status,400);
+   if(slip.requiresWarehouseIssue) assert.ok((await submit({warehouseId:'B'})).status>=400);
+   assert.deepEqual(await f.movements(),start);
+   const results=await Promise.all([submit(),submit()]);
+   assert.deepEqual(results.map(r=>r.status).sort(),[200,409],JSON.stringify(results));
+   assert.equal((await f.movements()).length,start.length+Number(slip.requiresWarehouseIssue));
+   assert.deepEqual(await f.holds(competitor.id),before);
+  }
+  const dispatch=()=>f.call(path+'/status',f.mgr,'PUT',{status:'in_transit',calendarDay:DAY,calendarVersion:view.version});
+  assert.deepEqual((await Promise.all([dispatch(),dispatch()])).map(r=>r.status).sort(),[200,409]);
+ }
+ assert.equal(await f.balance('A'),5);
+ assert.equal(await f.balance('B'),100);
+});

@@ -4333,8 +4333,13 @@ const DELIVERY_FILTERS = ['owner', 'kind', 'carrier', 'invoice', 'assignee', 'cu
 let deliveriesReq = 0;
 var productOrdersUi=null,shipmentCalendarUi=null;
 function productOrdersView(){return productOrdersUi ||= initOrderProducts({root:$('#view-order-products'),api,go,money,canCalendar:()=>canPage('deliveries'),canOrder:row=>canPage(row.contractNo?'contracts':'orders')});}
-function deliveryCalendarView(){return shipmentCalendarUi ||= createDeliveryCalendar({root:$('#deliveries-calendar'),onRange:(from,to)=>{$('#deliveries-from').value=from;$('#deliveries-to').value=to;loadDeliveries();},actions:x=>deliveryButtons(x)+deliverySlipButtons(x)+deliveryConfirmation(x)+deliveryPhotos(x),orderLink:x=>!isWarehouse()&&canPage('order')?(x.contractNo?'#/contracts/':'#/orders/')+encodeURIComponent(x.orderId):null});}
-async function loadDeliveries() {
+function deliveryCalendarView(){return shipmentCalendarUi ||= createDeliveryCalendar({root:$('#deliveries-calendar'),
+  quickActions:x=>x.canConfirm===true?deliveryButtons({...x,canCancel:false}):'',
+  canPack:()=>canPage('packing') && can('page.deliveries'),onPack:openCalendarPacking,
+  onRange:(from,to)=>{$('#deliveries-from').value=from;$('#deliveries-to').value=to;loadDeliveries();},actions:x=>deliveryButtons(x)+deliverySlipButtons(x)+deliveryConfirmation(x)+deliveryPhotos(x),orderLink:x=>!isWarehouse()&&canPage('order')?(x.contractNo?'#/contracts/':'#/orders/')+encodeURIComponent(x.orderId):null});}
+async function loadDeliveries(reopenDay) {
+  const returnDay = typeof reopenDay==='string' ? reopenDay : '';
+  const originHash = location.hash;
   const query=location.hash.split('?')[1]||'',tab=new URLSearchParams(query).get('view')||'calendar',calendar=!['list','products'].includes(tab);
   $('#deliveries-table').hidden=tab!=='list';$('#deliveries-calendar').hidden=!calendar;$('#deliveries-product-lines').hidden=tab!=='products';
   for(const a of $$('[data-shipment-tab]')){const active=a.dataset.shipmentTab===(calendar?'calendar':tab);a.classList.toggle('active',active);if(active)a.setAttribute('aria-current','page');else a.removeAttribute('aria-current');}
@@ -4359,7 +4364,7 @@ async function loadDeliveries() {
     fillOrderFilter('#deliveries-carrier', 'Tất cả', (d.filterOptions?.carriers || []).map(c => ({ id: c, name: c })));
     const rows = d.deliveries;
     $('#deliveries-filter-summary').textContent=`${rows.length} chuyến phù hợp · ${fmtDate($('#deliveries-from').value)} – ${fmtDate($('#deliveries-to').value)}${d.truncated?' · Chỉ hiện 500 chuyến; hãy thu hẹp khoảng ngày hoặc bộ lọc để xem đầy đủ.':''}${focusId?' · Đang xem chuyến từ liên kết trực tiếp; các bộ lọc được bỏ qua.':''}`;
-    deliveryCalendarView().render(rows,{from:focusId?rows[0]?.plannedDate:$('#deliveries-from').value,to:focusId?rows[0]?.plannedDate:$('#deliveries-to').value});
+    deliveryCalendarView().render(rows,{truncated:d.truncated,from:focusId?rows[0]?.plannedDate:$('#deliveries-from').value,to:focusId?rows[0]?.plannedDate:$('#deliveries-to').value});
     renderDeliveryProducts($('#deliveries-product-lines'),rows,x=>deliveryCalendarView().details(x));
     fillList('deliveries', rows.map(x => `<tr class="ff-row ff-${deliveryTone(x)}">
       <td><b>${fmtDate(x.plannedDate)}</b><small>${esc(x.timeSlot)}</small></td><td>${esc(x.deliveryNo)}<small>${esc(ghnTrackingText(x) || x.carrier)}</small></td>
@@ -4377,6 +4382,7 @@ async function loadDeliveries() {
       if(deliveryIsOverdue(x))tr.cells[4].prepend(fulfilmentBadge('overdue'));
     });
     compactFulfilmentTable(list.closest('table'));
+    if (calendar && returnDay && originHash===location.hash && !$('#view-deliveries').hidden) deliveryCalendarView().openDay(returnDay);
   } catch (e) { if(req!==deliveriesReq)return;listError('deliveries', e);$('#deliveries-filter-summary').textContent=e.message||'Không tải được lịch giao hàng.';$('#deliveries-calendar').replaceChildren();$('#deliveries-product-lines').replaceChildren();$('#deliveries-retry').hidden=false; }
   finally { if(req===deliveriesReq)$('#deliveries-calendar').removeAttribute('aria-busy'); }
 }
@@ -4621,7 +4627,10 @@ document.addEventListener('click', async e => {
 });
 // Đổi trạng thái chuyến giao (trang Lịch giao và trang đơn).
 document.addEventListener('click', async e => {
-  const b = e.target.closest('[data-ship]'); if (!b) return;
+  const b = e.target.closest('button[data-ship][data-to]'); if (!b) return;
+  const dayDialog = b.closest('.dc-day-dialog');
+  const current = () => !dayDialog || (dayDialog.open && b.isConnected && !$('#view-deliveries').hidden);
+  if (b.disabled || !current()) return;
   const to = b.dataset.to, label = DELIVERY_STATUS[to][0];
   // "Đã giao": chụp ảnh hàng đã giao hoặc biên bản ký nhận (kho bắt buộc 1 ảnh, người khác tuỳ chọn).
   let photos = [], extra = {};
@@ -4632,9 +4641,19 @@ document.addEventListener('click', async e => {
     if (!photos) return;
     extra = photos.cost || {};
   } else if (to === 'cancelled' && !await confirmBox('Huỷ chuyến giao này?', { title: label, ok: label, danger: true })) return;
-  b.disabled = true;
-  try { const r = await api(`/deliveries/${encodeURIComponent(b.dataset.ship)}/status`, 'PUT', { status: to, ...extra, ...(photos.length ? { photos } : {}) }); toast('Đã cập nhật: ' + label + ghnCancelNote(r), r?.ghnCancel?.errors?.length ? 'err' : undefined); if (!$('#view-order').hidden) openOrder(sales.order.id); else loadDeliveries(); }
-  catch (ex) { toast(ex.message, 'err'); b.disabled = false; }
+  if (!current()) return;
+  const controls = dayDialog ? $$('button',b.closest('article')) : [b];
+  controls.forEach(button=>button.disabled=true);
+  const snapshot = dayDialog ? {calendarDay:b.dataset.calendarDay,calendarVersion:b.dataset.calendarVersion} : {};
+  try { const r = await api(`/deliveries/${encodeURIComponent(b.dataset.ship)}/status`, 'PUT', { status: to, ...snapshot, ...extra, ...(photos.length ? { photos } : {}) }); toast('Đã cập nhật: ' + label + ghnCancelNote(r), r?.ghnCancel?.errors?.length ? 'err' : undefined); if (!$('#view-order').hidden) openOrder(sales.order.id); else if (!$('#view-deliveries').hidden) loadDeliveries(current()?b.dataset.calendarDay:null); }
+  catch (ex) {
+    if(dayDialog && current()) {
+      let error = dayDialog.querySelector('[role=alert]');
+      if(!error){ error=document.createElement('p'); error.className='danger-text'; error.role='alert'; dayDialog.querySelector('.modal-head').after(error); }
+      error.textContent=ex.message;
+    } else toast(ex.message,'err');
+    controls.forEach(button=>button.disabled=false);
+  }
 });
 
 // ----- chi tiết đơn
@@ -5872,7 +5891,77 @@ function clearPackingSession() {
     document.title = 'Bách Ngân';
   }
 }
-async function openPacking(id, previewDelivery = false) {
+// Reuse the complete warehouse form, including photo, count, carton and stock checks.
+async function openCalendarPacking(trip) {
+  const target = location.hash, signal = state.packingSession?.signal;
+  if (!signal || signal.aborted || !canPage('packing') || document.querySelector('.dc-pack-dialog')) return;
+  const modal = document.createElement('dialog');
+  modal.className = 'modal delivery-calendar-dialog dc-pack-dialog';
+  modal.dataset.mobileActions = 'off';
+  modal.setAttribute('aria-labelledby','dc-pack-title');
+  modal.innerHTML = '<div class="modal-head"><h2 id="dc-pack-title"></h2><button class="icon-btn" aria-label="Đóng phiếu">×</button></div><p class="danger-text" role="alert"></p><section class="modal-body">Đang tải phiếu…</section>';
+  const panel = modal.querySelector('section'), title = modal.querySelector('h2'), message = modal.querySelector('[role=alert]');
+  title.textContent = 'Đóng gói · '+trip.deliveryNo;
+  const marker = document.createComment('packing form');
+  const current = () => modal.open && !signal.aborted && target===location.hash;
+  function dispose() {
+    if (!modal.isConnected) return;
+    if (marker.isConnected) {
+      const body = $('#packing-body');
+      discardSlipDraft();
+      body.replaceChildren();
+      marker.replaceWith(body);
+    }
+    window.removeEventListener('hashchange',dispose);
+    window.removeEventListener('pagehide',dispose);
+    signal.removeEventListener('abort',dispose);
+    modal.close();
+    modal.remove();
+  }
+  function dismiss(e) {
+    e.preventDefault();
+    if (!slipDraft?.saving) dispose();
+  }
+  modal.querySelector('button').onclick = dismiss;
+  modal.oncancel = dismiss;
+  modal.addEventListener('close',dispose,{once:true});
+  window.addEventListener('hashchange',dispose);
+  window.addEventListener('pagehide',dispose);
+  signal.addEventListener('abort',dispose);
+  document.body.append(modal);
+  modal.showModal();
+  try {
+    const result = await api('/deliveries/'+encodeURIComponent(trip.id)+'/packing','GET',undefined,{fresh:true});
+    if (!current()) return;
+    if (result.orderId!==trip.orderId || result.date!==trip.plannedDate || result.version!==trip.updatedAt) throw Error('Chuyến đã thay đổi. Tải lại lịch giao.');
+    panel.textContent = result.slips.length
+      ? 'Chọn đúng phiếu của đơn '+trip.orderNo+' · '+trip.customerName+'. Kiểm tra nơi giao và toàn bộ số lượng trước khi xác nhận.'
+      : 'Không có phiếu đã gửi kho xác định được riêng cho chuyến này. Kiểm tra ngày, số lượng và các chuyến trùng dòng hàng trên đơn / HĐKT.';
+    for (const slip of result.slips) {
+      const choice = document.createElement('button');
+      choice.className = 'btn secondary dc-slip-choice';
+      choice.disabled = slip.status!=='sent';
+      choice.textContent = [slip.slipNo,slip.source,slip.plannedDate?fmtDate(slip.plannedDate):'Chưa ghi ngày giao',
+        ...slip.items.map(i=>i.name+' × '+fmtNum(i.qty)+' '+i.unit),choice.disabled?'Đã đóng':'Mở phiếu'].join(' · ');
+      choice.onclick = () => {
+        if (!current() || marker.isConnected) return;
+        const body = $('#packing-body');
+        body.before(marker);
+        panel.replaceChildren(body);
+        panel.scrollTop = 0;
+        title.textContent = trip.deliveryNo+' · '+slip.slipNo;
+        openPacking(slip.id,false,{trip,slip,message,done(){
+          if (!current()) return;
+          dispose();
+          loadDeliveries(trip.plannedDate);
+        }}).catch(e=>{if(current()) message.textContent=e.message;});
+      };
+      panel.append(choice);
+    }
+  } catch(e) { if(current()) panel.textContent=e.message; }
+}
+
+async function openPacking(id, previewDelivery = false, calendar = null) {
   discardSlipDraft();
   const target = location.hash;
   const session = state.packingSession?.signal;
@@ -5929,11 +6018,17 @@ async function openPacking(id, previewDelivery = false) {
   let d; try { d = await api('/packing/' + encodeURIComponent(id), 'GET', undefined, {fresh:true}); } catch (e) { if (openPacking.run === mine) body.innerHTML = `<p class="error card">${esc(e.message)}</p>`; return; }
   if (session.aborted || openPacking.run !== mine || target !== location.hash) return;
   const k = d.slip, o = d.order, needsWarehouse = d.requiresWarehouseIssue ?? (k.source === 'warehouse' || d.lines.some(l => String(l.sku || '').trim()));
+  if (calendar && (!d.canConfirm || k.id!==id || o.id!==calendar.trip.orderId || k.revision!==calendar.slip.revision)) {
+    body.textContent='Phiếu đã thay đổi hoặc không còn quyền xác nhận. Vui lòng mở lại.';
+    return;
+  }
+  packingView = d;
+  if (!calendar) {
   $('#packing-title').textContent = k.slipNo; $('#breadcrumb').textContent = k.slipNo; document.title = k.slipNo + ' · Bách Ngân';
   $('#packing-status').innerHTML = pill(PACK_STATUS, k.status);
   $('#packing-back').href = d.canOpenOrder ? docHref(o.id, o.contractNo) : isWarehouse() ? '#/packing' : '#/tasks'; $('#packing-back').textContent = d.canOpenOrder ? (o.contractNo ? '‹ HĐKT' : '‹ Đơn hàng') : isWarehouse() ? '‹ Phiếu đóng gói' : '‹ Công việc';
-  packingView = d;
   $('#packing-actions').innerHTML = (d.canAdjustQuantities ? '<button class="btn primary" data-packed-adjust data-mobile-confirmation-page data-mobile-inline>Điều chỉnh số lượng</button><button class="btn ghost" data-packed-history data-mobile-navigation>Lịch sử điều chỉnh</button>' : '') + '<button class="btn secondary slip-icon-btn" data-slip-print="packing" aria-label="In phiếu đóng gói" title="In phiếu đóng gói"><svg viewBox="0 0 24 24" width="20" height="20" fill="none" stroke="currentColor" stroke-width="1.8" aria-hidden="true"><path d="M7 9V3h10v6"/><rect x="3" y="9" width="18" height="8" rx="2"/><path d="M7 14h10v7H7z"/></svg><span>In phiếu đóng gói</span></button><button class="btn secondary slip-icon-btn" data-slip-print="delivery" aria-label="In phiếu giao hàng" title="In phiếu giao hàng"><svg viewBox="0 0 24 24" width="20" height="20" fill="none" stroke="currentColor" stroke-width="1.8" aria-hidden="true"><path d="M3 6h11v10H3z"/><path d="M14 10h4l3 3v3h-7"/><circle cx="7" cy="18" r="1.6"/><circle cx="17" cy="18" r="1.6"/></svg><span>In phiếu giao hàng</span></button>' + (d.canSend ? `<button class="btn primary" data-slip-send="${esc(k.id)}">Gửi kho</button>` : '') + (d.canCancel ? `<button class="btn ghost" data-slip-cancel="${esc(k.id)}">Huỷ phiếu</button>` : '');
+  }
   const at = v => v ? new Date(v).toLocaleString('vi-VN') : '';
   // "Từng bước" (bản mẫu Phieu.dc.html): đầu phiếu gọn → bước 1 lấy hàng (mỗi dòng một thẻ) → 2 chụp ảnh → 3 xuất kho; thông tin lập phiếu gập ở cuối.
   const ref = orderReference(o), tel = v => `<a href="tel:${esc(String(v).replace(/[^\d+]/g, ''))}">${esc(v)}</a>`;
@@ -5988,7 +6083,7 @@ async function openPacking(id, previewDelivery = false) {
     ${d.canConfirm ? `<div class="slip-bar"><p class="muted small" id="slip-confirm-hint"></p><button type="button" class="btn primary big-btn" id="slip-next" hidden></button>
       <button class="btn primary big-btn" id="slip-confirm" disabled>${needsWarehouse ? 'Xác nhận xuất kho' : 'Xác nhận đã đóng xong'}</button></div>` : ''}`;
   if (d.canConfirm) slipDraft = {
-    view: d, session, target, run: mine, input: body.querySelector('#slip-photo-input'),
+    calendar, view: d, session, target, run: mine, input: body.querySelector('#slip-photo-input'),
     photos: [], pending: null, error: false, saving: false,
   };
   drawSlipGate();
@@ -6172,6 +6267,7 @@ document.addEventListener('click', async e => {
   if (whSel && !whSel.disabled) try { localStorage.setItem('bn-pack-wh', whSel.value); } catch { /* bỏ qua */ }
   let confirmed = false;
   const payload = {
+    ...(draft.calendar ? {calendarDeliveryId:draft.calendar.trip.id,calendarDeliveryDate:draft.calendar.trip.plannedDate,calendarVersion:draft.calendar.trip.updatedAt} : {}),
     cartonCheck, pickedCounts, expectedRevision: packingView.slip.revision,
     photos: [...draft.photos], note: document.getElementById('slip-confirm-note').value,
     ...(whSel ? { warehouseId: whSel.value, expectedWarehouseId: packingView.fixedIssueWarehouse?.id ?? null } : {}),
@@ -6189,9 +6285,10 @@ document.addEventListener('click', async e => {
     if (!activeSlip(draft)) return;
     confirmed = true;
     toast('Đã xác nhận đóng hàng.'); tasksView().badge();
-    if (e.target.isConnected) openPacking(id);
+    if (draft.calendar) draft.calendar.done();
+    else if (e.target.isConnected) openPacking(id);
     return;
-  } catch (ex) { if (activeSlip(draft)) toast(ex.message, 'err'); }
+  } catch (ex) { if (activeSlip(draft)) { if(draft.calendar) draft.calendar.message.textContent=ex.message; else toast(ex.message, 'err'); } }
   finally {
     if (!confirmed && activeSlip(draft)) {
       draft.saving = false;
