@@ -1,4 +1,4 @@
-import { and, eq, gt, inArray } from 'drizzle-orm';
+import { and, eq, gt, inArray, ne } from 'drizzle-orm';
 import type { Router } from '../core/http/router.ts';
 import { json } from '../core/http/router.ts';
 import { AppError } from '../core/errors.ts';
@@ -8,7 +8,7 @@ import { warehouses } from '../modules/catalog/schema.ts';
 import { hiddenStockWarehouses, readCatalogStock } from '../modules/catalog/api/stock-source.ts';
 import { quotations } from '../modules/quotes/schema.ts';
 import { quotationPredicate } from '../modules/quotes/api/department-access.ts';
-import { salesOrders, stockHolds } from '../modules/sales/schema.ts';
+import { salesContracts, salesOrders, stockHolds } from '../modules/sales/schema.ts';
 import { orderScopeFor } from '../modules/sales/api/routes.ts';
 import { orderHolds } from '../modules/sales/api/hold-routes.ts';
 import { packingCommitments, type LineHold } from '../modules/sales/api/packing-commitments.ts';
@@ -36,8 +36,9 @@ export function registerQuickHolds(router: Router<StaffEnv>) {
       const plans = await packingCommitments(tx,skus,orders,lineHolds);
       const ids = [...new Set([...orders,...plans].map(x=>x.orderId))];
       const allowed = new Map(detail && ids.length && (can(m,'page.orders') || can(m,'page.contracts'))
-        ? (await tx.select({id:salesOrders.id,no:salesOrders.orderNo}).from(salesOrders)
-          .where(and(inArray(salesOrders.id,ids),orderScopeFor(m)))).map(o=>[o.id,o.no]) : []);
+        ? (await tx.select({id:salesOrders.id,no:salesOrders.orderNo,contractNo:salesContracts.contractNo}).from(salesOrders)
+          .leftJoin(salesContracts,and(eq(salesContracts.orderId,salesOrders.id),ne(salesContracts.status,'cancelled')))
+          .where(and(inArray(salesOrders.id,ids),orderScopeFor(m)))).map(o=>[o.id,o]) : []);
       const readable = new Map(detail && quotes.length && can(m,'page.quotes')
         ? (await tx.select({id:quotations.id,no:quotations.quoteNo}).from(quotations)
           .where(and(inArray(quotations.id,quotes.map(q=>q.id)),quotationPredicate(m)))).map(q=>[q.id,q.no]) : []);
@@ -51,15 +52,17 @@ export function registerQuickHolds(router: Router<StaffEnv>) {
           const no=readable.get(x.id);
           if(no) docs.push({kind:'quotes',id:x.id,no,qty:x.qty,warehouseId:null,expiresAt:x.expiresAt});
         }
-        function add(id:string,warehouseId:string|null,qty:number,contractNo?:string|null) {
-          const kind=contractNo?'contracts':'orders', no=allowed.get(id);
+        function add(id:string,warehouseId:string|null,qty:number) {
+          const order=allowed.get(id);
+          if(!order)return;
+          const {no,contractNo}=order, kind=contractNo?'contracts':'orders';
           if(!no || !can(m,'page.'+kind) || !(qty>0) || (warehouseId ? !visible.has(warehouseId) : !shared)) return;
           const prior=docs.find(d=>d.id===id && d.kind===kind && d.warehouseId===warehouseId);
           if(prior) prior.qty+=qty;
           else docs.push({kind,id,no:contractNo||no,qty,warehouseId,warehouse:warehouseId?names.get(warehouseId):undefined});
         }
-        for(const x of o) add(x.orderId,x.unassigned?null:x.warehouseId,x.qty,x.contractNo);
-        for(const x of p) add(x.orderId,x.warehouseId,x.extra,o.find(h=>h.orderId===x.orderId)?.contractNo);
+        for(const x of o) add(x.orderId,x.unassigned?null:x.warehouseId,x.qty);
+        for(const x of p) add(x.orderId,x.warehouseId,x.extra);
         return {sku,held:Math.round(held*1000)/1000,docs};
       });
     },{isolationLevel:'repeatable read',accessMode:'read only'});
