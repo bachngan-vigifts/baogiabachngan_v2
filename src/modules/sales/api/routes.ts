@@ -466,7 +466,7 @@ async function linkedOrder(tx: Tx, quoteId: string) {
   const [order] = await tx.select().from(salesOrders).where(and(eq(salesOrders.quoteId, quoteId), ne(salesOrders.status, 'cancelled'))).limit(1).for('update');
   return order ?? null;
 }
-export async function syncDraftOrderFromQuote(tx: Tx, quote: QuoteRow, member: { id: string; role: string }, previous?: QuoteRow) {
+export async function syncDraftOrderFromQuote(tx: Tx, quote: QuoteRow, member: { id: string; role: string }, previous?: QuoteRow, deliveryConfirmation?: unknown) {
   const order = await linkedOrder(tx, quote.id);
   if (!order) return;
   if (order.status !== 'draft' && member.role !== 'manager') {
@@ -507,6 +507,28 @@ export async function syncDraftOrderFromQuote(tx: Tx, quote: QuoteRow, member: {
   if (buyerDelivery) deliveryAddress = explicitDelivery ?? (changedBuyer ? '' : k?.deliveryAddress ?? '');
   if (confirmedTerms) deliveryAddress = explicitDelivery ?? '';
   if (keepAddress) deliveryAddress = k!.deliveryAddress;
+  // A quote prompt never authorizes replacing a different confirmed destination.
+  // Compare against locked records, not the browser's potentially stale copy.
+  const prompt = deliveryConfirmation as {fromQuotePrompt?:unknown;buyerId?:unknown;address?:unknown}|null;
+  let contractPlace: string | undefined;
+  if (prompt?.fromQuotePrompt === true) {
+    const address = prompt.address;
+    if (typeof address !== 'string' || address.length>2000 || /[\r\n]/.test(address) ||
+        (prompt.buyerId||null)!==(data.customerId||null) || address!==quoteNoteTerms(data.notes).address ||
+        (explicitDelivery||'')!==address) throw new AppError(409,'Đối chiếu lại địa chỉ giao hàng và ghi chú trước khi lưu.');
+    const actual = (v:string|null|undefined) => {
+      const value = (v||'').trim();
+      return /^(?:theo thoa thuan|chua (?:co|nhap|xac dinh)|cap nhat sau)[.!]?$/.test(
+        value.normalize('NFD').replace(/[\u0300-\u036f]/g,'').toLowerCase().replace(/đ/g,'d').replace(/\s+/g,' ')) ? '' : value;
+    };
+    if (address && !actual(address)) throw new AppError(400,'Nhập địa chỉ cụ thể hoặc để trống.');
+    const existing = changedBuyer ? '' : actual(order.address);
+    const contractAddress = changedBuyer ? '' : actual(k?.deliveryAddress);
+    if (address && [existing,contractAddress].some(place=>place && place.normalize('NFC')!==address.normalize('NFC')))
+      throw new AppError(409,'Địa chỉ khác đơn / HĐKT đã liên kết. Đối chiếu nơi giao trên hồ sơ trước khi lưu.','DELIVERY_ADDRESS_CONFLICT');
+    deliveryAddress = address || existing;
+    contractPlace = address || contractAddress;
+  }
   const submittedReview=readSubmissionRecord(order.submissionReview);
   const [reviewSourceHash,deliverySourceHash]=submittedReview?await Promise.all([submissionQuoteFingerprint(data),submissionDeliveryFingerprint(data)]):[null,null];
   const invalidateSubmission=order.status==='draft'&&submittedReview&&submittedReview.quoteFingerprint!==reviewSourceHash;
@@ -588,6 +610,7 @@ export async function syncDraftOrderFromQuote(tx: Tx, quote: QuoteRow, member: {
   // A quote edit must not replace the only copy of a legacy proposed date.
   delete linkedTerms.signedDate;
   if (confirmedTerms || buyerDelivery) linkedTerms.deliveryAddress = deliveryAddress;
+  if (contractPlace !== undefined) linkedTerms.deliveryAddress = contractPlace;
   if (confirmedTerms && linkedTerms.depositRate === oldTerms?.depositRate) delete linkedTerms.depositRate;
   if (confirmedTerms && linkedTerms.paymentDays === oldTerms?.paymentDays) delete linkedTerms.paymentDays;
   const financialTerms = { ...(linkedTerms.depositRate !== undefined ? { depositRate: linkedTerms.depositRate } : {}), ...(linkedTerms.paymentDays !== undefined ? { paymentDays: linkedTerms.paymentDays } : {}) };

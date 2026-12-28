@@ -42,7 +42,7 @@ type QuoteRow = typeof quotations.$inferSelect;
  *  - `afterSave`: đồng bộ chứng từ sinh từ báo giá (đơn / HĐKT nhận số lượng, giá mới theo quyền người sửa).
  */
 export const quoteSaveHooks: {
-  beforeSave: ((tx: Tx, old: QuoteRow, viewer: { id: string; role: string }, incoming?: ReturnType<typeof cleanQuotation>, deliveryConfirmation?: unknown) => Promise<void>)[]; afterSave: ((tx: Tx, saved: QuoteRow, viewer: { id: string; role: string }, previous?: QuoteRow) => Promise<void>)[];
+  beforeSave: ((tx: Tx, old: QuoteRow, viewer: { id: string; role: string }, incoming?: ReturnType<typeof cleanQuotation>, deliveryConfirmation?: unknown) => Promise<void>)[]; afterSave: ((tx: Tx, saved: QuoteRow, viewer: { id: string; role: string }, previous?: QuoteRow, deliveryConfirmation?: unknown) => Promise<void>)[];
   /** Sau khi tạo / lưu báo giá xong (ngoài giao dịch): vd. tasks tạo ngay việc "Duyệt báo giá" + thông báo, không đợi ai mở trang Công việc. */
   afterCommit: ((env: StaffEnv) => Promise<void>)[];
 } = { beforeSave: [], afterSave: [], afterCommit: [] };
@@ -348,7 +348,7 @@ export function registerQuoteRoutes(router: Router<StaffEnv>, options: { remembe
       if (data.rows.length) await tx.insert(quoteLines).values(quoteLineRows(old.id, data));
       const [fresh] = await tx.select().from(quotations).where(eq(quotations.id, old.id)).limit(1);
       // Chỉ đổi chi phí nội bộ → không đồng bộ lại đơn / HĐKT (giá vốn chốt khi duyệt đơn theo costQuoteRevision).
-      if (changed && customerContentKey(data) !== customerContentKey(old.data)) for (const h of quoteSaveHooks.afterSave) await h(tx, fresh!, viewer, old);
+      if (changed && customerContentKey(data) !== customerContentKey(old.data)) for (const h of quoteSaveHooks.afterSave) await h(tx, fresh!, viewer, old, body.deliveryConfirmation);
       // Nhân viên sửa nội dung báo giá còn đang chờ duyệt → Manager được báo bản mới (lưu mà không đổi gì thì không báo).
       const pendingEdit = !isManager(viewer) && old.approvalStatus === 'pending' && changed;
       return { revision: next, approvalStatus: revoke ? 'draft' : old.approvalStatus, revoked: revoke, pendingEdit };

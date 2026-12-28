@@ -153,3 +153,24 @@ test('Màn duyệt đọc sẵn từ báo giá: yêu cầu in, cách in, ship, g
  assert.equal(typeof info.notes,'string');
  const raw=JSON.stringify(info);assert.ok(!raw.includes('NCC kiểm thử')&&!raw.includes('costPrice'),'không lộ NCC / giá vốn trong phần đọc chung');
 });
+
+test('Quote address prompt preserves linked destinations and locks signed contracts',async()=>{
+ const f=await fixture(false,true),path='/quotes/'+f.q.id,place='12 Đường A';
+ await f.db.update(salesOrders).set({address:place}).where(eq(salesOrders.id,f.id));
+ await f.db.update(salesContracts).set({deliveryAddress:place}).where(eq(salesContracts.orderId,f.id));
+ const save=async(address:string,note='ABC')=>{
+  const q=ok(await f.call(path,f.mgr));
+  return f.call(path,f.mgr,'PUT',{revision:q.revision,data:{...q.data,notes:'- Địa chỉ giao hàng: '+address+'\n- Ghi chú riêng: '+note},
+   deliveryConfirmation:{fromQuotePrompt:true,buyerId:q.data.customerId||'',address}});
+ };
+ const check=async()=>{
+  assert.equal((await f.db.select().from(salesOrders).where(eq(salesOrders.id,f.id)))[0]!.address,place);
+  assert.equal((await f.db.select().from(salesContracts).where(eq(salesContracts.orderId,f.id)))[0]!.deliveryAddress,place);
+ };
+ assert.equal(ok(await save('Khác'),409).code,'DELIVERY_ADDRESS_CONFLICT');
+ for(const generic of ['Theo thoả thuận.','Theo thỏa thuận.'])ok(await save(generic),400);
+ ok(await save(''));await check();
+ ok(await save(place));await check();
+ await f.db.update(salesContracts).set({status:'signed',signedDate:'2026-11-20'}).where(eq(salesContracts.orderId,f.id));
+ ok(await save(place,'XYZ'),409);await check();
+});
