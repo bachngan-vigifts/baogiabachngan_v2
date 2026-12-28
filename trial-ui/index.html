@@ -368,7 +368,7 @@
 
         <div class="card quote-mobile-panel" data-quote-panel="products">
           <div class="card-title-row">
-            <div><h2 class="card-title">Sản phẩm báo giá <span class="muted" id="line-count"></span></h2><small class="muted" id="type-hint"></small></div>
+            <div><h2 class="card-title">Sản phẩm báo giá <span class="muted" id="line-count"></span> <span id="quote-total-qty" aria-live="polite"></span></h2><small class="muted" id="type-hint"></small></div>
             <div class="row-gap">
               <button type="button" class="btn ghost small" id="toggle-subs" aria-pressed="false" title="Ẩn / hiện 3 dòng Bộ gồm, Mô tả in ấn, Đóng gói (chỉ ẩn trên màn hình, dữ liệu và file in giữ nguyên)">Ẩn mô tả</button>
               <button type="button" class="btn ghost small" id="bulk-discount" data-mobile-inline>Chỉnh CK hàng loạt</button>
@@ -1430,8 +1430,23 @@
 <ul id="product-suggest" class="suggest floating" role="listbox" hidden></ul>
 <!-- Nút chat nổi góc dưới bên phải: mở khung Tin nhắn nội bộ (trial-ui/chat.js) -->
 <button type="button" class="approval-launcher" id="approval-launcher" aria-label="Cần duyệt" title="Cần duyệt" hidden><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M18 8a6 6 0 0 0-12 0c0 7-3 7-3 9h18c0-2-3-2-3-9M10 21h4M12 2V1"/></svg><b id="approval-launcher-count" class="badge danger">0</b></button>
-<button type="button" class="chat-launcher" id="chat-launcher" aria-label="Tin nhắn" title="Tin nhắn nội bộ" hidden><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 5h16v11H9l-5 4z M8 9h8 M8 12h5"/></svg><b id="nav-chat-count" class="badge danger" hidden>0</b></button>
-<button type="button" class="reminder-launcher" id="reminder-launcher" aria-label="Nhắc chăm sóc nhanh" title="Nhắc chăm sóc nhanh" aria-haspopup="dialog" hidden><svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="10" cy="10" r="7"/><path d="M10 6v4l3 2 M18 15v6 M15 18h6"/></svg></button>
+<button type="button" class="chat-launcher" id="chat-launcher" aria-label="Tin nhắn và nhắc việc" title="Tin nhắn và nhắc việc" popovertarget="contact-actions" hidden><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M3 4h18v13H9l-6 4z M7 10h.5 M12 10h.5 M17 10h.5"/></svg><b id="nav-chat-count" class="badge danger" hidden>0</b></button>
+<button type="button" class="reminder-launcher" id="quick-lookup" aria-label="Tra giá và tồn kho" title="Tra giá và tồn kho" aria-haspopup="dialog">
+  <svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="10" cy="10" r="7"/><path d="m15 15 6 6 M7 11v1 M10 8v4 M13 6v6"/></svg>
+</button>
+<div popover id="contact-actions">
+  <button type="button" id="quick-chat"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 5h16v11H9l-5 4z M8 9h8 M8 12h5"/></svg>Tin nhắn</button>
+  <button type="button" id="reminder-launcher" aria-label="Nhắc chăm sóc nhanh" title="Nhắc chăm sóc nhanh" aria-haspopup="dialog" hidden><svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="10" cy="10" r="7"/><path d="M10 6v4l3 2 M18 15v6 M15 18h6"/></svg>Nhắc chăm sóc nhanh</button>
+</div>
+<dialog class="modal" id="lookup-dialog" aria-labelledby="lookup-title">
+  <div class="modal-head"><h2 id="lookup-title">Tra giá và tồn kho</h2><button type="button" class="icon-btn" aria-label="Đóng" data-lookup-close>×</button></div>
+  <div class="modal-body">
+    <input type="search" id="lookup-query" placeholder="Nhập tên hoặc mã sản phẩm" aria-label="Tìm sản phẩm" autocomplete="off" maxlength="150" autofocus>
+    <label hidden>Bảng giá<select id="lookup-policy"></select></label>
+    <p class="muted small" role="status"></p>
+  </div>
+  <div id="lookup-results"></div>
+</dialog>
     <!-- Tin nhắn nội bộ giữa nhân viên (trial-ui/chat.js) -->
     <div class="chat-panel chat-view" id="view-chat" role="dialog" aria-label="Tin nhắn" hidden>
       <div class="chat-shell card">

@@ -151,7 +151,7 @@ body dialog[open]:not(.order-compose,.verify-page) {
   .sup-form > .sup-drawer-foot { bottom:-18px; margin-inline:-20px; padding:12px 20px calc(12px + env(safe-area-inset-bottom)); }
   .sup-drawer > .sup-form:last-child > .sup-drawer-foot:last-child { margin-bottom:-18px; }
   .cash-field :is(input, select, textarea) { border-radius:10px; }
-  body:has(.sup-drawer:not([hidden])) :is(.crm-mobile-nav, #reminder-launcher, #chat-launcher, #approval-launcher) { display:none !important; }
+  body:has(.sup-drawer:not([hidden])) :is(.crm-mobile-nav, #quick-lookup, #chat-launcher, #approval-launcher) { display:none !important; }
 }
 
 /* Popup nhỏ còn lệch khuôn (rà lại T4, đợt H): tiêu đề cùng màu .modal-head h2, chân căn phải, nút chân cỡ thường. */

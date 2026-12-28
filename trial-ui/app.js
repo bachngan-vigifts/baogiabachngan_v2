@@ -39,6 +39,7 @@ import {openPriceLabels} from './price-labels.js';
 import {ghnOrderSummary,posCodSettlementText} from './ghn-order-summary.js';
 import {initProductDetail} from './product-detail.js';
 import { createPageBack } from './page-back.js';
+import { installQuickLookup } from './quick-lookup.js';
 import { installChatFab } from './mobile-chat-fab.js';
 import { bindForgotPassword } from './forgot-password.js';
 import { mountTurnstile } from './turnstile.js';
@@ -2080,6 +2081,12 @@ function refreshQuoteStockWarnings() {
 function calculate() {
   refreshQuoteStockWarnings();
   const doc = currentDoc(), t = totals(doc);
+  // Dòng trống có sẵn SL 1. Chỉ cộng khi đã nhập tên hoặc mã hàng.
+  const totalQty = doc.rows.reduce((sum, row) => {
+    const qty = Number(row.qty);
+    return (row.name?.trim() || row.sku?.trim()) && Number.isFinite(qty) && qty > 0 ? sum + qty : sum;
+  }, 0);
+  $('#quote-total-qty').textContent = '· Tổng số lượng ' + fmtNum(totalQty, 12);
   syncPaymentNotes(t.total);
   editor.rows.forEach((r, i) => {
     const tr = $(`#line-list tr[data-i="${i}"]`); if (!tr) return;
@@ -4700,6 +4707,11 @@ var chatUi = null; // eslint-disable-line no-var
 var approvalFeed = null;
 function sharedApprovalFeed() { return approvalFeed ||= createApprovalFeed({api,userId:()=>state.user?.id,canApprove}); }
 function approvalView() { return approvalUi ||= initApprovalLauncher({approvalFeed:sharedApprovalFeed(),api,button:$('#approval-launcher'),badge:$('#approval-launcher-count'),canApprove,userId:()=>state.user?.id,go}); }
+$('#quick-chat').addEventListener('click', () => {
+  if (!state.user) return;
+  const chat=chatView();
+  if ($('#view-chat').hidden) chat.show(); else chat.hide();
+});
 function chatView() { return chatUi ||= initChat({ api, toast, isManager, userId: () => state.user?.id, compress: compressImage }); }
 /** Tải lại dữ liệu đang xem sau khi đã kiểm tra các biểu mẫu chưa lưu. */
 async function refreshData() {
@@ -7272,6 +7284,7 @@ function custodyView(){return custodyLoading ||= import('./product-custody.js').
 // Trang chủ tải module khi mở; phần còn lại của CRM không phải tải giao diện này.
 var homeUi = null, homeLoading = null, homeReminderUi = null, homeReminderLoading = null;
 function openHomeReminder(){const who=state.user?.id;if(!who)return;return (homeReminderLoading ||= import('./home-reminder.js').then(({initHomeReminder})=>homeReminderUi=initHomeReminder({api,userId:()=>state.user?.id,toast,confirmBox,onCreated:()=>homeUi?.refresh()}))).then(ui=>{if(who===state.user?.id)return ui.open();}).catch(e=>toast(e.message,'err'));}
+installQuickLookup({api,esc,fmtNum,money,seesPrices,priceOf,preferred:()=>preferredPolicy,session:()=>state.packingSession?.signal,hasSupplierStock});
 $('#reminder-launcher').addEventListener('click',openHomeReminder);
 function homeNavigation(){return [...document.querySelectorAll('.side-nav [data-nav]')].filter(a=>!a.hidden&&!a.closest('[hidden]')&&linkAllowed(a.getAttribute('href'))).map(a=>{const group=a.closest('.nav-group'),heading=group?.querySelector('h2');return{key:a.dataset.nav,label:a.querySelector('span')?.textContent?.trim()||a.textContent.trim(),href:a.getAttribute('href'),groupId:heading?.id||'',group:(heading?.querySelector('.nav-group-toggle>span:first-child')?.textContent||heading?.textContent)?.trim()||'Chức năng khác'};});}
 function homeActions(){return [

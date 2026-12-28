@@ -27,9 +27,14 @@ try{for(const width of [390,1280]){
  const page=await context.newPage(),errors=[];page.on('pageerror',e=>errors.push(e.message));await page.goto(origin+'/#/quotes/'+q.data.id);await page.locator('#line-list tr[data-i="1"]').waitFor();
  assert.equal(await page.locator('#line-list tr[data-i="0"] [data-k=discount]').inputValue(),'10');
  assert.equal(await page.locator('#line-list tr[data-i="1"] [data-k=printFee]').inputValue(),'1.000','legacy charges remain visible/editable rather than silently zeroed');
+ const qtyTotal=page.locator('#quote-total-qty');
+ assert.ok(await qtyTotal.isVisible());
+ assert.equal(await qtyTotal.textContent(),'· Tổng số lượng 4');
  if(!await page.locator('#add-line').isVisible())await page.locator('#add-line').evaluate(b=>b.closest('[popover]')?.showPopover());
  await page.locator('#add-line').click();let row=page.locator('#line-list tr[data-i="2"]');
+ assert.equal(await qtyTotal.textContent(),'· Tổng số lượng 4','blank row must not add its default quantity');
  await row.locator('[data-k=name]').fill('Túi giấy trắng');await row.locator('[data-k=qty]').fill('350');await row.locator('[data-k=price]').fill('14000');
+ assert.equal(await qtyTotal.textContent(),'· Tổng số lượng 354');
  assert.equal(await row.locator('[data-k=discount],[data-k=printFee]').count(),0);
  assert.equal((await row.locator('.line-total').textContent()).replace(/\D/g,''),'4900000');
  // A custom row has only a main text and one optional note; images preserve its identity.
@@ -46,6 +51,7 @@ try{for(const width of [390,1280]){
  const saved=(await f.call('/quotes/'+q.data.id,f.mgr)).data.data.rows[2];
  assert.equal(saved.manualDescription,'Dán logo hai mặt');assert.equal(saved.manualLine,true);assert.equal(saved.qty,350);assert.equal(saved.price,14000);assert.equal(saved.discount,0);assert.equal(saved.printFee,0);
  await page.reload();await page.locator('#line-list tr[data-i="2"]').waitFor();assert.equal(await page.locator('#line-list tr[data-i="2"] [data-k=discount],#line-list tr[data-i="2"] [data-k=printFee]').count(),0);
+ assert.equal(await qtyTotal.textContent(),'· Tổng số lượng 354','quantity restored after reload');
  if(width===1280){
   for(const src of ['pdf-lib.min.js','fontkit.umd.min.js','quote-seller-identity.js','hrc-pdf.js','editable-pdf.js'])await page.addScriptTag({url:origin+'/'+src});
   for(const type of ['HRC','B2B','VIGIFTS']){

@@ -301,7 +301,6 @@ export function initChat({ api, toast, userId, isManager, compress }) {
     if (id) await open(id); else { renderThread(); await loadList(); if (!st.active && innerWidth > 860 && st.list[0]) open(st.list[0].id); else if (st.active) open(st.active.id); }
   }
   function hide() { root.hidden = true; launcher.classList.remove('active'); stopThread(); badge(); }
-  launcher.addEventListener('click', () => (root.hidden ? show() : hide()));
   q('#chat-ai-shortcut').addEventListener('click', hide);
   for (const id of ['chat-close', 'chat-close-2']) q('#' + id).addEventListener('click', hide);
   document.addEventListener('keydown', e => { if (e.key === 'Escape' && !root.hidden && !document.querySelector('dialog[open]')) hide(); });
