@@ -381,7 +381,7 @@ dialog.supplier-return-dialog[open]{display:flex;flex-direction:column}
 .transfer-compose .transfer-line-product{display:grid;gap:4px}
 .transfer-compose .transfer-lines>.row-gap{padding:8px 6px}
 .transfer-compose .transfer-lines:empty::before{content:'Chưa có hàng. Tìm sản phẩm ở trên hoặc chọn Xin bằng file.';padding:18px;color:var(--muted)}
-body:has(.transfer-compose:not([hidden])) #reminder-launcher,body:has(.transfer-compose:not([hidden])) #chat-launcher{display:none}
+body:has(.transfer-compose:not([hidden])) #quick-lookup,body:has(.transfer-compose:not([hidden])) #chat-launcher{display:none}
 
 /* Order details and their workflow forms share the space of the purchases route. */
 .pur-drawer.pur-order-page { display:grid; grid-template-columns:minmax(0,1fr); gap:16px; width:100%; min-width:0; box-sizing:border-box; padding:clamp(12px,2vw,26px); background:var(--surface); border:1px solid var(--line); border-radius:12px; }

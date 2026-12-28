@@ -39,6 +39,7 @@ import {openPriceLabels} from './price-labels.js';
 import {ghnOrderSummary,posCodSettlementText} from './ghn-order-summary.js';
 import {initProductDetail} from './product-detail.js';
 import { createPageBack } from './page-back.js';
+import { installQuickLookup } from './quick-lookup.js';
 import { installChatFab } from './mobile-chat-fab.js';
 import { bindForgotPassword } from './forgot-password.js';
 import { mountTurnstile } from './turnstile.js';
@@ -3312,6 +3313,7 @@ let pickerDetailsExpanded = false;
 const pickerRowState = new Map(); // Local inputs only; cleared for every dialog session.
 /** Chỉ hàng Lock&Lock có kho NCC (tồn bên nhà cung cấp); hãng khác ẩn cho gọn. */
 const hasSupplierStock = p => brandDiscountKey(p?.brand || p?.name) === 'lock'; // chưa có nhãn hiệu trên Sapo thì nhận theo tên
+installQuickLookup({api,esc,fmtNum,money,seesPrices,priceOf,preferred:()=>preferredPolicy,session:()=>state.packingSession?.signal,hasSupplierStock});
 const kindStock = (p, kind) => { const ws = state.warehouses.filter(w => w.kind === kind && p.stock?.[w.id] !== undefined); return ws.length ? ws.reduce((t, w) => t + Number(p.stock[w.id] || 0), 0) : null; };
 const stockText = v => v === null ? '—' : fmtNum(v);
 /** Ô "Hàng chờ về": có số > 0 thì bấm được → hộp các đơn mua NCC đang về của mã (số đơn, NCC, ngày hẹn). */
@@ -4706,6 +4708,11 @@ var chatUi = null; // eslint-disable-line no-var
 var approvalFeed = null;
 function sharedApprovalFeed() { return approvalFeed ||= createApprovalFeed({api,userId:()=>state.user?.id,canApprove}); }
 function approvalView() { return approvalUi ||= initApprovalLauncher({approvalFeed:sharedApprovalFeed(),api,button:$('#approval-launcher'),badge:$('#approval-launcher-count'),canApprove,userId:()=>state.user?.id,go}); }
+$('#quick-chat').addEventListener('click', () => {
+  if (!state.user) return;
+  const chat=chatView();
+  if ($('#view-chat').hidden) chat.show(); else chat.hide();
+});
 function chatView() { return chatUi ||= initChat({ api, toast, isManager, userId: () => state.user?.id, compress: compressImage }); }
 /** Tải lại dữ liệu đang xem sau khi đã kiểm tra các biểu mẫu chưa lưu. */
 async function refreshData() {

@@ -11,10 +11,10 @@ export function chatFabDirection(previous,current,{top,bottom}){
  if(previous-current>8)return'show';
  return'keep';
 }
-const FABS='#chat-launcher,#reminder-launcher';
+const FABS='#chat-launcher,#quick-lookup';
 export function installChatFab({win=window,doc=document}={}){
  const positions=new WeakMap();let frame=0;
- const busy=()=>doc.querySelector('#chat-launcher.active,.chat-panel:not([hidden]),dialog[open]')||doc.activeElement?.matches?.(FABS);
+ const busy=()=>doc.querySelector('#chat-launcher.active,#contact-actions:popover-open,.chat-panel:not([hidden]),dialog[open]')||doc.activeElement?.matches?.(FABS);
  function set(tucked){
   if(tucked&&busy())tucked=false;
   if(doc.body.classList.contains('chat-fab-tucked')===tucked)return;

@@ -1,0 +1,69 @@
+/** Local real CRM router/PGlite; never edits a production quote. */
+import assert from 'node:assert/strict';
+import {createServer} from 'node:http';
+import {readFile} from 'node:fs/promises';
+import {fileURLToPath} from 'node:url';
+import {eq} from 'drizzle-orm';
+import {employees} from '../../src/modules/staff/schema.ts';
+import {setup} from '../../tests/helpers/pos-fixture.ts';
+const {chromium}=await import(process.env.PLAYWRIGHT_MODULE||'playwright');
+const f=await setup();
+await f.db.update(employees).set({positionId:'warehouse'}).where(eq(employees.id,'emp'));
+const root=fileURLToPath(new URL('../../trial-ui/',import.meta.url));let writes=0;
+const server=createServer(async(req,res)=>{try{const u=new URL(req.url,'http://localhost'),path=u.pathname;
+ if(path.startsWith('/api/staff/')){let body;const chunks=[];for await(const chunk of req)chunks.push(chunk);if(chunks.length)body=JSON.parse(Buffer.concat(chunks).toString());
+ if(req.method!=='GET'&&path.startsWith('/api/staff/quotes'))writes++;
+ const bearer=req.headers.authorization?.replace(/^Bearer /,'')||'';const r=await f.call(path.slice('/api/staff'.length)+u.search,bearer?'__Host-bn-session='+bearer:'',req.method,body);
+ res.writeHead(r.status,{'content-type':'application/json'}).end(JSON.stringify(r.data));return;}
+ let data=await readFile(root+(path==='/'?'index.html':path));if(path==='/'||path==='/index.html')data=Buffer.from(data.toString().replace('<head>','<head><meta name="bn-api" content="/api/staff">'));
+ res.setHeader('content-type',path.endsWith('.js')?'text/javascript':path.endsWith('.css')?'text/css':path.endsWith('.ttf')?'font/ttf':'text/html');res.end(data);
+ }catch(e){res.writeHead(500).end(e.message);}}).listen(0,'127.0.0.1');await new Promise(r=>server.once('listening',r));
+const origin='http://127.0.0.1:'+server.address().port,browser=await chromium.launch({executablePath:'/usr/bin/chromium',args:['--no-sandbox']});
+try{for(const [width,warehouse] of [[390,false],[1280,false],[390,true]]){
+ const token=(warehouse?f.emp:f.mgr).split('=')[1];
+ const context=await browser.newContext({viewport:{width,height:844}});
+ await context.route('**/*',r=>r.request().url().startsWith(origin+'/')?r.continue():r.abort());
+ await context.addInitScript(token=>localStorage.setItem('bn-v2-session',token),token);
+ const page=await context.newPage(),errors=[];
+ page.on('pageerror',e=>{errors.push(e.message);console.error(e.message)});
+ page.setDefaultTimeout(9000);
+ await page.goto(origin+'/#/home');
+ await page.click('#quick-lookup');
+ assert.ok(await page.locator('#lookup-query').evaluate(e=>document.activeElement===e));
+ await page.fill('#lookup-query','00123');
+ await page.locator('#lookup-results article').waitFor();
+ assert.match(await page.innerText('#lookup-results'),/Ly sứ/);
+ if(warehouse){
+   assert.equal(await page.locator('#lookup-policy').isVisible(),false);
+   assert.equal(await page.locator('#lookup-results strong').count(),0);
+   assert.equal(await page.innerText('#lookup-title'),'Tra tồn kho');
+ }else{
+ await page.selectOption('#lookup-policy','retail');
+ assert.match(await page.innerText('#lookup-results'),/100\.000/);
+ await page.selectOption('#lookup-policy','retail-vat');
+ assert.match(await page.innerText('#lookup-results'),/108\.000/);
+ }
+ assert.match(await page.innerText('#lookup-results'),/Kho POS\s+10\b/);
+ assert.ok(await page.locator('#lookup-dialog').evaluate(e=>e.scrollWidth<=e.clientWidth&&e.clientWidth<=innerWidth));
+ if(process.env.SHOT_DIR)await page.screenshot({path:process.env.SHOT_DIR+'/lookup-'+width+'.png'});
+ let release;
+ const gate=new Promise(resolve=>{release=resolve;});
+ await page.route('**/products?limit=30&q=slow',async route=>{
+   await gate;
+   await route.fulfill({json:{products:[{name:'Stale item',sku:'slow'}],warehouses:[]}});
+ });
+ const pending=page.waitForRequest(r=>r.url().endsWith('q=slow'));
+ await page.fill('#lookup-query','slow');
+ await pending;
+ await page.fill('#lookup-query','missing-1234');
+ await page.getByText('Không tìm thấy sản phẩm.',{exact:true}).first().waitFor();
+ const done=page.waitForResponse(r=>r.url().endsWith('q=slow'));
+ release();await (await done).finished();
+ assert.equal(await page.locator('#lookup-results article').count(),0);
+ await page.keyboard.press('Escape');
+ await page.click('#chat-launcher');
+ await page.click('#quick-chat');
+ await page.locator('#view-chat').waitFor();
+ assert.equal(writes,0);assert.deepEqual(errors,[]);
+ await context.close();console.log(width,warehouse?'warehouse':'manager','OK');
+}}finally{await browser.close();server.close();await f.client.close();}
