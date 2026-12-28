@@ -47,3 +47,29 @@ dialog.delivery-calendar-dialog .modal-foot [data-to=cancelled] {margin-right:au
   dialog.delivery-calendar-dialog .dc-detail-fields {grid-template-columns:84px minmax(0,1fr); gap:6px}
   .dc-items-title,.dc-items li {padding:8px 5px}
 }
+
+.dc-day:has(.dc-day-number:enabled), .dc-day-items summary {cursor:pointer}
+dialog.modal.delivery-calendar-dialog.dc-day-dialog[open] {width:min(980px,calc(100vw - 24px)) !important}
+.dc-day-row {display:grid;grid-template-columns:minmax(0,1fr) auto auto;align-items:center;gap:12px;padding:14px 0;border-bottom:1px solid var(--line)}
+.dc-day-row:first-child {padding-top:0}
+.dc-day-row:last-child {border:0;padding-bottom:0}
+.dc-open-trip {font:inherit;font-weight:600;color:var(--primary,#075fc1);background:none;padding:0;border:0;text-align:left;overflow-wrap:anywhere;cursor:pointer}
+.dc-open-trip:hover {text-decoration:underline}
+.dc-day-items {font-size:13px;margin-top:5px}
+.dc-controls,.dc-day-state {display:flex;gap:6px;align-items:center;flex-wrap:wrap}
+.dc-day-state {flex-direction:column}
+.dc-controls:empty {display:none}
+.dc-slip-choice {display:block;width:100%;text-align:left;white-space:normal;margin:10px 0;padding:12px;height:auto;overflow-wrap:anywhere}
+.dc-pack-dialog .modal-body {background:#f5f7fa}
+@media(max-width:760px){
+  .dc-day-row {grid-template-columns:minmax(0,1fr);gap:8px}
+  .dc-day-state {flex-direction:row}
+  .dc-day-row .btn,.dc-open-trip {min-height:38px}
+  .dc-pack-dialog .modal-body {padding:8px!important}
+}
+.dc-pack-dialog #packing-body .slip-bar {margin-inline:0;max-width:100%;box-sizing:border-box}
+
+/* Keep the destructive action behind the mobile card's explicit expansion. */
+#deliveries-list .crm-list-card:has(.crm-card-details):not(.crm-card-expanded) [data-to="cancelled"] {
+  display: none !important;
+}

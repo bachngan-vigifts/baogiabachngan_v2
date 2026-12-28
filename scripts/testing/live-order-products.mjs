@@ -6,7 +6,7 @@ import {fileURLToPath} from 'node:url';
 import {eq} from 'drizzle-orm';
 import {products} from '../../src/modules/catalog/schema.ts';
 import {setup} from '../../tests/helpers/pos-fixture.ts';
-import {salesOrders,salesOrderLines,deliveries,deliveryLines} from '../../src/modules/sales/schema.ts';
+import {salesOrders,salesOrderLines,deliveries,deliveryLines,packingSlips,packingSlipLines} from '../../src/modules/sales/schema.ts';
 const {chromium}=await import(process.env.PLAYWRIGHT_MODULE||'playwright'),f=await setup(),now=new Date().toISOString(),today=new Date().toLocaleDateString('sv-SE',{timeZone:'Asia/Ho_Chi_Minh'});
 await f.db.update(products).set({imageUrl:'https://product-image.test/thumbnail.svg'}).where(eq(products.sku,'00123'));
 const future=new Date(Date.parse(today+'T12:00:00Z')+3*864e5).toISOString().slice(0,10);
@@ -15,6 +15,8 @@ await f.db.insert(salesOrderLines).values([
  {id:'live-a',orderId:'live-order',lineNo:1,sku:'00123',name:'Ly sứ in xanh – sản phẩm thử tên rất dài, quy cách in logo và đóng hộp riêng cho khách hàng doanh nghiệp',unit:'Cái',qty:10,deliveredQty:3,unitPrice:1000,taxRate:8,amount:10000},
  {id:'live-b',orderId:'live-order',lineNo:2,sku:'00123',name:'Ly sứ in đỏ <b>chữ</b>',unit:'Bộ',qty:5,deliveredQty:0,unitPrice:2000,taxRate:8,amount:10000},
 ]);
+await f.db.insert(packingSlips).values({id:'live-pack',slipNo:'LIVE-PACK',orderId:'live-order',status:'packed',totalQty:5,createdBy:'emp',createdAt:now,updatedAt:now});
+await f.db.insert(packingSlipLines).values({id:'live-pack-b',slipId:'live-pack',orderLineId:'live-b',name:'Ly đỏ',qty:5,sku:'00123',unit:'Bộ'});
 await f.db.insert(deliveries).values({id:'live-trip',deliveryNo:'LIVE-TRIP',orderId:'live-order',plannedDate:future,carrier:'GHN',trackingCode:'GHN-TEST-001',trackingStatus:'delivering',status:'planned',createdBy:'emp',createdAt:now,updatedAt:now});
 await f.db.insert(deliveryLines).values({deliveryId:'live-trip',orderLineId:'live-a',qty:4});
 const root=fileURLToPath(new URL('../../trial-ui/',import.meta.url)),out='/tmp/live-order-products-browser',writes=[];await mkdir(out,{recursive:true});
@@ -38,6 +40,14 @@ try{for(const width of [1440,390]){
  assert.equal(await view.locator('[data-order-line=live-b] .op-ghn').textContent(),'Chưa có vận đơn GHN');
  assert.equal(await view.locator('tbody tr').count(),2);assert.equal(await view.getByText('Dữ liệu minh họa',{exact:false}).count(),0);
  assert.equal(await view.locator('[data-order-line=live-b] td b').count(),0,'HTML in product name remains text');
+ for(const label of ['Đang in mẫu','Đang sản xuất','Đã đóng gói']) {
+  const card=view.locator('.op-stat').filter({hasText:label});
+  assert.equal(await card.locator('strong').textContent(),label==='Đã đóng gói'?'1':'0');
+  await card.click();
+  await view.locator('.op-stat[aria-pressed=true]').filter({hasText:label}).waitFor();
+  assert.equal(await view.locator('[data-order-line]').count(),label==='Đã đóng gói'?1:0);
+ }
+ assert.equal(await view.locator('[data-order-line=live-b]').count(),1);
  await view.locator('.op-stats button').filter({hasText:'Giao một phần'}).click();await page.waitForFunction(()=>document.querySelectorAll('#view-order-products [data-order-line]').length===1);
  assert.equal(await view.locator('[data-order-line=live-a]').count(),1);
  await view.locator('.op-stats button').filter({hasText:'Cần xử lý'}).click();await view.locator('[data-order-line=live-b]').waitFor();

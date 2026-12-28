@@ -3,7 +3,7 @@ import assert from 'node:assert/strict';
 import {eq} from 'drizzle-orm';
 import {setup} from '../helpers/pos-fixture.ts';
 import {employees,positionPermissions} from '../../src/modules/staff/schema.ts';
-import {salesOrders,salesOrderLines,salesContracts,deliveries,deliveryLines} from '../../src/modules/sales/schema.ts';
+import {salesOrders,salesOrderLines,salesContracts,deliveries,deliveryLines,packingSlips,packingSlipLines,orderProgressMarks} from '../../src/modules/sales/schema.ts';
 import {routePermission} from '../../src/modules/staff/domain/permissions.ts';
 
 test('sản phẩm theo đơn: dữ liệu thật theo ID dòng, giữ scope, tính lịch đúng trước phân trang và không ghi dữ liệu',async t=>{
@@ -78,4 +78,53 @@ test('quyền API và đường dẫn thao tác dùng luồng đơn / lịch th�
  assert.equal(ui.orderProductDueLabel({orderStatus:'delivered',remainingQty:0,nextDeliveryDate:null}),'Đã giao đủ');
  assert.equal(ui.orderProductDueLabel({orderStatus:'cancelled',remainingQty:5,nextDeliveryDate:null}),'Đã huỷ');
  assert.equal(ui.orderProductDueLabel({orderStatus:'confirmed',remainingQty:5,nextDeliveryDate:null}),'Chưa hẹn');
+});
+
+import {quotations} from '../../src/modules/quotes/schema.ts';
+test('thẻ theo tiến độ đơn và lượng đóng thực từng dòng, giữ phân quyền, lọc trước phân trang',async()=>{
+ const f=await setup(),now=new Date().toISOString();
+ for(const id of ['sample','production','private']){
+  const owner=id==='private'?'mgr':'emp';
+  await f.db.insert(quotations).values({id,creatorId:owner,quoteNo:id,quoteType:'B2B',customer:id,
+   data:JSON.stringify({type:'B2B',rows:[{printFee:99,qty:4}]}),createdAt:now,updatedAt:now});
+  await f.db.insert(salesOrders).values({id,orderNo:id,quoteId:id,quoteType:'B2B',stockMode:'untracked',ownerId:owner,createdBy:owner,customerName:id,orderDate:'2026-11-01',status:'confirmed',createdAt:now,updatedAt:now});
+  if(id==='production')await f.db.insert(orderProgressMarks).values({orderId:id,stage:'sample',markedBy:owner,source:'task',markedAt:now});
+  for(const n of [1,2])await f.db.insert(salesOrderLines).values({id:id+n,orderId:id,lineNo:n,sku:'DUPE',name:'Cốc '+n,qty:4,deliveredQty:0});
+  for(const [n,qty] of [2,2,3,1].entries()){
+   const key=id+'-pack-'+n;
+   await f.db.insert(packingSlips).values({id:key,orderId:id,slipNo:key,status:n===3?'cancelled':'packed',createdBy:owner,totalQty:qty,createdAt:now,updatedAt:now});
+   await f.db.insert(packingSlipLines).values({id:key,slipId:key,orderLineId:id+(n<2?1:2),name:'Cốc',sku:'DUPE',qty});
+  }
+ }
+ const read=async(status:string)=>{const r=await f.call('/order-products?status='+status,f.emp);assert.equal(r.status,200,JSON.stringify(r.data));return r.data;};
+ const sample=await read('sample&limit=1');
+ assert.equal(sample.lines.length,1);
+ assert.equal(sample.total,2);
+ assert.equal(sample.lines[0].progress.current,'sample');
+ assert.equal(sample.counts.production,2);
+ assert.equal((await read('production')).lines[0].progress.current,'production');
+ assert.deepEqual((await read('packed')).lines.map((l:any)=>l.id).sort(),['production1','sample1']);
+ assert.equal((await read('packed&owner=mgr')).total,0);
+ await f.db.update(salesOrderLines).set({deliveredQty:4}).where(eq(salesOrderLines.id,'production1'));
+ assert.equal((await read('packed')).total,1);
+ assert.equal((await read('production')).total,1);
+});
+
+test('thẻ tiến độ đếm đủ qua nhiều lô trước khi lấy trang cuối',async t=>{
+ const f=await setup(),now=new Date().toISOString();
+ const ids=Array.from({length:510},(_,n)=>'stage-'+n);
+ await f.db.insert(quotations).values(ids.map(id=>({id,creatorId:'emp',quoteNo:id,quoteType:'B2B' as const,customer:id,
+  data:JSON.stringify({type:'B2B',rows:[{printFee:10,qty:1}]}),createdAt:now,updatedAt:now})));
+ for(let n=0;n<ids.length;n+=100){
+  const chunk=ids.slice(n,n+100);
+  await f.db.insert(salesOrders).values(chunk.map(id=>({id,orderNo:id,quoteId:id,quoteType:'B2B' as const,stockMode:'untracked' as const,ownerId:'emp',createdBy:'emp',customerName:id,orderDate:'2026-11-01',status:'confirmed' as const,createdAt:now,updatedAt:now})));
+  await f.db.insert(salesOrderLines).values(chunk.map(id=>({id,orderId:id,lineNo:1,sku:'SAME',name:'Ly',qty:1,deliveredQty:0})));
+ }
+ const start=performance.now();
+ const result=await f.call('/order-products?status=sample&limit=20&offset=500',f.emp);
+ t.diagnostic('510 đơn, trang cuối '+Math.round(performance.now()-start)+' ms');
+ assert.equal(result.status,200,JSON.stringify(result.data.error));
+ assert.equal(result.data.counts.sample,510);
+ assert.equal(result.data.total,510);
+ assert.equal(result.data.lines.length,10);
 });

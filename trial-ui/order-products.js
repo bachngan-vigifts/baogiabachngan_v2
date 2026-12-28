@@ -2,7 +2,7 @@ import {orderProductState,fulfilmentBadge,fulfilmentLegend,compactFulfilmentTabl
 import {setProductThumbnail} from './product-images.js';
 import { createPager } from './pager.js';
 import {ghnStatusLabel} from './ghn-order-summary.js';
-const STATES = [['work','Cần xử lý'],['partial','Giao một phần'],['overdue','Quá hạn'],['unscheduled','Chưa xếp đủ lịch'],['delivered','Đã giao đủ'],['all','Tất cả']];
+const STATES = [['work','Cần xử lý'],['sample','Đang in mẫu'],['production','Đang sản xuất'],['packed','Đã đóng gói'],['partial','Giao một phần'],['overdue','Quá hạn'],['unscheduled','Chưa xếp đủ lịch'],['delivered','Đã giao đủ'],['all','Tất cả']];
 const TRIP = {planned:'Chưa giao',in_transit:'Đang giao',delivered:'Đã giao',failed:'Giao lỗi',cancelled:'Đã huỷ'};
 const el = (tag, text, cls) => { const n=document.createElement(tag); if(text!=null)n.textContent=String(text); if(cls)n.className=cls; return n; };
 const button = (label, fn, cls='btn secondary small') => { const b=el('button',label,cls);b.type='button';b.setAttribute('data-mobile-navigation','');b.addEventListener('click',fn);return b; };
@@ -59,7 +59,7 @@ export function initOrderProducts({root,api,go,money,canCalendar=()=>true,canOrd
     dialog.append(head,content,foot);dialog.addEventListener('cancel',close);document.body.append(dialog);dialog.showModal();
   }
   function render() {
-    cards.replaceChildren();for(const [key,label]of STATES){const b=button('',()=>{status=key;pager.reset();load();},'stat op-stat'+(key===status?' active':''));b.setAttribute('aria-pressed',String(key===status));b.append(el('small',label),el('strong',qty(data.counts[key])),el('small','dòng hàng'));cards.append(b);}
+    cards.replaceChildren();for(const [key,label]of STATES){if(data.counts[key]==null)continue;const b=button('',()=>{status=key;pager.reset();load();},'stat op-stat'+(key===status?' active':''));b.setAttribute('aria-pressed',String(key===status));b.append(el('small',label),el('strong',qty(data.counts[key])),el('small','dòng hàng'));cards.append(b);}
     const table=el('table',null,'data-table op-table'),thead=el('thead'),tr=el('tr'),headers=['Sản phẩm','Đơn · Khách hàng','Số đơn GHN / Trạng thái GHN','Đã giao / Đặt · Còn','Hạn giao','Trạng thái','Tiến độ cấp đơn','Thao tác'];for(const h of headers)tr.append(el('th',h));thead.append(tr);table.append(thead);const tb=el('tbody');
     for(const row of data.lines){const state=orderProductState(row),tr=el('tr',null,'ff-row ff-'+state);tr.dataset.orderLine=row.id;const name=el('td',null,'ff-product'),image=orderProductImage(row.imageUrl);if(image){const img=el('img');img.alt='';setProductThumbnail(img,image,'list',()=>img.remove());name.append(img);}name.append(button(row.name,()=>details(row),'btn ghost op-product-name'));
       const order=el('td'),a=el('a',row.contractNo||row.orderNo);a.href=orderProductHref(row);order.append(canOrder(row)?a:el('span',row.contractNo||row.orderNo),el('small',row.customerName));
@@ -73,6 +73,8 @@ export function initOrderProducts({root,api,go,money,canCalendar=()=>true,canOrd
     }
     if(!data.lines.length){const tr=el('tr'),td=el('td','Không có dòng sản phẩm phù hợp bộ lọc.','empty');td.colSpan=8;tr.append(td);tb.append(tr);}table.append(tb);compactFulfilmentTable(table);body.replaceChildren(table);
     feedback.textContent=`${qty(data.total)} dòng phù hợp · Tính ngày ${date(data.calculatedDate)} · Mỗi dòng giữ nguyên đơn vị tính.`;
+    if(status==='sample'||status==='production') feedback.textContent+=' Các dòng còn giao theo tiến độ của đơn / HĐKT.';
+    if(status==='packed') feedback.textContent+=' Chỉ tính dòng đã đóng đủ số lượng và còn chờ giao.';
   }
   async function load() {
     const id=++request;close();retry.hidden=true;body.replaceChildren();cards.replaceChildren();pagerHost.hidden=true;feedback.textContent='Đang tải sản phẩm theo đơn…';body.setAttribute('aria-busy','true');
