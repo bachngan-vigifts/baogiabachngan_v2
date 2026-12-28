@@ -41,12 +41,19 @@ Lnl_Email_Typo_Guard::on_checkout(array('billing_email' => 'khach@gmail.com'), $
 ok(count($e->items) === 0, 'thanh toan: gmail.com cho qua');
 
 $e = new Fake_Errors();
-Lnl_Email_Typo_Guard::on_account($e, (object) array('user_email' => 'a<b>@gmaill.com'));
+Lnl_Email_Typo_Guard::on_account($e, (object) array('user_email' => 'a<b>@gmail.con'));
 ok(count($e->items) === 1 && strpos($e->items[0][1], '<b>') === false, 'sua tai khoan: chan va escape noi dung');
 
 $e = new Fake_Errors();
 Lnl_Email_Typo_Guard::on_register($e, 'u', 'khong-co-a-cong');
 ok(count($e->items) === 0, 'sai dinh dang de WooCommerce tu bao');
 
+foreach (Lnl_Email_Typo_Guard::TYPOS as $domain => $target) {
+    $e = new Fake_Errors();
+    $email = 'local@' . $domain;
+    Lnl_Email_Typo_Guard::on_register($e, 'u', $email);
+    Lnl_Email_Typo_Guard::on_checkout(array('billing_email' => $email), $e);
+    ok(!$e->items && Lnl_Email_Typo_Guard::suggest_domain($domain) === $target, 'suggest only ' . $domain);
+}
 if ($fail) { fwrite(STDERR, "$fail test hong\n"); exit(1); }
 echo "OK\n";

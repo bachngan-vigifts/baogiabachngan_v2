@@ -7,8 +7,8 @@ Thư chào mừng/xác nhận đơn của web Lock và Minh Long bị trả về
 
 ## Làm gì
 - **Gợi ý ngay dưới ô email** (khi khách rời ô): "Có phải bạn muốn nhập ten@gmail.com? [Sửa giúp tôi]". Bấm là ô được sửa. Chạy ở trang Tài khoản (đăng ký, sửa thông tin), Thanh toán và trang sản phẩm (popup in/khắc logo). Không chặn bấm nút ở trình duyệt.
-- **Máy chủ chặn** khi đuôi chắc chắn không nhận được thư: đuôi gõ sai đã biết (`gmail.con`, `gmaill.com`, `gkail.com`, `gmial.com`, `hotmial.com`…), đuôi cấp cao giả (`.con`, `.cpm`, `.comm`…) hoặc có số (`.com0`). Áp dụng cho đăng ký, thanh toán (gắn lỗi vào ô email), sửa tài khoản.
-- **Chỉ gợi ý, không chặn** khi đuôi có thật nhưng hay bị nhầm (`mail.com`, `icloud.co`, `yaho.com.vn`).
+- **Máy chủ chỉ chặn** các đuôi trong FAKE_TLDS hoặc .com kèm chữ số ở cuối. Đã đối chiếu danh mục [IANA](https://data.iana.org/TLD/tlds-alpha-by-domain.txt) phiên bản 2026122800. Rà lại trước phát hành nếu danh sách thay đổi.
+- **Chỉ gợi ý** với mọi tên miền trong TYPOS, kể cả gamil.com, gmai.com, gmail.cm và gmaill.com. Giữ nguyên email đến khi khách chủ động chọn sửa.
 - Không đụng địa chỉ công ty/riêng (`congty.vn`…), không gọi mạng, không lưu dữ liệu.
 
 ## Chưa bao gồm
