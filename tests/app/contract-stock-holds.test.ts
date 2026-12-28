@@ -220,6 +220,13 @@ test('Tra tồn tách giữ theo kho / chưa gắn kho, không lộ giữ của 
       .call('/inventory/lookup?q=' + sku, cookie)
       .then(ok)
       .then((d) => d.products[0]);
+  const quick = '/inventory/lookup/holds?docs=1&sku=' + encodeURIComponent(sku);
+  const held = ok(await f.call(quick, c.mgr)).items[0];
+  assert.equal(held.held, 7);
+  assert.deepEqual(held.docs.map((d: { kind: string; id: string; qty: number }) => [d.kind, d.id, d.qty]), [
+    ['quotes', quote.id, 2],
+    ['contracts', f.contract.orderId, 5],
+  ]);
   const full = await product(c.emp);
   assert.equal(full.total, 16);
   assert.equal(full.held.qty, 7);
@@ -246,6 +253,9 @@ test('Tra tồn tách giữ theo kho / chưa gắn kho, không lộ giữ của 
   assert.equal((await product(c.emp)).total,16,'người được phân công vẫn thấy kho private');
   await f.db.delete(warehouseSellers).where(and(eq(warehouseSellers.warehouseId,'vig'),eq(warehouseSellers.positionId,'sale')));
   const hidden = await product(c.emp);
+  const scoped = ok(await f.call(quick, c.emp)).items[0];
+  assert.equal(scoped.held, ok(await f.call('/products/'+sku+'/stock-detail',c.emp)).totals.held);
+  assert.ok(!JSON.stringify(scoped).includes(f.contract.orderId));
   assert.equal(hidden.total, 10);
   assert.equal(
     hidden.held.qty,

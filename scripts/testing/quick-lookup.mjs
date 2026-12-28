@@ -7,7 +7,16 @@ import {eq} from 'drizzle-orm';
 import {employees} from '../../src/modules/staff/schema.ts';
 import {setup} from '../../tests/helpers/pos-fixture.ts';
 const {chromium}=await import(process.env.PLAYWRIGHT_MODULE||'playwright');
-const f=await setup();
+import {fixture,sku} from '../../tests/helpers/warehouse-lifecycle-fixture.ts';
+import {postMoves} from '../../src/modules/inventory/api/ledger.ts';
+import {syncIncomingStock} from '../../src/modules/suppliers/api/incoming-stock.ts';
+const docs=process.argv.includes('--docs');
+const f=docs?await fixture():await setup();
+if(docs){
+ await postMoves(f.db,'mgr',[{sku,warehouseId:'vig',qty:8,kind:'adjust',refType:'adjustment',refId:'stock-8'}]);
+ await f.hold();
+ await syncIncomingStock(f.db,[sku]);
+} else
 await f.db.update(employees).set({positionId:'warehouse'}).where(eq(employees.id,'emp'));
 const root=fileURLToPath(new URL('../../trial-ui/',import.meta.url));let writes=0;
 const server=createServer(async(req,res)=>{try{const u=new URL(req.url,'http://localhost'),path=u.pathname;
@@ -20,7 +29,7 @@ const server=createServer(async(req,res)=>{try{const u=new URL(req.url,'http://l
  }catch(e){res.writeHead(500).end(e.message);}}).listen(0,'127.0.0.1');await new Promise(r=>server.once('listening',r));
 const origin='http://127.0.0.1:'+server.address().port,browser=await chromium.launch({executablePath:'/usr/bin/chromium',args:['--no-sandbox']});
 try{for(const [width,warehouse] of [[390,false],[1280,false],[390,true]]){
- const token=(warehouse?f.emp:f.mgr).split('=')[1];
+ const token=(docs?(warehouse?f.cookies.kho:f.cookies.mgr):(warehouse?f.emp:f.mgr)).split('=')[1];
  const context=await browser.newContext({viewport:{width,height:844}});
  await context.route('**/*',r=>r.request().url().startsWith(origin+'/')?r.continue():r.abort());
  await context.addInitScript(token=>localStorage.setItem('bn-v2-session',token),token);
@@ -30,6 +39,50 @@ try{for(const [width,warehouse] of [[390,false],[1280,false],[390,true]]){
  await page.goto(origin+'/#/home');
  await page.click('#quick-lookup');
  assert.ok(await page.locator('#lookup-query').evaluate(e=>document.activeElement===e));
+ if(docs){
+   await page.fill('#lookup-query',sku);
+   const held=page.locator('#lookup-results [data-docs=held]');
+   await held.filter({hasText:/5$/}).waitFor();
+   await held.click();
+   const panel=page.locator('#lookup-results section');
+   await panel.getByText('Đang giao dịch · 5').waitFor();
+   assert.equal(await panel.locator('a').count(),warehouse?0:1);
+   if(!warehouse){
+     assert.equal(await panel.locator('a').getAttribute('href'),'#/orders/'+f.order.id);
+     await page.click('[data-docs=stock][data-wh=other]');
+     await panel.getByText(/Chứng từ tạm giữ tại Kho khác/).waitFor();
+     assert.equal(await panel.locator('a').count(),0);
+   }
+   const incoming=page.locator('#lookup-results [data-docs=incoming]');
+   await incoming.click();
+   await panel.getByText(/Đơn mua chờ về/).waitFor();
+   if(!warehouse){
+     assert.equal(await panel.locator('a').count(),3);
+     assert.match(await panel.innerText(),/PO-a1[\s\S]*PO-a2[\s\S]*PO-b1/);
+   }
+   assert.ok(await page.locator('#lookup-dialog').evaluate(e=>e.scrollWidth<=e.clientWidth&&e.clientWidth<=innerWidth));
+   await incoming.click();
+   assert.equal(await panel.count(),0);
+   let finish;
+   const slow=new Promise(resolve=>{finish=resolve;});
+   await page.route('**/inventory/lookup?q=*',async route=>{
+     await slow;
+     await route.fulfill({json:{products:[{sku,incoming:{qty:1,orders:[{orderId:'late',ticketNumber:'LATE',qty:1}]}}]}});
+   });
+   const request=page.waitForRequest(r=>r.url().includes('/inventory/lookup?q='));
+   await incoming.click();
+   await request;
+   await page.fill('#lookup-query','missing-1234');
+   await page.getByText('Không tìm thấy sản phẩm.',{exact:true}).first().waitFor();
+   const done=page.waitForResponse(r=>r.url().includes('/inventory/lookup?q='));
+   finish();await (await done).finished();
+   assert.equal(await panel.count(),0);
+   assert.equal(await page.locator('#lookup-results article').count(),0);
+   await page.keyboard.press('Escape');
+   assert.equal(writes,0);assert.deepEqual(errors,[]);
+   await context.close();console.log(width,warehouse?'warehouse':'manager','docs OK');
+   continue;
+ }
  await page.fill('#lookup-query','00123');
  await page.locator('#lookup-results article').waitFor();
  assert.match(await page.innerText('#lookup-results'),/Ly sứ/);

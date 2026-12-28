@@ -1,5 +1,5 @@
 /** Read-only catalogue search. No quote, customer or payment state. */
-export function installQuickLookup({api,esc,fmtNum,money,seesPrices,priceOf,preferred,session,hasSupplierStock}) {
+export function installQuickLookup({api,can,esc,fmtNum,money,seesPrices,priceOf,preferred,session,hasSupplierStock}) {
   const byId=id=>document.getElementById(id);
   const launcher=byId('chat-launcher'), menu=byId('contact-actions');
   const dialog=byId('lookup-dialog'), query=byId('lookup-query'), policy=byId('lookup-policy');
@@ -46,18 +46,95 @@ export function installQuickLookup({api,esc,fmtNum,money,seesPrices,priceOf,pref
   });
   dialog.querySelector('[data-lookup-close]').onclick=dismiss;
   dialog.addEventListener('close',()=>{if(!dialog.open)reset();});
+  const quantity=n=>Number.isFinite(n)?'<b>'+fmtNum(n,4)+'</b>':'—';
+  const fresh=path=>api(path,'GET',undefined,{fresh:true});
+  const holdsPath=products=>'/inventory/lookup/holds?'+new URLSearchParams(products.map(p=>['sku',p.sku]));
+  function chip(kind,label,n,id=''){
+    const body=esc(label)+' '+quantity(n);
+    return kind ? '<button type="button" data-docs="'+kind+'" data-wh="'+esc(id)+'" aria-expanded="false">'+body+'</button>' : '<span>'+body+'</span>';
+  }
+  async function loadHolds(response){
+    if(!response.products.length)return;
+    try {
+      const {items}=await fresh(holdsPath(response.products));
+      if(data!==response)return;
+      response.held=new Map([...items.map(h=>[h.sku,h.held]),...(response.held||[])]);
+    } catch {
+      if(data!==response)return;
+      response.held??=new Map();
+    }
+    results.querySelectorAll('[data-docs="held"]').forEach((b,i)=>{
+      b.innerHTML='Đang giao dịch (tạm giữ) '+quantity(response.held.get(response.products[i].sku));
+    });
+  }
+  const day=s=>esc(s.slice(0,10).split('-').reverse().join('/'));
+  results.addEventListener('click',async e=>{
+    const button=e.target.closest('[data-docs]');
+    if(!button||!data)return;
+    const article=button.closest('article'), p=data.products[Number(article.dataset.row)];
+    const open=button.getAttribute('aria-expanded')==='true';
+    article.querySelectorAll('[data-docs]').forEach(b=>b.setAttribute('aria-expanded','false'));
+    article.querySelector('section')?.remove();
+    if(open)return;
+    button.setAttribute('aria-expanded','true');
+    const panel=document.createElement('section');
+    panel.setAttribute('aria-live','polite');
+    panel.textContent='Đang tải chứng từ…';
+    article.append(panel);
+    const kind=button.dataset.docs, wh=button.dataset.wh;
+    const current=()=>dialog.open && results.contains(panel);
+    try{
+      let rows=[], title='', note='';
+      if(kind==='incoming'){
+        const r=await fresh('/inventory/lookup?q='+encodeURIComponent(p.sku));
+        if(!current())return;
+        const incoming=r.products.find(x=>x.sku===p.sku)?.incoming;
+        if(!incoming)throw new Error();
+        const orders=incoming.orders.filter(o=>o.orderId);
+        title='Đơn mua chờ về · '+fmtNum(incoming.qty,4);
+        rows=orders.map(o=>{
+          const no=esc([o.internalNo,o.ticketNumber].filter(Boolean).join(' · ')||'Đơn mua');
+          const link=can('page.purchases')?'<a href="#/purchases/'+encodeURIComponent(o.orderId)+'">'+no+'</a>':no;
+          return link+' · '+esc(o.supplierName||'NCC')+' · '+(o.arrivalDate?'Hẹn '+day(o.arrivalDate):'Chưa hẹn')+' · <b>'+fmtNum(o.qty,4)+'</b>';
+        });
+        if(!orders.length&&p.stock?.[wh]>0&&incoming.qty===0)throw new Error();
+        if(incoming.qty>0&&!orders.length)note='Tài khoản chỉ được xem tổng số lượng.';
+        else if(incoming.qty!==p.stock?.[wh])note='Số liệu khác lúc tìm kiếm. Vui lòng tra lại để đối chiếu.';
+      }else{
+        const r=await fresh(holdsPath([p])+'&docs=1');
+        if(!current())return;
+        const h=r.items.find(x=>x.sku===p.sku);
+        if(!h)throw new Error();
+        (data.held??=new Map()).set(p.sku,h.held);
+        article.querySelector('[data-docs="held"]').innerHTML='Đang giao dịch (tạm giữ) '+quantity(h.held);
+        const docs=h.docs.filter(d=>!wh||d.warehouseId===wh);
+        const labels={quotes:'Báo giá',orders:'Đơn hàng',contracts:'HĐKT'};
+        title=wh?'Chứng từ tạm giữ tại '+data.warehouses.find(w=>w.id===wh).name:'Đang giao dịch · '+fmtNum(h.held,4);
+        rows=docs.map(d=>{
+          if(!Object.hasOwn(labels,d.kind))throw new Error();
+          return '<a href="#/'+d.kind+'/'+encodeURIComponent(d.id)+'">'+labels[d.kind]+' '+esc(d.no)+'</a> · '+esc(d.warehouse||'Giữ chung')+
+            (d.expiresAt?' · Đến '+esc(new Date(d.expiresAt).toLocaleDateString('vi-VN')):'')+' · <b>'+fmtNum(d.qty,4)+'</b>';
+        });
+        if(wh)note='Chỉ liệt kê chứng từ giữ tại kho này trong quyền xem. Xem giữ chung ở mục Đang giao dịch.';
+        else if(h.held>docs.reduce((n,d)=>n+d.qty,0)+0.0005)note='Một phần số lượng nằm ngoài phạm vi xem chi tiết.';
+      }
+      panel.innerHTML='<b>'+esc(title)+'</b>'+(rows.length?'<ul><li>'+rows.join('</li><li>')+'</li></ul>':note?'':'<p>Không có chứng từ liên quan.</p>')+
+        (note?'<small>'+esc(note)+'</small>':'');
+    }catch{
+      if(current())panel.textContent='Chưa tải được chứng từ. Đóng và bấm lại để thử.';
+    }
+  });
   function render() {
     if(!data || !dialog.open)return;
-    results.innerHTML=data.products.map(p=>{
+    results.innerHTML=data.products.map((p,i)=>{
       const price=seesPrices() && policy.value ? priceOf(p,policy.value) : null;
       const stores=data.warehouses.filter(w=>w.kind==='stock'||(w.kind==='supplier'&&hasSupplierStock(p))||w.kind==='incoming');
       const stock=stores.map(w=>{
         const n=p.stock?.[w.id];
-        const quantity=Number.isFinite(n)?'<b>'+fmtNum(n,4)+'</b>':'—';
-        return '<span>'+esc(w.name)+' '+quantity+'</span>';
-      }).join('');
+        return chip(w.kind==='incoming'?'incoming':w.kind==='stock'?'stock':'',w.name,n,w.id);
+      }).join('')+chip('held','Đang giao dịch (tạm giữ)',data.held?.get(p.sku));
       const at=p.stockUpdatedAt||data.observedAt;
-      return '<article><div><b>'+esc(p.name)+'</b>'+(seesPrices()?'<strong>'+(price===null?'Chưa có giá':money(price))+'</strong>':'')+'</div>'+
+      return '<article data-row="'+i+'"><div><b>'+esc(p.name)+'</b>'+(seesPrices()?'<strong>'+(price===null?'Chưa có giá':money(price))+'</strong>':'')+'</div>'+
         '<small>'+esc(p.sku)+(p.unit?' · '+esc(p.unit):'')+(price!==null&&p.taxBasis?' · '+esc(p.taxBasis):'')+'</small>'+
         '<div class="lookup-stock">'+(stock||'Chưa có dữ liệu tồn kho')+'</div>'+
         (at?'<small>Cập nhật '+esc(new Date(at).toLocaleString('vi-VN'))+'</small>':'')+'</article>';
@@ -84,8 +161,9 @@ export function installQuickLookup({api,esc,fmtNum,money,seesPrices,priceOf,pref
         policy.parentElement.hidden=!policies.length||!data.products.length;
         status.textContent=!data.products.length?'Không tìm thấy sản phẩm.':
           (data.total>data.products.length?'Hiện '+data.products.length+'/'+data.total+' kết quả. Nhập thêm để thu hẹp. ': '')+
-          'Tồn tại kho chưa trừ hàng đang giữ. Dấu — là chưa có dữ liệu.';
+          'Tồn tại kho chưa trừ hàng đang giữ. Bấm số lượng để xem chứng từ. Dấu — là chưa có dữ liệu.';
         render();
+        loadHolds(response);
       } catch {
         if(id===generation&&dialog.open)status.textContent='Không tải được sản phẩm. Nhấn Enter để thử lại.';
       }

@@ -24,6 +24,7 @@ import {registerHomeStockValue} from './home-stock-value.ts';
 import {registerSapoFallbackQueue} from './sapo-fallback-queue.ts';
 import {registerReceiptSapoAutoReconcile} from './receipt-sapo-auto-reconcile.ts';
 import {registerWarehouseWorkspace,assertWarehouseTaskMutable} from '../modules/warehouse-workspace/routes.ts';
+import {registerQuickHolds} from './quick-holds.ts';
 import {registerProductStockDetail} from './product-stock-detail.ts';
 import {customerMergeHooks} from '../core/contracts/customer-merge.ts';
 import {reassignCustodyCustomer,registerCustodyRoutes} from '../modules/product-custody/api/routes.ts';
@@ -243,6 +244,7 @@ export function createAppRouter() {
   registerCustomerHubRoutes(router,catalogueCustomerLinks,purchaseSuppliers);
   registerProductDetailRoutes(router);
   registerProductStockDetail(router);
+  registerQuickHolds(router);
   registerCustomerDuplicateRoutes(router);
   registerCareRoutes(router,{assertKpiOpen:assertActivityKpiOpen,quotes:activityQuotes});
   registerHrRoutes(router, { revenueOf: memberRevenues,crmFactsOf,teamRevenueOf:teamPayrollRevenues,warehouseBonusOf,storeManagerPayrollOf,weeklyReportOf:weeklyPointsFor,
