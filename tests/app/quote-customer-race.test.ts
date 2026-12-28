@@ -6,7 +6,7 @@ const source = readFileSync(new URL('../../trial-ui/app.js', import.meta.url), '
 const deferred = () => { let resolve!: (v: any) => void, reject!: (e: any) => void; const promise = new Promise((a,b) => { resolve=a; reject=b; }); return { promise, resolve, reject }; };
 function editorSetup() {
   const calls: Record<string, ReturnType<typeof deferred>> = {}, applied: any[] = [], errors: any[] = [];
-  const context: any = { location: { hash: '#/quotes/ttc' }, document: {}, editor: { id: null, dirty: false, pending: null }, qf: { contains: () => true },
+  const context: any = { window: { prompt: () => '' }, location: { hash: '#/quotes/ttc' }, document: {}, editor: { id: null, dirty: false, pending: null }, qf: { contains: () => true },
     $: () => ({}), field: () => ({ focus() {} }), setTimeout() {}, newQuoteData: () => ({ customer: '' }), markDirty() {}, syncEditorQuoteNo() {}, updateQuoteActions() {},
     api: (path: string) => (calls[path] ||= deferred()).promise,
     fillEditor: (id: string, _r: number, data: any) => { applied.push({ id, customer: data.customer }); context.editor.id=id; context.editor.dirty=false; },
@@ -68,7 +68,7 @@ test('khách gõ khác lựa chọn cũ: không mang theo ID/MST/liên hệ TTC 
 
 test('phản hồi lưu TTC không ghi đè khi đã chuyển sang tạo báo giá cho khách khác', async () => {
   const pending=deferred(), applied:any[]=[], messages:any[]=[], nodes:Record<string,any>={};
-  const ctx:any={ editor:{id:'ttc',revision:1,dirty:true,approval:{status:'pending'}}, location:{hash:'#/quotes/ttc'}, qf:{},
+  const ctx:any={ window:{prompt:()=>''}, editor:{id:'ttc',revision:1,dirty:true,approval:{status:'pending'}}, location:{hash:'#/quotes/ttc'}, qf:{},
     isManager:()=>true,collectQuote:()=>({customer:'TTC'}),validateQuote:()=>'', api:()=>pending.promise,
     $:(id:string)=>nodes[id]||={checkValidity:()=>true}, fillEditor:(...args:any[])=>applied.push(args), toast:(s:string)=>messages.push(s),loadQuotes(){},updateQuoteActions(){} };
   const start=source.indexOf('let saving = false;'),end=source.indexOf("qf.addEventListener('submit'",start);

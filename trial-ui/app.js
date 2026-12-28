@@ -1311,9 +1311,9 @@ document.addEventListener('click', e => {
 });
 /** Ghi chú & điều kiện mặc định theo loại báo giá – lấy nguyên từ web báo giá cũ (`public/quote-notes.js`). */
 const QUOTE_NOTES = {
-  HRC: '- Tổng thanh toán đã bao gồm thuế VAT theo từng sản phẩm.\n- Báo giá có hiệu lực 7 ngày kể ngày ký.\n- Phương thức thanh toán: Chuyển khoản.\n- Đơn vị bán hàng: CÔNG TY TNHH SẢN XUẤT THƯƠNG MẠI BÁCH NGÂN\n- Mã số thuế: 1801686576\n- Số tài khoản: 579268 tại Ngân hàng TMCP Á Châu - Chi Nhánh Cần Thơ\n- Thời gian giao hàng: Cập nhật cụ thể sau khi thống nhất chốt đơn hàng.\n- Địa chỉ giao hàng: Theo thoả thuận.\n- Thanh toán: 100% giá trị hợp đồng trong vòng 30 ngày kể từ ngày nhận được hàng và hóa đơn GTGT.\nTrân trọng kính chào.',
-  B2B: '- Tổng giá trị thanh toán đã bao gồm thuế VAT theo từng sản phẩm.\n- Giá trên chỉ có hiệu lực trong 30 ngày.\n- Thời gian giao hàng: Cập nhật cụ thể sau khi thống nhất chốt đơn hàng.\n- Địa chỉ giao hàng: Theo thoả thuận.\n- Phương thức thanh toán: Chuyển khoản.\n- Đơn vị bán hàng: CÔNG TY TNHH SẢN XUẤT THƯƠNG MẠI BÁCH NGÂN\n- Mã số thuế: 1801686576\n- Số tài khoản: 579268 tại Ngân hàng TMCP Á Châu - Chi Nhánh Cần Thơ\n- Bên Mua sẽ tiến hành tạm ứng 30% trị giá hợp đồng ngay sau khi Hợp đồng ký kết.\n- 70% trị giá còn lại của hợp đồng sẽ thanh toán trước khi nhận hàng.\nHy vọng bảng chào giá đáp ứng được yêu cầu của Quý Khách hàng.\nTrân trọng kính chào.',
-  VIGIFTS: '- Tổng giá trị thanh toán đã bao gồm thuế VAT theo từng sản phẩm.\n- Giá trên chỉ có hiệu lực trong vòng 7 ngày kể từ ngày gửi chào giá.\n- Thời gian giao hàng: Cập nhật cụ thể sau khi thống nhất chốt đơn hàng.\n- Địa chỉ giao hàng: Theo thoả thuận.\n- Phương thức thanh toán: Chuyển khoản.\nTài khoản: CÔNG TY TNHH SẢN XUẤT THƯƠNG MẠI QUẢNG CÁO VIGIFTS.\nSố tài khoản: 159063909 tại Ngân Hàng TMCP Á Châu, CN Cần Thơ.\n+ Bên Mua sẽ tiến hành tạm ứng 50% trị giá hợp đồng ngay sau khi Hợp đồng ký kết.\n+ 50% trị giá còn lại của hợp đồng sẽ thanh toán khi nhận đầy đủ hàng hoá và chứng từ kèm theo.\nHy vọng bảng chào giá đáp ứng được yêu cầu của Quý Khách hàng.\nTrân trọng kính chào,',
+  HRC: '- Tổng thanh toán đã bao gồm thuế VAT theo từng sản phẩm.\n- Báo giá có hiệu lực 7 ngày kể ngày ký.\n- Phương thức thanh toán: Chuyển khoản.\n- Đơn vị bán hàng: CÔNG TY TNHH SẢN XUẤT THƯƠNG MẠI BÁCH NGÂN\n- Mã số thuế: 1801686576\n- Số tài khoản: 579268 tại Ngân hàng TMCP Á Châu - Chi Nhánh Cần Thơ\n- Thời gian giao hàng: Cập nhật cụ thể sau khi thống nhất chốt đơn hàng.\n- Địa chỉ giao hàng:\n- Thanh toán: 100% giá trị hợp đồng trong vòng 30 ngày kể từ ngày nhận được hàng và hóa đơn GTGT.\nTrân trọng kính chào.',
+  B2B: '- Tổng giá trị thanh toán đã bao gồm thuế VAT theo từng sản phẩm.\n- Giá trên chỉ có hiệu lực trong 30 ngày.\n- Thời gian giao hàng: Cập nhật cụ thể sau khi thống nhất chốt đơn hàng.\n- Địa chỉ giao hàng:\n- Phương thức thanh toán: Chuyển khoản.\n- Đơn vị bán hàng: CÔNG TY TNHH SẢN XUẤT THƯƠNG MẠI BÁCH NGÂN\n- Mã số thuế: 1801686576\n- Số tài khoản: 579268 tại Ngân hàng TMCP Á Châu - Chi Nhánh Cần Thơ\n- Bên Mua sẽ tiến hành tạm ứng 30% trị giá hợp đồng ngay sau khi Hợp đồng ký kết.\n- 70% trị giá còn lại của hợp đồng sẽ thanh toán trước khi nhận hàng.\nHy vọng bảng chào giá đáp ứng được yêu cầu của Quý Khách hàng.\nTrân trọng kính chào.',
+  VIGIFTS: '- Tổng giá trị thanh toán đã bao gồm thuế VAT theo từng sản phẩm.\n- Giá trên chỉ có hiệu lực trong vòng 7 ngày kể từ ngày gửi chào giá.\n- Thời gian giao hàng: Cập nhật cụ thể sau khi thống nhất chốt đơn hàng.\n- Địa chỉ giao hàng:\n- Phương thức thanh toán: Chuyển khoản.\nTài khoản: CÔNG TY TNHH SẢN XUẤT THƯƠNG MẠI QUẢNG CÁO VIGIFTS.\nSố tài khoản: 159063909 tại Ngân Hàng TMCP Á Châu, CN Cần Thơ.\n+ Bên Mua sẽ tiến hành tạm ứng 50% trị giá hợp đồng ngay sau khi Hợp đồng ký kết.\n+ 50% trị giá còn lại của hợp đồng sẽ thanh toán khi nhận đầy đủ hàng hoá và chứng từ kèm theo.\nHy vọng bảng chào giá đáp ứng được yêu cầu của Quý Khách hàng.\nTrân trọng kính chào,',
 };
 const defaultNotes = type => quoteSellerNotes(withPaymentNotes(QUOTE_NOTES[type] || QUOTE_NOTES.HRC, defaultPaymentTerms(type), 0, moneyWords),type);
 function syncPaymentNotes(total = totals(currentDoc()).total) {
@@ -2594,6 +2594,14 @@ function validateQuote(data) {
 let quoteCarePrompt;
 const quoteCareAfterSave=()=>quoteCarePrompt ||=initQuoteCarePrompt({api,toast,onChanged:()=>{if(state.user)void loadBadges().catch(()=>{});}});
 let saving = false;
+/** Ghi địa chỉ giao hàng vào dòng "Địa chỉ giao hàng" của ghi chú (thêm dòng nếu chưa có). */
+function setDeliveryAddressNote(notes, address) {
+  const line = '- Địa chỉ giao hàng: ' + address;
+  const text = String(notes || '');
+  if (/^[ \t]*[-+–•]?[ \t]*Địa (?:chỉ|điểm) giao hàng[ \t]*[:：]/im.test(text))
+    return text.replace(/^[ \t]*[-+–•]?[ \t]*Địa (?:chỉ|điểm) giao hàng[ \t]*[:：][^\r\n]*/im, line);
+  return text.trim() ? text.replace(/\s*$/, '\n') + line : line;
+}
 async function saveQuote({promptCare=false}={}) {
   for(const id of ['#ship-rate','#ship-extra'])if(!$(id).checkValidity()){toast($(id).validationMessage,'err');$(id).focus();return null;}
   if (saving) return;
@@ -2626,12 +2634,20 @@ async function saveQuote({promptCare=false}={}) {
       }
       err.textContent = '';
     }
-    if (linkedOrder && data.customerId) {
-      const place = String(data.notes || '').match(/^[ \t]*[-+–•]?[ \t]*Địa (?:chỉ|điểm) giao hàng[ \t]*[:：][ \t]*([^\r\n]*)/im)?.[1]?.trim()
+    {
+      // Nhân viên phải xác nhận địa chỉ giao hàng mỗi lần lưu. Mặc định lấy từ dòng "Địa chỉ giao hàng" trong ghi chú.
+      const GENERIC_PLACE = /^\s*(theo th[oỏ]a?\s*thu[aậ]n|ch[ưu]a\s*(c[óo]|nh[ậa]p)|c[ậa]p nh[ậa]t sau)[.!]?\s*$/i;
+      const currentPlace = String(data.notes || '').match(/^[ \t]*[-+–•]?[ \t]*Địa (?:chỉ|điểm) giao hàng[ \t]*[:：][ \t]*([^\r\n]*)/im)?.[1]?.trim()
         || data.contractDocument?.details?.deliveryAddress || '';
-      const address = window.prompt('Xác nhận địa điểm giao hàng cho ' + data.customer + '. Để trống nếu chưa xác định. Bấm Huỷ để quay lại báo giá.',place);
-      if (address === null) return;
-      deliveryConfirmation = {buyerId:data.customerId,address};
+      let answer = window.prompt('Xác nhận địa chỉ giao hàng cho ' + (data.customer || 'khách hàng') + '. Để trống nếu chưa xác định. Bấm Huỷ để quay lại báo giá.', GENERIC_PLACE.test(currentPlace) ? '' : currentPlace);
+      while (answer !== null && GENERIC_PLACE.test(answer)) {
+        answer = window.prompt('Nhập địa chỉ giao hàng cụ thể, không ghi "Theo thỏa thuận". Để trống nếu chưa xác định.', '');
+      }
+      if (answer === null) { saving = false; updateQuoteActions(); return; }
+      const address = answer.trim();
+      data.notes = setDeliveryAddressNote(data.notes, address);
+      if (data.contractDocument?.details) data.contractDocument = { ...data.contractDocument, details: { ...data.contractDocument.details, deliveryAddress: address } };
+      if (linkedOrder && data.customerId) deliveryConfirmation = {buyerId:data.customerId,address};
     }
     const saved = editor.id
       ? await api('/quotes/' + encodeURIComponent(editor.id), 'PUT', { revision: editor.revision, data, rememberCustomer: true, customerFields, deliveryConfirmation })
