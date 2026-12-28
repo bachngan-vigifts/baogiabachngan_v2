@@ -2,7 +2,7 @@
 /**
  * Plugin Name: LNL Email Typo Guard (Lock)
  * Description: Bat loi go sai duoi email (gmail.con, gmail.com0, gmaill.com...) o o email khi dang ky, thanh toan, sua tai khoan va form yeu cau in logo. Goi y "Co phai ban muon nhap ...@gmail.com?" ngay duoi o; may chu chan nhung duoi chac chan khong nhan duoc thu. Xoa file nay (hoac tat snippet) de go.
- * Version: 0.2.0
+ * Version: 0.3.0
  */
 if (!defined('ABSPATH')) { exit; }
 
@@ -173,13 +173,82 @@ final class Lnl_Email_Typo_Guard {
  if(window.lnlEmailTypoReady)return;window.lnlEmailTypoReady=true;
  var D=<?php echo wp_json_encode($data); ?>;
 <?php echo self::js_core(); ?>
- function hintFor(input){var id=input.id?'lnl-email-hint-'+input.id:'';var el=input.lnlHint;if(el)return el;el=document.createElement('p');el.className='lnl-email-hint';el.setAttribute('role','status');el.setAttribute('aria-live','polite');el.hidden=true;if(id)el.id=id;var host=input.closest('.form-row,p,.field')||input;host.after?host.after(el):input.parentNode.insertBefore(el,input.nextSibling);input.lnlHint=el;return el;}
- function check(input){var r=lnlEmailCheck(input.value,D);var el=input.lnlHint;if(!r){if(el){el.hidden=true;el.textContent='';}return;}el=hintFor(input);el.textContent='';el.className='lnl-email-hint'+(r.blocked?' is-error':'');
-  el.append(document.createTextNode((r.blocked?'Đuôi "'+r.domain+'" không nhận được thư. ':'')+'Có phải bạn muốn nhập '));var b=document.createElement('strong');b.textContent=r.email;el.append(b,document.createTextNode('?'));
-  var btn=document.createElement('button');btn.type='button';btn.textContent='Sửa giúp tôi';btn.addEventListener('click',function(){var now=lnlEmailCheck(input.value,D);if(!now||now.email!==r.email){check(input);return;}input.value=r.email;['input','change'].forEach(function(t){input.dispatchEvent(new Event(t,{bubbles:true}));});el.hidden=true;input.focus();});el.append(btn);el.hidden=false;
-  if(el.id){var ids=(input.getAttribute('aria-describedby')||'').split(/\s+/).filter(Boolean);if(ids.indexOf(el.id)<0)ids.push(el.id);input.setAttribute('aria-describedby',ids.join(' '));}}
- function bind(root){(root||document).querySelectorAll('input[type="email"],input[name*="email" i]').forEach(function(input){if(input.lnlBound||input.type==='hidden')return;input.lnlBound=true;input.addEventListener('blur',function(){check(input);});input.addEventListener('change',function(){check(input);});input.addEventListener('input',function(){if(input.lnlHint&&!input.lnlHint.hidden)check(input);});if(input.value)check(input);});}
- function init(){bind();new MutationObserver(function(rs){rs.forEach(function(r){r.addedNodes.forEach(function(n){if(n.nodeType===1)bind(n);});});}).observe(document.body,{childList:true,subtree:true});}
+ const allowed = [
+  'form.checkout input#billing_email[name="billing_email"]',
+  'form.woocommerce-form-register input#reg_email[name="email"]',
+  'form.woocommerce-EditAccountForm input#account_email[name="account_email"]',
+  '#claw-lnl-logo-modal #claw-lnl-quote-form input#claw-lnl-quote-email'
+ ].join(',');
+ const active = new Map();
+ function eligible(input){
+  if (!(input instanceof HTMLInputElement) || !input.isConnected || input.type !== 'email' ||
+      input.readOnly || input.matches(':disabled,[aria-disabled="true"],[aria-readonly="true"]') ||
+      !input.matches(allowed) || input.closest('[hidden],[inert],[aria-hidden="true"],[aria-disabled="true"]') ||
+      !input.getClientRects().length || getComputedStyle(input).visibility !== 'visible') return false;
+  const form = input.closest('form');
+  return input.id === 'claw-lnl-quote-email' ? !form && !input.form : !!form && form === input.form;
+ }
+ function clear(input){
+  const el = active.get(input);
+  if (!el) return;
+  active.delete(input);
+  el.textContent = '';
+  el.remove();
+  const ids = (input.getAttribute('aria-describedby') || '').split(/\s+/).filter(id => id && id !== el.id);
+  if (ids.length) input.setAttribute('aria-describedby',ids.join(' '));
+  else input.removeAttribute('aria-describedby');
+ }
+ function correct(event){
+  const el = event.currentTarget.parentElement;
+  for (const [input,hint] of active) {
+   if (hint !== el) continue;
+   if (!eligible(input) || !el.isConnected) return clear(input);
+   const now = lnlEmailCheck(input.value,D);
+   if (!now || now.email !== el.querySelector('strong')?.textContent) return check(input);
+   clear(input);
+   input.value = now.email;
+   for (const type of ['input','change']) input.dispatchEvent(new Event(type,{bubbles:true}));
+   if (eligible(input)) input.focus();
+   return;
+  }
+ }
+ function check(input){
+  if (!eligible(input)) return clear(input);
+  const r = lnlEmailCheck(input.value,D);
+  if (!r) return clear(input);
+  const old = active.get(input);
+  if (old?.isConnected && old.querySelector('strong')?.textContent === r.email &&
+      old.classList.contains('is-error') === !!r.blocked &&
+      (!r.blocked || old.textContent.includes('"'+r.domain+'"'))) return;
+  clear(input);
+  const el = document.createElement('p');
+  el.className = 'lnl-email-hint' + (r.blocked ? ' is-error' : '');
+  el.id = 'lnl-email-hint-' + input.id;
+  el.setAttribute('role','status');
+  el.setAttribute('aria-live','polite');
+  const b = document.createElement('strong');
+  b.textContent = r.email;
+  const btn = document.createElement('button');
+  btn.type = 'button';
+  btn.textContent = 'Sửa giúp tôi';
+  btn.addEventListener('click',correct);
+  el.append((r.blocked ? 'Đuôi "'+r.domain+'" không nhận được thư. ' : '')+'Có phải bạn muốn nhập ',b,'?',btn);
+  (input.closest('.form-row,p,.field') || input).after(el);
+  active.set(input,el);
+  input.setAttribute('aria-describedby',((input.getAttribute('aria-describedby') || '')+' '+el.id).trim());
+ }
+ function init(){
+  for (const type of ['blur','change','input']) document.addEventListener(type,event=>{
+   if (event.target instanceof HTMLInputElement && (type !== 'input' || active.has(event.target))) check(event.target);
+  },true);
+  document.querySelectorAll(allowed).forEach(check);
+  new MutationObserver(records=>{
+   for (const [input,el] of active) {
+    if (!el.isConnected || !eligible(input) || records.some(r=>r.target === input && !['class','style'].includes(r.attributeName))) clear(input);
+   }
+  }).observe(document.body,{childList:true,subtree:true,attributes:true,
+   attributeFilter:['type','readonly','disabled','name','id','class','style','form','hidden','inert','aria-hidden','aria-disabled','aria-readonly']});
+ }
  if(document.readyState==='loading')document.addEventListener('DOMContentLoaded',init);else init();
 })();
 </script>

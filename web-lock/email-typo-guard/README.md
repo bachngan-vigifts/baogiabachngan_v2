@@ -27,3 +27,7 @@ php web-lock/email-typo-guard/test.php
 node web-lock/email-typo-guard/test-js.mjs
 ```
 `cases.json` là bộ case chung cho PHP và JS (địa chỉ giả, chỉ lấy mẫu đuôi email).
+
+### Giới hạn giao diện 0.3.0
+
+Chỉ gợi ý cho email đăng ký WooCommerce, thanh toán, sửa tài khoản và email yêu cầu báo giá trong popup in logo. Bỏ qua mật khẩu, ô ẩn, chỉ đọc, bị vô hiệu hóa và biểu mẫu nhận tin. Kiểm tra lại khi bấm sửa. Chạy thêm `python test-browser.py` với Playwright, Chromium và PHP CLI.
