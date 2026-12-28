@@ -53,7 +53,8 @@ export function installQuickLookup({api,esc,fmtNum,money,seesPrices,priceOf,pref
       const stores=data.warehouses.filter(w=>w.kind==='stock'||(w.kind==='supplier'&&hasSupplierStock(p))||w.kind==='incoming');
       const stock=stores.map(w=>{
         const n=p.stock?.[w.id];
-        return '<span>'+esc(w.name)+' <b>'+(Number.isFinite(n)?fmtNum(n,4):'—')+'</b></span>';
+        const quantity=Number.isFinite(n)?'<b>'+fmtNum(n,4)+'</b>':'—';
+        return '<span>'+esc(w.name)+' '+quantity+'</span>';
       }).join('');
       const at=p.stockUpdatedAt||data.observedAt;
       return '<article><div><b>'+esc(p.name)+'</b>'+(seesPrices()?'<strong>'+(price===null?'Chưa có giá':money(price))+'</strong>':'')+'</div>'+
