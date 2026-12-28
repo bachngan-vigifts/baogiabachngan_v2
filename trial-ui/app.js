@@ -2797,7 +2797,7 @@ async function downloadQuotePdf(hideDiscount) {
     const verify = quoteExportGuard();
     await verify();
     await loadPdfTools();
-    const layout=printLayout(d.type,'a4');
+    const layout=printLayout(d,'a4');
     const state = { ...d, ...(d.type === 'HRC' ? { hideHrcDiscountColumn: !!hideDiscount } : {}), ...(d.type === 'B2B' ? { hideB2bDiscountColumn: !!hideDiscount } : {}) };
     const images = await loadQuoteImages(d.rows);
     // Ảnh máy chủ không đọc được nội dung (vd ảnh web cũ khi chưa cài secret LEGACY_STAFF_*): KHÔNG báo lỗi mà in theo đúng
@@ -2850,7 +2850,7 @@ $('#print-quote').addEventListener('click', async () => {
   const verify = quoteExportGuard();
   try { await verify(); } catch (error) { return toast(error.message, 'err'); }
   const doc = { type: d.type, vat: d.vat, rows: d.rows }, t = totals(doc);
-  const layout=printLayout(d.type,'quick');
+  const layout=printLayout(d,'quick');
   const showPrint = d.type !== 'HRC' && d.rows.some(r => Number(r.printFee) > 0);
   const showDisc = d.rows.some(r => Number(r.discount) > 0);
   const showTax = new Set(d.rows.map(r => Number.isFinite(r.taxRate) ? r.taxRate : d.vat)).size > 1;
@@ -6893,14 +6893,14 @@ $('#quote-capture').addEventListener('click', async () => {
   try { await openMobileQuoteCapture({doc:collectQuote()}); }
   catch (ex) { toast(ex.message, 'err'); }
 });
-function printLayout(type,format) {
-  return isManager() ? readTemplate(state.user.id,type,format) : null;
+function printLayout({type,template},format) {
+  return isManager() ? readTemplate(state.user.id,type,format,template) : null;
 }
 $('#edit-quote-print').addEventListener('click',()=>{
   if(!isManager() || approvalBlock())return;
-  const {type,id:quoteId}=editor, id=state.user.id, session=token;
-  editTemplate({id,type,toast,current:()=>isManager() && token===session && state.user.id===id &&
-    editor.id===quoteId && editor.type===type && !approvalBlock()});
+  const {type,id:quoteId}=editor, template=editor.base?.template, id=state.user.id, session=token;
+  editTemplate({id,type,template,toast,current:()=>isManager() && token===session && state.user.id===id &&
+    editor.id===quoteId && editor.type===type && editor.base?.template===template && !approvalBlock()});
 });
 $('#quote-download').addEventListener('click', e => {
   $('#edit-quote-print').hidden=!isManager();
@@ -7270,7 +7270,7 @@ async function downloadSaleQuote(format) {
     const prices=new Map(suggestions.map(p=>[p.sku,p.average]));data={...data,rows:data.rows.map(r=>({...r,suggestedAverage:prices.get(r.sku)??null}))};
     if(format==='pdf')await loadPdfTools();
     const module=await import('./sale-quote-export.js'),options={images:module.canvasExportImages(await loadQuoteImages(data.rows))};
-    if(format==='pdf'){const banner=await loadCanvasImage(data.type === 'VIGIFTS' ? 'vigifts-letterhead.png' : 'hrc-letterhead.jpg');if(!banner)throw Error('Chưa tải được tiêu đề báo giá. Tải lại trang rồi xuất PDF Sale.');options.layout=printLayout(data.type,'sale');options.banner=module.canvasExportImages([banner])[0];}
+    if(format==='pdf'){const banner=await loadCanvasImage(data.type === 'VIGIFTS' ? 'vigifts-letterhead.png' : 'hrc-letterhead.jpg');if(!banner)throw Error('Chưa tải được tiêu đề báo giá. Tải lại trang rồi xuất PDF Sale.');options.layout=printLayout(data,'sale');options.banner=module.canvasExportImages([banner])[0];}
     const bytes=await (format==='pdf'?module.salePdfBytes(data,options):module.saleExcelBytes(data,options));
     await verify();
     const mime=format==='pdf'?'application/pdf':'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet';

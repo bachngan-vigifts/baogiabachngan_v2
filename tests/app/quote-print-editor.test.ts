@@ -34,3 +34,18 @@ test('separate user, quote type and export mode, default on unavailable storage'
   assert.equal(readTemplate('u','HRC','a4'),null);
  }finally{if(prev)Object.defineProperty(globalThis,'localStorage',prev);else Reflect.deleteProperty(globalThis,'localStorage');}
 });
+
+test('Sale and standard quotes never read each other’s A4, quick or Sale PDF settings',()=>{
+ const prev=Object.getOwnPropertyDescriptor(globalThis,'localStorage');
+ const seen=new Set<string>();
+ try{
+  Object.defineProperty(globalThis,'localStorage',{configurable:true,value:{getItem(k:string){
+    seen.add(k);
+    return k.startsWith('bn-quote-print-v1/')?JSON.stringify(original('B2B','quick')):null;
+  }}});
+  for(const doc of [undefined,'sale']) for(const type of ['B2B','VIGIFTS','HRC'])
+   for(const output of ['quick','sale','a4'])for(const manager of ['first','second'])
+    assert.equal(readTemplate(manager,type,output,doc),null);
+  assert.equal(seen.size,36);
+ }finally{if(prev)Object.defineProperty(globalThis,'localStorage',prev);else Reflect.deleteProperty(globalThis,'localStorage');}
+});

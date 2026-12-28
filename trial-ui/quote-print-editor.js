@@ -2,7 +2,11 @@
 const colors = { '': 'Theo mẫu gốc', '#153e78': 'Xanh đậm', '#11644e': 'Xanh lá', '#932239': 'Đỏ rượu', '#171717': 'Đen' };
 const formats = { a4: 'PDF A4', quick: 'In nhanh', sale: 'PDF cho Sale (8 cột)' };
 const fields = { title: ['Tiêu đề', 40], intro: ['Lời cảm ơn', 110], lead: ['Lời giới thiệu', 110], signer: ['Chức danh người ký', 28] };
-const key = (id,type,format) => 'bn-quote-print-v1/'+encodeURIComponent(id)+'/'+type+'/'+format;
+// Sale documents can share a seller type with regular quotes. The PDF for Sale
+// is also available on regular quotes, so output format alone is insufficient.
+// Do not reuse v1 keys, whose source document cannot be determined.
+const key = (id,type,format,template) =>
+  ['bn-quote-print-v2',encodeURIComponent(id),template==='sale'?'sale':'regular',type,format].join('/');
 
 export function original(type, format) {
   const quick = format === 'quick';
@@ -30,15 +34,16 @@ export function cleanTemplate(data) {
   return out;
 }
 
-export function readTemplate(id,type,format) {
+export function readTemplate(id,type,format,template) {
   if (!id) return null;
   try {
-    const raw = localStorage.getItem(key(id,type,format));
+    const raw = localStorage.getItem(key(id,type,format,template));
     return raw ? cleanTemplate(JSON.parse(raw)) : null;
   } catch { return null; }
 }
 
-export function editTemplate({id,type,current,toast}) {
+export function editTemplate({id,type,template,current,toast}) {
+  const label=template==='sale'?'Sale · '+type:type;
   const dlg = document.createElement('dialog');
   dlg.className = 'quote-print-editor';
   dlg.setAttribute('aria-labelledby','qpe-heading');
@@ -58,7 +63,7 @@ export function editTemplate({id,type,current,toast}) {
   </form>`;
   const find = s=>dlg.querySelector(s), form=find('form'), controls=form.elements;
   const names=[...Object.keys(fields),'color'];
-  find('.scope').textContent=type+' · Chỉ lưu cho tài khoản này trên trình duyệt này. PDF A4 dùng chung cho cả bản ẩn CK nếu có.';
+  find('.scope').textContent=label+' · Chỉ lưu cho tài khoản này trên trình duyệt này. PDF A4 dùng chung cho cả bản ẩn CK nếu có.';
   for(const [name,label] of Object.entries(formats)) controls.format.add(new Option(label,name));
   for(const [value,label] of Object.entries(colors)) controls.color.add(new Option(label,value));
   const values=()=>Object.fromEntries(names.map(k=>[k,controls[k].value]));
@@ -72,8 +77,8 @@ export function editTemplate({id,type,current,toast}) {
   };
   let format='a4';
   const display=data=>{for(const k of names)controls[k].value=data[k];preview();};
-  const load=()=>display(readTemplate(id,type,format)||original(type,format));
-  const dirty=()=>JSON.stringify(values())!==JSON.stringify(readTemplate(id,type,format)||original(type,format));
+  const load=()=>display(readTemplate(id,type,format,template)||original(type,format));
+  const dirty=()=>JSON.stringify(values())!==JSON.stringify(readTemplate(id,type,format,template)||original(type,format));
   controls.format.onchange=()=>{
     if(dirty()&&!confirm('Bỏ thay đổi chưa lưu để chuyển kiểu in?')){controls.format.value=format;return;}
     format=controls.format.value;load();
@@ -86,9 +91,9 @@ export function editTemplate({id,type,current,toast}) {
     try {
       if(!current())throw Error('Báo giá hoặc tài khoản đã thay đổi. Mở lại mẫu in.');
       const data=cleanTemplate(values());
-      if(JSON.stringify(data)===JSON.stringify(original(type,format)))localStorage.removeItem(key(id,type,format));
-      else localStorage.setItem(key(id,type,format),JSON.stringify(data));
-      dlg.close();toast('Đã lưu mẫu '+formats[format]+' · '+type+' trên trình duyệt này.');
+      if(JSON.stringify(data)===JSON.stringify(original(type,format)))localStorage.removeItem(key(id,type,format,template));
+      else localStorage.setItem(key(id,type,format,template),JSON.stringify(data));
+      dlg.close();toast('Đã lưu mẫu '+formats[format]+' · '+label+' trên trình duyệt này.');
     } catch(err){find('[role=alert]').textContent=err instanceof DOMException?'Trình duyệt không cho lưu mẫu.':err.message;}
   };
   dlg.onclose=()=>dlg.remove();
