@@ -73,3 +73,5 @@ dialog.modal.delivery-calendar-dialog.dc-day-dialog[open] {width:min(980px,calc(
 #deliveries-list .crm-list-card:has(.crm-card-details):not(.crm-card-expanded) [data-to="cancelled"] {
   display: none !important;
 }
+
+/* Lịch theo ngày #1120 · làm mới URL sau khi CDN lưu nhầm bản trước. */
