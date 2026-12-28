@@ -86,6 +86,22 @@ export async function productStockDetail(db: AnyDb, sku: string, m: Member) {
   // uncovered packing commitments, including holds with no warehouse.
   const sum = <T>(items: T[], amount: (item: T) => number) => items.reduce((n, item) => n + amount(item), 0);
   const onHand = sum(stock.filter(s => visible.has(s.warehouseId)), s => s.quantity);
+  const held = visibleHeld(allWhs, visible, stock, quoteHolds, holders, plans);
+  return { sku, unit: product.unit, canSeeIncomingDocs: buyer, warehouses: rows, unassigned,
+    totals: { onHand: r3(onHand), held: r3(held), incoming: r3(sum(rows, w => w.incoming) + unassigned.incoming), sellable: r3(Math.max(0, onHand - held)) } };
+}
+
+export function registerProductStockDetail(router: Router<StaffEnv>) {
+  router.get('/products/:sku/stock-detail', async c => json(await productStockDetail(c.env.db as AnyDb, c.params.sku!, (c.state.session as SessionState).member)), 'business');
+}
+
+/** Shared holds count once, including when several warehouses can cover them. */
+export function visibleHeld(
+  allWhs: {id:string}[], visible: Set<string>, stock: {warehouseId:string;quantity:number}[],
+  quoteHolds: {qty:number}[], holders: {qty:number;warehouseId:string|null;unassigned:boolean}[],
+  plans: {warehouseId:string;extra:number}[],
+) {
+  const sum = <T>(items: T[], amount: (item: T) => number) => items.reduce((n, item) => n + amount(item), 0);
   const shared = sum(quoteHolds, q => q.qty) + sum(holders.filter(h => h.unassigned), h => h.qty);
   const assigned = holders.filter(h => !h.unassigned);
   const committed = plans.filter(p => p.extra > 0);
@@ -102,10 +118,5 @@ export async function productStockDetail(db: AnyDb, sku: string, m: Member) {
       + sum(assigned.filter(h => h.warehouseId && visible.has(h.warehouseId)), h => h.qty)
       + sum(committed.filter(p => visible.has(p.warehouseId)), p => p.extra) : 0;
   }
-  return { sku, unit: product.unit, canSeeIncomingDocs: buyer, warehouses: rows, unassigned,
-    totals: { onHand: r3(onHand), held: r3(held), incoming: r3(sum(rows, w => w.incoming) + unassigned.incoming), sellable: r3(Math.max(0, onHand - held)) } };
-}
-
-export function registerProductStockDetail(router: Router<StaffEnv>) {
-  router.get('/products/:sku/stock-detail', async c => json(await productStockDetail(c.env.db as AnyDb, c.params.sku!, (c.state.session as SessionState).member)), 'business');
+  return held;
 }

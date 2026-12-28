@@ -1,0 +1,31 @@
+import {test} from 'node:test';
+import assert from 'node:assert/strict';
+import {fixture,ok,sku} from '../helpers/warehouse-lifecycle-fixture.ts';
+import {postMoves} from '../../src/modules/inventory/api/ledger.ts';
+
+test('Tra nhanh giữ đúng dòng, đúng quyền, không cộng trùng báo giá và đơn',async()=>{
+ const f=await fixture(), c=f.cookies, path='/inventory/lookup/holds?sku='+sku+'&sku='+sku+'&sku=other';
+ await postMoves(f.db,'mgr',[{sku,warehouseId:'vig',qty:8,kind:'adjust',refType:'adjustment',refId:'stock-8'}]);
+ await f.hold();
+ const q=ok(await f.call('/quotes',c.emp,'POST',{type:'HRC',quoteNo:'QUICK-123',customer:'Khách thử',vat:8,rows:[{sku,name:'Bộ trà',unit:'Bộ',qty:2,price:2000}]}),201);
+ ok(await f.call('/quotes/'+q.id+'/approve',c.mgr,'POST',{revision:1}));
+ ok(await f.call('/quotes/'+q.id+'/hold',c.mgr,'POST',{}),201);
+ const result=ok(await f.call(path,c.mgr));
+ assert.equal(result.items.length,2);
+ const [summary,next]=result.items;
+ assert.deepEqual(summary.docs,[]);
+ const detail='/inventory/lookup/holds?docs=1&sku='+sku;
+ const first=ok(await f.call(detail,c.mgr)).items[0];
+ assert.equal(summary.held,first.held);
+ assert.equal(first.held,7);
+ assert.equal(first.held,ok(await f.call('/products/'+sku+'/stock-detail',c.mgr)).totals.held);
+ assert.deepEqual(first.docs.map((d:any)=>[d.kind,d.qty,d.id]),[['quotes',2,q.id],['orders',5,f.order.id]]);
+ assert.equal(next.held,0);
+ const kho=ok(await f.call(detail,c.kho));
+ assert.deepEqual(kho.items[0].docs,[]);
+ assert.equal(kho.items[0].held,ok(await f.call('/products/'+sku+'/stock-detail',c.kho)).totals.held);
+ assert.equal((await f.call(path,'')).status,401);
+ assert.equal((await f.call(path,c.ncc)).status,403);
+ ok(await f.call('/quotes/'+q.id+'/hold/release',c.mgr,'POST',{}));
+ assert.equal(ok(await f.call(path,c.mgr)).items[0].held,5);
+});

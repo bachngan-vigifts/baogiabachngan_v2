@@ -7,6 +7,7 @@ import { postMoves } from '../../src/modules/inventory/api/ledger.ts';
 import {
   orderStockHolds,
   salesOrders,
+  salesOrderLines,
 } from '../../src/modules/sales/schema.ts';
 import {warehouseSellers} from '../../src/modules/inventory/schema.ts';
 import { warehouses } from '../../src/modules/catalog/schema.ts';
@@ -220,6 +221,13 @@ test('Tra tồn tách giữ theo kho / chưa gắn kho, không lộ giữ của 
       .call('/inventory/lookup?q=' + sku, cookie)
       .then(ok)
       .then((d) => d.products[0]);
+  const quick = '/inventory/lookup/holds?docs=1&sku=' + encodeURIComponent(sku);
+  const held = ok(await f.call(quick, c.mgr)).items[0];
+  assert.equal(held.held, 7);
+  assert.deepEqual(held.docs.map((d: { kind: string; id: string; qty: number }) => [d.kind, d.id, d.qty]), [
+    ['quotes', quote.id, 2],
+    ['contracts', f.contract.orderId, 5],
+  ]);
   const full = await product(c.emp);
   assert.equal(full.total, 16);
   assert.equal(full.held.qty, 7);
@@ -246,6 +254,9 @@ test('Tra tồn tách giữ theo kho / chưa gắn kho, không lộ giữ của 
   assert.equal((await product(c.emp)).total,16,'người được phân công vẫn thấy kho private');
   await f.db.delete(warehouseSellers).where(and(eq(warehouseSellers.warehouseId,'vig'),eq(warehouseSellers.positionId,'sale')));
   const hidden = await product(c.emp);
+  const scoped = ok(await f.call(quick, c.emp)).items[0];
+  assert.equal(scoped.held, ok(await f.call('/products/'+sku+'/stock-detail',c.emp)).totals.held);
+  assert.ok(!JSON.stringify(scoped).includes(f.contract.orderId));
   assert.equal(hidden.total, 10);
   assert.equal(
     hidden.held.qty,
@@ -293,4 +304,27 @@ test('Tra tồn chỉ tính giữ một lần sau khi chuyển báo giá sang H�
   p = await product();
   assert.equal(p.held.qty, 0);
   assert.equal(p.total, 16);
+});
+
+test('Tra nhanh vẫn mở đúng HĐKT khi phiếu đóng gói còn dành hàng sau khi nhả giữ', async () => {
+  const f = await setup(), c = f.cookies, orderId = f.contract.orderId;
+  ok(await f.approve());
+  const [line] = await f.db.select().from(salesOrderLines).where(eq(salesOrderLines.orderId, orderId));
+  assert.ok(line);
+  await f.db.update(salesOrders).set({address:'123 Test, Cần Thơ'}).where(eq(salesOrders.id, orderId));
+  ok(await f.call('/deliveries', c.emp, 'POST', {
+    orderId, plannedDate:'2026-12-30', lines:[{orderLineId:line.id,qty:line.qty}],
+  }), 201);
+  ok(await f.call('/orders/'+orderId+'/packing', c.mgr, 'POST', {
+    allocations:[{orderLineId:line.id,qty:line.qty,source:'warehouse'}],
+  }), 201);
+  ok(await f.call(f.base+'/release', c.mgr, 'POST', {reason:'Khách đổi lịch'}));
+  assert.equal(ok(await f.call(f.base, c.mgr)).holds.length, 0);
+  const quick = '/inventory/lookup/holds?docs=1&sku='+encodeURIComponent(sku);
+  const result = ok(await f.call(quick, c.mgr)).items[0];
+  assert.equal(result.held, 5);
+  assert.equal(result.docs.length, 1);
+  assert.equal(result.docs[0].kind, 'contracts');
+  assert.equal(result.docs[0].id, orderId);
+  assert.equal(result.docs[0].no, f.contract.contractNo);
 });

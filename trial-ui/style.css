@@ -3682,3 +3682,11 @@ body.chat-fab-tucked .reminder-launcher { transform:translateY(calc(100% + 120px
 #lookup-results .lookup-stock { margin:8px 0; font-size:13px; }
 .lookup-stock span { background:var(--blue-50); padding:5px 8px; border-radius:6px; }
 #lookup-results .lookup-stock b { color:#087443; font-weight:700; }
+
+#lookup-results [data-docs] { border:1px solid transparent; border-radius:6px; background:var(--blue-50); color:inherit; font:inherit; cursor:pointer; padding:6px 8px; }
+#lookup-results [data-docs]:hover, #lookup-results [aria-expanded=true] { border-color:var(--blue); }
+#lookup-results [data-docs] b { text-decoration:underline dotted; text-underline-offset:3px; }
+#lookup-results section { margin-top:8px; padding:10px; background:var(--surface-2); border-radius:8px; }
+#lookup-results section ul { padding-left:18px; margin:4px 0; }
+#lookup-results section li { padding:5px 0; }
+@media(max-width:640px) { #lookup-results [data-docs] { min-height:44px; } }
