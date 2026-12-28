@@ -3,7 +3,7 @@ import assert from 'node:assert/strict';
 import { eq } from 'drizzle-orm';
 import { setup } from '../helpers/pos-fixture.ts';
 import { employees } from '../../src/modules/staff/schema.ts';
-import { salesOrders, salesOrderLines, deliveries, deliveryLines } from '../../src/modules/sales/schema.ts';
+import { salesOrders, salesOrderLines, deliveries, deliveryLines, packingSlips, packingSlipLines } from '../../src/modules/sales/schema.ts';
 
 test('lịch bắt đầu thứ Hai, qua năm/nhuận; quá hạn chỉ tính chuyến chưa hoàn tất', async () => {
   const ui = await import(new URL('../../trial-ui/delivery-calendar.js', import.meta.url).href);
@@ -53,4 +53,46 @@ test('lọc lịch trên server trước giới hạn; batch sản phẩm đúng
     const target = await f.call('/deliveries?from=2028-01-01&to=2028-01-01&q=TARGET-OLDEST',f.mgr);
     assert.equal(target.data.deliveries.length,1); assert.equal(target.data.truncated,false);
     assert.equal((await read('due=no-time&tracking=yes')).deliveries[0].id,'cal-a');
+});
+
+test('đóng từ lịch chỉ chọn đúng dòng, ngày và quyền, kiểm lại khi xác nhận, không ghi hai lần', async () => {
+  const f=await setup(), now='2026-11-01T00:00:00.000Z', date='2026-11-03';
+  await f.db.insert(salesOrders).values({id:'ord',orderNo:'ORD',quoteType:'B2B',stockMode:'untracked',ownerId:'emp',createdBy:'emp',customerName:'Test',orderDate:date,status:'confirmed',createdAt:now,updatedAt:now});
+  for(const [i,id] of ['A','B'].entries()) await f.db.insert(salesOrderLines).values({id,orderId:'ord',lineNo:i+1,sku:'SAME',name:id,unit:'Cái',qty:10,unitPrice:1000,taxRate:8,amount:10000});
+  await f.db.insert(deliveries).values({id:'trip',deliveryNo:'GH',orderId:'ord',plannedDate:date,createdBy:'emp',createdAt:now,updatedAt:now});
+  await f.db.insert(deliveryLines).values({deliveryId:'trip',orderLineId:'A',qty:3});
+  for(const id of ['ok','wrong-line','too-many','tomorrow','draft','cancelled','workshop']) {
+    const qty=id==='too-many'?4:3;
+    await f.db.insert(packingSlips).values({id,slipNo:id,orderId:'ord',status:id==='draft'||id==='cancelled'?id:'sent',shipTo:id==='workshop'?'workshop':'customer',
+      plannedDeliveryDate:id==='tomorrow'?'2026-11-04':date,totalQty:qty,createdBy:'emp',createdAt:now,updatedAt:now});
+    await f.db.insert(packingSlipLines).values({id,slipId:id,orderLineId:id==='wrong-line'?'B':'A',sku:'SAME',name:id,unit:'Cái',qty});
+  }
+  const path='/deliveries/trip/packing';
+  assert.equal((await f.call(path,f.emp)).status,403);
+  await f.db.update(employees).set({positionId:'warehouse'}).where(eq(employees.id,'cashier2'));
+  for(const who of [f.other,f.mgr]){
+    const r=await f.call(path,who);
+    assert.equal(r.status,200,JSON.stringify(r.data));
+    assert.deepEqual(r.data.slips.map((s:any)=>s.id),['ok']);
+  }
+  const confirm=(id:string)=>f.call('/packing/'+id+'/confirm',f.mgr,'POST',{
+    calendarDeliveryId:'trip',calendarDeliveryDate:date,calendarVersion:now,expectedRevision:1,pickedCounts:{[id]:id==='too-many'?4:3},
+    photos:['data:image/png;base64,AAAA'],cartonCheck:{total:1,packingDate:'2025-01-02',countConfirmed:true,dateConfirmed:true,printedDates:{[id]:'2025-01-01'}}
+  });
+  for (const id of ['wrong-line','too-many','tomorrow','workshop']) assert.equal((await confirm(id)).status,409,id);
+  await f.db.update(deliveries).set({plannedDate:'2026-11-04'}).where(eq(deliveries.id,'trip'));
+  assert.equal((await confirm('ok')).status,409);
+  await f.db.update(deliveries).set({plannedDate:date,status:'cancelled'}).where(eq(deliveries.id,'trip'));
+  assert.equal((await confirm('ok')).status,409);
+  await f.db.update(deliveries).set({status:'planned'}).where(eq(deliveries.id,'trip'));
+  await f.db.insert(deliveries).values({id:'other',deliveryNo:'GH2',orderId:'ord',plannedDate:date,createdBy:'emp',createdAt:now,updatedAt:now});
+  await f.db.insert(deliveryLines).values({deliveryId:'other',orderLineId:'A',qty:3});
+  assert.deepEqual((await f.call(path,f.mgr)).data.slips,[]);
+  assert.equal((await confirm('ok')).status,409,'phiếu cũ khớp hai chuyến');
+  await f.db.update(deliveries).set({plannedDate:'2026-11-05'}).where(eq(deliveries.id,'other'));
+  const r=await confirm('ok');
+  assert.equal((await f.call('/deliveries/trip/status',f.mgr,'PUT',{status:'in_transit',calendarDay:date,calendarVersion:'stale'})).status,409);
+  assert.equal(r.status,200,JSON.stringify(r.data));
+  assert.equal((await confirm('ok')).status,409);
+  assert.equal((await f.db.select().from(deliveries).where(eq(deliveries.id,'trip')))[0]?.status,'planned');
 });
