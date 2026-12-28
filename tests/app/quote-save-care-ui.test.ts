@@ -5,7 +5,7 @@ function harness(){
  const elements:Record<string,any>={},requests:any[]=[],offers:any[]=[],toasts:string[]=[];
  const el=(key:string)=>elements[key]||=( {textContent:'',hidden:key==='#conflict-banner',disabled:false,valid:true,validationMessage:'Cước không hợp lệ',checkValidity(){return this.valid;},focus(){this.focused=true;},scrollIntoView(){}} );
  const data={quoteNo:'BG-TEST',customerId:'c1',customer:'Khách kiểm thử',rows:[{name:'Ly',price:100,qty:1}]};
- const ctx:any={$:el,$$:()=>[],editorLoadSequence:1,location:{hash:'#/quotes/q1'},editor:{id:'q1',revision:1,base:data,approval:{status:'draft'},dirty:true},
+ const ctx:any={window:{prompt:()=>''},$:el,$$:()=>[],editorLoadSequence:1,location:{hash:'#/quotes/q1'},editor:{id:'q1',revision:1,base:data,approval:{status:'draft'},dirty:true},
   isManager:()=>true,can:()=>true,collectQuote:()=>data,validateQuote:()=>'',qf:{querySelector:()=>null},
   api:async(p:string,m:string,b:any)=>{requests.push({p,m,b});return{id:'q1',revision:2,data,approvalStatus:'draft'};},
   fillEditor:(id:string,rev:number,doc:any)=>Object.assign(ctx.editor,{id,revision:rev,base:doc,dirty:false}),
