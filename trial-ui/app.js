@@ -1101,6 +1101,12 @@ function route() {
   window.scrollTo(0, 0); document.querySelector('.main')?.scrollTo(0, 0); // điện thoại: vùng nội dung tự cuộn
   if (view === 'home') showHome(); else homeUi?.hide();
   if (view === 'editor') openEditor(id);
+  else if (editor.loading) {
+    // Invalidate the abandoned load here. Its finally must not unlock a later editor.
+    ++editorLoadSequence;
+    editor.loading = false;
+    qf.inert = false;
+  }
   thuChiTabs(view);
   if (view === 'cash') cashView().load().catch(e=>toast(e.message,'err'));
   if (view !== 'shift-reports') shiftReportsUi?.close();
@@ -1539,7 +1545,10 @@ async function openEditor(id) {
     fillEditor(null, 0, pending || newQuoteData());
     if (pending) markDirty();
     syncEditorQuoteNo();
-    setTimeout(() => { if (current() && !qf.contains(document.activeElement)) (pending?.customer ? field('quoteNo') : field('customer')).focus(); }, 50);
+    // Focusing the customer on mobile scrolls the draft and hides the lookup launcher.
+    if (!(pending?.rows?.length && matchMedia('(max-width: 850px)').matches)) {
+      setTimeout(() => { if (current() && !qf.contains(document.activeElement)) (pending?.customer ? field('quoteNo') : field('customer')).focus(); }, 50);
+    }
     return;
   }
   if (editor.id === id && !editor.loading && editor.dirty) return; // quay lại đúng báo giá đang sửa

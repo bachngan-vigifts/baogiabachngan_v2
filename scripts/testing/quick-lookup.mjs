@@ -42,6 +42,34 @@ try{for(const [width,warehouse] of [[390,false],[1280,false],[390,true]]){
  page.on('pageerror',e=>{errors.push(e.message);console.error(e.message)});
  page.setDefaultTimeout(30000);
  await page.goto(origin+'/#/home');
+ let finishOld;
+ if(!warehouse && process.argv.includes('--quote')){
+   await page.locator('#quick-lookup').waitFor();
+   const delayed=async id=>{
+     let release;
+     const gate=new Promise(resolve=>{release=resolve;});
+     const path='**/api/staff/quotes/'+id;
+     await page.route(path,async route=>{
+       await gate;
+       await route.fulfill({json:{id,revision:1,data:{type:'B2B',customer:'STALE',rows:[]}}});
+     });
+     const started=page.waitForRequest(path);
+     await page.evaluate(id=>{location.hash='#/quotes/'+id;},id);
+     await started;
+     return async()=>{
+       const done=page.waitForResponse(path);
+       release();await (await done).finished();
+       await page.evaluate(()=>new Promise(r=>requestAnimationFrame(()=>requestAnimationFrame(()=>r()))));
+     };
+   };
+   const first=await delayed('slow-first');
+   finishOld=await delayed('slow-second');
+   await first();
+   assert.ok(await page.locator('#view-editor form').first().evaluate(e=>e.inert));
+   await page.evaluate(()=>history.go(-2));
+   await page.locator('#view-home').waitFor();
+   assert.ok(await page.locator('#quick-lookup').isVisible());
+ }
  await page.click('#quick-lookup');
  assert.ok(await page.locator('#lookup-query').evaluate(e=>document.activeElement===e));
  if(docs){
@@ -136,7 +164,7 @@ try{for(const [width,warehouse] of [[390,false],[1280,false],[390,true]]){
    await page.click('[data-add-quote="00234"]');
    assert.equal(await page.locator('[data-drop]').count(),2);
    await page.click('[data-open-quote]');
-   await page.waitForURL('**/#/quotes/new');
+   await page.waitForURL('**/#/quotes/new',{timeout:5000});
    const lines=page.locator('#line-list tr[data-i]'), item=lines.first();
    await item.waitFor({state:'attached'});
    assert.equal(await item.locator('[data-k=sku]').inputValue(),'00123');
@@ -148,7 +176,11 @@ try{for(const [width,warehouse] of [[390,false],[1280,false],[390,true]]){
    assert.equal(await lines.nth(1).locator('[data-k=unit]').inputValue(),'bộ');
    assert.equal(await lines.nth(1).locator('[data-k=sku]').inputValue(),'00234');
    assert.equal((await lines.nth(1).locator('[data-k=price]').inputValue()).replace(/\D/g,''),'70000');
-   if(width>850){
+   await finishOld();
+   assert.equal(await lines.count(),2);
+   assert.equal(await item.locator('[data-k=sku]').inputValue(),'00123');
+   {
+     assert.ok(await page.locator('#quick-lookup').isVisible());
      await page.click('#quick-lookup');
      assert.equal(await page.locator('[data-drop]').count(),0);
      await page.fill('#lookup-query','00123');
@@ -157,6 +189,10 @@ try{for(const [width,warehouse] of [[390,false],[1280,false],[390,true]]){
      await add.click();
      await page.click('[data-open-quote]');
      await lines.nth(2).waitFor({state:'attached'});
+     assert.equal(await lines.count(),3);
+     await page.evaluate(()=>{location.hash='#/home';});
+     await page.click('#confirm-cancel');
+     await page.waitForURL('**/#/quotes/new');
      assert.equal(await lines.count(),3);
    }
    assert.equal(writes,0);assert.deepEqual(errors,[]);
