@@ -167,10 +167,22 @@ test('Quote address prompt preserves linked destinations and locks signed contra
   assert.equal((await f.db.select().from(salesOrders).where(eq(salesOrders.id,f.id)))[0]!.address,place);
   assert.equal((await f.db.select().from(salesContracts).where(eq(salesContracts.orderId,f.id)))[0]!.deliveryAddress,place);
  };
+ for(const mode of ['omitted','legacy','false']){
+  const q=ok(await f.call(path,f.mgr));
+  const address='Địa chỉ B';
+  const deliveryConfirmation=mode==='omitted'?undefined:{buyerId:q.data.customerId||'',address,...(mode==='false'?{fromQuotePrompt:false}:{})};
+  const r=await f.call(path,f.mgr,'PUT',{revision:q.revision,data:{...q.data,notes:'- Địa chỉ giao hàng: '+address},deliveryConfirmation});
+  assert.equal(ok(r,409).code,'DELIVERY_ADDRESS_CONFLICT');
+  assert.equal(ok(await f.call(path,f.mgr)).revision,q.revision);
+  await check();
+ }
  assert.equal(ok(await save('Khác'),409).code,'DELIVERY_ADDRESS_CONFLICT');
  for(const generic of ['Theo thoả thuận.','Theo thỏa thuận.'])ok(await save(generic),400);
  ok(await save(''));await check();
  ok(await save(place));await check();
- await f.db.update(salesContracts).set({status:'signed',signedDate:'2026-11-20'}).where(eq(salesContracts.orderId,f.id));
- ok(await save(place,'XYZ'),409);await check();
+ const [contract]=await f.db.select().from(salesContracts).where(eq(salesContracts.orderId,f.id));
+ await f.db.update(salesContracts).set({data:JSON.stringify({...JSON.parse(contract!.data),packageIssue:{id:'issued'}})}).where(eq(salesContracts.orderId,f.id));
+ assert.equal(ok(await save(place,'Issued'),409).code,'CONTRACT_DOCUMENT_LOCKED');await check();
+ await f.db.update(salesContracts).set({data:contract!.data,status:'signed',signedDate:'2026-11-20'}).where(eq(salesContracts.orderId,f.id));
+ assert.equal(ok(await save(place,'XYZ'),409).code,'CONTRACT_DOCUMENT_LOCKED');await check();
 });

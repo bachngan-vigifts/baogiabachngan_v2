@@ -511,16 +511,16 @@ export async function syncDraftOrderFromQuote(tx: Tx, quote: QuoteRow, member: {
   // Compare against locked records, not the browser's potentially stale copy.
   const prompt = deliveryConfirmation as {fromQuotePrompt?:unknown;buyerId?:unknown;address?:unknown}|null;
   let contractPlace: string | undefined;
+  const actual = (v:string|null|undefined) => {
+    const value = (v||'').trim();
+    return /^(?:theo thoa thuan|chua (?:co|nhap|xac dinh)|cap nhat sau)[.!]?$/.test(
+      value.normalize('NFD').replace(/[\u0300-\u036f]/g,'').toLowerCase().replace(/đ/g,'d').replace(/\s+/g,' ')) ? '' : value;
+  };
   if (prompt?.fromQuotePrompt === true) {
     const address = prompt.address;
     if (typeof address !== 'string' || address.length>2000 || /[\r\n]/.test(address) ||
         (prompt.buyerId||null)!==(data.customerId||null) || address!==quoteNoteTerms(data.notes).address ||
         (explicitDelivery||'')!==address) throw new AppError(409,'Đối chiếu lại địa chỉ giao hàng và ghi chú trước khi lưu.');
-    const actual = (v:string|null|undefined) => {
-      const value = (v||'').trim();
-      return /^(?:theo thoa thuan|chua (?:co|nhap|xac dinh)|cap nhat sau)[.!]?$/.test(
-        value.normalize('NFD').replace(/[\u0300-\u036f]/g,'').toLowerCase().replace(/đ/g,'d').replace(/\s+/g,' ')) ? '' : value;
-    };
     if (address && !actual(address)) throw new AppError(400,'Nhập địa chỉ cụ thể hoặc để trống.');
     const existing = changedBuyer ? '' : actual(order.address);
     const contractAddress = changedBuyer ? '' : actual(k?.deliveryAddress);
@@ -528,6 +528,16 @@ export async function syncDraftOrderFromQuote(tx: Tx, quote: QuoteRow, member: {
       throw new AppError(409,'Địa chỉ khác đơn / HĐKT đã liên kết. Đối chiếu nơi giao trên hồ sơ trước khi lưu.','DELIVERY_ADDRESS_CONFLICT');
     deliveryAddress = address || existing;
     contractPlace = address || contractAddress;
+  } else if (!changedBuyer) {
+    // Older tabs omit fromQuotePrompt. They cannot replace an independently saved
+    // destination, even via the fallback to the customer's registered address.
+    const existing = actual(order.address), contractAddress = actual(k?.deliveryAddress);
+    const proposed = actual(explicitDelivery);
+    if (proposed && proposed !== actual(oldTerms?.deliveryAddress) &&
+        [existing,contractAddress].some(place => place && place.normalize('NFC') !== proposed.normalize('NFC')))
+      throw new AppError(409,'Địa chỉ khác đơn / HĐKT đã liên kết. Tải lại báo giá và đối chiếu nơi giao.','DELIVERY_ADDRESS_CONFLICT');
+    if (existing) deliveryAddress = existing;
+    if (contractAddress) contractPlace = contractAddress;
   }
   const submittedReview=readSubmissionRecord(order.submissionReview);
   const [reviewSourceHash,deliverySourceHash]=submittedReview?await Promise.all([submissionQuoteFingerprint(data),submissionDeliveryFingerprint(data)]):[null,null];
