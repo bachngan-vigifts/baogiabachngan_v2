@@ -88,6 +88,15 @@ test('Logo HĐKT requires explicit sample/bulk; Manager cost-only edits preserve
  }
  assert.equal((await f.db.select().from(salesOrders).where(eq(salesOrders.id,f.id)))[0]!.address,order.address);
  assert.equal((await f.db.select().from(salesContracts).where(eq(salesContracts.orderId,f.id)))[0]!.deliveryAddress,order.address);
+ for(const fromPrompt of [true,false]){
+  const restored=ok(await f.call('/quotes/'+f.q.id,f.mgr));
+  restored.data.deliveryDate=changed.data.deliveryDate;restored.data.notes='';
+  const deliveryConfirmation=fromPrompt?{fromQuotePrompt:true,address:'',buyerId:restored.data.customerId||''}:undefined;
+  ok(await f.call('/quotes/'+f.q.id,f.mgr,'PUT',{revision:restored.revision,data:restored.data,deliveryConfirmation}));
+  const [locked]=await f.db.select().from(salesOrders).where(eq(salesOrders.id,f.id));
+  assert.equal(locked!.address,order.address);assert.equal(locked!.expectedDeliveryDate,'2026-12-25');
+  assert.equal((await f.db.select().from(salesContracts).where(eq(salesContracts.orderId,f.id)))[0]!.deliveryAddress,order.address);
+ }
 });
 
 test('B2B, Vigifts and Sale share the required confirmations for both generated orders and contracts',async()=>{

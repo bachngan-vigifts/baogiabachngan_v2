@@ -550,6 +550,8 @@ export async function syncDraftOrderFromQuote(tx: Tx, quote: QuoteRow, member: {
   }
   const [reviewSourceHash,deliverySourceHash]=submittedReview?await Promise.all([submissionQuoteFingerprint(data),submissionDeliveryFingerprint(data)]):[null,null];
   const invalidateSubmission=order.status==='draft'&&submittedReview&&submittedReview.quoteFingerprint!==reviewSourceHash;
+  // A matching historical review is not a source of current delivery facts.
+  // Preserve the locked records, including subsequent Manager corrections.
   const keepReviewedDelivery=!changedBuyer&&submittedReview&&submittedReview.deliveryFingerprint===deliverySourceHash;
   if (!lines.length) throw new AppError(400, `Báo giá đã sinh ${docRef(order.id, order.orderNo, (await contractNosOf(tx, [order.id])).get(order.id)).label}: phải còn ít nhất một dòng có số lượng.`);
   const t = orderTotals(lines), now = nowIso();
@@ -622,8 +624,8 @@ export async function syncDraftOrderFromQuote(tx: Tx, quote: QuoteRow, member: {
   await ensureLineCosts(tx, order.id, 'amend', member.id);
   await tx.update(salesOrders).set({ ...(changedBuyer ? {customerId:buyerId,invoiceEmail:'',receiverName:'',receiverPhone:''} : {}), ...((changedBuyer || confirmedTerms && !keepReviewedDelivery && deliveryAddress !== order.address) ? {note:syncOrderDeliveryNotes(order.note,{deliveryAddress},data)} : {}), ...((changedBuyer || invalidateSubmission)?{submittedAt:null,submissionReview:null}:{}),...t, quoteNo: quote.quoteNo, quoteType: quote.quoteType,
     customerName: text(data.customer) || quote.customer, contact: text(data.contact), phone: text(data.phone, 100), email: text(data.email, 254),
-    taxCode: text(data.customerTaxCode, 100), address: keepReviewedDelivery?submittedReview.deliveryAddress:text(deliveryAddress,2000),
-    ...(keepReviewedDelivery?{expectedDeliveryDate:submittedReview.deliveryDate}:isDate(data.deliveryDate) ? { expectedDeliveryDate: data.deliveryDate } : {}), updatedAt: now, revision: sql`${salesOrders.revision} + 1` }).where(eq(salesOrders.id, order.id));
+    taxCode: text(data.customerTaxCode, 100), ...(keepReviewedDelivery ? {} : {address:text(deliveryAddress,2000)}),
+    ...(!keepReviewedDelivery && isDate(data.deliveryDate) ? { expectedDeliveryDate: data.deliveryDate } : {}), updatedAt: now, revision: sql`${salesOrders.revision} + 1` }).where(eq(salesOrders.id, order.id));
   const linkedTerms = contractTermsFromQuote(data);
   // A quote edit must not replace the only copy of a legacy proposed date.
   delete linkedTerms.signedDate;
@@ -647,7 +649,7 @@ export async function syncDraftOrderFromQuote(tx: Tx, quote: QuoteRow, member: {
       doc.buyerSnapshot=buyer;
     }
     doc.details = { ...(doc.details || {}), ...Object.fromEntries(Object.entries(linkedTerms).filter(([, v]) => v !== undefined)) };
-    await tx.update(salesContracts).set({ ...(confirmedTerms && linkedTerms.paymentMethod && linkedTerms.paymentMethod !== oldTerms?.paymentMethod ? {paymentMethod:linkedTerms.paymentMethod} : {}), ...(changedBuyer ? {customerId:buyerId} : {}), ...financialTerms, ...(keepReviewedDelivery?{deliveryAddress:submittedReview.deliveryAddress}:linkedTerms.deliveryAddress!==undefined?{deliveryAddress:linkedTerms.deliveryAddress}:{}), value: t.total, depositAmount: Math.round(t.total * (linkedTerms.depositRate ?? k.depositRate) / 100), data: JSON.stringify(doc), updatedAt: now, revision: sql`${salesContracts.revision} + 1` }).where(eq(salesContracts.id, k.id));
+    await tx.update(salesContracts).set({ ...(confirmedTerms && linkedTerms.paymentMethod && linkedTerms.paymentMethod !== oldTerms?.paymentMethod ? {paymentMethod:linkedTerms.paymentMethod} : {}), ...(changedBuyer ? {customerId:buyerId} : {}), ...financialTerms, ...(!keepReviewedDelivery && linkedTerms.deliveryAddress!==undefined?{deliveryAddress:linkedTerms.deliveryAddress}:{}), value: t.total, depositAmount: Math.round(t.total * (linkedTerms.depositRate ?? k.depositRate) / 100), data: JSON.stringify(doc), updatedAt: now, revision: sql`${salesContracts.revision} + 1` }).where(eq(salesContracts.id, k.id));
   }
   if (!k || t.total !== order.total || (financialTerms.depositRate ?? k.depositRate) !== k.depositRate ||
       (financialTerms.paymentDays ?? k.paymentDays) !== k.paymentDays)
