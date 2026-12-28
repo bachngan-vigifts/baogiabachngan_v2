@@ -1,13 +1,52 @@
-/** Read-only catalogue search. No quote, customer or payment state. */
-export function installQuickLookup({api,can,esc,fmtNum,money,seesPrices,priceOf,preferred,session,hasSupplierStock}) {
+/** Keep selections in this lookup session until the user opens a draft. */
+export function installQuickLookup({quotePolicies,openLookupQuote,api,can,esc,fmtNum,money,seesPrices,priceOf,preferred,session,hasSupplierStock}) {
   const byId=id=>document.getElementById(id);
   const launcher=byId('chat-launcher'), menu=byId('contact-actions');
   const dialog=byId('lookup-dialog'), query=byId('lookup-query'), policy=byId('lookup-policy');
   const status=dialog.querySelector('[role=status]'), results=byId('lookup-results');
   let timer, generation=0, data;
+  const selectedProducts=new Map();
+  const tray=document.createElement('div');
+  tray.className='lookup-quote-tray';
+  tray.hidden=true;
+  dialog.append(tray);
+  function updateTray(){
+    tray.hidden=!selectedProducts.size;
+    tray.innerHTML=!selectedProducts.size?'':`<div>${[...selectedProducts.values()].map(({product,policy})=>
+      '<button type="button" data-drop="'+esc(product.sku)+'" aria-label="Bỏ '+esc(product.name)+'" title="'+esc(product.name+' · '+policy.name)+'">'+esc(product.sku)+' ×</button>').join('')}</div>
+      <button type="button" class="btn primary" data-open-quote>${location.hash==='#/quotes/new'?'Thêm vào báo giá đang lập':'Mở báo giá nhanh'} (${selectedProducts.size})</button>`;
+    results.querySelectorAll('[data-add-quote]').forEach(b=>{
+      const added=selectedProducts.has(b.dataset.addQuote);
+      b.disabled=added;
+      b.textContent=added?'✓ Đã thêm':'+ Báo giá';
+    });
+  }
+  tray.addEventListener('click',e=>{
+    const drop=e.target.closest('[data-drop]');
+    if(drop){selectedProducts.delete(drop.dataset.drop);updateTray();return;}
+    if(!e.target.closest('[data-open-quote]')||!dialog.open||!selectedProducts.size)return;
+    const error=openLookupQuote([...selectedProducts.values()]);
+    if(error)status.textContent=error;
+    else dismiss();
+  });
+  results.addEventListener('click',e=>{
+    const b=e.target.closest('[data-add-quote]');
+    if(!b||!dialog.open||!data||!can('page.quotes'))return;
+    const product=data.products.find(p=>p.sku===b.dataset.addQuote);
+    const chosen=data.policies?.find(x=>x.id===policy.value);
+    if(!product||!chosen||!Number.isFinite(priceOf(product,chosen.id))){
+      status.textContent='Chưa có giá cho mã này. Chọn bảng giá khác.';return;
+    }
+    if(!quotePolicies([chosen]).length){status.textContent='Bảng giá này chỉ dùng để tra cứu. Chọn bảng giá chưa VAT để thêm vào báo giá.';return;}
+    if(product.taxable&&!Number.isFinite(product.taxOut)){status.textContent='Mã này chưa có thuế đầu ra.';return;}
+    if(selectedProducts.size>=300){status.textContent='Báo giá tối đa 300 dòng.';return;}
+    selectedProducts.set(product.sku,{product,policy:chosen});
+    updateTray();
+  });
   function reset() {
     clearTimeout(timer);
     generation++;
+    selectedProducts.clear();updateTray();
     data=null;
     query.value='';
     policy.replaceChildren();
@@ -134,11 +173,13 @@ export function installQuickLookup({api,can,esc,fmtNum,money,seesPrices,priceOf,
         return chip(w.kind==='incoming'?'incoming':w.kind==='stock'?'stock':'',w.name,n,w.id);
       }).join('')+chip('held','Đang giao dịch (tạm giữ)',data.held?.get(p.sku));
       const at=p.stockUpdatedAt||data.observedAt;
-      return '<article data-row="'+i+'"><div><b>'+esc(p.name)+'</b>'+(seesPrices()?'<strong>'+(price===null?'Chưa có giá':money(price))+'</strong>':'')+'</div>'+
-        '<small>'+esc(p.sku)+(p.unit?' · '+esc(p.unit):'')+(price!==null&&p.taxBasis?' · '+esc(p.taxBasis):'')+'</small>'+
+      return '<article data-row="'+i+'"><div><b>'+esc(p.name)+'</b>'+(seesPrices()?'<strong>'+(price===null?'Chưa có giá':money(price))+'</strong>':'')+
+        (can('page.quotes')?'<button type="button" class="btn primary small" data-add-quote="'+esc(p.sku)+'">+ Báo giá</button> ':'')+
+        '</div><small>'+esc(p.sku)+(p.unit?' · '+esc(p.unit):'')+(price!==null&&p.taxBasis?' · '+esc(p.taxBasis):'')+'</small>'+
         '<div class="lookup-stock">'+(stock||'Chưa có dữ liệu tồn kho')+'</div>'+
         (at?'<small>Cập nhật '+esc(new Date(at).toLocaleString('vi-VN'))+'</small>':'')+'</article>';
     }).join('');
+    updateTray();
     results.scrollTop=0;
   }
   policy.onchange=render;

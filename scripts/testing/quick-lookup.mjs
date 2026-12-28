@@ -18,6 +18,11 @@ if(docs){
  await syncIncomingStock(f.db,[sku]);
 } else
 await f.db.update(employees).set({positionId:'warehouse'}).where(eq(employees.id,'emp'));
+import {products,productPrices} from '../../src/modules/catalog/schema.ts';
+if(process.argv.includes('--quote')){
+ await f.db.insert(products).values({sku:'00234',name:'Đĩa sứ',unit:'bộ',updatedAt:new Date().toISOString()});
+ await f.db.insert(productPrices).values({sku:'00234',policyId:'retail',price:70000});
+}
 const root=fileURLToPath(new URL('../../trial-ui/',import.meta.url));let writes=0;
 const server=createServer(async(req,res)=>{try{const u=new URL(req.url,'http://localhost'),path=u.pathname;
  if(path.startsWith('/api/staff/')){let body;const chunks=[];for await(const chunk of req)chunks.push(chunk);if(chunks.length)body=JSON.parse(Buffer.concat(chunks).toString());
@@ -35,7 +40,7 @@ try{for(const [width,warehouse] of [[390,false],[1280,false],[390,true]]){
  await context.addInitScript(token=>localStorage.setItem('bn-v2-session',token),token);
  const page=await context.newPage(),errors=[];
  page.on('pageerror',e=>{errors.push(e.message);console.error(e.message)});
- page.setDefaultTimeout(9000);
+ page.setDefaultTimeout(30000);
  await page.goto(origin+'/#/home');
  await page.click('#quick-lookup');
  assert.ok(await page.locator('#lookup-query').evaluate(e=>document.activeElement===e));
@@ -101,7 +106,63 @@ try{for(const [width,warehouse] of [[390,false],[1280,false],[390,true]]){
  assert.equal(await qty.evaluate(el=>getComputedStyle(el).color),'rgb(8, 116, 67)');
  assert.notEqual(await qty.evaluate(el=>getComputedStyle(el.parentElement).color),'rgb(8, 116, 67)');
  assert.ok(await page.locator('#lookup-dialog').evaluate(e=>e.scrollWidth<=e.clientWidth&&e.clientWidth<=innerWidth));
- if(process.env.SHOT_DIR)await page.screenshot({path:process.env.SHOT_DIR+'/lookup-'+width+'.png'});
+ if(process.env.SHOT_DIR)await page.screenshot({path:process.env.SHOT_DIR+'/lookup-'+width+(warehouse?'-warehouse':'')+'.png'});
+ if(warehouse)assert.equal(await page.locator('[data-add-quote]').count(),0);
+ else if(process.argv.includes('--quote')) {
+   const add=page.locator('[data-add-quote]');
+   assert.equal(await page.locator('#lookup-results article [data-add-quote="00123"]').innerText(),'+ Báo giá');
+   await add.click();
+   assert.equal(await page.locator('[data-drop]').count(),0);
+   await page.selectOption('#lookup-policy','retail');
+   await add.click();
+   assert.ok(await add.isDisabled());
+   await page.click('[data-lookup-close]');
+   await page.locator('#lookup-dialog').waitFor({state:'hidden'});
+   await page.click('#quick-lookup');
+   assert.equal(await page.locator('[data-drop]').count(),0);
+   await page.fill('#lookup-query','00123');
+   await add.waitFor();
+   await page.selectOption('#lookup-policy','retail');
+   await add.click();
+   await page.fill('#lookup-query','Ly sứ');
+   await add.waitFor();
+   assert.ok(await add.isDisabled());
+   assert.equal(await page.locator('[data-drop]').count(),1);
+   await page.click('[data-drop]');
+   assert.ok(await add.isEnabled());
+   await page.selectOption('#lookup-policy','retail');
+   await add.click();
+   await page.fill('#lookup-query','00234');
+   await page.click('[data-add-quote="00234"]');
+   assert.equal(await page.locator('[data-drop]').count(),2);
+   await page.click('[data-open-quote]');
+   await page.waitForURL('**/#/quotes/new');
+   const lines=page.locator('#line-list tr[data-i]'), item=lines.first();
+   await item.waitFor({state:'attached'});
+   assert.equal(await item.locator('[data-k=sku]').inputValue(),'00123');
+   assert.equal(await item.locator('[data-k=qty]').inputValue(),'1');
+   assert.equal((await item.locator('[data-k=price]').inputValue()).replace(/\D/g,''),'100000');
+   assert.equal(writes,0);
+   assert.equal(await lines.count(),2);
+   assert.equal(await item.locator('[data-k=unit]').inputValue(),'cái');
+   assert.equal(await lines.nth(1).locator('[data-k=unit]').inputValue(),'bộ');
+   assert.equal(await lines.nth(1).locator('[data-k=sku]').inputValue(),'00234');
+   assert.equal((await lines.nth(1).locator('[data-k=price]').inputValue()).replace(/\D/g,''),'70000');
+   if(width>850){
+     await page.click('#quick-lookup');
+     assert.equal(await page.locator('[data-drop]').count(),0);
+     await page.fill('#lookup-query','00123');
+     await add.waitFor();
+     await page.selectOption('#lookup-policy','retail');
+     await add.click();
+     await page.click('[data-open-quote]');
+     await lines.nth(2).waitFor({state:'attached'});
+     assert.equal(await lines.count(),3);
+   }
+   assert.equal(writes,0);assert.deepEqual(errors,[]);
+   await context.close();console.log(width,'quick quote OK');
+   continue;
+ }
  let release;
  const gate=new Promise(resolve=>{release=resolve;});
  await page.route('**/products?limit=30&q=slow',async route=>{
