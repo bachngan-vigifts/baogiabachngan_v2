@@ -1,3 +1,4 @@
+/* #1121 · Đồng bộ URL tra nhanh, báo giá và giao diện di động. */
 /* Design reference: he-thong-giao-dien-crm.md + approved HĐKT / 4-screen mobile mockups. */
 /* Keep positioned accessibility labels inside their scrollable table, too. */
 @media screen { .table-wrap { position:relative;min-width:0;max-width:100%; } }

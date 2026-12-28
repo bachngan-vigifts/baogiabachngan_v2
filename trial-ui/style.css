@@ -1,4 +1,4 @@
-/* Tra nhanh + Báo giá (#1121) · đổi URL do CDN lưu phiên bản trước. */
+/* #1121 · Đồng bộ URL tra nhanh, báo giá và giao diện di động. */
 /* Bách Ngân · Báo giá – giao diện dùng thử v2 */
 /* Customer center uses the existing page, modal and footer; no second navigation bar. */
 .center-tabs { margin-bottom: 18px; display:flex; gap:8px; flex-wrap:wrap; }
