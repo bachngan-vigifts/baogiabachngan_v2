@@ -59,7 +59,7 @@ globalThis.HrcPdf = (() => {
       ? ['STT', 'HÌNH ẢNH', 'SẢN PHẨM /\nMÃ HÀNG', 'ĐVT', 'SỐ\nLƯỢNG', 'ĐƠN GIÁ', 'ĐƠN GIÁ\nCK', 'THÀNH TIỀN']
       : ['STT', 'HÌNH ẢNH', 'SẢN PHẨM /\nMÃ HÀNG', 'ĐVT', 'SỐ\nLƯỢNG', 'ĐƠN GIÁ', 'CK', 'ĐƠN GIÁ\nCK', 'THÀNH TIỀN'];
     const amount = n => new Intl.NumberFormat('vi-VN', { maximumFractionDigits: 0 }).format(n);
-    const unitAmount = n => new Intl.NumberFormat('vi-VN', { minimumFractionDigits: 2, maximumFractionDigits: 2 }).format(Number(n) || 0);
+    const unitAmount = n => new Intl.NumberFormat('vi-VN', { maximumFractionDigits: 0 }).format(Number(n) || 0);
     const after = r => QuoteMath.after(r,state);
     const {subtotal,tax,total,label:taxLabel}=QuoteMath.totals(state);
     const words = amountInWords(total);
@@ -138,7 +138,7 @@ globalThis.HrcPdf = (() => {
     function tableHeader() {
       if (isB2b) {
         const top = 34, sub = 128; let x = M;
-        ['STT','TÊN HÀNG','ĐVT','SL','Maquette'].forEach((label,i)=>{cell(label,x,y,widths[i],top+sub,{fill:'#c2daeb',bold:true,size:i===0?(isVigifts?10:12):i===2?14:16});x+=widths[i];});
+        ['STT','TÊN HÀNG','ĐVT','SL','HÌNH ẢNH'].forEach((label,i)=>{cell(label,x,y,widths[i],top+sub,{fill:'#c2daeb',bold:true,size:i===0?(isVigifts?10:12):i===2?14:16});x+=widths[i];});
         const priceEndIndex=showB2bDiscountColumn?9:8;
         const priceWidth=widths.slice(5,priceEndIndex).reduce((a,b)=>a+b,0);
         cell('ĐƠN GIÁ (-VAT)',x,y,priceWidth,top,{fill:'#c2daeb',bold:true,size:19});
@@ -177,7 +177,7 @@ globalThis.HrcPdf = (() => {
     });
     const amountColumnIndex = isB2b ? (showB2bDiscountColumn ? 9 : 8) : hideHrcDiscountColumn ? 7 : 8;
     const labelWidth = widths.slice(0, amountColumnIndex).reduce((a, b) => a + b, 0);
-    [['Tổng thành tiền', subtotal], [taxLabel, tax], ['Tổng Thanh Toán', total]].forEach(([label, value]) => {
+    [['Tổng thành tiền', subtotal], [taxLabel, tax], ['Tổng thanh toán', total]].forEach(([label, value]) => {
       if(y+36>bottom)newPage(true);
       cell(label, M, y, labelWidth, 36, { bold: true, align: 'right', size: 22 });
       cell(amount(value), M + labelWidth, y, widths[amountColumnIndex], 36, { bold: true, align: 'right', size: 22 }); y += 36;
@@ -188,7 +188,7 @@ globalThis.HrcPdf = (() => {
     if(notes.trim()){
       if(y+56>bottom)newPage(true);
       block('Ghi chú:', { bold: true, size: 25, lineHeight: 32 });
-      notes.split('\n').filter(line=>line.trim()).forEach(line => block(line, { size: 24, lineHeight: 32, bold: /hiệu lực|thời gian giao hàng|địa chỉ giao hàng|thanh toán|tạm ứng|số tài khoản/i.test(line), color: '#000' }));
+      notes.split('\n').filter(line=>line.trim()).forEach(line => { const body = line.replace(/^\s*[-•]\s*/, ''); block('• ' + body, { size: 24, lineHeight: 32, bold: /^(báo giá có hiệu lực|giá trên chỉ có hiệu lực|thanh toán|tạm ứng|số tài khoản)/i.test(body), color: '#000' }); });
     }
     if(isVigifts){
       if(y+105>bottom)newPage(true);
