@@ -3,7 +3,7 @@
     "HDKT": {
       "goodsTable": true,
       "path": "mau-hop-dong-bach-ngan-hdkt.docx",
-      "sourceHash": "25e8cf496ecdcf38d9520f65ff1ec79d9e4c274e402aed6f075c9a85bc9fbb97",
+      "sourceHash": "f8f70fcb5892f04b1ee054a4248187d93635a69db920b355647745e9bb3e75db",
       "fields": [
         "<<End>>",
         "<<Start: [Related Chi tiết đơn hàngs]>>",
@@ -34,7 +34,7 @@
     "TAM_UNG": {
       "goodsTable": false,
       "path": "mau-hop-dong-bach-ngan-tam-ung.docx",
-      "sourceHash": "6c015206c073e8a8281198cf2bbb1d64f576873ee292ef9e4d9aba43386b34d6",
+      "sourceHash": "dc7867dfff00ea7a9bc99cdd9a0df2ce8da8499fe41db7e58c256bb75fedc0d5",
       "fields": [
         "<<[KH_NDP].[TênKH]>>",
         "<<[Số HĐ]>>",
@@ -47,7 +47,7 @@
     "BBNT": {
       "goodsTable": true,
       "path": "mau-bien-ban-ban-giao-nghiem-thu.docx",
-      "sourceHash": "31bdf848d8a5cde7f062d1cace9603a2dd763b8277089cc454d79465fb094bf3",
+      "sourceHash": "b5ed4cfa7c7389a755aec2e3b4bb7ec35deec83fc8f9c1c17b79cd6966f53899",
       "fields": [
         "<<End>>",
         "<<Start: [Related Chi tiết đơn hàngs]>>",
@@ -76,7 +76,7 @@
     "HDKT": {
       "goodsTable": true,
       "path": "mau-hop-dong-vigifts-hdkt.docx",
-      "sourceHash": "7f8a068b54efb7bfc1ae62b38b90d5c430b53532146cf6a40e86ddfded5e4707",
+      "sourceHash": "de18657e270aa69dfcde8a0024100af89acc421fb0fa80586d0427e1be63f27a",
       "fields": [
         "<<End>>",
         "<<Start: [Related Chi tiết đơn hàngs]>>",
@@ -98,13 +98,14 @@
         "<<[Thời gian giao hàng]>>",
         "<<[Tiền thuế]>>",
         "<<[hình thức thanh toán]>>",
+        "<<[Địa điểm giao hàng]>>",
         "<<[đơn giá bán]>>"
       ]
     },
     "TAM_UNG": {
       "goodsTable": false,
       "path": "mau-hop-dong-vigifts-tam-ung.docx",
-      "sourceHash": "90266db713e3b8929c9a1bec9ff279ffd8e75e31b2d4d0faa9d4354dab28336e",
+      "sourceHash": "24289621d042f525dfcfcb939460c6b22e8b9207abea3457f798e17f0a608bac",
       "fields": [
         "<<[KH_NDP].[TênKH]>>",
         "<<[Số HĐ]>>",
@@ -116,7 +117,7 @@
     "BBNT": {
       "goodsTable": true,
       "path": "mau-bien-ban-ban-giao-nghiem-thu.docx",
-      "sourceHash": "31bdf848d8a5cde7f062d1cace9603a2dd763b8277089cc454d79465fb094bf3",
+      "sourceHash": "b5ed4cfa7c7389a755aec2e3b4bb7ec35deec83fc8f9c1c17b79cd6966f53899",
       "fields": [
         "<<End>>",
         "<<Start: [Related Chi tiết đơn hàngs]>>",
