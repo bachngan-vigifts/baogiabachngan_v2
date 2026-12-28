@@ -44,6 +44,9 @@ try{for(const [width,warehouse] of [[390,false],[1280,false],[390,true]]){
  assert.match(await page.innerText('#lookup-results'),/108\.000/);
  }
  assert.match(await page.innerText('#lookup-results'),/Kho POS\s+10\b/);
+ const qty=page.locator('#lookup-results .lookup-stock b').filter({hasText:/^10$/}).first();
+ assert.equal(await qty.evaluate(el=>getComputedStyle(el).color),'rgb(8, 116, 67)');
+ assert.notEqual(await qty.evaluate(el=>getComputedStyle(el.parentElement).color),'rgb(8, 116, 67)');
  assert.ok(await page.locator('#lookup-dialog').evaluate(e=>e.scrollWidth<=e.clientWidth&&e.clientWidth<=innerWidth));
  if(process.env.SHOT_DIR)await page.screenshot({path:process.env.SHOT_DIR+'/lookup-'+width+'.png'});
  let release;
