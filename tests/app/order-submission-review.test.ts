@@ -79,6 +79,15 @@ test('Logo HĐKT requires explicit sample/bulk; Manager cost-only edits preserve
  ok(await f.call('/quotes/'+f.q.id,f.mgr,'PUT',{revision:later.revision,data:later.data}));
  order=(await f.db.select().from(salesOrders).where(eq(salesOrders.id,f.id)))[0]!;
  assert.equal(order.expectedDeliveryDate,'2026-12-25');assert.equal(order.address,'Địa chỉ mới được Manager cập nhật','historical staff review does not freeze Manager delivery edits after approval');
+ const stale=ok(await f.call('/quotes/'+f.q.id,f.mgr));
+ const nextAddress='Địa chỉ từ tab cũ';
+ stale.data.notes='- Địa chỉ giao hàng: '+nextAddress;
+ for(const deliveryConfirmation of [undefined,{fromQuotePrompt:true,address:nextAddress,buyerId:stale.data.customerId||''}]){
+  const response=await f.call('/quotes/'+f.q.id,f.mgr,'PUT',{revision:stale.revision,data:stale.data,deliveryConfirmation});
+  assert.equal(ok(response,409).code,'DELIVERY_ADDRESS_CONFLICT');
+ }
+ assert.equal((await f.db.select().from(salesOrders).where(eq(salesOrders.id,f.id)))[0]!.address,order.address);
+ assert.equal((await f.db.select().from(salesContracts).where(eq(salesContracts.orderId,f.id)))[0]!.deliveryAddress,order.address);
 });
 
 test('B2B, Vigifts and Sale share the required confirmations for both generated orders and contracts',async()=>{

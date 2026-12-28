@@ -516,6 +516,15 @@ export async function syncDraftOrderFromQuote(tx: Tx, quote: QuoteRow, member: {
     return /^(?:theo thoa thuan|chua (?:co|nhap|xac dinh)|cap nhat sau)[.!]?$/.test(
       value.normalize('NFD').replace(/[\u0300-\u036f]/g,'').toLowerCase().replace(/đ/g,'d').replace(/\s+/g,' ')) ? '' : value;
   };
+  const submittedReview=readSubmissionRecord(order.submissionReview);
+  // A Manager may amend a confirmed destination only while both locked records
+  // still match the original staff review. Never infer an edit from a fallback.
+  const reviewedPlace = actual(submittedReview?.deliveryAddress);
+  const managerAmendment = member.role === 'manager' && order.status === 'confirmed' &&
+    !changedBuyer && !!reviewedPlace && !k?.signedDate &&
+    actual(order.address) === reviewedPlace && (!k || actual(k.deliveryAddress) === reviewedPlace) &&
+    !!actual(explicitDelivery) && actual(explicitDelivery) !== actual(oldTerms?.deliveryAddress) &&
+    quoteNoteTerms(data.notes).address === explicitDelivery;
   if (prompt?.fromQuotePrompt === true) {
     const address = prompt.address;
     if (typeof address !== 'string' || address.length>2000 || /[\r\n]/.test(address) ||
@@ -524,11 +533,11 @@ export async function syncDraftOrderFromQuote(tx: Tx, quote: QuoteRow, member: {
     if (address && !actual(address)) throw new AppError(400,'Nhập địa chỉ cụ thể hoặc để trống.');
     const existing = changedBuyer ? '' : actual(order.address);
     const contractAddress = changedBuyer ? '' : actual(k?.deliveryAddress);
-    if (address && [existing,contractAddress].some(place=>place && place.normalize('NFC')!==address.normalize('NFC')))
+    if (address && !managerAmendment && [existing,contractAddress].some(place=>place && place.normalize('NFC')!==address.normalize('NFC')))
       throw new AppError(409,'Địa chỉ khác đơn / HĐKT đã liên kết. Đối chiếu nơi giao trên hồ sơ trước khi lưu.','DELIVERY_ADDRESS_CONFLICT');
     deliveryAddress = address || existing;
     contractPlace = address || contractAddress;
-  } else if (!changedBuyer) {
+  } else if (!changedBuyer && !(managerAmendment && deliveryConfirmation === undefined)) {
     // Older tabs omit fromQuotePrompt. They cannot replace an independently saved
     // destination, even via the fallback to the customer's registered address.
     const existing = actual(order.address), contractAddress = actual(k?.deliveryAddress);
@@ -539,7 +548,6 @@ export async function syncDraftOrderFromQuote(tx: Tx, quote: QuoteRow, member: {
     if (existing) deliveryAddress = existing;
     if (contractAddress) contractPlace = contractAddress;
   }
-  const submittedReview=readSubmissionRecord(order.submissionReview);
   const [reviewSourceHash,deliverySourceHash]=submittedReview?await Promise.all([submissionQuoteFingerprint(data),submissionDeliveryFingerprint(data)]):[null,null];
   const invalidateSubmission=order.status==='draft'&&submittedReview&&submittedReview.quoteFingerprint!==reviewSourceHash;
   const keepReviewedDelivery=!changedBuyer&&submittedReview&&submittedReview.deliveryFingerprint===deliverySourceHash;
