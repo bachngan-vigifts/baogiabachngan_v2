@@ -1,3 +1,4 @@
+import {slipSources,slipTrips} from '../packing-links.ts';
 import {guardLegacy} from './stock-mode-routes.ts';
 import {lineDemand, quickOffers, type QuickPickup} from './line-demand.ts';
 import { auditLogs } from '../../../core/db/schema.ts';
@@ -82,12 +83,12 @@ async function calendarTrip(db: StaffEnv['db'] | Tx, m: Member, id: string, lock
   }
   // No foreign key on historical slips. Never guess between two compatible trips,
   // including a previously cancelled trip. Bind new schedules in the same transaction.
-  const bindings = await db.select({slip:auditLogs.entityId,data:auditLogs.data})
-    .from(auditLogs).innerJoin(packingSlips,eq(packingSlips.id,auditLogs.entityId))
-    .where(and(eq(packingSlips.orderId,trip.orderId),eq(auditLogs.entityType,'packing_slips'),eq(auditLogs.action,'packing-trip')));
+  const bindings=await db.select({slip:slipTrips.slipId,key:slipTrips.deliveryId})
+    .from(slipTrips).innerJoin(packingSlips,eq(packingSlips.id,slipTrips.slipId))
+    .where(eq(packingSlips.orderId,trip.orderId));
   const bound = new Map<string,string>();
   for (const row of bindings) {
-    const key = JSON.parse(row.data).deliveryId;
+    const key = row.key;
     bound.set(row.slip,bound.has(row.slip) && bound.get(row.slip)!==key ? '' : key);
   }
   const packed = await db.select({id:packingSlips.id,date:packingSlips.plannedDeliveryDate,line:packingSlipLines.orderLineId,qty:packingSlipLines.qty})
@@ -110,6 +111,7 @@ async function calendarTrip(db: StaffEnv['db'] | Tx, m: Member, id: string, lock
 }
 
 async function bindPackingTrip(tx:Tx, actorId:string, entityId:string, deliveryId:string, createdAt:string) {
+  await tx.insert(slipTrips).values({slipId:entityId,deliveryId,createdBy:actorId,createdAt});
   await tx.insert(auditLogs).values({id:crypto.randomUUID(),actorId,module:'sales',action:'packing-trip',
     entityType:'packing_slips',entityId,data:JSON.stringify({deliveryId}),createdAt});
 }
@@ -447,6 +449,13 @@ export function registerPackingRoutes(router: Router<StaffEnv>, options: {
           totalQty: rows.reduce((s, r) => s + r.qty, 0), totalWeight: weights.every(w => w !== null) ? Math.round(weights.reduce((s, w) => s + w!, 0) * 10) / 10 : null,
           createdBy: me.id, createdAt: now, updatedAt: now });
         await tx.insert(packingSlipLines).values(rows);
+        const first=group[0]!;
+        if(first.earlyId){
+          const snapshot={...first.binding,orderId:order.id,orderLineId:first.line.id,qty:first.qty,slipNo};
+          await tx.insert(slipSources).values({slipId:id,allocationId:first.earlyId,orderLineId:first.line.id,
+            poLineId:String(first.binding!.poLine),receivedBefore:Number(first.binding!.receivedBefore),
+            qty:first.qty,createdBy:me.id,createdAt:now,snapshot:JSON.stringify(snapshot)});
+        }
         if(group[0]!.earlyId) await tx.insert(auditLogs).values({id,actorId:me.id,module:'sales',action:'packing-early-plan',
           entityType:'purchase-early-allocations',entityId:group[0]!.earlyId,data:JSON.stringify({...group[0]!.binding,orderId:order.id,orderLineId:group[0]!.line.id,qty:group[0]!.qty,slipNo}),createdAt:now});
         if (deliveryId && ship.shipTo==='customer') await bindPackingTrip(tx,me.id,id,deliveryId,now);

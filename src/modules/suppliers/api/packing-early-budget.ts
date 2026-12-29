@@ -1,6 +1,6 @@
+import {slipSources} from '../../sales/packing-links.ts';
 import {stockMoves} from '../../inventory/schema.ts';
 import {and,eq,inArray,isNull,ne,sql} from 'drizzle-orm';
-import {auditLogs} from '../../../core/db/schema.ts';
 import {AppError} from '../../../core/errors.ts';
 import {packingSlips,packingSlipLines,salesContracts,salesOrders,salesOrderLines} from '../../sales/schema.ts';
 import {purchaseEarlyRequestAllocations as parts,purchaseEarlyRequestLines as lines,purchaseEarlyRequests as requests} from '../early-request-schema.ts';
@@ -27,11 +27,11 @@ export async function lockPackingSources(tx:Tx,ids:string[]){
 export async function packingClaims(db:Reader,ids:readonly string[]){
  if(!ids.length)return [];
  return db.select({poLine:parts.purchaseLineId,requestId:lines.requestId,qty:packingSlips.totalQty,
-    orderId:packingSlips.orderId,part:parts.id,slip:packingSlips.id,data:auditLogs.data})
-  .from(auditLogs).innerJoin(packingSlips,eq(packingSlips.id,auditLogs.id))
+    orderId:packingSlips.orderId,part:parts.id,slip:packingSlips.id,data:slipSources.snapshot})
+  .from(slipSources).innerJoin(packingSlips,eq(packingSlips.id,slipSources.slipId))
   .innerJoin(salesOrders,eq(salesOrders.id,packingSlips.orderId))
-  .innerJoin(parts,eq(parts.id,auditLogs.entityId)).innerJoin(lines,eq(lines.id,parts.requestLineId))
-  .where(and(eq(auditLogs.action,'packing-early-plan'),ne(packingSlips.status,'cancelled'),
+  .innerJoin(parts,eq(parts.id,slipSources.allocationId)).innerJoin(lines,eq(lines.id,parts.requestLineId))
+  .where(and(ne(packingSlips.status,'cancelled'),
     ne(salesOrders.status,'cancelled'),inArray(parts.purchaseLineId,[...ids])));
 }
 
@@ -158,15 +158,15 @@ export async function purchaseUsage(db:Reader,ids:readonly string[]){
 }
 
 export async function checkEarlyIssue(tx:Tx,slipId:string,orderId:string,warehouse:string|null){
- const [proof]=await tx.select().from(auditLogs).where(and(eq(auditLogs.id,slipId),eq(auditLogs.action,'packing-early-plan')));
- if(!proof)return; // unrelated warehouse plans have no early pickup
- const saved=JSON.parse(proof.data), owner=await packingOwner(tx,orderId);
+ const [proof]=await tx.select().from(slipSources).where(eq(slipSources.slipId,slipId));
+ if(!proof)throw new AppError(409,'Phiếu hàng đang về chưa có liên kết. Đối chiếu dòng nguồn trước khi xuất.','EARLY_SOURCE_REQUIRED');
+ const saved=JSON.parse(proof.snapshot), owner=await packingOwner(tx,orderId);
  const [row]=await tx.select({sku:lines.sku,request:requests.id,po:incomingShipments.id,poLine:parts.purchaseLineId,
    supplier:parts.supplierId,warehouse:incomingShipments.receivingWarehouseId,qty:parts.quantity})
    .from(parts).innerJoin(lines,eq(lines.id,parts.requestLineId)).innerJoin(requests,eq(requests.id,lines.requestId))
    .innerJoin(incomingShipmentLines,eq(incomingShipmentLines.id,parts.purchaseLineId))
    .innerJoin(incomingShipments,eq(incomingShipments.id,incomingShipmentLines.shipmentId))
-   .where(and(eq(parts.id,proof.entityId),eq(parts.status,'accepted'),eq(requests.status,'submitted'),isNull(requests.deletedAt),
+   .where(and(eq(parts.id,proof.allocationId),eq(parts.status,'accepted'),eq(requests.status,'submitted'),isNull(requests.deletedAt),
      eq(incomingShipmentLines.sku,lines.sku),eq(incomingShipments.supplierId,parts.supplierId),eq(incomingShipments.approvalStatus,'approved'),isNull(incomingShipments.cancelledAt)));
  const packed=await tx.select({qty:packingSlipLines.qty,line:salesOrderLines.id,sku:salesOrderLines.sku})
    .from(packingSlipLines).innerJoin(salesOrderLines,eq(salesOrderLines.id,packingSlipLines.orderLineId))

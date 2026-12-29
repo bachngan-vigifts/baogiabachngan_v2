@@ -32,6 +32,7 @@ test('split mixed received/unreceived groups keeps original receipt ownership an
  const listed=await f.read(),allocation=listed.find((r:any)=>r.id===f.id).lines[0].allocations.find((a:any)=>a.orderId==='a1');assert.equal(allocation.receivedQty,4000);assert.equal(allocation.remainingToReceive,4000);
  const remaining=ok(await f.call('/purchase-early-requests/'+f.id+'/receiving?orderId=a1',c.kho));assert.equal(remaining.lines[0].remaining,4000);
  const childReceipt=ok(await f.call('/purchase-early-requests/'+child.id+'/receiving?orderId=b1',c.kho));assert.equal(childReceipt.lines[0].remaining,1000);
+ await f.client.query("delete from audit_logs where action in ('early-request-split','early-request-split-child')");
  const retry=ok(await f.call('/purchase-early-requests/'+f.id+'/split',c.mgr,'POST',{}));assert.deepEqual(retry.requests.map((r:any)=>r.id).sort(),split.requests.map((r:any)=>r.id).sort());
  assert.equal((await f.call('/purchase-early-requests/'+f.id,c.mgr,'DELETE',{})).status,409);assert.deepEqual(await f.snapshot(),before);
 });

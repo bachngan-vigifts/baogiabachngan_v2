@@ -1,3 +1,5 @@
+import {slipSources} from '../../sales/packing-links.ts';
+import {earlyChildren} from '../early-request-schema.ts';
 import {lineDemand, quickOffers, type QuickPickup} from '../../sales/api/line-demand.ts';
 import {orderScopeFor} from "../../sales/api/routes.ts";
 import { AppError } from '../../../core/errors.ts';
@@ -28,19 +30,15 @@ async function packingOrigins(db:Db|Tx,ids:string[]){
  let batch=ids;
  while(batch.length){
    const logs=await db.select({id:auditLogs.entityId,action:auditLogs.action,data:auditLogs.data}).from(auditLogs)
-     .where(and(eq(auditLogs.entityType,'purchase-early-requests'),inArray(auditLogs.action,
-       ['early-request-draft-create','early-request-split-child','early-request-split']),inArray(auditLogs.entityId,batch)));
+     .where(and(eq(auditLogs.entityType,'purchase-early-requests'),eq(auditLogs.action,'early-request-draft-create'),inArray(auditLogs.entityId,batch)));
+   for(const child of await db.select().from(earlyChildren).where(inArray(earlyChildren.childId,batch))){
+     parents.set(child.childId,{parentId:child.parentId,key:child.groupKey});
+     splits.set(child.parentId,JSON.parse(child.proof));
+   }
    batch.forEach(id=>seen.add(id));
    const next=new Set<string>();
-   for(const log of logs){
-     const data=JSON.parse(log.data);
-     if(log.action==='early-request-draft-create')creates.set(log.id,data);
-     else if(log.action==='early-request-split')splits.set(log.id,data);
-     else {
-       parents.set(log.id,data);
-       if(data.parentId&&!seen.has(data.parentId))next.add(data.parentId);
-     }
-   }
+   for(const log of logs)creates.set(log.id,JSON.parse(log.data));
+   for(const id of batch){const parent=parents.get(id);if(parent&&!seen.has(parent.parentId))next.add(parent.parentId);}
    batch=[...next];
  }
  return (row:{requestId:string;clientKey:string;sku:string;supplier:string;poLine:string;quantity:number},po:string)=>{
@@ -118,8 +116,8 @@ export async function packingEarlyChoices(db:Db|Tx, member:Member, skus:string[]
   const ids = [...new Set(rows.map(r=>r.requestId))];
   const available = await earlyReceiptAvailability(db,ids);
   const originFor=await packingOrigins(db,ids);
-  const used = await db.select({id:auditLogs.entityId,orderId:packingSlips.orderId,status:packingSlips.status,data:auditLogs.data}).from(auditLogs).innerJoin(packingSlips,eq(packingSlips.id,auditLogs.id))
-    .where(and(eq(auditLogs.action,'packing-early-plan'),inArray(auditLogs.entityId,rows.map(r=>r.id)),ne(packingSlips.status,'cancelled')));
+  const used = await db.select({id:slipSources.allocationId,orderId:packingSlips.orderId,status:packingSlips.status,data:slipSources.snapshot}).from(slipSources).innerJoin(packingSlips,eq(packingSlips.id,slipSources.slipId))
+    .where(and(inArray(slipSources.allocationId,rows.map(r=>r.id)),ne(packingSlips.status,'cancelled')));
   const reserved = await db.select().from(orderLineSources).where(and(eq(orderLineSources.kind,'purchase'),
     eq(orderLineSources.status,'active'),inArray(orderLineSources.sourceLineId,rows.map(r=>r.poLine))));
   const poIds=rows.map(r=>r.poLine);

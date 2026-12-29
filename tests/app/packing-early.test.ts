@@ -1,3 +1,4 @@
+import {slipSources} from '../../src/modules/sales/packing-links.ts';
 import {confirmCartons} from '../helpers/confirm-cartons.ts';
 import {memoryFileStore} from '../../src/core/storage/file-store.ts';
 import { test } from 'node:test';
@@ -88,6 +89,12 @@ for(const mode of ['đúng dòng','chọn lại phiếu cũ','cùng nguồn vư�
   const allocations=[part,{orderLineId:first.id,source:'warehouse',qty:1510}];
   const results=await Promise.all([save(allocations),save(allocations)]);
   assert.deepEqual(results.map(r=>r.status).sort(),[201,409],JSON.stringify(results));
+  // Synthetic audit retention must not release an already claimed source.
+  const sourceRows=await client.query('select order_line_id, qty from packing_slip_sources');
+  assert.equal(sourceRows.rows.length,1);
+  assert.equal(sourceRows.rows[0]!.order_line_id,first.id);
+  assert.equal(Number(sourceRows.rows[0]!.qty),1300);
+  await client.query("delete from audit_logs where action in ('packing-early-plan','packing-trip')");
   const data=(await call(path+'?early=1',mgr)).data;
   assert.equal(data.slips.length,2);
   assert.ok(data.slips.every((s:any)=>s.status==='draft'));
@@ -106,7 +113,15 @@ for(const mode of ['đúng dòng','chọn lại phiếu cũ','cùng nguồn vư�
   assert.equal(reserve.data.code,'SOURCE_OVER_CAPACITY',JSON.stringify(reserve.data));
   assert.equal((await call('/packing/'+slip.id+'/send',mgr,'POST',{})).status,200);
   const photo='data:image/jpeg;base64,'+Buffer.from([255,216,255,224,1,2,3,4,5,6,7,8,9,10,11,12,13,14,15,16]).toString('base64');
+  const balance=async()=>Number((await client.query<{qty:number}>("select qty from stock_balances where warehouse_id='receive'")).rows[0]?.qty);
   const confirm=(warehouseId='receive')=>confirmCartons(call,'/packing/'+slip.id+'/confirm',c.kho,'POST',{warehouseId,photos:[photo],pickedCounts:{[slip.lines[0].id]:1300}});
+  if(linked){
+    const savedSources=await db.delete(slipSources).returning();
+    const missing=await confirm();
+    assert.equal(missing.data.code,'EARLY_SOURCE_REQUIRED',JSON.stringify(missing.data));
+    assert.equal(await balance(),2564);
+    await db.insert(slipSources).values(savedSources);
+  }
   const trip=results.find(r=>r.status===201)!.data.deliveryId;
   const calendar=await call('/deliveries/'+trip+'/packing',mgr);
   assert.equal(calendar.status,200,JSON.stringify(calendar.data));
@@ -117,7 +132,6 @@ for(const mode of ['đúng dòng','chọn lại phiếu cũ','cùng nguồn vư�
   assert.equal(early.data.code,'EARLY_RECEIPT_REQUIRED',JSON.stringify(early.data));
   const blocked=await confirm();
   assert.equal(blocked.data.code,'EARLY_RECEIPT_REQUIRED',JSON.stringify(blocked.data));
-  const balance=async()=>Number((await client.query<{qty:number}>("select qty from stock_balances where warehouse_id='receive'")).rows[0]?.qty);
   assert.equal(await balance(),2564);
   if(!linked){
     assert.equal((await call('/packing/'+slip.id+'/cancel',mgr,'POST',{})).status,200);
