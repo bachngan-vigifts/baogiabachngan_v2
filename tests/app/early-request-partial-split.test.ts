@@ -48,6 +48,8 @@ test('cancel untouched slip directly when its sibling is received; received slip
 
 test('same SKU on different requests never shares own received quantity; shared purchase balance is explicit',async()=>{
  const f=await fixture(),c=f.cookies;
+ // PXH gốc đã giữ hết a1/a2: thêm 10 cái còn về trên a1 để hai phiếu 'a' mới (5 + 5) có chỗ, không hứa vượt PO.
+ await f.client.query("update incoming_shipment_lines set quantity=8010 where id='line-a1'");
  const create=async(supplierId:string)=>{
   const made=ok(await f.call('/purchase-early-requests',c.mgr,'POST',{clientKey:crypto.randomUUID(),pickupDate:'2026-10-27',scope:{supplierId},lines:[{sku:'031106000',quantity:5}]}),201);
   const submitted=ok(await f.call('/purchase-early-requests/'+made.id+'/submit',c.mgr,'POST',{revision:made.request.revision}));
@@ -59,8 +61,8 @@ test('same SKU on different requests never shares own received quantity; shared 
  ok(await f.call('/purchase-orders/a1/receipts',c.kho,'POST',{clientKey:crypto.randomUUID(),earlyRequestId:a,createSapo:false,receivedDate:'2026-10-27',warehouse:'KHO NHẬN',lines:[{lineId:'line-a1',goodQty:5,damagedQty:0}]}),201);
  assert.equal((await part(a)).receivedQty,5);assert.equal((await part(b)).receivedQty,0);assert.equal((await part(b)).remainingToReceive,5);
  const secondA=await create('a');assert.equal((await part(secondA)).receivedQty,0);assert.equal((await part(secondA)).remainingToReceive,5);
- ok(await f.call('/purchase-orders/a1/receipts',c.kho,'POST',{clientKey:crypto.randomUUID(),createSapo:false,warehouse:'KHO NHẬN',lines:[{lineId:'line-a1',goodQty:3995,damagedQty:0}]}),201);
- const blocked=await part(secondA);assert.equal(blocked.receivedQty,0);assert.equal(blocked.purchaseRemaining,0);assert.equal(blocked.remainingToReceive,0);assert.equal(blocked.receivedElsewhere,8000);
+ ok(await f.call('/purchase-orders/a1/receipts',c.kho,'POST',{clientKey:crypto.randomUUID(),createSapo:false,warehouse:'KHO NHẬN',lines:[{lineId:'line-a1',goodQty:4005,damagedQty:0}]}),201);
+ const blocked=await part(secondA);assert.equal(blocked.receivedQty,0);assert.equal(blocked.purchaseRemaining,0);assert.equal(blocked.remainingToReceive,0);assert.equal(blocked.receivedElsewhere,8010);
  assert.equal((await part(b)).remainingToReceive,5);
 });
 
