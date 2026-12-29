@@ -18,6 +18,7 @@ import { incomingShipments, incomingShipmentLines, supplierAccounts, suppliers }
 import { earlyReceiptAvailability, earlyReceiptContext } from './early-receiving.ts';
 import { canUsePurchasing, canReceive, canSendEarlyRequest, canViewEarlyRequests } from '../domain/purchasing.ts';
 import { incomingBySku } from './incoming-by-sku.ts';
+import { openEarlyClaims, describeClaims, lockPurchaseLines, assertAcceptCapacity } from './early-capacity.ts';
 import { isIsoDate } from '../domain/quantity.ts';
 import {resolveEarlyOrderSources,EarlySourceError} from '../domain/early-order-sources.ts';
 import {deleteEarlyRequest,splitEarlyRequest,splitResult,cancelEarlySlip} from './early-request-lifecycle.ts';
@@ -148,6 +149,10 @@ async function replaceDraftLines(tx:Tx,id:string,input:ReturnType<typeof cleanIn
   if(!orderIds.length&&!allowUnresolved) fail(409,'Các mã đã chọn không còn hàng đang về.');
   if(orderIds.length)await tx.select({id:incomingShipments.id}).from(incomingShipments).where(inArray(incomingShipments.id,orderIds)).orderBy(asc(incomingShipments.id)).for('update');
   const current=await incomingBySku(asDb(tx),q,vietnamDate().iso,false,member);
+  // Lượng còn về đã trừ phần các PXH khác (kể cả nháp) và nguồn đơn bán đang chiếm: một dòng PO không được hứa hai lần.
+  const poLines=[...new Set(current.rows.flatMap(r=>r.orders.map(o=>o.lineId)))];
+  await lockPurchaseLines(tx,poLines);
+  const claimed=await openEarlyClaims(tx,poLines,{excludeRequestId:id});
   // Rebuilding draft line IDs must not change a split child's supplier, PO line or share.
   const [child]=await tx.select({id:auditLogs.id}).from(auditLogs).where(and(eq(auditLogs.entityId,id),eq(auditLogs.action,'early-request-split-child')));
   const shares=async()=>JSON.stringify((await tx.select({sku:lines.sku,supplier:allocations.supplierId,poLine:allocations.purchaseLineId,qty:allocations.quantity})
@@ -160,10 +165,13 @@ async function replaceDraftLines(tx:Tx,id:string,input:ReturnType<typeof cleanIn
   const resolvedSources:Record<string,OrderSource[]>={},unresolved:Record<string,string>={};
   const catalog=new Map((await tx.select({sku:products.sku,name:products.name,unit:products.unit}).from(products).where(inArray(products.sku,input.selected.map(l=>l.sku)))).map(p=>[p.sku,p]));
   for(const [i,want] of input.selected.entries()) {
-    const row=current.rows.find(r=>r.sku===want.sku),allOrders=(row?.orders.filter(o=>orderIds.includes(o.id))||[]).map(o=>({...o,quantity:Math.max(0,o.quantity-(used?.get(o.lineId)||0))}));
+    const row=current.rows.find(r=>r.sku===want.sku),allOrders=(row?.orders.filter(o=>orderIds.includes(o.id))||[]).map(o=>({...o,quantity:Math.max(0,Math.round((o.quantity-(used?.get(o.lineId)||0)-claimed.total(o.lineId))*1000)/1000)}));
     let resolved;
     try{resolved=resolveEarlyOrderSources(allOrders,want.sourceOrders??[{orderNo:'',supplierOrderNo:'',quantity:want.quantity}]);}
-    catch(e){if(e instanceof EarlySourceError&&allowUnresolved){unresolved[want.sku]=e.message;}else if(e instanceof EarlySourceError)fail(409,`${want.sku}: ${e.message}`,e.code);else throw e;}
+    catch(e){
+      const busy=(row?.orders||[]).map(o=>describeClaims(claimed,o.lineId)).filter(Boolean).join('; ');
+      const message=e instanceof EarlySourceError?e.message+(busy?` Đơn mua đang được giữ: ${busy}.`:''):'';
+      if(e instanceof EarlySourceError&&allowUnresolved){unresolved[want.sku]=message;}else if(e instanceof EarlySourceError)fail(409,`${want.sku}: ${message}`,e.code);else throw e;}
     if(want.sourceOrders)resolvedSources[want.sku]=resolved?.sources.length?resolved.sources:want.sourceOrders;
     const item=catalog.get(want.sku),lineId=crypto.randomUUID();
     if(!row&&!item)fail(409,`${want.sku}: không tìm thấy mã hàng trong danh mục.`);
@@ -200,6 +208,8 @@ async function respondEarlyLine(db:Db, actorId:string, id:string, supplierId:str
         if(resolved.length===own.length&&resolved.every(a=>a.status===status&&a.responseNote===note)) return {replayed:true};
         fail(409,'Dòng yêu cầu đã được phản hồi, vui lòng tải lại.');
       }
+      if(status==='accepted'){const [p]=await tx.select({requestId:lines.requestId}).from(lines).where(eq(lines.id,id));
+        await assertAcceptCapacity(tx,own.map(a=>({id:a.id,purchaseLineId:a.purchaseLineId,quantity:a.quantity,requestId:p!.requestId})));}
       const now=new Date().toISOString();
       await tx.update(allocations).set({status,responseNote:note,respondedAt:now,respondedBy:actorId}).where(inArray(allocations.id,own.map(a=>a.id)));
       await tx.insert(auditLogs).values({id:crypto.randomUUID(),actorId,module:'suppliers',action:auditAction,entityType:'purchase-early-request-lines',entityId:id,
@@ -403,6 +413,7 @@ export function registerEarlyRequestRoutes(router:Router<StaffEnv>) {
       if(rows.some(r=>r.a.status==='rejected'))fail(409,'Có phiếu NCC đã từ chối. Chưa xác nhận dòng nào trong lần này.');
       const pending=rows.filter(r=>r.a.status==='pending'),now=new Date().toISOString();
       if(pending.length){
+        await assertAcceptCapacity(tx,pending.map(r=>({id:r.a.id,purchaseLineId:r.a.purchaseLineId,quantity:r.a.quantity,requestId:r.requestId})));
         await tx.update(allocations).set({status:'accepted',responseNote:'Manager xác nhận thay NCC',respondedAt:now,respondedBy:m.id}).where(inArray(allocations.id,pending.map(r=>r.a.id)));
         for(const requestId of [...new Set(pending.map(r=>r.requestId))])await audit(tx,m,requestId,'early-request-manager-confirm-batch',{
           status:'accepted',allocations:pending.filter(r=>r.requestId===requestId).map(r=>({id:r.a.id,supplierId:r.a.supplierId,quantity:r.a.quantity}))});
