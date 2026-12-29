@@ -90,7 +90,7 @@ for(const mode of ['đúng dòng','chọn lại phiếu cũ','cùng nguồn vư�
   const results=await Promise.all([save(allocations),save(allocations)]);
   assert.deepEqual(results.map(r=>r.status).sort(),[201,409],JSON.stringify(results));
   // Synthetic audit retention must not release an already claimed source.
-  const sourceRows=await client.query('select order_line_id, qty from packing_slip_sources');
+  const sourceRows=await client.query<{order_line_id:string;qty:number}>('select order_line_id, qty from packing_slip_sources');
   assert.equal(sourceRows.rows.length,1);
   assert.equal(sourceRows.rows[0]!.order_line_id,first.id);
   assert.equal(Number(sourceRows.rows[0]!.qty),1300);
