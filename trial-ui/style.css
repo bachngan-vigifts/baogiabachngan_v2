@@ -3759,5 +3759,14 @@ body.chat-fab-tucked .reminder-launcher { transform:translateY(calc(100% + 120px
   /* Ngày in trên thùng: một ô chung ở bước 3; ô từng dòng chỉ hiện khi kho tick "các dòng có ngày in khác nhau". */
   #packing-body.kho-compact:not(.carton-split):has(#carton-date-all) .slip-lines .pick-date, #packing-body.kho-compact .carton-same { display: none; }
   #packing-body.kho-compact .carton-check > label.carton-split-toggle { color: var(--muted); font-size: 14px; }
+  /* Kiểu Sapo: nút "Đủ" thay ô gõ SL; 1 ô tick thay 2 ô (2 ô thật vẫn ở trong trang, bị ẩn). */
+  .pick-full { display: none; }
+  #packing-body.kho-compact .slip-lines .pick-actual label, #packing-body.kho-compact .carton-check > label:has(#carton-count-ok, #carton-date-ok) { display: none; }
+  #packing-body.kho-compact .pick-full { display: inline-flex; align-items: center; justify-content: center; min-width: 96px; min-height: 44px; font-size: 16px; }
+  #packing-body.kho-compact .pick-row.picked .pick-full { background: var(--green); border-color: var(--green); color: var(--surface); }
+  #packing-body.kho-compact .pick-row.picked .pick-full::before { content: '✓ '; white-space: pre; }
+  #packing-body.kho-compact .slip-lines .pick-actual small { display: none; }
+  #packing-body.kho-compact .slip-lines .pick-actual { grid-column: 1 / -1; display: flex; align-items: center; justify-content: flex-end; }
+  #packing-body.kho-compact .slip-lines .pick-full { flex: 1 1 auto; }
   #packing-body.kho-compact .carton-check > label.carton-split-toggle input { flex: 0 0 21px; width: 21px; height: 21px; min-height: 0; margin: 0; }
 }
