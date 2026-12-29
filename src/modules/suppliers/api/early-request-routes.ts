@@ -1,4 +1,5 @@
-import { earlyCapacity, lockPackingSources, packingOwner } from './packing-early-budget.ts';
+import {lineDemand} from '../../sales/api/line-demand.ts';
+import { receipts, packingClaims, earlyCapacity, lockPackingSources, packingOwner } from './packing-early-budget.ts';
 import { orderScopeFor } from '../../sales/api/routes.ts';
 import { salesOrderLines, salesOrders } from '../../sales/schema.ts';
 import {receivingContext} from './purchase-receiving.ts';
@@ -79,7 +80,9 @@ function cleanInput(body:Record<string,unknown>,preserved:Record<string,OrderSou
     if(!sku || sku.length>200 || seen.has(sku)) fail(400,'Mã hàng trống hoặc bị lặp.'); seen.add(sku);
     if(typeof r.quantity!=='number' || !Number.isSafeInteger(r.quantity) || r.quantity<=0) fail(400,`${sku}: số lượng phải là số nguyên dương.`);
     const sourceOrders=cleanSources(r.sourceOrders??preserved[sku],r.quantity,sku);
-    return {sku,quantity:r.quantity,...(sourceOrders?{sourceOrders}:{})};
+    const orderLineId=r.orderLineId??body.packingLineId;
+    if(orderLineId!==undefined && (typeof orderLineId!=='string'||!orderLineId.trim()||orderLineId.length>128||body.packingLineId&&body.packingLineId!==orderLineId))fail(400,'Dòng đơn không hợp lệ.');
+    return {sku,orderLineId:orderLineId as string|undefined,quantity:r.quantity,...(sourceOrders?{sourceOrders}:{})};
   }).sort((a,b)=>a.sku.localeCompare(b.sku));
   if(selected.reduce((sum,l)=>sum+(l.sourceOrders?.length||1),0)>300)fail(400,'Mỗi phiếu tối đa 300 dòng nguồn đơn mua.');
   const raw=body.scope && typeof body.scope==='object' && !Array.isArray(body.scope)?body.scope as Record<string,unknown>:{};
@@ -131,7 +134,7 @@ export async function earlyRequestList(db:Db, supplierId:string|null, id:string|
     for(const d of own) { const group=groups.get(d.line.id)||[];group.push(d);groups.set(d.line.id,group); }
     return {id:h.id,ticketNumber:h.ticketNumber,createdAt:h.createdAt,updatedAt:h.updatedAt||h.createdAt,pickupDate:h.pickupDate,revision:h.revision,requestStatus:h.status,pxkNo:JSON.parse(h.scope).pxkNo||'',
       ...(!supplierId?{createdBy:h.createdBy,createdByName:creators.get(h.createdBy)||'',scope:JSON.parse(h.scope)}:{}),status:h.status==='draft'?'draft':stateOf(own.flatMap(d=>d.allocation?[d.allocation.status]:[])),
-      lines:[...groups].map(([lineId,group])=>({id:lineId,sku:group[0]!.line.sku,name:group[0]!.catalogName?.trim()||group[0]!.line.name,unit:group[0]!.line.unit,
+      lines:[...groups].map(([lineId,group])=>({id:lineId,...(!supplierId&&(!member||member.role==='manager')?{orderLineId:group[0]!.line.orderLineId,forOrder:group[0]!.line.ownerSnapshot?.orderNo,forLine:group[0]!.line.ownerSnapshot?.lineNo}:{}),sku:group[0]!.line.sku,name:group[0]!.catalogName?.trim()||group[0]!.line.name,unit:group[0]!.line.unit,
         // Supplier sees ONLY its quantities/statuses, never a cross-supplier line total.
         quantity:supplierId?group.reduce((sum,d)=>sum+(d.allocation?.quantity||0),0):group[0]!.line.quantity,status:group.some(d=>d.allocation)?stateOf(group.flatMap(d=>d.allocation?[d.allocation.status]:[])):'unresolved',
         allocations:group.filter(d=>d.allocation).map(d=>({id:d.allocation!.id,orderId:d.orderId,ticketNumber:d.ticketNumber,supplierOrderNo:d.supplierOrderNo,supplierId:d.allocation!.supplierId,
@@ -165,7 +168,59 @@ async function assertResponseBudget(tx:Tx,rows:{purchaseLineId:string;quantity:n
  }
 }
 
+async function checkOwner(tx:Tx,m:Member,id:string,orderLineId:string,sku:string,qty:number){
+  const [row]=await tx.select({line:salesOrderLines,orderNo:salesOrders.orderNo})
+    .from(salesOrderLines).innerJoin(salesOrders,eq(salesOrders.id,salesOrderLines.orderId))
+    .where(and(orderScopeFor(m),eq(salesOrders.channel,'crm'),eq(salesOrders.stockMode,'managed'),
+      inArray(salesOrders.status,['confirmed','delivering']),eq(salesOrderLines.id,orderLineId),eq(salesOrderLines.sku,sku),
+      or(isNull(salesOrderLines.inventoryPolicy),eq(salesOrderLines.inventoryPolicy,'managed'))))
+    .for('update',{skipLocked:true});
+  if(!row)fail(409,'Không có dòng quản lý tồn phù hợp, ngoài quyền hoặc đơn đang thay đổi.');
+  const {line,orderNo}=row;
+  const owner=await packingOwner(tx,line.orderId);
+  const demand=(await lineDemand(asDb(tx),line.orderId)).forLine(line);
+  const other=await tx.select({request:lines.requestId,part:allocations.id,poLine:allocations.purchaseLineId,qty:lines.quantity,status:allocations.status,n:allocations.quantity})
+    .from(lines).innerJoin(requests,eq(requests.id,lines.requestId))
+    .leftJoin(allocations,eq(lines.id,allocations.requestLineId))
+    .where(and(eq(lines.orderLineId,line.id),isNull(requests.deletedAt),sql`${requests.id}<>${id}`));
+  const poIds=[...new Set(other.flatMap(r=>r.poLine?[r.poLine]:[]))];
+  const goods=poIds.length?await receipts(tx,poIds):[];
+  const claims=await packingClaims(tx,poIds);
+  let open=0;
+  for(const r of other){
+    if(r.status==='rejected')continue;
+    const arrived=goods.filter(g=>g.line===r.poLine&&g.request===r.request)
+      .reduce((n,g)=>n+g.qty,0);
+    // Active slips already reduce toAdd. Only deduct the unplanned remainder here.
+    const covered=claims.filter(c=>c.part===r.part&&c.orderId===line.orderId)
+      .reduce((n,c)=>{
+        const plan=JSON.parse(c.data);
+        if(plan.orderLineId!==line.id)fail(409,'Nguồn đang gắn dòng khác.');
+        return n+Math.max(0,c.qty-Math.max(0,arrived-Number(plan.receivedBefore??0)));
+      },0);
+    open+=Math.max(0,(r.n??r.qty)-arrived-covered);
+  }
+  if(qty>Math.max(0,demand.toAdd-open)+0.0005)
+    fail(409,'Vượt nhu cầu còn thiếu. Kiểm tra phiếu xin trước, giữ hàng và nguồn đã có.','EARLY_ORDER_DEMAND');
+  return {orderId:line.orderId,orderNo,lineNo:line.lineNo,entity:owner.entity,warehouse:owner.warehouse};
+}
+
 async function replaceDraftLines(tx:Tx,id:string,input:ReturnType<typeof cleanInput>,allowUnresolved=false,member?:Member) {
+  const prior=await tx.select().from(lines).where(eq(lines.requestId,id));
+  const owners=new Map<string,Awaited<ReturnType<typeof checkOwner>>>();
+  for(const old of prior)if(old.orderLineId){
+    const want=input.selected.find(l=>l.sku===old.sku);
+    if(!want||want.orderLineId&&want.orderLineId!==old.orderLineId)fail(409,'Không được thay dòng đã gắn.');
+    want.orderLineId=old.orderLineId;
+  }
+  for(const l of input.selected)if(l.orderLineId){
+    if(!member)fail(403,'Thiếu quyền gắn đơn.');
+    if(prior.some(v=>v.sku===l.sku&&!v.orderLineId))fail(409,'Dùng chức năng gắn dòng trên phiếu cũ.');
+    const snapshot=await checkOwner(tx,member,id,l.orderLineId,l.sku,l.quantity);
+    const old=prior.find(v=>v.sku===l.sku)?.ownerSnapshot;
+    if(old&&(snapshot.entity!==old.entity||snapshot.warehouse!==old.warehouse))fail(409,'Kho hoặc pháp nhân đã đổi.');
+    owners.set(l.sku,snapshot);
+  }
   for(const l of input.selected) await tx.execute(sql`select pg_advisory_xact_lock(hashtext(${'early-sku:'+l.sku}))`);
   const q=new URLSearchParams(input.scope);q.set('selected','1');for(const l of input.selected) q.append('sku',l.sku);
   const initial=await incomingBySku(asDb(tx),q,vietnamDate().iso,false,member);
@@ -201,7 +256,7 @@ async function replaceDraftLines(tx:Tx,id:string,input:ReturnType<typeof cleanIn
     if(want.sourceOrders)resolvedSources[want.sku]=resolved?.sources.length?resolved.sources:want.sourceOrders;
     const item=catalog.get(want.sku),lineId=crypto.randomUUID();
     if(!row&&!item)fail(409,`${want.sku}: không tìm thấy mã hàng trong danh mục.`);
-    await tx.insert(lines).values({id:lineId,requestId:id,lineNo:i+1,sku:want.sku,name:row?.name||item?.name||'',unit:resolved?.unit||item?.unit||'',quantity:want.quantity});
+    await tx.insert(lines).values({id:lineId,orderLineId:want.orderLineId,ownerSnapshot:owners.get(want.sku),requestId:id,lineNo:i+1,sku:want.sku,name:row?.name||item?.name||'',unit:resolved?.unit||item?.unit||'',quantity:want.quantity});
     if(!resolved)continue;
     for(const {order,quantity} of resolved.allocations){
 
@@ -361,7 +416,7 @@ export function registerEarlyRequestRoutes(router:Router<StaffEnv>) {
     const packingLineId=body.packingLineId;
     if(packingLineId!==undefined && (typeof packingLineId!=='string'||!packingLineId||packingLineId.length>128||input.selected.length!==1))fail(400,'Dòng yêu cầu đóng gói không hợp lệ.');
     const origin=packingLineId?{packingLineId}:{};
-    const payloadHash=sha256Hex(JSON.stringify({...origin,lines:input.selected,scope:input.scope,pickupDate:input.pickupDate,...(groupBySupplierOrder?{groupBySupplierOrder:true}:{}),...(allowUnresolved?{allowUnresolvedSources:true}:{}),...(submit?{submit:true}:{})}));
+    const payloadHash=sha256Hex(JSON.stringify({...origin,lines:packingLineId?input.selected.map(l=>({...l,orderLineId:undefined})):input.selected,scope:input.scope,pickupDate:input.pickupDate,...(groupBySupplierOrder?{groupBySupplierOrder:true}:{}),...(allowUnresolved?{allowUnresolvedSources:true}:{}),...(submit?{submit:true}:{})}));
     const result=await c.env.db.transaction(async tx=>{
       await lockSourceLifecycle(tx,groupBySupplierOrder);
 
@@ -390,6 +445,34 @@ export function registerEarlyRequestRoutes(router:Router<StaffEnv>) {
     const requestIds=result.requestIds;
     const saved=await earlyRequestList(c.env.db,null,requestIds);
     return json({...result,requests:saved,request:saved[0]},result.replayed?200:201);
+  },'business');
+  router.post('/purchase-early-requests/:id/bind-line',async c=>{
+    await guard(c);
+    const m=me(c);
+    if(m.role!=='manager'||!canSendEarlyRequest(m))fail(403,'Cần quyền quản lý nguồn.');
+    const body=await readJson(c.req,4000),id=c.params.id!;
+    if(typeof body.orderNo!=='string'||!body.orderNo.trim()||typeof body.lineId!=='string'||typeof body.lineNo!=='number'||!Number.isSafeInteger(body.lineNo))fail(400,'Cần số đơn và số dòng.');
+    const {orderNo,lineId,lineNo}=body;
+    await c.env.db.transaction(async tx=>{
+      await lockSourceLifecycle(tx);
+      const [draft]=await tx.select().from(requests).where(and(eq(requests.id,id),isNull(requests.deletedAt))).for('update');
+      if(!draft||draft.status!=='draft'||draft.revision!==body.revision)fail(409,'Chỉ được gắn phiếu nháp chưa thay đổi.');
+      const [line]=await tx.select().from(lines).where(and(eq(lines.id,lineId),eq(lines.requestId,id),isNull(lines.orderLineId)));
+      if(!line)fail(409,'Dòng phiếu đã đổi hoặc đã có đơn.');
+      const candidates=await tx.select({id:salesOrderLines.id}).from(salesOrderLines)
+        .innerJoin(salesOrders,eq(salesOrders.id,salesOrderLines.orderId))
+        .where(and(orderScopeFor(m),eq(salesOrders.orderNo,orderNo.trim()),eq(salesOrderLines.lineNo,lineNo),eq(salesOrderLines.sku,line.sku))).limit(2);
+      if(candidates.length!==1)fail(409,'Không xác định được đúng dòng đơn. Kiểm tra số đơn, dòng và mã hàng.');
+      const orderLineId=candidates[0]!.id;
+      const ownerSnapshot=await checkOwner(tx,m,id,orderLineId,line.sku,line.quantity);
+      const [legacy]=await tx.select().from(auditLogs).where(and(eq(auditLogs.entityId,id),inArray(auditLogs.action,['early-request-draft-create','early-request-split-child'])));
+      if(!legacy||legacy.action==='early-request-split-child'||JSON.parse(legacy.data).packingLineId)
+        fail(409,'Cần đối chiếu liên kết ban đầu trước khi gắn.');
+      await tx.update(lines).set({orderLineId,ownerSnapshot}).where(eq(lines.id,lineId));
+      await tx.update(requests).set({revision:draft.revision+1,updatedAt:new Date().toISOString()}).where(eq(requests.id,id));
+      await audit(tx,m,id,'early-request-bind-line',{lineId,orderLineId,revision:draft.revision+1});
+    });
+    return json({ok:true});
   },'business');
   router.put('/purchase-early-requests/:id',async c=>{
     await guard(c);const m=me(c);if(!canSendEarlyRequest(m)) fail(403,'Bạn chưa được cấp quyền xin hàng trước.');

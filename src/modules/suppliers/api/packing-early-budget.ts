@@ -36,7 +36,7 @@ export async function packingClaims(db:Reader,ids:readonly string[]){
 }
 
 // One receipt line counts once, even on event replay. Ordinary receipts never prove early pickup.
-async function receipts(db:Reader,ids:readonly string[]){
+export async function receipts(db:Reader,ids:readonly string[]){
  const items=await db.select({line:supplierReceiptLines.lineId,
    id:supplierReceipts.id,po:supplierReceipts.shipmentId,sku:supplierReceiptLines.sku,
    qty:sql<number>`${supplierReceiptLines.goodQty}-${supplierReceiptLines.returnedGoodQty}`.mapWith(Number)})

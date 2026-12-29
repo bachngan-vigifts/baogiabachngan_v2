@@ -43,7 +43,9 @@ async function packingOrigins(db:Db|Tx,ids:string[]){
    }
    batch=[...next];
  }
- return (row:{requestId:string;clientKey:string;sku:string;supplier:string;poLine:string;quantity:number},po:string)=>{
+ return (row:{owner:typeof lines.$inferSelect.ownerSnapshot;bound:string|null;requestId:string;clientKey:string;sku:string;supplier:string;poLine:string;quantity:number},po:string)=>{
+   if(row.bound && row.owner)return {packingOrderId:row.owner.orderId,packingLineId:row.bound,
+     packingEntity:row.owner.entity,packingWarehouse:row.owner.warehouse,lines:[{sku:row.sku}]};
    let id=row.requestId;
    const visited=new Set<string>();
    if(row.clientKey.startsWith('split_')&&!parents.has(id))return null;
@@ -68,7 +70,7 @@ async function packingOrigins(db:Db|Tx,ids:string[]){
 // Called under the PO/source locks, even when no packing slip has been created yet.
 export async function assertEarlyDestination(tx:Tx,requestId:string,poId:string,lineIds:string[],warehouse:string){
  const rows=await tx.select({requestId:requests.id,clientKey:requests.clientKey,quantity:parts.quantity,
-   supplier:parts.supplierId,warehouse:orders.receivingWarehouseId,poLine:poLines.id,sku:lines.sku})
+   supplier:parts.supplierId,warehouse:orders.receivingWarehouseId,poLine:poLines.id,owner:lines.ownerSnapshot,bound:lines.orderLineId,sku:lines.sku})
    .from(requests).innerJoin(lines,eq(lines.requestId,requests.id)).innerJoin(parts,eq(parts.requestLineId,lines.id))
    .innerJoin(poLines,eq(poLines.id,parts.purchaseLineId)).innerJoin(orders,eq(orders.id,poLines.shipmentId))
    .where(and(eq(requests.id,requestId),isNull(requests.deletedAt),eq(requests.status,'submitted'),
@@ -106,7 +108,7 @@ export async function packingEarlyChoices(db:Db|Tx, member:Member, skus:string[]
     await lockPackingSources(db as Tx,sources.map(s=>s.id));
   }
   const query = db.select({ id:parts.id, clientKey:requests.clientKey, quantity:parts.quantity, requestId:requests.id, ticket:requests.ticketNumber, pickupDate:requests.pickupDate,
-    supplier:parts.supplierId, warehouse:orders.receivingWarehouseId, poLine:poLines.id, sku:lines.sku })
+    supplier:parts.supplierId, warehouse:orders.receivingWarehouseId, poLine:poLines.id,owner:lines.ownerSnapshot,bound:lines.orderLineId, sku:lines.sku })
     .from(requests).innerJoin(lines,eq(lines.requestId,requests.id)).innerJoin(parts,eq(parts.requestLineId,lines.id))
     .innerJoin(poLines,eq(poLines.id,parts.purchaseLineId)).innerJoin(orders,eq(orders.id,poLines.shipmentId))
     .where(and(earlyPurchaseScope(member),purchaseScope(member),isNull(requests.deletedAt),eq(requests.status,'submitted'),
