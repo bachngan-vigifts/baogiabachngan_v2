@@ -51,6 +51,8 @@ export async function packingCommitmentsFromRows(db:PosDb,plans:PackingPlanRow[]
   const key=(p:Hold)=>JSON.stringify([p.orderId,p.warehouseId,p.sku]);
   const groups=new Map<string,Commitment>();
   for(const p of plans){
+    // A purchase or transfer plan alone cannot reserve physical units. Posted holds are counted separately.
+    if(p.plan==='purchase'||p.plan==='transfer')continue;
     const k=key(p);
     const group=groups.get(k)??{regular:new Map<string,number>(),orderId:p.orderId,warehouseId:p.warehouseId,sku:p.sku,qty:0,extra:0,pickup:0};
     if(p.plan==='incoming')group.pickup+=received.get(p.id)??0;
