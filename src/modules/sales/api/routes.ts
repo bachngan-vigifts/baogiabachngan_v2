@@ -706,6 +706,33 @@ async function syncPaymentSchedules(tx: Tx, order: typeof salesOrders.$inferSele
 }
 quoteSaveHooks.beforeSave.push(async (tx, old, member, incoming, deliveryConfirmation) => {
   const order = await linkedOrder(tx, old.id);
+  if (incoming) {
+    const previous = JSON.parse(old.data);
+    if (order || previous.contractDocument?.contractNumber) {
+      // Row IDs are regenerated on save. Compare each product's rate counts
+      // without relying on array position or treating reordering as a VAT edit.
+      const rates = (doc:typeof incoming) => {
+        const groups = new Map<string,Map<number,number>>();
+        for (const row of doc.rows ?? []) {
+          const key = row.sku || row.name;
+          const counts = groups.get(key) ?? new Map<number,number>();
+          const rate = row.taxRate ?? doc.vat;
+          counts.set(rate,(counts.get(rate)??0)+1);
+          groups.set(key,counts);
+        }
+        return groups;
+      };
+      const before = rates(previous);
+      const switched = [...rates(incoming)].some(([key,counts])=>{
+        const prior = before.get(key);
+        if (!prior) return false;
+        const delta = (rate:number)=>(counts.get(rate)??0)-(prior.get(rate)??0);
+        return delta(8)*delta(10)<0;
+      });
+      if (previous.vatChoice!==incoming.vatChoice || (previous.vat??8)!==incoming.vat || switched)
+        throw new AppError(409,'Đã có đơn hàng / HĐKT. Không đổi VAT tại báo giá.','QUOTE_VAT_LINKED');
+    }
+  }
   if (order && incoming && (incoming.customerId || null) !== order.customerId) {
     const previous = JSON.parse(old.data);
     const fields = (q: Record<string,any>) => [q.contractDocument?.details?.deliveryAddress,quoteNoteTerms(q.notes).address];
@@ -1215,7 +1242,14 @@ export function registerSalesRoutes(router: Router<StaffEnv>, options: { purchas
     const [quote] = await c.env.db.select().from(quotations).where(and(eq(quotations.id, c.params.id!), quotationPredicate(viewer(c))));
     if (!quote) throw new AppError(404, 'Không tìm thấy báo giá.');
     const data = JSON.parse(quote.data);
-    return json({ customerName: quote.customer, asOf: vietnamDate().iso,
+    let vatPaymentReview;
+    if (data.vatChoice && (data.paymentNotesManual || !data.paymentTerms ||
+        (data.contractDocument?.details?.depositRate ?? data.paymentTerms.depositRate) !== data.paymentTerms.depositRate)) {
+      const {total} = orderTotals(orderLinesFromQuote(data));
+      const rate = contractTermsFromQuote(data).depositRate;
+      vatPaymentReview = {total, deposit: rate == null ? null : Math.round(total * rate / 100)};
+    }
+    return json({ vatPaymentReview, customerName: quote.customer, asOf: vietnamDate().iso,
       ...(canApprove(viewer(c)) ? { purchaseCostsReady: !approvalCosts(data).missingPurchase && !missingSalePurchasing(data) } : {}),
       debt: await approvalDebt(c.env.db, data.customerId || null, String(data.customerTaxCode || '')) });
   }, 'business');

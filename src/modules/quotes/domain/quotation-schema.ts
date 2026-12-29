@@ -129,6 +129,7 @@ export function cleanQuotation(input: unknown, opts: CleanOptions = {}): Obj {
     result.printing = { workshop: text(inp.printing.workshop ?? '', 180), ...(inp.printing.totalCost!=null?{totalCost:number(inp.printing.totalCost,1e12)}:{}), workshopExplicit: inp.printing.workshopExplicit === true };
   }
   result.vat = number(inp.vat, 100);
+  if (inp.vatChoice===8 || inp.vatChoice===10) result.vatChoice=inp.vatChoice;
   if (inp.shipping !== undefined) {
     result.shipping = {};
     for (const k of ['divisor', 'rate', 'extra']) result.shipping[k] = number(inp.shipping?.[k] ?? (k === 'divisor' ? 5000 : 0), 1e12);
@@ -176,6 +177,7 @@ export function cleanQuotation(input: unknown, opts: CleanOptions = {}): Obj {
     if (row.discountType !== undefined && !['percent', 'amount'].includes(row.discountType)) throw bad('Loại chiết khấu không hợp lệ.');
     clean.discountType = row.discountType || 'percent';
     if (row.taxRate !== undefined && row.taxRate !== null) clean.taxRate = number(row.taxRate, 100);
+    if (clean.taxRate===10 && row.vatFrom8===true) clean.vatFrom8=true;
     for (const key of ['materialDescription','brandDescription','volumeDescription']) if (row[key] !== undefined) clean[key] = text(row[key], 2000);
     if (row.bundleContents !== undefined) clean.bundleContents = text(row.bundleContents, 2000);
     if (row.packagingDescription !== undefined) clean.packagingDescription = text(row.packagingDescription, 2000);

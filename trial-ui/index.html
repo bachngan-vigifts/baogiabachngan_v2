@@ -393,9 +393,19 @@
           <div class="card totals-card">
             <dl class="totals">
               <div><dt>Tạm tính</dt><dd id="sum-subtotal">0 ₫</dd></div>
-              <div><dt id="sum-tax-label">Thuế VAT</dt><dd id="sum-tax">0 ₫</dd></div>
+              <div><dt><span id="sum-tax-label">Thuế VAT</span>
+                <span id="quote-vat-options" role="group" aria-label="Chọn VAT báo giá" data-mobile-actions="off">
+                  <button type="button" class="btn small" data-quote-vat="8">8%</button>
+                  <button type="button" class="btn small" data-quote-vat="10">10%</button>
+                </span></dt><dd id="sum-tax">0 ₫</dd></div>
               <div class="grand"><dt>Tổng thanh toán</dt><dd id="sum-total">0 ₫</dd></div>
             </dl>
+            <p class="muted small" id="quote-vat-hint" aria-live="polite"></p>
+            <p id="vat-breakdown" class="small" hidden></p>
+            <p id="vat-payment-warning" class="small" role="status" hidden>
+              <span></span> Ghi chú riêng được giữ nguyên. Để cập nhật số tiền, chọn
+              <button type="button" class="btn secondary small" id="vat-check-terms">Điều khoản thanh toán</button> → Áp dụng.
+            </p>
             <p class="muted small" id="words-total"></p>
           </div>
           <button type="button" class="btn navy block" id="toggle-profit" aria-expanded="false">Xem lợi nhuận tạm tính</button>
