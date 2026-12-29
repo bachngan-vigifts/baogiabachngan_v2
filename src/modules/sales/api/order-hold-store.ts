@@ -106,8 +106,8 @@ export async function holdOrderStock(db: PosDb, order: Order, actorId: string, o
  * Caller đã khoá `stock_holds` trước sổ kho. Đơn đang bị thao tác khác khoá thì bỏ qua (người phụ trách bấm "Giữ thêm" sau).
  */
 /** Khoá giữ bù theo chứng từ hàng về: gửi lại không giữ hai lần; huỷ phiếu nhận thì nhả đúng phần này. */
-export const arrivalHoldKey = (ref: string) => 'arr:' + ref;
-export async function topUpWaitingOrders(db: PosDb, warehouseId: string, arrived: ReadonlyMap<string, number>, by: string, ref: string) {
+export const arrivalHoldKey = (ref: string, preferred=false) => (preferred?'arr-priority:':'arr:') + ref;
+export async function topUpWaitingOrders(db: PosDb, warehouseId: string, arrived: ReadonlyMap<string, number>, by: string, ref: string, priority:{orderId:string;sku:string;qty:number;rank:number}[]=[]) {
   const left = new Map([...arrived].filter(([, q]) => q > 0.0005));
   const out: { orderId: string; orderNo: string; ownerId: string; lines: { sku: string; qty: number }[] }[] = [];
   if (!left.size) return out;
@@ -116,13 +116,22 @@ export async function topUpWaitingOrders(db: PosDb, warehouseId: string, arrived
     .where(and(eq(salesOrders.channel, 'crm'), eq(salesOrders.holdMode, 'capped'), ne(salesOrders.stockMode, 'untracked'), inArray(salesOrders.status, ['confirmed', 'delivering']),
       eq(salesOrders.warehouseId, warehouseId), eq(salesOrders.holdsStock, true), inArray(salesOrderLines.sku, [...left.keys()]), sql`${salesOrderLines.qty} > ${salesOrderLines.deliveredQty}`))
     .orderBy(asc(salesOrders.approvedAt), asc(salesOrders.createdAt), asc(salesOrders.id)).limit(200);
-  for (const w of waiting) {
+  const preferred=new Map<string,Map<string,number>>();
+  for(const link of priority.sort((a,b)=>a.rank-b.rank)){
+    const caps=preferred.get(link.orderId)??new Map<string,number>();
+    caps.set(link.sku,round((caps.get(link.sku)??0)+link.qty));
+    preferred.set(link.orderId,caps);
+  }
+  const passes=[...[...preferred].map(([id,caps])=>({id,caps})),...waiting.map(w=>({id:w.id,caps:null}))];
+  for (const w of passes) {
     if (![...left.values()].some(q => q > 0.0005)) break;
     const [o] = await db.select().from(salesOrders).where(eq(salesOrders.id, w.id)).for('update', { skipLocked: true });
-    if (!o) continue;
+    if (!o && w.caps)throw new AppError(409,'Đơn có nguồn đang cập nhật. Tải lại rồi nhận hàng.');
+    if (!o||o.warehouseId!==warehouseId||!o.holdsStock||o.holdMode!=='capped'||o.stockMode==='untracked'||!['confirmed','delivering'].includes(o.status))continue;
+    const limit=w.caps?new Map([...w.caps].map(([sku,n])=>[sku,Math.min(n,left.get(sku)??0)])):left;
     let r: Awaited<ReturnType<typeof holdOrderStock>>;
-    try { r = await holdOrderStock(db, o, by, { source: 'auto', expiresAt: OPEN_ENDED_HOLD, limit: left, clientKey: arrivalHoldKey(ref) }); }
-    catch (e) { if (e instanceof AppError) continue; throw e; }
+    try { r = await holdOrderStock(db, o, by, { source: 'auto', expiresAt: OPEN_ENDED_HOLD, limit, clientKey: arrivalHoldKey(ref,!!w.caps) }); }
+    catch (e) { if (!w.caps && e instanceof AppError) continue; throw e; }
     if (r.replayed) continue;
     const got = r.lines.filter(l => l.qty > 0.0005);
     if (!got.length) continue;

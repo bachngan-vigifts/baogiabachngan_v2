@@ -98,14 +98,26 @@ export async function checkReceiptCapacity(tx:Tx,linesIn:readonly {lineId:string
   progress:readonly {lineId:string;missing:number;sku:string}[],request:string|undefined,warehouse:string){
  const ids=linesIn.map(l=>l.lineId);
  const plans=await packingClaims(tx,ids);
- if(!plans.length)return plans;
+ const accepted=ids.length?await tx.select({line:parts.purchaseLineId,request:lines.requestId,qty:parts.quantity})
+   .from(parts).innerJoin(lines,eq(parts.requestLineId,lines.id))
+   .innerJoin(requests,eq(requests.id,lines.requestId))
+   .where(and(inArray(parts.purchaseLineId,ids),eq(parts.status,'accepted'),
+     eq(requests.status,'submitted'),isNull(requests.deletedAt))):[];
+ if(!plans.length&&!accepted.length)return plans;
  const goods=await receipts(tx,ids);
  for(const line of progress){
    const row=linesIn.find(l=>l.lineId===line.lineId);
    if(!row?.goodQty)continue;
-   let reserved=0;
+   const reservations=new Map<string,number>();
+   for(const a of accepted.filter(a=>a.line===line.lineId&&a.request!==request))
+     reservations.set(a.request,(reservations.get(a.request)??0)+a.qty);
+   for(const [key,qty] of reservations){
+     const got=goods.filter(g=>g.line===line.lineId&&g.request===key).reduce((n,g)=>n+g.qty,0);
+     reservations.set(key,Math.max(0,qty-got));
+   }
+   const planned=new Map<string,number>();
    for(const p of plans.filter(p=>p.poLine===line.lineId)){
-     if(p.requestId!==request){reserved+=outstanding(p,goods);continue;}
+     if(p.requestId!==request){planned.set(p.requestId,(planned.get(p.requestId)??0)+outstanding(p,goods));continue;}
      const saved=JSON.parse(p.data);
      const owner=await packingOwner(tx,p.orderId);
      const [po]=await tx.select({warehouse:incomingShipments.receivingWarehouseId,supplier:incomingShipments.supplierId})
@@ -115,9 +127,11 @@ export async function checkReceiptCapacity(tx:Tx,linesIn:readonly {lineId:string
         goods.some(g=>g.line===line.lineId && g.request===request && g.qty>0 && g.warehouse!==warehouse))
        throw new AppError(409,'Kho hoặc nguồn hàng khác phiếu đóng gói. Kiểm tra lại phiếu xin lấy trước.','EARLY_RECEIPT_SCOPE');
    }
+   for(const [key,qty] of planned)reservations.set(key,Math.max(qty,reservations.get(key)??0));
+   const reserved=[...reservations.values()].reduce((n,q)=>n+q,0);
    const room=Math.max(0,Math.round((line.missing-reserved)*1000)/1000);
    if(row.goodQty>room+0.0005)throw new AppError(409,
-     `${line.sku}: chỉ được nhận ${room} hàng đạt trên phiếu này. Còn ${Math.round(reserved*1000)/1000} dành cho phiếu đóng gói. Mở đúng phiếu xin lấy trước để nhận phần đã dành.`,
+     `${line.sku}: chỉ được nhận ${room} hàng đạt trên phiếu này. Còn ${Math.round(reserved*1000)/1000} dành cho phiếu xin trước hoặc đóng gói. Mở đúng phiếu xin lấy trước để nhận phần đã dành.`,
      'EARLY_RECEIPT_RESERVED');
  }
  return plans;
