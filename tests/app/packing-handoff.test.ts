@@ -88,12 +88,15 @@ test('handoff: pending old writer, rollback, replay, conflicts and missing links
     'drop index idx_early_order_line;create index idx_early_order_line on purchase_early_request_lines(order_line_id) WHERE order_line_id IS NULL',
   ]) await assert.rejects(txn(async q=>{await q.unsafe(bad);await q.unsafe(gate);}),/Invalid packing (constraint|index) definition/,bad);
   for(const t of ['packing_slip_sources','packing_slip_trips','early_request_children']){
+   const columns=t==='early_request_children'?['child_id','parent_id','group_key','proof']:
+     t==='packing_slip_sources'?['slip_id','allocation_id','po_line_id','order_line_id','qty','received_before','created_by','created_at','snapshot']:
+     ['slip_id','delivery_id','created_by','created_at'];
    const col=t==='early_request_children'?'child_id':'slip_id';
    await assert.rejects(txn(async q=>{
     await q`alter table ${q(t)} drop constraint ${q(t+'_pkey')}`;
-    await q`insert into ${q(t)} select * from ${q(t)} on conflict (${q(col)}) do nothing`;
+    await q`insert into ${q(t)} (${q(columns)}) select ${q(columns)} from ${q(t)} on conflict (${q(col)}) do nothing`;
    }),{code:'42P10'});
-   await txn(async q=>{await q.unsafe(gate);await q`insert into ${q(t)} select * from ${q(t)} on conflict (${q(col)}) do nothing`;});
+   await txn(async q=>{await q.unsafe(gate);await q`insert into ${q(t)} (${q(columns)}) select ${q(columns)} from ${q(t)} on conflict (${q(col)}) do nothing`;});
   }
   await txn(async q=>{await q.unsafe(gate);await old(q,2);await trip(q,2);});
   await txn(async q=>{
@@ -130,12 +133,34 @@ test('handoff: pending old writer, rollback, replay, conflicts and missing links
   await assert.rejects(txn(async q=>{await q`revoke select on purchase_early_request_lines from ${q(role)}`;await asWriter(q);await q.unsafe(acl);}),/Missing source read access/);
   await assert.rejects(txn(async q=>{await q`grant update on packing_slip_sources to ${q(role)}`;await asWriter(q);await q.unsafe(acl);}),/Invalid packing ACL/);
   await txn(async q=>{await q`set transaction read only`;await asWriter(q);await q.unsafe(acl);await q.unsafe(gate);});
+  for(const t of ['packing_slip_sources','packing_slip_trips']){
+   for(const change of ['drop column created_by','drop column created_by, add column created_by text',
+     'alter column created_by type varchar(40)','alter column created_at drop not null',
+     "alter column created_by set default 'bogus'",'add column extra text not null default \'x\'']){
+     await assert.rejects(txn(async q=>{
+       await q.unsafe('alter table '+t+' '+change);
+       await q.unsafe(gate);
+     }),/Invalid packing column layout/,change);
+   }
+   // Even a writer that missed the gate must not swap time and actor.
+   await assert.rejects(txn(async q=>{
+     await q.unsafe('alter table '+t+' drop column created_by, add column created_by text');
+     await asWriter(q);
+     await q`insert into audit_logs(id,action,entity_id,data,actor_id,created_at) values
+       ('T3','packing-trip','s3','{"deliveryId":"D"}','staff-test','2026-12-30'),
+       ('s3','packing-early-plan','A','{"poLine":"P","orderLineId":"L","receivedBefore":0,"qty":1300}','staff-test','2026-12-30')`;
+     const [link]=await q`select created_by,created_at from ${q(t)} where slip_id='s3'`;
+     assert.equal(link?.created_by,'staff-test');
+     assert.equal(link?.created_at,'2026-12-30');
+     throw new Error('rollback reordered fixture');
+   }),/rollback reordered fixture/);
+  }
   await txn(async q=>{await asWriter(q);await old(q,3);});
   await txn(async q=>{
    await asWriter(q);
-   await q`insert into packing_slip_trips values ('s4','D',null,'t')`;
-   await q`insert into packing_slip_sources select 's4',allocation_id,po_line_id,order_line_id,qty,received_before,created_by,created_at,snapshot from packing_slip_sources where slip_id='s3'`;
-   await q`insert into early_request_children values ('c4','p4','k','{"childIds":["c4"]}')`;
+   await q`insert into packing_slip_trips (slip_id, delivery_id, created_by, created_at) values ('s4','D',null,'t')`;
+   await q`insert into packing_slip_sources (slip_id, allocation_id, po_line_id, order_line_id, qty, received_before, created_by, created_at, snapshot) select 's4',allocation_id,po_line_id,order_line_id,qty,received_before,created_by,created_at,snapshot from packing_slip_sources where slip_id='s3'`;
+   await q`insert into early_request_children (child_id, parent_id, group_key, proof) values ('c4','p4','k','{"childIds":["c4"]}')`;
    await old(q,4);
   });
   for(const t of ['packing_slip_sources','packing_slip_trips','early_request_children']){

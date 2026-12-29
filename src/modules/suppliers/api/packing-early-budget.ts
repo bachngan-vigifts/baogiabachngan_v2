@@ -207,7 +207,20 @@ export async function purchaseUsage(db:Reader,ids:readonly string[],includeReque
 
 export async function checkEarlyIssue(tx:Tx,slipId:string,orderId:string,warehouse:string|null){
  const [proof]=await tx.select().from(slipSources).where(eq(slipSources.slipId,slipId));
- if(!proof)throw new AppError(409,'Phiếu hàng đang về chưa có liên kết. Đối chiếu dòng nguồn trước khi xuất.','EARLY_SOURCE_REQUIRED');
+ if(!proof){
+   // Only the quote planner stamps the selling warehouse before issue. PXH slips
+   // have no preselected stock warehouse. A note alone cannot establish origin.
+   const [plan]=await tx.execute(sql`SELECT 1 FROM packing_slips s JOIN sales_orders o ON o.id=s.order_id
+     WHERE s.id=${slipId} AND o.id=${orderId} AND s.stock_warehouse_id=${warehouse}
+     AND s.source='warehouse' AND s.plan_source='incoming' AND s.status='sent'
+     AND o.channel='crm' AND o.quote_id IS NOT NULL AND s.created_by=o.created_by
+     AND s.stock_warehouse_id=o.warehouse_id
+     AND s.note='Kế hoạch từ báo giá: duyệt trước, xuất từng phần khi hàng thực có tại kho bán.'
+     AND (s.source_note='Hàng đang chờ về' OR s.source_note LIKE 'Hàng đang chờ về · %')
+     AND NOT EXISTS (SELECT FROM audit_logs WHERE id=s.id AND action='packing-early-plan')`);
+   if(plan)return undefined; // normal stock, holds and issue checks in packing-routes
+   throw new AppError(409,'Phiếu hàng đang về chưa có liên kết. Đối chiếu dòng nguồn trước khi xuất.','EARLY_SOURCE_REQUIRED');
+ }
  const saved=JSON.parse(proof.snapshot), owner=await packingOwner(tx,orderId);
  const [row]=await tx.select({sku:lines.sku,request:requests.id,po:incomingShipments.id,poLine:parts.purchaseLineId,
    supplier:parts.supplierId,warehouse:incomingShipments.receivingWarehouseId,qty:parts.quantity})

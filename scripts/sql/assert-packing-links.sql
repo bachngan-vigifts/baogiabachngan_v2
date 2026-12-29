@@ -123,7 +123,7 @@ BEGIN
  -- Pin the invoker body and both WHEN predicates. Ignore the schema prefix of audit_logs.
  IF NOT EXISTS (SELECT FROM pg_proc WHERE oid='bridge_packing_writer()'::regprocedure
     AND NOT prosecdef AND proconfig IS NULL AND prolang=(SELECT oid FROM pg_language WHERE lanname='plpgsql')
-    AND encode(sha256(convert_to(prosrc,'UTF8')),'hex')='0539179975b4df03321aa00f18850adfbaaada4eba5243d8d83e255ce9974ff5')
+    AND encode(sha256(convert_to(prosrc,'UTF8')),'hex')='f2112cb5837b61215f4f06b325d88ee440539eb55eee7b49338f9defe0df421b')
  OR EXISTS (SELECT FROM pg_trigger WHERE tgrelid='audit_logs'::regclass
     AND tgname IN ('packing_writer','split_writer') AND CASE WHEN tgrelid='audit_logs'::regclass THEN split_part(pg_get_triggerdef(oid,false),' FOR EACH ROW ',2) END
      <> CASE tgname
@@ -132,3 +132,29 @@ BEGIN
      END)
  THEN RAISE EXCEPTION 'Unexpected packing bridge behavior'; END IF;
 END $ready$;
+
+-- Check the physical layout too, even though every writer names its columns.
+DO $layout$
+DECLARE spec record;
+BEGIN
+ FOR spec IN SELECT * FROM (VALUES
+   ('packing_slip_sources'::regclass, ARRAY['slip_id','allocation_id','po_line_id','order_line_id','qty','received_before','created_by','created_at','snapshot']),
+   ('packing_slip_trips'::regclass, ARRAY['slip_id','delivery_id','created_by','created_at']),
+   ('early_request_children'::regclass, ARRAY['child_id','parent_id','group_key','proof'])
+ ) AS expected(rel, names) LOOP
+   IF (SELECT array_agg(attname::text ORDER BY attnum) FROM pg_attribute
+       WHERE attrelid=spec.rel AND attnum>0 AND NOT attisdropped) IS DISTINCT FROM spec.names
+   OR EXISTS (SELECT FROM pg_attribute WHERE attrelid=spec.rel AND attnum>0 AND NOT attisdropped
+       AND (atttypid <> CASE WHEN attname IN ('qty','received_before') THEN 'float8'::regtype ELSE 'text'::regtype END
+         OR atttypmod<>-1 OR attnotnull<>(attname<>'created_by') OR atthasdef
+         OR attidentity<>'' OR attgenerated<>'')) THEN
+     RAISE EXCEPTION 'Invalid packing column layout for %',spec.rel;
+   END IF;
+ END LOOP;
+ IF (SELECT count(*) FROM pg_attribute WHERE attrelid='purchase_early_request_lines'::regclass
+     AND attname IN ('order_line_id','owner_snapshot') AND NOT attisdropped
+     AND atttypid=CASE WHEN attname='owner_snapshot' THEN 'jsonb'::regtype ELSE 'text'::regtype END AND atttypmod=-1 AND NOT attnotnull AND NOT atthasdef
+     AND attidentity='' AND attgenerated='')<>2 THEN
+   RAISE EXCEPTION 'Invalid early ownership column layout';
+ END IF;
+END $layout$;

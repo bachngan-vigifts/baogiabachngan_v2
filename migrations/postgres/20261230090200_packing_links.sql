@@ -35,7 +35,7 @@ BEGIN
     JOIN purchase_early_request_allocations a ON a.id=NEW.entity_id
     WHERE s.id=NEW.id AND l.id=d->>'orderLineId' AND a.purchase_line_id=d->>'poLine')
     THEN RAISE EXCEPTION 'Inconsistent packing source'; END IF;
-   INSERT INTO packing_slip_sources VALUES (NEW.id,NEW.entity_id,d->>'poLine',d->>'orderLineId',
+   INSERT INTO packing_slip_sources (slip_id, allocation_id, po_line_id, order_line_id, qty, received_before, created_by, created_at, snapshot) VALUES (NEW.id,NEW.entity_id,d->>'poLine',d->>'orderLineId',
      (d->>'qty')::double precision,(d->>'receivedBefore')::double precision,NEW.actor_id,NEW.created_at,NEW.data)
      ON CONFLICT (slip_id) DO NOTHING;
    IF NOT EXISTS (SELECT 1 FROM packing_slip_sources WHERE slip_id=NEW.id AND allocation_id=NEW.entity_id AND snapshot::jsonb=d)
@@ -43,7 +43,7 @@ BEGIN
  ELSIF NEW.action='packing-trip' THEN
    IF NOT EXISTS (SELECT 1 FROM packing_slips s JOIN deliveries t ON s.order_id=t.order_id
      WHERE s.id=NEW.entity_id AND t.id=d->>'deliveryId') THEN RAISE EXCEPTION 'Inconsistent trip'; END IF;
-   INSERT INTO packing_slip_trips VALUES (NEW.entity_id,d->>'deliveryId',NEW.actor_id,NEW.created_at)
+   INSERT INTO packing_slip_trips (slip_id, delivery_id, created_by, created_at) VALUES (NEW.entity_id,d->>'deliveryId',NEW.actor_id,NEW.created_at)
      ON CONFLICT (slip_id) DO NOTHING;
    IF NOT EXISTS (SELECT 1 FROM packing_slip_trips WHERE slip_id=NEW.entity_id AND delivery_id=d->>'deliveryId')
      THEN RAISE EXCEPTION 'Conflicting trip'; END IF;
@@ -51,7 +51,7 @@ BEGIN
    parent:=d->>'parentId';
    SELECT a.data INTO STRICT payload FROM audit_logs a WHERE a.action='early-request-split' AND a.entity_id=parent
     AND (a.data::jsonb->'childIds') @> jsonb_build_array(NEW.entity_id);
-   INSERT INTO early_request_children VALUES(NEW.entity_id,parent,d->>'key',payload)
+   INSERT INTO early_request_children (child_id, parent_id, group_key, proof) VALUES(NEW.entity_id,parent,d->>'key',payload)
      ON CONFLICT (child_id) DO NOTHING;
    IF NOT EXISTS (SELECT 1 FROM early_request_children WHERE child_id=NEW.entity_id AND parent_id=parent AND group_key=d->>'key' AND early_request_children.proof::jsonb=payload::jsonb)
      THEN RAISE EXCEPTION 'Conflicting split'; END IF;
@@ -68,13 +68,13 @@ CREATE TRIGGER packing_writer AFTER INSERT ON audit_logs FOR EACH ROW
  WHEN (NEW.action IN ('packing-early-plan','packing-trip')) EXECUTE FUNCTION bridge_packing_writer();
 CREATE CONSTRAINT TRIGGER split_writer AFTER INSERT ON audit_logs DEFERRABLE INITIALLY DEFERRED FOR EACH ROW
  WHEN (NEW.action IN ('early-request-split-child','early-request-split')) EXECUTE FUNCTION bridge_packing_writer();
-INSERT INTO packing_slip_sources
+INSERT INTO packing_slip_sources (slip_id, allocation_id, po_line_id, order_line_id, qty, received_before, created_by, created_at, snapshot)
  SELECT id,entity_id,data::jsonb->>'poLine',data::jsonb->>'orderLineId',
  (data::jsonb->>'qty')::double precision,(data::jsonb->>'receivedBefore')::double precision,
  actor_id,created_at,data FROM audit_logs WHERE action='packing-early-plan';
-INSERT INTO packing_slip_trips
+INSERT INTO packing_slip_trips (slip_id, delivery_id, created_by, created_at)
  SELECT DISTINCT ON(entity_id) entity_id,data::jsonb->>'deliveryId',actor_id,created_at FROM audit_logs WHERE action='packing-trip' ORDER BY entity_id,created_at,id;
-INSERT INTO early_request_children
+INSERT INTO early_request_children (child_id, parent_id, group_key, proof)
  SELECT c.entity_id,c.data::jsonb->>'parentId',c.data::jsonb->>'key',
  (SELECT p.data FROM audit_logs p WHERE p.action='early-request-split' AND p.entity_id=c.data::jsonb->>'parentId'
  AND (p.data::jsonb->'childIds') @> jsonb_build_array(c.entity_id))
