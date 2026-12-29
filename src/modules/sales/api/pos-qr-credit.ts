@@ -7,7 +7,7 @@ import {and,eq,sql} from 'drizzle-orm';
 import {sepayTransactions as bank} from '../../integrations/schema.ts';
 import {parseSepayBankTransaction,type SepayPayment} from '../../integrations/domain/sepay-payment.ts';
 import {posPaymentRequests,posRegisters,posShifts} from '../pos-schema.ts';
-import { normalizePosReference, reservedPosOrderNo, posQrOrderNumbers, matchesPosQrReference, posQrOrderNumbersInContent, matchesPosQrReferenceInContent } from '../domain/pos-qr-reference.ts';
+import { posOrderNoPrefix, normalizePosReference, reservedPosOrderNo, posQrOrderNumbers, matchesPosQrReference, posQrOrderNumbersInContent, matchesPosQrReferenceInContent } from '../domain/pos-qr-reference.ts';
 import {sepayReconciliationStates as states} from '../sepay-allocation-schema.ts';
 import {providerMatches,assertUnclaimed,conflict,matchesStore,qrBinding,sameBinding,pendingQr} from './sepay-credit-guard.ts';
 import {onlyIssuedReference} from './pos-qr-recovery.ts';
@@ -61,15 +61,16 @@ export async function qrDestinationHeld(db:CashDb,q:RequestRow){
   return rows.some(row=>sepayCredit?.id || matchesPosQrReferenceInContent(q,row.content));
 }
 
-// Resolve the store from the authenticated register and its warehouse. Never
-// reserve a generic number that the bank callback cannot safely attribute.
+// Resolve the number prefix from the authenticated register and its warehouse.
+// The bank callback attributes the credit by the exact reserved number and the register's verified bank destination.
 export async function qrDestination(db:CashDb,reg:typeof posRegisters.$inferSelect,q?:RequestRow){
   const prefix=await posOrderPrefixFor(db,reg);
-  if(!reg.active || prefix==='POS' || !await bankDestination(db,reg))
+  // Quầy không thuộc cửa hàng LOCK/ML (vd Sale Admin) dùng số chung POS_; vẫn bắt buộc ngân hàng và pháp nhân hợp lệ.
+  if(!reg.active || !await bankDestination(db,reg))
     throw new AppError(409,'Chưa xác định được cửa hàng, ngân hàng nhận hoặc pháp nhân của quầy. Quản lý cần kiểm tra cấu hình trước khi tạo QR.');
   if(q){
     const cart=JSON.parse(q.cart), no=reservedPosOrderNo(q.cart);
-    if(!no?.startsWith(prefix+'_') || cart.registerId!==reg.id || cart.shiftId!==q.shiftId ||
+    if(!no || posOrderNoPrefix(no)!==prefix || cart.registerId!==reg.id || cart.shiftId!==q.shiftId ||
        cart.qrBank?.bankCode!==reg.bankCode || cart.qrBank.bankAccountName!==reg.bankAccountName ||
        posAccount(cart.qrBank.bankAccount)!==posAccount(reg.bankAccount))throw conflict();
   }

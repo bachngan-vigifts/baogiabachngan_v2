@@ -29,11 +29,12 @@ test('Hide-display and replace basket preserve original QR identity without auto
  assert.equal((await f.db.select().from(receipts)).length,0);
  assert.equal((await f.db.select().from(bank))[0]!.status,'unmatched');
 });
-test('Generic POS rejects unresolved shop before reservation, accepts authoritative warehouse',async()=>{
+test('Register without a shop issues only a generic POS_ number; an authoritative warehouse sets the shop',async()=>{
  const f=await issue();
  await f.db.update(registers).set({name:'Quầy chung'}).where(eq(registers.id,f.registerId));
- assert.equal((await f.make()).status,409);
- assert.equal((await f.db.select().from(requests)).length,0);
+ // No LOCK/ML store is guessed; the verified bank destination is still required.
+ const generic=await f.make();assert.equal(generic.status,200,JSON.stringify(generic.data));assert.match(generic.data.orderNo,/^POS_\d{3}_\d{8}$/);
+ await f.db.delete(requests);
  await f.db.update(warehouses).set({name:'Kho Minh Long'}).where(eq(warehouses.id,'pos-wh'));
  const q=await f.make();assert.equal(q.status,200);assert.match(q.data.orderNo,/^POS_ML_001_/);
  await f.sepayPay(q.data);

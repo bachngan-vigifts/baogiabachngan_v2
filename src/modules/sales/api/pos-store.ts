@@ -10,6 +10,7 @@ import {posDeliveryMethod} from '../domain/pos-delivery-method.ts';
 import { ensureLineCosts } from './line-costs.ts';
 import {cartPromotion,issuedGiftOffer} from './pos-promotions.ts';
 import { orderNoForCheckout, posOrderPrefixFor } from './pos-number.ts';
+import { POS_ISSUED_ORDER_NO } from '../domain/pos-qr-reference.ts';
 import { posCustomerIssue } from '../domain/pos-customer.ts';
 import { posOrderReservations, posPaymentIntents } from '../pos-order-flow-schema.ts';
 import { flowInitialAmount, flowHoldUntil, saleFlowOf } from '../domain/pos-order-flow.ts';
@@ -610,7 +611,7 @@ export async function checkout(env: StaffEnv, m: PosMember, b: Record<string, un
   const reference=pick?.qrOrderNo;
   if(reference!==undefined && (!sepay || !counterSepay || flow || recovery || m.role!=='manager' ||
     pick?.handoverChecked!==true || typeof pick.providerId!=='string' || !pick.providerId.trim() || typeof reference!=='string' ||
-    !/^POS_(LOCK|ML)_\d{3,}_\d{8}$/.test(reference)))throw new AppError(403,'Cần quản lý xác nhận đúng QR, giao hàng và chưa ghi thu.');
+    !POS_ISSUED_ORDER_NO.test(reference)))throw new AppError(403,'Cần quản lý xác nhận đúng QR, giao hàng và chưa ghi thu.');
   const selectedDelivery = mode==='cod'?posDeliveryMethod(b.delivery&&typeof b.delivery==='object'?b.delivery as Record<string,unknown>:{}):null;
   const resumed=b.confirmedQrOrderNo;
   if(resumed!==undefined && (typeof resumed!=='string'||!resumed.trim()||resumed.length>80||!canReconcileSepay(m)||
