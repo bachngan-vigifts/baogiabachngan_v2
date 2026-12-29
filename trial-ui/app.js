@@ -6043,7 +6043,7 @@ async function openPacking(id, previewDelivery = false, calendar = null) {
   const target = location.hash;
   const session = state.packingSession?.signal;
   if (!session || session.aborted) return;
-  const body = $('#packing-body'); body.innerHTML = '<p class="muted card">Đang tải…</p>'; $('#packing-actions').innerHTML = ''; $('#packing-status').innerHTML = '';
+  const body = $('#packing-body'); body.classList.remove('kho-compact'); body.innerHTML = '<p class="muted card">Đang tải…</p>'; $('#packing-actions').innerHTML = ''; $('#packing-status').innerHTML = '';
   $('#view-packing .editor-head').hidden = !id;
   if (!id) {
     // BỐ CỤC TOÀN TRANG như các trang danh sách khác: đầu trang · chip trạng thái + khung lọc · bảng phiếu bấm được từng dòng.
@@ -6136,7 +6136,7 @@ async function openPacking(id, previewDelivery = false, calendar = null) {
         <form class="pick-scan-form" id="pick-scan-form" autocomplete="off"><label class="sr-only" for="pick-scan-code">Mã vạch hoặc SKU (mỗi lần cộng 1)</label><input id="pick-scan-code" placeholder="Gõ / quét mã rồi Enter" enterkeyhint="done" autocapitalize="characters" spellcheck="false"><button type="submit" class="btn secondary">+1</button></form>
         <p class="sr-only" id="pick-scan-live" aria-live="polite"></p></div>
       <ul class="slip-lines">
-      ${d.lines.map((l, i) => `<li class="pick-row"><div class="pick-info"><span class="pick-name">${esc(l.name)}</span>${packingSkuLine(l)}${spec(l) ? `<small>${spec(l)}</small>` : ''}${l.weight ? `<small>${kg(l.weight)}</small>` : ''}</div>
+      ${d.lines.map((l, i) => `<li class="pick-row"><div class="pick-info">${String(l.sku || '').trim() ? `<b class="pick-code">${esc(String(l.sku).trim())}</b>` : ''}<span class="pick-name">${esc(l.name)}</span>${packingSkuLine(l)}${spec(l) ? `<small>${spec(l)}</small>` : ''}${l.weight ? `<small>${kg(l.weight)}</small>` : ''}</div>
         <div class="pick-need"><b class="pick-qty">${fmtNum(l.qty, 12)}</b><small>${esc(l.unit)}</small></div>
         <div class="pick-actual"><label><span>SL thực lấy</span><input class="pick-count" data-line="${esc(l.id)}" data-qty="${l.qty}" inputmode="decimal" autocomplete="off" required placeholder="Nhập SL" aria-label="SL thực lấy dòng ${i+1}, ${esc(l.name)}" aria-describedby="pick-status-${i}"></label><small id="pick-status-${i}" aria-live="polite"></small></div>
         <label class="pick-date">Ngày in trên thùng <input type="date" class="carton-date" data-line="${esc(l.id)}" required autocomplete="off" aria-label="Ngày in trên thùng dòng ${i+1}, ${esc(l.name)}"></label></li>`).join('')}</ul>
@@ -6164,6 +6164,8 @@ async function openPacking(id, previewDelivery = false, calendar = null) {
     ${more}
     ${d.canConfirm ? `<div class="slip-bar"><p class="muted small" id="slip-confirm-hint"></p><button type="button" class="btn primary big-btn" id="slip-next" hidden></button>
       <button class="btn primary big-btn" id="slip-confirm" disabled>${needsWarehouse ? 'Xác nhận xuất kho' : 'Xác nhận đã đóng xong'}</button></div>` : ''}`;
+  // Kho chỉ cần: số phiếu, mã hàng (kèm tên 1 dòng), SL, ngày in, ngày đóng gói, số thùng, ảnh, ô xác nhận và ghi chú Sale (nếu có).
+  body.classList.toggle('kho-compact', isWarehouse() && !!d.canConfirm);
   if (d.canConfirm) slipDraft = {
     calendar, view: d, session, target, run: mine, input: body.querySelector('#slip-photo-input'),
     photos: [], pending: null, error: false, saving: false,
