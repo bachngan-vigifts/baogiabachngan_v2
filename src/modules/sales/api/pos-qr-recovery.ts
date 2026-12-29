@@ -7,7 +7,7 @@ import { and, inArray, eq, isNull, ne, sql } from 'drizzle-orm';
 import { AppError } from '../../../core/errors.ts';
 import { sepayTransactions as bank } from '../../integrations/schema.ts';
 import { sepayPaidDate } from '../../integrations/domain/sepay-payment.ts';
-import { normalizePosReference, posQrOrderNumbers, reservedPosOrderNo, posQrOrderNumbersInContent } from '../domain/pos-qr-reference.ts';
+import { normalizePosReference, posQrOrderNumbers, reservedPosOrderNo, posQrOrderNumbersInContent, POS_ISSUED_ORDER_NO, posOrderNoPrefix } from '../domain/pos-qr-reference.ts';
 import { vietnamDate } from '../domain/sales.ts';
 import { posPaymentRequests as requests, posRegisters, posShifts } from '../pos-schema.ts';
 import {stockMoves} from "../../inventory/schema.ts";
@@ -22,7 +22,7 @@ const blocked = () => new AppError(409,'Chưa đủ chứng cứ duy nhất cho 
 // numbers and sender details, or strip the separators inside the POS number.
 export function onlyIssuedReference(content:string, orderNo:string) {
   const parts=orderNo.split('_');
-  if (!/^POS_(LOCK|ML)_\d{3,}_\d{8}$/.test(orderNo)) return false;
+  if (!POS_ISSUED_ORDER_NO.test(orderNo)) return false;
   const pattern=new RegExp('(?:^|[^A-Z0-9_/-])'+parts.join('[ _-]*')+'(?=$|[^A-Z0-9_/-])','gi');
   const hits=content.match(pattern);
   if (hits?.length!==1 || sepayInvoiceCandidates(content).length) return false;
@@ -51,7 +51,7 @@ export async function qrEvidence(db:CashDb, shiftId:string, orderNo:string, sele
     posAccount(cart.qrBank?.bankAccount)!==account || cart.qrBank?.bankCode!==register.bankCode)throw blocked();
 
   if(cart.qrBank.bankAccountName!==register.bankAccountName ||
-    orderNo.split('_').slice(0,2).join('_')!==await posOrderPrefixFor(db,register))throw blocked();
+    posOrderNoPrefix(orderNo)!==await posOrderPrefixFor(db,register))throw blocked();
   const matchesDestination=await bankDestination(db,register);
   if(!matchesDestination)throw blocked();
   const credits=await db.select().from(bank).where(and(eq(bank.transferType,'in'),
@@ -66,7 +66,7 @@ export async function qrEvidence(db:CashDb, shiftId:string, orderNo:string, sele
     const stamp=proofInstant(credit.transactionAt);
     if(stamp<Date.now()-14*86400000 ||
       (prior && !(stamp<=proofInstant(shift.closedAt))) || !cart.customerId ||
-      orderNo.split('_')[3]!==shift.businessDate.split('-').reverse().join(''))throw blocked();
+      orderNo.slice(-8)!==shift.businessDate.split('-').reverse().join(''))throw blocked();
     const [duplicate]=await db.select({id:bank.id}).from(bank).where(and(ne(bank.id,credit.id),
       eq(bank.transferType,'in'),matchesAccount(bank.accountNumber,account),
       sql`position(${normalizePosReference(orderNo)} in regexp_replace(upper(${bank.content}), '[^A-Z0-9]', '', 'g'))>0`)).limit(1);

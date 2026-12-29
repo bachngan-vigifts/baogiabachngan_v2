@@ -10,6 +10,10 @@ export function reservedPosOrderNo(cart: string): string | null {
     return value;
   } catch { return null; }
 }
+/** Số đơn QR đã cấp: có mã cửa hàng (POS_LOCK_/POS_ML_) hoặc số chung POS_ của quầy không thuộc cửa hàng (vd Sale Admin). */
+export const POS_ISSUED_ORDER_NO = /^POS_(?:(?:LOCK|ML)_)?\d{3,}_\d{8}$/;
+/** POS_LOCK_001_23112026 → POS_LOCK; POS_001_23112026 → POS. So khớp đúng tiền tố của quầy, không chỉ phần đầu chuỗi. */
+export const posOrderNoPrefix = (orderNo: string) => orderNo.replace(/_\d{3,}_\d{8}$/, '');
 export function posQrContent(request: { id: string; cart: string }): string {
   const orderNo = reservedPosOrderNo(request.cart);
   return orderNo ? `Thanh toán đơn ${orderNo}` : 'POS ' + request.id.replaceAll('-', '').slice(0, 12);
