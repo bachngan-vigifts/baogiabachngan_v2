@@ -19,7 +19,9 @@ const log = (...a) => console.log(redact(a.join(' ')));
 const headers = { Authorization: `cpanel ${user}:${token}`, Accept: 'application/json', 'User-Agent': 'cpanel-deploy-mu-plugin' };
 
 const newSrc = readFileSync(SRC, 'utf8');
-if (!newSrc.startsWith('<?php') || newSrc.length > 9000 || /[^\x00-\x7f]/.test(newSrc) || /\beval\s*\(|base64_decode|shell_exec|passthru|\bexec\s*\(|system\s*\(/i.test(newSrc)) throw new Error('Bản mới không đạt kiểm tra nội dung');
+// MAX_BYTES / ALLOW_UTF8 chỉ nới cho workflow tự khai báo; mặc định giữ nguyên 9000 byte, chỉ ASCII.
+const MAX_BYTES = Math.min(Number(process.env.MAX_BYTES) || 9000, 20000), ALLOW_UTF8 = process.env.ALLOW_UTF8 === '1';
+if (!newSrc.startsWith('<?php') || Buffer.byteLength(newSrc, 'utf8') > MAX_BYTES || (!ALLOW_UTF8 && /[^\x00-\x7f]/.test(newSrc)) || /\beval\s*\(|base64_decode|shell_exec|passthru|\bexec\s*\(|system\s*\(/i.test(newSrc)) throw new Error('Bản mới không đạt kiểm tra nội dung');
 
 async function listMu() {
   const url = new URL(`${origin}/execute/Fileman/list_files`); url.searchParams.set('dir', DIR);
@@ -42,7 +44,8 @@ async function removeFile() {
   const r = await fetch(url, { headers, signal: AbortSignal.timeout(60_000) }); const b = await r.json().catch(() => null);
   return r.ok && b?.cpanelresult?.event?.result === 1;
 }
-let found = {};
+// EXTRA_PAGES="ten=/duong-dan/,ten2=/duong-dan-2/": thêm trang công khai vào kiểm tra sức khoẻ.
+let found = Object.fromEntries((process.env.EXTRA_PAGES || '').split(',').map(x => x.trim().split('=')).filter(([k, v]) => /^[a-z0-9_]+$/.test(k || '') && /^\/[a-z0-9\-\/]*$/.test(v || '')));
 async function health() {
   const out = {}; const bad = /Fatal error|critical error|Parse error|There has been a critical/i;
   const pages = [['home', '/'], ['product', '/san-pham/binh-giu-nhiet-locknlock-lhc6150ivy/'], ['cart', '/gio-hang/']];
@@ -83,6 +86,12 @@ if (MODE === 'apply') {
     log('GỠ LẠI do web bất thường hoặc ghi lỗi');
     const rm = await removeFile(); const gone = !(await listMu() || []).includes(FILE); const h2 = await health();
     log(`Gỡ lại: ${rm && gone ? 'đạt' : 'LỖI'}; web: ${JSON.stringify(h2)}`); process.exit(2);
+  }
+  // VERIFY_PATH + VERIFY_MARKER: xác nhận mã mới đã chạy trên một trang không cache (chỉ báo, không tự gỡ).
+  const vPath = process.env.VERIFY_PATH || '', vMark = process.env.VERIFY_MARKER || '';
+  if (/^\/[a-z0-9\-\/]*$/.test(vPath) && vMark) {
+    const html = await fetch(`${SITE}${vPath}?hc=${Date.now()}`, { headers: { 'User-Agent': 'cpanel-deploy-health' }, signal: AbortSignal.timeout(30_000) }).then(r => r.text()).catch(() => '');
+    log(`Mã mới có trên ${vPath}: ${html.includes(vMark) ? 'có' : 'CHƯA THẤY (có thể do cache)'}`);
   }
   log(`KẾT QUẢ: ĐÃ THÊM ${FILE}, WEB BÌNH THƯỜNG`);
 }
