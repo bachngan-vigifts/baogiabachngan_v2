@@ -100,7 +100,7 @@ import { DEFAULT_SAPO_BASE } from '../../integrations/api/sapo-client.ts';
 import { assertSapoClawReady, sapoPreview, sapoPushRequired, sendOrderToClaw, sendSapoCancellationToClaw, wantsSapoPush, SALE_NO_SAPO, type SapoPushOutcome } from './sapo-push.ts';
 import { recordOrderPushResult } from './sapo-push-tracking.ts';
 import type { AnyDb } from '../../../core/db/client.ts';
-import { amendmentLines, amendmentSchedules } from '../domain/amendments.ts';
+import { amendmentLines, amendmentSchedules, vatLineKey } from '../domain/amendments.ts';
 import { CONTRACT_STATUSES, DELIVERY_STATUSES, LEGAL_ENTITIES, ORDER_STATUSES, PAYMENT_METHODS, TRANSFER_SEPAY_ONLY } from '../domain/statuses.ts';
 import {
   addDays, compactCode, contractNumber, debtAging, debtCounts, contractSchedules, orderSchedules, DEPOSIT_GRACE_DAYS, legalCode, nextDocNo, orderLinesFromQuote, orderStatusFromLines,
@@ -706,30 +706,34 @@ async function syncPaymentSchedules(tx: Tx, order: typeof salesOrders.$inferSele
 }
 quoteSaveHooks.beforeSave.push(async (tx, old, member, incoming, deliveryConfirmation) => {
   const order = await linkedOrder(tx, old.id);
+  if (order && order.status !== 'draft' && member.role !== 'manager') throw new AppError(409, `${docRef(order.id, order.orderNo, (await contractNosOf(tx, [order.id])).get(order.id)).Label} đã duyệt. Chỉ Manager được sửa báo giá và cập nhật chứng từ liên quan.`, 'ORDER_APPROVED');
   if (incoming) {
     const previous = JSON.parse(old.data);
     if (order || previous.contractDocument?.contractNumber) {
-      // Row IDs are regenerated on save. Compare each product's rate counts
-      // without relying on array position or treating reordering as a VAT edit.
-      const rates = (doc:typeof incoming) => {
-        const groups = new Map<string,Map<number,number>>();
-        for (const row of doc.rows ?? []) {
-          const key = row.sku || row.name;
-          const counts = groups.get(key) ?? new Map<number,number>();
-          const rate = row.taxRate ?? doc.vat;
-          counts.set(rate,(counts.get(rate)??0)+1);
-          groups.set(key,counts);
-        }
-        return groups;
-      };
-      const before = rates(previous);
-      const switched = [...rates(incoming)].some(([key,counts])=>{
-        const prior = before.get(key);
-        if (!prior) return false;
-        const delta = (rate:number)=>(counts.get(rate)??0)-(prior.get(rate)??0);
-        return delta(8)*delta(10)<0;
-      });
-      if (previous.vatChoice!==incoming.vatChoice || (previous.vat??8)!==incoming.vat || switched)
+      const prior = orderLinesFromQuote(previous);
+      const next = orderLinesFromQuote({type:incoming.type, vat:incoming.vat, rows:incoming.rows});
+      const issued = order ? await tx.select().from(salesOrderLines)
+        .where(eq(salesOrderLines.orderId,order.id)).for('update') : [];
+      const keys = (lines:typeof prior) => JSON.stringify(lines.map(vatLineKey).sort());
+      // A manually linked inventory SKU exists only on the Sale order.
+      const snapshot = issued.map(l => l.inventoryManual ? {...l,sku:''} : l);
+      const before = orderTotals(prior), after = orderTotals(next);
+      const drift = order && (keys(snapshot)!==keys(prior) || before.tax!==order.tax ||
+        before.subtotal!==order.subtotal || before.total!==order.total);
+      // Keep the existing quantity/price amendment flow on legacy single-rate
+      // quotes. Mixed-rate or explicitly switched quotes require an exact match.
+      const rates = new Set(prior.map(l=>l.taxRate));
+      const strict = rates.size!==1 || previous.vatChoice!=null || !order || order.invoiceStatus!=='none';
+      // Include non-billable rows, equal-net items and the original discount
+      // basis too. A reordered copy is fine, moving VAT between designs isn't.
+      const rowKeys = (doc:typeof incoming) => JSON.stringify(doc.rows.map((r:Record<string,unknown>) =>
+        JSON.stringify([r.sku||'',r.name||'',r.unit||'',r.pattern||'',r.designImageKey||'',r.manualDescription||'',
+          r.qty??0,r.price??0,r.discountType||'percent',r.discount??0,r.printFee??0,r.taxRate??doc.vat])
+      ).sort());
+      const switched = strict ? keys(prior)!==keys(next) || rowKeys(previous)!==rowKeys(incoming) ||
+        after.total!==before.total || after.subtotal!==before.subtotal :
+        next.length!==prior.length || next.some(l=>!rates.has(l.taxRate));
+      if (previous.vatChoice!==incoming.vatChoice || (previous.vat??8)!==incoming.vat || switched || drift)
         throw new AppError(409,'Đã có đơn hàng / HĐKT. Không đổi VAT tại báo giá.','QUOTE_VAT_LINKED');
     }
   }
@@ -747,7 +751,6 @@ quoteSaveHooks.beforeSave.push(async (tx, old, member, incoming, deliveryConfirm
     }
     Object.assign(incoming,quoteWithContractTerms(incoming,{deliveryAddress:address},true));
   }
-  if (order && order.status !== 'draft' && member.role !== 'manager') throw new AppError(409, `${docRef(order.id, order.orderNo, (await contractNosOf(tx, [order.id])).get(order.id)).Label} đã duyệt. Chỉ Manager được sửa báo giá và cập nhật chứng từ liên quan.`, 'ORDER_APPROVED');
 });
 quoteSaveHooks.afterSave.push(syncDraftOrderFromQuote);
 
