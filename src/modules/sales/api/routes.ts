@@ -100,7 +100,7 @@ import { DEFAULT_SAPO_BASE } from '../../integrations/api/sapo-client.ts';
 import { assertSapoClawReady, sapoPreview, sapoPushRequired, sendOrderToClaw, sendSapoCancellationToClaw, wantsSapoPush, SALE_NO_SAPO, type SapoPushOutcome } from './sapo-push.ts';
 import { recordOrderPushResult } from './sapo-push-tracking.ts';
 import type { AnyDb } from '../../../core/db/client.ts';
-import { amendmentLines, amendmentSchedules, vatLineKey } from '../domain/amendments.ts';
+import { amendmentLines, amendmentSchedules, vatLineKey, bindLinkedVatRows } from '../domain/amendments.ts';
 import { CONTRACT_STATUSES, DELIVERY_STATUSES, LEGAL_ENTITIES, ORDER_STATUSES, PAYMENT_METHODS, TRANSFER_SEPAY_ONLY } from '../domain/statuses.ts';
 import {
   addDays, compactCode, contractNumber, debtAging, debtCounts, contractSchedules, orderSchedules, DEPOSIT_GRACE_DAYS, legalCode, nextDocNo, orderLinesFromQuote, orderStatusFromLines,
@@ -704,7 +704,7 @@ async function syncPaymentSchedules(tx: Tx, order: typeof salesOrders.$inferSele
     else await tx.insert(paymentSchedules).values({ id: crypto.randomUUID(), orderId: order.id, contractId: contract?.id ?? null, ...values, createdAt: nowIso() });
   }
 }
-quoteSaveHooks.beforeSave.push(async (tx, old, member, incoming, deliveryConfirmation) => {
+quoteSaveHooks.beforeSave.push(async (tx, old, member, incoming, deliveryConfirmation, sourceRowIds) => {
   const order = await linkedOrder(tx, old.id);
   if (order && order.status !== 'draft' && member.role !== 'manager') throw new AppError(409, `${docRef(order.id, order.orderNo, (await contractNosOf(tx, [order.id])).get(order.id)).Label} đã duyệt. Chỉ Manager được sửa báo giá và cập nhật chứng từ liên quan.`, 'ORDER_APPROVED');
   if (incoming) {
@@ -724,13 +724,8 @@ quoteSaveHooks.beforeSave.push(async (tx, old, member, incoming, deliveryConfirm
       // quotes. Mixed-rate or explicitly switched quotes require an exact match.
       const rates = new Set(prior.map(l=>l.taxRate));
       const strict = rates.size!==1 || previous.vatChoice!=null || !order || order.invoiceStatus!=='none';
-      // Include non-billable rows, equal-net items and the original discount
-      // basis too. A reordered copy is fine, moving VAT between designs isn't.
-      const rowKeys = (doc:typeof incoming) => JSON.stringify(doc.rows.map((r:Record<string,unknown>) =>
-        JSON.stringify([r.sku||'',r.name||'',r.unit||'',r.pattern||'',r.designImageKey||'',r.manualDescription||'',
-          r.qty??0,r.price??0,r.discountType||'percent',r.discount??0,r.printFee??0,r.taxRate??doc.vat])
-      ).sort());
-      const switched = strict ? keys(prior)!==keys(next) || rowKeys(previous)!==rowKeys(incoming) ||
+      const switched = strict ? keys(prior)!==keys(next) ||
+        !bindLinkedVatRows(previous.rows, incoming.rows, previous.vat, sourceRowIds) ||
         after.total!==before.total || after.subtotal!==before.subtotal :
         next.length!==prior.length || next.some(l=>!rates.has(l.taxRate));
       if (previous.vatChoice!==incoming.vatChoice || (previous.vat??8)!==incoming.vat || switched || drift)

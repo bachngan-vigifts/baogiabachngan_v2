@@ -44,3 +44,38 @@ export function amendmentSchedules(existing: (ScheduleDraft & { id: string })[],
   }
   return { updates, remove };
 }
+
+type VatRow = Record<string,unknown>;
+
+/** The locked revision owns the IDs. Never persist a client-supplied ID.
+ * Old clients without IDs may only retain the original positional binding.
+ * The order only records amounts, so also verify the quote's design and
+ * delivery details where equal-priced rows can carry different tax rates. */
+export function bindLinkedVatRows(previous:VatRow[], next:VatRow[], vat:number, ids:readonly unknown[] = []) {
+  if (previous.length!==next.length) return false;
+  const byId = new Map(previous.map(row=>[row.id,row]));
+  const reliable = byId.size===previous.length && previous.every(r=>typeof r.id==='string' && r.id);
+  const positional = !reliable || ids.every(id=>id==null || id==='');
+  const basis = (r:VatRow) => JSON.stringify([r.sku||'',r.name||'',r.unit||'',r.qty??0,
+    r.price??0,r.discountType||'percent',r.discount??0,r.printFee??0]);
+  const product = (r:VatRow) => String(r.sku || r.name || "");
+  const rates = new Map<string,Set<unknown>>();
+  for (const row of previous) {
+    const key=product(row);
+    const group=rates.get(key) ?? new Set();
+    group.add(row.taxRate??vat);
+    rates.set(key,group);
+  }
+  const details = (r:VatRow) => JSON.stringify([r.brand,r.pattern,r.manualDescription,r.designImageKey,
+    r.designImageKey ? null : r.image,r.printDescription,r.deliveryDate,r.delivery_date,
+    r.materialDescription,r.brandDescription,r.volumeDescription,r.bundleContents,r.packagingDescription]);
+  const seen = new Set<VatRow>();
+  for (const [i,row] of next.entries()) {
+    const old=positional ? previous[i] : byId.get(ids[i]);
+    if (!old || seen.has(old) || basis(old)!==basis(row) || (old.taxRate??vat)!==(row.taxRate??vat)) return false;
+    if ((positional || rates.get(product(old))!.size>1) && details(old)!==details(row)) return false;
+    seen.add(old);
+    if (reliable) row.id=old.id;
+  }
+  return true;
+}
