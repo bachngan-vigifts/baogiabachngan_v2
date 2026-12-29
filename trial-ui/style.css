@@ -3756,4 +3756,8 @@ body.chat-fab-tucked .reminder-launcher { transform:translateY(calc(100% + 120px
   #packing-body.kho-compact .pick-code { display: block; font-size: 17px; line-height: 1.3; overflow-wrap: anywhere; }
   #packing-body.kho-compact .pick-code + .pick-name { font-size: 13px; color: var(--muted); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
   #packing-body.kho-compact .pick-info small { display: none; }
+  /* Ngày in trên thùng: một ô chung ở bước 3; ô từng dòng chỉ hiện khi kho tick "các dòng có ngày in khác nhau". */
+  #packing-body.kho-compact:not(.carton-split):has(#carton-date-all) .slip-lines .pick-date, #packing-body.kho-compact .carton-same { display: none; }
+  #packing-body.kho-compact .carton-check > label.carton-split-toggle { color: var(--muted); font-size: 14px; }
+  #packing-body.kho-compact .carton-check > label.carton-split-toggle input { flex: 0 0 21px; width: 21px; height: 21px; min-height: 0; margin: 0; }
 }

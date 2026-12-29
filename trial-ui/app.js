@@ -6043,7 +6043,7 @@ async function openPacking(id, previewDelivery = false, calendar = null) {
   const target = location.hash;
   const session = state.packingSession?.signal;
   if (!session || session.aborted) return;
-  const body = $('#packing-body'); body.classList.remove('kho-compact'); body.innerHTML = '<p class="muted card">Đang tải…</p>'; $('#packing-actions').innerHTML = ''; $('#packing-status').innerHTML = '';
+  const body = $('#packing-body'); body.classList.remove('kho-compact', 'carton-split'); body.innerHTML = '<p class="muted card">Đang tải…</p>'; $('#packing-actions').innerHTML = ''; $('#packing-status').innerHTML = '';
   $('#view-packing .editor-head').hidden = !id;
   if (!id) {
     // BỐ CỤC TOÀN TRANG như các trang danh sách khác: đầu trang · chip trạng thái + khung lọc · bảng phiếu bấm được từng dòng.
@@ -6119,6 +6119,8 @@ async function openPacking(id, previewDelivery = false, calendar = null) {
   const hasSpec = d.lines.some(l => l.suggestion || l.cartonSize), hasWeight = d.lines.some(l => l.weight) || !!k.totalWeight;
   const spec = l => [l.suggestion ? esc(l.suggestion) : '', l.cartonSize ? 'Thùng ' + esc(l.cartonSize) + (l.cartonWeight ? ' · ' + fmtNum(l.cartonWeight) + ' kg/thùng' : '') : ''].filter(Boolean).join(' · ');
   const lastStep = needsWarehouse ? 'Xuất kho' : 'Đóng xong';
+  // Kho: nhập ngày in trên thùng MỘT lần cho cả phiếu (chép vào ô từng dòng mà máy chủ yêu cầu); khác ngày thì tick để nhập từng dòng.
+  const khoOneDate = isWarehouse() && d.canConfirm && d.lines.length > 1;
   const more = `<details class="card slip-more"><summary>Thông tin phiếu (người lập, giờ, ghi chú)</summary><dl class="kv"><dt>Nguồn hàng</dt><dd><b>${esc(k.sourceLabel)}</b>${k.sourceNote ? ': ' + esc(k.sourceNote) : ''}</dd>
       <dt>Lập</dt><dd>${esc(k.createdByName)} · ${at(k.createdAt)}</dd>${k.sentAt ? `<dt>Gửi kho</dt><dd>${esc(k.sentByName)} · ${at(k.sentAt)}</dd>` : ''}
       ${k.packedAt ? `<dt>Kho đóng</dt><dd>${esc(k.packedByName)} · ${at(k.packedAt)}${k.packedNote ? `<small>${esc(k.packedNote)}</small>` : ''}</dd>` : ''}
@@ -6155,10 +6157,11 @@ async function openPacking(id, previewDelivery = false, calendar = null) {
       ${o.stockMode === 'untracked' ? '<p class="muted small">Đơn Sale không quản lý tồn: xác nhận chỉ ghi đã đóng hàng, không trừ kho.</p>' : ''}
       ${needsWarehouse ? '<p class="muted small" id="slip-wh-hint">Hàng từ NCC, đại lý hoặc điều chuyển phải nhập đủ vào kho xuất trước khi giao.</p><label class="sr-only" for="slip-confirm-wh">Xuất từ kho</label><select id="slip-confirm-wh" class="big-select" required><option value="">— Chọn kho xuất —</option></select>' : ''}
       <fieldset class="carton-check"><legend>Kiểm tra thùng hàng</legend>
-        <div><label>Ngày đóng gói<input type="date" id="packing-date" required autocomplete="off" max="${packingToday()}"></label>
+        <div>${khoOneDate ? '<label class="carton-date-all">Ngày in trên thùng<input type="date" id="carton-date-all" required autocomplete="off"></label>' : ''}<label>Ngày đóng gói<input type="date" id="packing-date" required autocomplete="off" max="${packingToday()}"></label>
         <label>Tổng số thùng<input id="carton-total" inputmode="numeric" pattern="[0-9]+" required autocomplete="off" placeholder="Nhập số thùng thực tế"></label></div>
+        ${khoOneDate ? '<label class="carton-split-toggle"><input type="checkbox" id="carton-date-split" autocomplete="off"> Các dòng có ngày in khác nhau (nhập từng dòng)</label>' : ''}
         <label><input type="checkbox" id="carton-count-ok" autocomplete="off" required> Tôi xác nhận đã kiểm đếm đủ số thùng đã nhập.</label>
-        <label><input type="checkbox" id="carton-date-ok" autocomplete="off" required> Tôi xác nhận ngày đã nhập ở từng dòng đúng với ngày in trên thùng.</label>
+        <label><input type="checkbox" id="carton-date-ok" autocomplete="off" required> Tôi xác nhận ngày đã nhập ${khoOneDate ? "" : "ở từng dòng "}đúng với ngày in trên thùng.</label>
       </fieldset>
       <label>Ghi chú (tuỳ chọn)<input id="slip-confirm-note" maxlength="1000" placeholder="Ví dụ: Đã dán tem"></label></section>` : ''}
     ${more}
@@ -6214,8 +6217,8 @@ function readCartons() {
   const countOk=$('#packing-body #carton-count-ok'),dateOk=$('#packing-body #carton-date-ok');
   const validDate=f=>/^[1-9]\d{3}-\d{2}-\d{2}$/.test(f.value)&&f.validity.valid;
   packed.max=packingToday();
-  const missing=dates.find(f=>!validDate(f));
-  if(missing)return {target:missing,hint:'nhập ngày in trên từng thùng'};
+  const missing=dates.find(f=>!validDate(f)), oneDate=$('#packing-body #carton-date-all');
+  if(missing)return {target:oneDate&&!missing.offsetParent?oneDate:missing,hint:'nhập ngày in trên từng thùng'};
   if(!validDate(packed))return {target:packed,hint:'chọn ngày đóng gói không sau hôm nay'};
   if(!/^\d+$/.test(total.value)||!Number.isSafeInteger(Number(total.value))||Number(total.value)<1)
     return {target:total,hint:'nhập tổng số thùng là số nguyên dương'};
@@ -6275,6 +6278,19 @@ document.addEventListener('click', e => {
 });
 document.addEventListener('change', e => {
   if (e.target.id === 'slip-confirm-wh') drawSlipGate();
+});
+// Kho nhập ngày in một lần: chép sang mọi dòng (ô từng dòng vẫn là dữ liệu gửi máy chủ). Đổi ngày thì bỏ tick xác nhận ngày.
+const copyCartonDate = () => {
+  const one = $('#packing-body #carton-date-all'); if (!one) return;
+  for (const f of $$('#packing-body .carton-date')) f.value = one.value;
+  const ok = $('#packing-body #carton-date-ok'); if (ok) ok.checked = false;
+  drawSlipGate();
+};
+document.addEventListener('input', e => { if (e.target.id === 'carton-date-all' && activeSlip(slipDraft)) copyCartonDate(); });
+document.addEventListener('change', e => {
+  if (e.target.id !== 'carton-date-split' || !activeSlip(slipDraft)) return;
+  $('#packing-body').classList.toggle('carton-split', e.target.checked);
+  if (!e.target.checked) copyCartonDate();
 });
 // Chỉ điền các ô ngày còn trống; kho vẫn phải tick "ngày ở từng dòng đúng với ngày in trên thùng" trước khi xác nhận.
 document.addEventListener('click', e => {
