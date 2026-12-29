@@ -13,6 +13,7 @@ const sleep=(ms:number)=>new Promise(r=>setTimeout(r,ms));
 // SePay wire format: Vietnam local time without a zone.
 const ict=(ms=Date.now())=>new Date(ms+7*3600_000).toISOString().slice(0,19).replace('T',' ');
 let seq=70000;
+const sentAt=new Map<number,string>(); // SePay retries resend the same payload, including its time.
 
 // Same shape as production: a register that belongs to no LOCK/ML store.
 async function saleAdmin(){
@@ -22,9 +23,10 @@ async function saleAdmin(){
  const shift=await f.open(f.mgr);
  const hook=async(content:string,amount:number,opt:{gateway?:string;id?:number}={})=>{
   const id=opt.id??++seq;
+  if(!sentAt.has(id))sentAt.set(id,ict());
   const r=await f.router.handle(new Request('https://trial.test/api/staff/integrations/sepay/pos-payment',{method:'POST',
    headers:{authorization:'Apikey test-sepay-key','content-type':'application/json'},
-   body:JSON.stringify({id,gateway:opt.gateway??'Vietcombank',transactionDate:ict(),accountNumber:'123456',code:null,
+   body:JSON.stringify({id,gateway:opt.gateway??'Vietcombank',transactionDate:sentAt.get(id),accountNumber:'123456',code:null,
     content:`MBVCB.${id}.555666.${content}.CT tu 0011223344 NGUYEN VAN A`,transferType:'in',transferAmount:amount,
     accumulated:1,subAccount:null,referenceCode:`FT${id}`,description:''})}),f.env);
   return {status:r.status,text:await r.text(),id};
