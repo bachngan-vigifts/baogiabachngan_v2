@@ -35,6 +35,8 @@ import {readFileSync} from 'node:fs';
 import {runInNewContext} from 'node:vm';
 test('chụp báo giá không cần lưu/duyệt, không ghi API; tải file vẫn giữ điều kiện cũ',async()=>{
  const source=readFileSync('trial-ui/app.js','utf8');
+ const vat=await import(new URL('../../trial-ui/quote-vat.js',import.meta.url).href);
+ const vatControls=source.slice(source.indexOf('function vatLock()'),source.indexOf("$('#vat-check-terms').addEventListener"));
  const actions=source.slice(source.indexOf('function updateQuoteActions()'),source.indexOf('function closeDownloadMenu()'));
  const handler=source.slice(source.indexOf("$('#quote-capture').addEventListener"),source.indexOf("$('#quote-download').addEventListener"));
  for(const scenario of [{id:null,dirty:true,status:'draft',canEdit:true},{id:'q1',dirty:true,status:'draft',canEdit:true},{id:'q1',dirty:false,status:'pending',canEdit:true},{id:'q1',dirty:false,status:'approved',canEdit:false},{id:'q1',dirty:true,status:'approved',canEdit:true,editRequest:{canEditApproved:true}}]){
@@ -43,7 +45,10 @@ test('chụp báo giá không cần lưu/duyệt, không ghi API; tải file v�
   const block=scenario.dirty?'Lưu thay đổi trước.':scenario.status!=='approved'?'Chờ duyệt':null;
   let editControlsRendered=0;
   const ctx:any={saleDesignProblem,isSaleEditor:()=>false,editor:{...scenario,rows:doc.rows,loading:false,approval:{status:scenario.status,canEdit:scenario.canEdit,editRequest:scenario.editRequest}},quoteEditUi:{render(){editControlsRendered++;}},discountProduct,isManager:()=>false,approvalBlock:()=>block,saving:false,$:node,qf:{inert:false,querySelectorAll:()=>[node('#quote-capture'),node('#edit-input')]},closeDownloadMenu(){},window:{matchMedia:()=>({matches:true})},collectQuote:()=>doc,openMobileQuoteCapture:async(opts:any)=>captures.push(opts),api:(...args:any[])=>writes.push(args),toast:(message:string)=>{throw Error(message);}};
-  runInNewContext(actions+'\n'+handler+'\nupdateQuoteActions();',ctx);
+  const buttons=[8,10].map(rate=>({dataset:{quoteVat:String(rate)},disabled:false,setAttribute() {}}));
+  Object.assign(ctx,vat,{parseNum:Number,field:(name:string)=>({value:name==='vat'?'8':''}),$$:()=>buttons});
+  runInNewContext(vatControls+'\n'+actions+'\n'+handler+'\nupdateQuoteActions();',ctx);
+  assert.deepEqual(buttons.map(b=>b.disabled),[8,10].map(()=>!scenario.canEdit || (scenario.status==='approved'&&!scenario.editRequest?.canEditApproved)));
   assert.equal(node('#quote-capture').disabled,false,JSON.stringify(scenario));
   assert.equal(node('#quote-download').disabled,!!block,'download approval unchanged');
   assert.equal(editControlsRendered,1,'capture refresh also renders edit-request controls');

@@ -83,7 +83,9 @@ test('new quote popup accepts pre-delivery text, preserves chosen terms, rejects
   }
 });
 
-test('manual payment notes survive editing totals, saving and reopening; automatic notes still recalculate', () => {
+test('manual payment notes survive editing totals, saving and reopening; automatic notes still recalculate', async () => {
+  const {displayTotals}=await import(new URL('../trial-ui/quote-vat.js',import.meta.url).href);
+  let vatRefreshes=0;
   const app = readFileSync(new URL('../trial-ui/app.js', import.meta.url), 'utf8');
   const fields: Record<string, any> = Object.fromEntries(['notes', 'quoteNo', 'date', 'vat', 'customer', 'contact', 'phone', 'email', 'customerTaxCode', 'customerAddress', 'owner', 'ownerPhone', 'deliveryDate', 'internalNote'].map(k => [k, { value: '' }]));
   Object.assign(fields.quoteNo, { value: 'TEST-1' }); fields.vat.value = '8';
@@ -91,7 +93,7 @@ test('manual payment notes survive editing totals, saving and reopening; automat
   fields.notes.value = manual;
   const editor: any = { base: { paymentTerms: { depositRate: 30, balanceTerm: '5' } }, type: 'B2B', rows: [{ name: 'Ly', qty: 1, price: 1000 }] };
   let onInput: Function = () => {};
-  const ctx = vm.createContext({ editor, field: (k: string) => fields[k], totals: () => ({ total: 2000 }), currentDoc: () => ({}), moneyWords: words,
+  const ctx = vm.createContext({ displayTotals, renderQuoteVat(){vatRefreshes++;}, editor, field: (k: string) => fields[k], totals: () => ({ total: 2000 }), currentDoc: () => ({}), moneyWords: words,
     withPaymentNotes: terms.withPaymentNotes, parseNum: Number, syncDeliveryNotes() {}, markDirty() {},
     qf: { addEventListener: (_: string, fn: Function) => { onInput = fn; } } });
   const bankControls: Record<string, Record<string, unknown>> = {};
@@ -105,6 +107,7 @@ test('manual payment notes survive editing totals, saving and reopening; automat
   const inputStart = app.indexOf("qf.addEventListener('input',");
   vm.runInContext(app.slice(inputStart, app.indexOf("field('vat').addEventListener", inputStart)), ctx);
   onInput({ target: { name: 'notes' } });
+  assert.equal(vatRefreshes,1,'editing notes refreshes the VAT payment warning');
   assert.equal(bankControls['#quote-bank-warning']?.hidden, true);
   const collectStart = app.indexOf('function collectQuote()');
   vm.runInContext(app.slice(collectStart, app.indexOf('function validateQuote', collectStart)), ctx);
