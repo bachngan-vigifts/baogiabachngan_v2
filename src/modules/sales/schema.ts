@@ -414,6 +414,9 @@ export const orderStockHolds = pgTable('order_stock_holds', {
   closedAt: text('closed_at'),
   notifiedAt: text('notified_at'),
 }, t => [
+  // Already created in 20261028150000_order_stock_holds.sql.
+  check('order_stock_holds_qty_check', sql`${t.qty} >= 0`),
+  uniqueIndex('uq_order_stock_holds_key').on(t.orderLineId,t.clientKey).where(sql`${t.clientKey} is not null`),
   index('idx_order_stock_holds_sku').on(t.sku, t.warehouseId, t.status, t.expiresAt),
   index('idx_order_stock_holds_order').on(t.orderId, t.status),
   index('idx_order_stock_holds_line').on(t.orderLineId),
