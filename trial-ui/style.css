@@ -3547,6 +3547,14 @@ body.chat-fab-tucked .reminder-launcher { transform:translateY(calc(100% + 120px
     #view-packing #slip-confirm-wh:disabled { appearance: none; -webkit-appearance: none; background: var(--surface-2); background-image: none; color: var(--ink); opacity: 1; }
     /* Nút nổi không che số lượng trên mọi phiếu đang mở (cả phiếu đã đóng). */
     body:has(#view-packing:not([hidden]) .slip-head) :is(#quick-lookup, #chat-launcher, #approval-launcher) { display: none !important; }
+    /* Tên trang / số phiếu đã có ở tiêu đề trang: không lặp ở thanh trên cùng (thanh trên vẫn giữ nút Trở lại và Trang chủ). */
+    body:has(#view-packing:not([hidden])) .topbar #breadcrumb { visibility: hidden; }
+    /* Số phiếu hiện đủ, xuống dòng khi chật thay vì cắt "DG_019_2912…". */
+    #view-packing .editor-title { min-width: 0; flex-wrap: wrap; row-gap: 4px; }
+    #view-packing .editor-title h1 { min-width: 0; white-space: normal; overflow-wrap: anywhere; }
+    /* Thanh dưới chỉ còn nút chính: nút đã ghi bước tiếp theo. Dòng gợi ý dài vẫn cho trình đọc màn hình. */
+    #view-packing .slip-bar { padding-block: 10px; }
+    #view-packing .slip-bar > p { position: absolute; width: 1px; height: 1px; overflow: hidden; clip: rect(0 0 0 0); white-space: nowrap; }
   }
 }
 
