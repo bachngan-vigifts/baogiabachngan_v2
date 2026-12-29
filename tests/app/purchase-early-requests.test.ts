@@ -29,7 +29,9 @@ test('gửi nhiều mã: phân bổ ngày sớm, pending, cùng key chỉ một 
   await db.update(incomingShipmentLines).set({quantity:1}).where(eq(incomingShipmentLines.id,'line-a1'));
   assert.equal((await call('/purchase-early-requests',c.mgr,'POST',body)).data.id,first.data.id);
   const admin=await call('/purchase-early-requests',c.sa,'POST',{clientKey:'test-admin-001',lines:[{sku:'01654020803',quantity:1}]});assert.equal(admin.status,201);
-  const scope=await call('/purchase-early-requests',c.mgr,'POST',{clientKey:'test-scope-001',scope:{supplierId:'b'},lines:[{sku:'031106000',quantity:5000}]});assert.equal(scope.status,201);
+  const scoped=(quantity:number)=>call('/purchase-early-requests',c.mgr,'POST',{clientKey:'test-scope-'+quantity,scope:{supplierId:'b'},lines:[{sku:'031106000',quantity}]});
+  assert.equal((await scoped(5000)).data.code,'EARLY_CAPACITY_EXCEEDED');
+  const scope=await scoped(3000);assert.equal(scope.status,201);
   assert.equal(scope.data.request.lines[0].allocations.every((a:any)=>a.supplierId==='b'),true);
 });
 
@@ -122,9 +124,9 @@ test('lịch nhận: phiếu xin mới trên cùng, lọc loại/SKU/NCC trướ
   assert.equal(early.status,200);assert.equal((await call('/navigation-counts',c.mgr)).data.receiving,(await call('/purchase-receiving-calendar',c.mgr)).data.orderCount);assert.equal(early.data.canConfirmEarly,true);assert.equal(early.data.total,3);
   assert.equal(early.data.rows[0].requestId,newer.data.id);assert.equal(early.data.rows[1].requestId,newer.data.id);
   assert.equal(early.data.rows.every((r:any)=>r.lines.every((l:any)=>l.sku==='031106000')),true);
-  assert.equal(early.data.rows.find((r:any)=>r.supplierId==='a'&&r.requestId===newer.data.id).lines[0].requestedQty,15000);
+  assert.equal(early.data.rows.find((r:any)=>r.supplierId==='a'&&r.requestId===newer.data.id).lines[0].requestedQty,14900);
   const one=await call('/purchase-receiving-calendar?type=early&sku=031106000&supplierId=b',c.mgr);
-  assert.equal(one.data.total,1);assert.equal(one.data.rows[0].lines[0].requestedQty,2000);
+  assert.equal(one.data.total,1);assert.equal(one.data.rows[0].lines[0].requestedQty,2100);
   const purchases=await call('/purchase-receiving-calendar?type=purchase&sku=031106000',c.kt);
   assert.equal(purchases.data.rows.every((r:any)=>r.type==='purchase'),true);assert.equal(purchases.data.canConfirmEarly,false);
   assert.equal((await call('/purchase-receiving-calendar?type=wrong',c.mgr)).status,400);
@@ -142,14 +144,14 @@ test('lịch nhận: phiếu xin mới trên cùng, lọc loại/SKU/NCC trướ
   assert.deepEqual(await counts(),before,'xác nhận NCC không phải nhận hàng, nhập kho hoặc chi tiền');
   assert.equal((await call('/supplier-portal/early-requests/'+line.id+'/respond',c.ncc,'POST',{status:'rejected'})).status,409);
   const audit=await client.query<{actor_id:string;data:string}>("select actor_id,data from audit_logs where action='early-request-manager-confirm'");
-  assert.equal(audit.rows.length,1);assert.equal(audit.rows[0]!.actor_id,'mgr');assert.equal(JSON.parse(audit.rows[0]!.data).allocations.reduce((s:number,a:any)=>s+a.quantity,0),15000);
+  assert.equal(audit.rows.length,1);assert.equal(audit.rows[0]!.actor_id,'mgr');assert.equal(JSON.parse(audit.rows[0]!.data).allocations.reduce((s:number,a:any)=>s+a.quantity,0),14900);
   const draftLine=old.data.request.lines[0].id;
   assert.equal((await call('/purchase-early-request-lines/'+draftLine+'/manager-confirm',c.mgr,'POST',{supplierId:'a'})).status,404);
   const rejected=await call('/purchase-early-requests',c.mgr,'POST',{clientKey:'calendar-reject',pickupDate:'2026-10-23',lines:[{sku:'031106000',quantity:1}]});
   rejected.data.request=(await call('/purchase-early-requests/'+rejected.data.id+'/submit',c.mgr,'POST',{revision:1})).data.request;
   const rejectedLine=rejected.data.request.lines[0].id;
-  await call('/supplier-portal/early-requests/'+rejectedLine+'/respond',c.ncc,'POST',{status:'rejected'});
-  assert.equal((await call('/purchase-early-request-lines/'+rejectedLine+'/manager-confirm',c.mgr,'POST',{supplierId:'a'})).status,409,'không ghi đè phản hồi đã có');
+  await call('/supplier-portal/early-requests/'+rejectedLine+'/respond',c.ncc2,'POST',{status:'rejected'});
+  assert.equal((await call('/purchase-early-request-lines/'+rejectedLine+'/manager-confirm',c.mgr,'POST',{supplierId:'b'})).status,409,'không ghi đè phản hồi đã có');
   // More than 50 headers: calendar totals and later pages cannot inherit earlyRequestList's 50-header cap.
   for(let i=0;i<51;i++){
     const id='cal-page-'+i,lineId='cal-line-'+i;
