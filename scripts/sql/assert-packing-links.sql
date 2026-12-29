@@ -74,12 +74,58 @@ BEGIN
     AND a.attnotnull AND c.confrelid=r::regclass AND b.attname='id' AND c.contype='f'
     AND c.convalidated AND c.conkey=ARRAY[a.attnum] AND c.confkey=ARRAY[b.attnum]))
  THEN RAISE EXCEPTION 'Missing packing foreign keys'; END IF;
+ -- ON CONFLICT needs an immediate, live, valid unique arbiter. Match the
+ -- deparsed definitions as well as the relation OIDs checked above.
+ IF EXISTS (
+   SELECT FROM (VALUES
+    ('early_request_children','early_request_children_check',$def$CHECK ((parent_id <> child_id))$def$),
+    ('early_request_children','early_request_children_pkey',$def$PRIMARY KEY (child_id)$def$),
+    ('early_request_children','early_request_children_parent_id_group_key_key',$def$UNIQUE (parent_id, group_key)$def$),
+    ('early_request_children','early_request_children_child_id_fkey',$def$FOREIGN KEY (child_id) REFERENCES purchase_early_requests(id)$def$),
+    ('early_request_children','early_request_children_parent_id_fkey',$def$FOREIGN KEY (parent_id) REFERENCES purchase_early_requests(id)$def$),
+    ('packing_slip_sources','packing_slip_sources_qty_check',$def$CHECK ((qty > (0)::double precision))$def$),
+    ('packing_slip_sources','packing_slip_sources_received_before_check',$def$CHECK ((received_before >= (0)::double precision))$def$),
+    ('packing_slip_sources','packing_slip_sources_check',$def$CHECK ((((((snapshot)::jsonb ->> 'poLine'::text) = po_line_id) AND (((snapshot)::jsonb ->> 'orderLineId'::text) = order_line_id) AND ((((snapshot)::jsonb ->> 'qty'::text))::double precision = qty) AND ((((snapshot)::jsonb ->> 'receivedBefore'::text))::double precision = received_before)) IS TRUE))$def$),
+    ('packing_slip_sources','packing_slip_sources_pkey',$def$PRIMARY KEY (slip_id)$def$),
+    ('packing_slip_sources','packing_slip_sources_slip_id_allocation_id_key',$def$UNIQUE (slip_id, allocation_id)$def$),
+    ('packing_slip_sources','packing_slip_sources_slip_id_fkey',$def$FOREIGN KEY (slip_id) REFERENCES packing_slips(id)$def$),
+    ('packing_slip_sources','packing_slip_sources_allocation_id_fkey',$def$FOREIGN KEY (allocation_id) REFERENCES purchase_early_request_allocations(id)$def$),
+    ('packing_slip_sources','packing_slip_sources_po_line_id_fkey',$def$FOREIGN KEY (po_line_id) REFERENCES incoming_shipment_lines(id)$def$),
+    ('packing_slip_sources','packing_slip_sources_order_line_id_fkey',$def$FOREIGN KEY (order_line_id) REFERENCES sales_order_lines(id)$def$),
+    ('packing_slip_trips','packing_slip_trips_pkey',$def$PRIMARY KEY (slip_id)$def$),
+    ('packing_slip_trips','packing_slip_trips_slip_id_fkey',$def$FOREIGN KEY (slip_id) REFERENCES packing_slips(id)$def$),
+    ('packing_slip_trips','packing_slip_trips_delivery_id_fkey',$def$FOREIGN KEY (delivery_id) REFERENCES deliveries(id)$def$),
+    ('purchase_early_request_lines','purchase_early_request_lines_order_line_id_fkey',$def$FOREIGN KEY (order_line_id) REFERENCES sales_order_lines(id)$def$),
+    ('purchase_early_request_lines','chk_early_line_owner',$def$CHECK (((order_line_id IS NULL) = (owner_snapshot IS NULL)))$def$)
+   ) required(t,k,definition)
+   WHERE NOT EXISTS (
+    SELECT FROM pg_constraint c LEFT JOIN pg_index i ON i.indexrelid=c.conindid
+    WHERE c.conrelid=t::regclass AND c.conname=k AND c.convalidated
+     AND NOT c.condeferrable AND NOT c.condeferred
+     AND CASE WHEN c.conrelid=t::regclass AND c.conname=k THEN pg_get_constraintdef(c.oid,false)=definition ELSE false END
+     AND (c.contype NOT IN ('p','u') OR
+       (i.indrelid=c.conrelid AND i.indisvalid AND i.indisready AND i.indislive
+        AND i.indisunique AND i.indimmediate AND i.indisprimary=(c.contype='p')
+        AND i.indpred IS NULL AND i.indexprs IS NULL AND i.indnkeyatts=cardinality(c.conkey)))))
+ THEN RAISE EXCEPTION 'Invalid packing constraint definition'; END IF;
+ IF EXISTS (
+   SELECT FROM (VALUES
+    ('packing_slip_sources','idx_slip_sources_allocation',false,$def$btree (allocation_id)$def$),
+    ('packing_slip_trips','idx_slip_trips_delivery',false,$def$btree (delivery_id)$def$),
+    ('purchase_early_request_lines','uq_early_sku_owner',true,$def$btree (request_id, sku, COALESCE(order_line_id, ''::text))$def$),
+    ('purchase_early_request_lines','idx_early_order_line',false,$def$btree (order_line_id) WHERE (order_line_id IS NOT NULL)$def$)
+   ) required(t,k,uniq,definition)
+   WHERE NOT EXISTS (
+    SELECT FROM pg_index i WHERE i.indrelid=t::regclass AND i.indexrelid=to_regclass(k)
+     AND i.indisvalid AND i.indisready AND i.indislive AND i.indimmediate
+     AND i.indisunique=uniq AND CASE WHEN i.indrelid=t::regclass AND i.indexrelid=to_regclass(k) THEN split_part(pg_get_indexdef(i.indexrelid),' USING ',2)=definition ELSE false END))
+ THEN RAISE EXCEPTION 'Invalid packing index definition'; END IF;
  -- Pin the invoker body and both WHEN predicates. Ignore the schema prefix of audit_logs.
  IF NOT EXISTS (SELECT FROM pg_proc WHERE oid='bridge_packing_writer()'::regprocedure
     AND NOT prosecdef AND proconfig IS NULL AND prolang=(SELECT oid FROM pg_language WHERE lanname='plpgsql')
     AND encode(sha256(convert_to(prosrc,'UTF8')),'hex')='0539179975b4df03321aa00f18850adfbaaada4eba5243d8d83e255ce9974ff5')
  OR EXISTS (SELECT FROM pg_trigger WHERE tgrelid='audit_logs'::regclass
-    AND tgname IN ('packing_writer','split_writer') AND split_part(pg_get_triggerdef(oid,false),' FOR EACH ROW ',2)
+    AND tgname IN ('packing_writer','split_writer') AND CASE WHEN tgrelid='audit_logs'::regclass THEN split_part(pg_get_triggerdef(oid,false),' FOR EACH ROW ',2) END
      <> CASE tgname
       WHEN 'packing_writer' THEN $predicate$WHEN ((new.action = ANY (ARRAY['packing-early-plan'::text, 'packing-trip'::text]))) EXECUTE FUNCTION bridge_packing_writer()$predicate$
       ELSE $predicate$WHEN ((new.action = ANY (ARRAY['early-request-split-child'::text, 'early-request-split'::text]))) EXECUTE FUNCTION bridge_packing_writer()$predicate$

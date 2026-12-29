@@ -58,6 +58,43 @@ test('handoff: pending old writer, rollback, replay, conflicts and missing links
     ["drop trigger packing_writer on audit_logs;create trigger packing_writer after insert on audit_logs for each row when(new.action='packing-early-plan') execute function bridge_packing_writer()",/Unexpected packing bridge behavior/],
     ['create or replace function bridge_packing_writer() returns trigger language plpgsql as $$begin return null; end$$',/Unexpected packing bridge behavior/],
   ] as const)await assert.rejects(txn(async q=>{await q.unsafe(bad);await q.unsafe(gate);}),reason);
+  // Each mutation runs in its own rolled-back schema transaction.
+  for(const bad of [
+    'alter table early_request_children drop constraint early_request_children_check;alter table early_request_children add constraint early_request_children_check check(true)',
+    'alter table early_request_children drop constraint early_request_children_pkey',
+    'alter table early_request_children drop constraint early_request_children_pkey;alter table early_request_children add constraint early_request_children_pkey primary key(parent_id)',
+    'alter table early_request_children drop constraint early_request_children_parent_id_group_key_key;alter table early_request_children add constraint early_request_children_parent_id_group_key_key unique(parent_id)',
+    'alter table early_request_children drop constraint early_request_children_child_id_fkey;alter table early_request_children add constraint early_request_children_child_id_fkey FOREIGN KEY (child_id) REFERENCES purchase_early_requests(id) on delete cascade',
+    'alter table early_request_children drop constraint early_request_children_parent_id_fkey;alter table early_request_children add constraint early_request_children_parent_id_fkey FOREIGN KEY (parent_id) REFERENCES purchase_early_requests(id) on delete cascade',
+    'alter table packing_slip_sources drop constraint packing_slip_sources_qty_check;alter table packing_slip_sources add constraint packing_slip_sources_qty_check check(true)',
+    'alter table packing_slip_sources drop constraint packing_slip_sources_received_before_check;alter table packing_slip_sources add constraint packing_slip_sources_received_before_check check(true)',
+    'alter table packing_slip_sources drop constraint packing_slip_sources_check;alter table packing_slip_sources add constraint packing_slip_sources_check check(true)',
+    'alter table packing_slip_sources drop constraint packing_slip_sources_pkey',
+    'alter table packing_slip_sources drop constraint packing_slip_sources_pkey;alter table packing_slip_sources add constraint packing_slip_sources_pkey primary key(allocation_id,slip_id)',
+    'alter table packing_slip_sources drop constraint packing_slip_sources_slip_id_allocation_id_key;alter table packing_slip_sources add constraint packing_slip_sources_slip_id_allocation_id_key unique(slip_id)',
+    'alter table packing_slip_sources drop constraint packing_slip_sources_slip_id_fkey;alter table packing_slip_sources add constraint packing_slip_sources_slip_id_fkey FOREIGN KEY (slip_id) REFERENCES packing_slips(id) on delete cascade',
+    'alter table packing_slip_sources drop constraint packing_slip_sources_allocation_id_fkey;alter table packing_slip_sources add constraint packing_slip_sources_allocation_id_fkey FOREIGN KEY (allocation_id) REFERENCES purchase_early_request_allocations(id) on delete cascade',
+    'alter table packing_slip_sources drop constraint packing_slip_sources_po_line_id_fkey;alter table packing_slip_sources add constraint packing_slip_sources_po_line_id_fkey FOREIGN KEY (po_line_id) REFERENCES incoming_shipment_lines(id) on delete cascade',
+    'alter table packing_slip_sources drop constraint packing_slip_sources_order_line_id_fkey;alter table packing_slip_sources add constraint packing_slip_sources_order_line_id_fkey FOREIGN KEY (order_line_id) REFERENCES sales_order_lines(id) on delete cascade',
+    'alter table packing_slip_trips drop constraint packing_slip_trips_pkey',
+    'alter table packing_slip_trips drop constraint packing_slip_trips_pkey;alter table packing_slip_trips add constraint packing_slip_trips_pkey primary key(delivery_id,slip_id)',
+    'alter table packing_slip_trips drop constraint packing_slip_trips_slip_id_fkey;alter table packing_slip_trips add constraint packing_slip_trips_slip_id_fkey FOREIGN KEY (slip_id) REFERENCES packing_slips(id) on delete cascade',
+    'alter table packing_slip_trips drop constraint packing_slip_trips_delivery_id_fkey;alter table packing_slip_trips add constraint packing_slip_trips_delivery_id_fkey FOREIGN KEY (delivery_id) REFERENCES deliveries(id) on delete cascade',
+    'alter table purchase_early_request_lines drop constraint purchase_early_request_lines_order_line_id_fkey;alter table purchase_early_request_lines add constraint purchase_early_request_lines_order_line_id_fkey FOREIGN KEY (order_line_id) REFERENCES sales_order_lines(id) on delete cascade',
+    'alter table purchase_early_request_lines drop constraint chk_early_line_owner;alter table purchase_early_request_lines add constraint chk_early_line_owner check(true)',
+    'drop index idx_slip_sources_allocation;create index idx_slip_sources_allocation on packing_slip_sources(order_line_id)',
+    'drop index idx_slip_trips_delivery;create index idx_slip_trips_delivery on packing_slip_trips(slip_id)',
+    'drop index uq_early_sku_owner;create unique index uq_early_sku_owner on purchase_early_request_lines(request_id,sku)',
+    'drop index idx_early_order_line;create index idx_early_order_line on purchase_early_request_lines(order_line_id) WHERE order_line_id IS NULL',
+  ]) await assert.rejects(txn(async q=>{await q.unsafe(bad);await q.unsafe(gate);}),/Invalid packing (constraint|index) definition/,bad);
+  for(const t of ['packing_slip_sources','packing_slip_trips','early_request_children']){
+   const col=t==='early_request_children'?'child_id':'slip_id';
+   await assert.rejects(txn(async q=>{
+    await q`alter table ${q(t)} drop constraint ${q(t+'_pkey')}`;
+    await q`insert into ${q(t)} select * from ${q(t)} on conflict (${q(col)}) do nothing`;
+   }),{code:'42P10'});
+   await txn(async q=>{await q.unsafe(gate);await q`insert into ${q(t)} select * from ${q(t)} on conflict (${q(col)}) do nothing`;});
+  }
   await txn(async q=>{await q.unsafe(gate);await old(q,2);await trip(q,2);});
   await txn(async q=>{
     await q.unsafe(gate);
