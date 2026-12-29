@@ -3721,3 +3721,8 @@ body.chat-fab-tucked .reminder-launcher { transform:translateY(calc(100% + 120px
   #lookup-results article > div:first-child b { flex-basis:100%; }
   #lookup-results [data-add-quote] { min-height:44px; margin-left:auto; }
 }
+
+#quote-vat-options { display:inline-flex; gap:4px; margin:4px 6px 4px 0; vertical-align:middle }
+#quote-vat-options button { min-width:48px; min-height:36px; color:#14549c; background:white; border:1px solid #abbfda }
+#quote-vat-options button[aria-pressed=true] { color:white; background:#075fc1; border-color:#075fc1 }
+#quote-vat-hint { line-height:1.5; margin:8px 0 }

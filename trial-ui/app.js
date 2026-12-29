@@ -1,3 +1,4 @@
+import {followsVat,setRowVat,vatHint,displayTotals,vatGroups} from './quote-vat.js';
 /* #1121 · Đồng bộ URL tra nhanh, báo giá và giao diện di động. */
 import {editTemplate,readTemplate} from './quote-print-editor.js';
 import { sourceSummaryHtml } from './source-summary.js';
@@ -1324,7 +1325,7 @@ const QUOTE_NOTES = {
   VIGIFTS: '- Tổng giá trị thanh toán đã bao gồm thuế VAT theo từng sản phẩm.\n- Giá trên chỉ có hiệu lực trong vòng 7 ngày kể từ ngày gửi chào giá.\n- Thời gian giao hàng: Cập nhật cụ thể sau khi thống nhất chốt đơn hàng.\n- Địa chỉ giao hàng:\n- Phương thức thanh toán: Chuyển khoản.\nTài khoản: CÔNG TY TNHH SẢN XUẤT THƯƠNG MẠI QUẢNG CÁO VIGIFTS.\nSố tài khoản: 159063909 tại Ngân Hàng TMCP Á Châu, CN Cần Thơ.\n+ Bên Mua sẽ tiến hành tạm ứng 50% trị giá hợp đồng ngay sau khi Hợp đồng ký kết.\n+ 50% trị giá còn lại của hợp đồng sẽ thanh toán khi nhận đầy đủ hàng hoá và chứng từ kèm theo.\nHy vọng bảng chào giá đáp ứng được yêu cầu của Quý Khách hàng.\nTrân trọng kính chào,',
 };
 const defaultNotes = type => quoteSellerNotes(withPaymentNotes(QUOTE_NOTES[type] || QUOTE_NOTES.HRC, defaultPaymentTerms(type), 0, moneyWords),type);
-function syncPaymentNotes(total = totals(currentDoc()).total) {
+function syncPaymentNotes(total = displayTotals(currentDoc(),totals).total) {
   if (editor.base.paymentTerms && !editor.base.paymentNotesManual) field('notes').value = withPaymentNotes(field('notes').value, editor.base.paymentTerms, total, moneyWords);
 }
 /** Ngày giao dự kiến là nguồn cho dòng thời gian giao hàng; giữ nguyên các ghi chú khác. */
@@ -1603,9 +1604,9 @@ const quoteDeviceDraft=bindQuoteDeviceDraft({form:qf,user:()=>state.user?.id,id:
 let quoteEditVersion = 0;
 function markDirty() { quoteEditVersion++; if (!editor.dirty) { editor.dirty = true; $('#editor-dirty').hidden = false; updateQuoteActions(); } quoteDeviceDraft.schedule(); }
 qf.addEventListener('input', e => {
-  if (e.target.name === 'notes') { editor.base.paymentNotesManual = true; updateBankWarning(); }
+  if (e.target.name === 'notes') { editor.base.paymentNotesManual = true; updateBankWarning(); renderQuoteVat(); }
   markDirty();
-  if (e.target.name === 'deliveryDate') syncDeliveryNotes();
+  if (e.target.name === 'deliveryDate') { syncDeliveryNotes(); renderQuoteVat(); }
   if (e.target.name === 'vat') { const v = parseNum(e.target.value); e.target.classList.toggle('invalid', !(v >= 0 && v <= 100)); calculate(); }
   if (['customer', 'phone'].includes(e.target.name)) {
     if (editor.customerName && e.target.name === 'customer' && e.target.value.trim() !== editor.customerName) { editor.customerId = ''; editor.customerName = ''; editor.base.customerCode = ''; editor.brandDiscounts = null; }
@@ -2074,8 +2075,58 @@ function addLine() {
 }
 $('#add-line').addEventListener('click', addLine);
 
+function vatLock(){
+  if(editor.document || editor.base?.contractDocument?.contractNumber) return 'Đã có đơn hàng / HĐKT. Không đổi VAT tại báo giá.';
+  if(editor.id && (editor.documentLoading || editor.documentError)) return editor.documentLoading?'Đang kiểm tra đơn liên kết…':'Chưa kiểm tra được đơn liên kết. Tải lại báo giá.';
+  if(editor.approval?.canEdit===false || (editor.approval?.status==='approved' && !isManager() && !editor.approval.editRequest?.canEditApproved)) return 'Cần quyền sửa báo giá để đổi VAT.';
+  if(editor.loading || qf.inert || saving) return 'Đang xử lý báo giá…';
+  return '';
+}
+function renderQuoteVat(){
+  const vat=parseNum(field('vat').value), rows=editor.rows.filter(r=>followsVat(r,vat));
+  const lock=vatLock(), fixed=editor.rows.length-rows.length;
+  const warning=$('#vat-payment-warning'), terms=editor.base?.paymentTerms;
+  const breakdown=$('#vat-breakdown');
+  breakdown.hidden=!editor.base?.vatChoice;
+  if (!breakdown.hidden) {
+    const doc=currentDoc(), total=displayTotals(doc,totals).total;
+    const groups=vatGroups(doc,totals);
+    const parts=groups.length>1 ? groups.map(g=>'VAT '+g.rate+'% '+money(g.tax)) : [];
+    const rate=editor.base.contractDocument?.details?.depositRate ?? terms?.depositRate;
+    if (Number.isFinite(rate)) {
+      const deposit=Math.round(total*rate/100);
+      parts.push('Cọc dự kiến '+fmtNum(rate)+'% '+money(deposit),'Còn lại '+money(total-deposit));
+    }
+    breakdown.textContent=parts.join(' · ');
+  }
+  warning.hidden=!editor.base?.vatChoice || !(editor.base.paymentNotesManual || !terms);
+  if(!warning.hidden){
+    warning.querySelector('span').textContent='Kiểm tra số tiền cọc cố định và phần còn lại trong ghi chú.';
+    $('#vat-check-terms').disabled=!!lock;
+  }
+  for(const b of $$('[data-quote-vat]')){
+    const rate=Number(b.dataset.quoteVat);
+    b.disabled=!!lock||!rows.length;
+    b.setAttribute('aria-pressed',String(rows.length>0 && rows.every(r=>(r.taxRate??vat)===rate)));
+  }
+  $('#quote-vat-hint').textContent=lock||(!rows.length ? (fixed?'Các dòng có thuế suất riêng, giữ nguyên VAT.':'Thêm sản phẩm để chọn VAT.') :
+    (fixed?'Giữ nguyên '+fixed+' dòng có thuế suất riêng. ':'')+vatHint(rows,field('deliveryDate').value));
+}
+$('#vat-check-terms').addEventListener('click',()=>{if(!vatLock())$('#edit-terms').click();});
+$('#quote-vat-options').addEventListener('click',e=>{
+  const button=e.target.closest('[data-quote-vat]');
+  if(!button || button.disabled || vatLock())return;
+  const rate=Number(button.dataset.quoteVat), vat=parseNum(field('vat').value);
+  const rows=editor.rows.filter(r=>followsVat(r,vat));
+  if(![8,10].includes(rate)||!rows.some(r=>(r.taxRate??vat)!==rate))return;
+  if(editor.approval?.status==='approved' && !window.confirm('Đổi VAT dự kiến sang '+rate+'% trên báo giá đã duyệt? Khi lưu sẽ tạo phiên bản mới. '+(isManager()?'Manager giữ trạng thái duyệt nếu đủ điều kiện.':'Bạn phải gửi duyệt lại.')))return;
+  if(vat===8||vat===10) field('vat').value=String(rate);
+  editor.base.vatChoice=rate;
+  for(const r of rows)setRowVat(r,rate);
+  markDirty(); renderLines();
+});
 function currentDoc() {
-  return { type: editor.type, vat: parseNum(field('vat').value) || 0, rows: editor.rows, shipping: editor.base.shipping, printing: editor.base.printing };
+  return { type: editor.type, vatChoice:editor.base.vatChoice, vat: parseNum(field('vat').value) || 0, rows: editor.rows, shipping: editor.base.shipping, printing: editor.base.printing };
 }
 let quoteStockWarnings;
 function refreshQuoteStockWarnings() {
@@ -2091,7 +2142,7 @@ function refreshQuoteStockWarnings() {
 }
 function calculate() {
   refreshQuoteStockWarnings();
-  const doc = currentDoc(), t = totals(doc);
+  const doc = currentDoc(), t = displayTotals(doc,totals);
   // Dòng trống có sẵn SL 1. Chỉ cộng khi đã nhập tên hoặc mã hàng.
   const totalQty = doc.rows.reduce((sum, row) => {
     const qty = Number(row.qty);
@@ -2108,6 +2159,7 @@ function calculate() {
   });
   if ($('#shipping-card').open) renderShippingSummary();
   $('#sum-subtotal').textContent = money(t.subtotal);
+  renderQuoteVat();
   $('#sum-tax-label').textContent = t.label;
   $('#sum-tax').textContent = money(t.tax);
   $('#sum-total').textContent = $('#m-total').textContent = money(t.total);
@@ -2748,7 +2800,7 @@ function loadPdfTools() {
     }
     // hrc-pdf.js thay globalThis.HrcPdf: giữ đọc số tiền bằng chữ của app (dùng chung cho HĐKT, Excel).
     globalThis.HrcPdf = { ...globalThis.HrcPdf, amountInWords: n => moneyWords(n) };
-    globalThis.QuoteMath = { ...(globalThis.QuoteMath || {}), totals, after, manualLineDescription };
+    globalThis.QuoteMath = { ...(globalThis.QuoteMath || {}), totals:doc=>displayTotals(doc,totals), after, manualLineDescription };
   }).catch(error => {
     pdfReady = null;
     throw error;
@@ -2859,7 +2911,7 @@ $('#print-quote').addEventListener('click', async () => {
   if (!checkExportBank(d)) return;
   const verify = quoteExportGuard();
   try { await verify(); } catch (error) { return toast(error.message, 'err'); }
-  const doc = { type: d.type, vat: d.vat, rows: d.rows }, t = totals(doc);
+  const doc = { type: d.type, vat: d.vat, vatChoice:d.vatChoice, rows: d.rows }, t = displayTotals(doc,totals);
   const layout=printLayout(d,'quick');
   const showPrint = d.type !== 'HRC' && d.rows.some(r => Number(r.printFee) > 0);
   const showDisc = d.rows.some(r => Number(r.discount) > 0);
@@ -3222,6 +3274,7 @@ function rowFromProduct(p, { allowMissingPrice = false, lookupPolicy, freshQuote
   const included = /VAT/i.test(policy?.name || '') || p.taxBasis === 'Giá đã bao gồm thuế';
   const price = raw === null ? '' : netPrice(raw, tax, included);
   const row = { ...blankRow(), name: p.name, sku: p.sku, unit: p.unit || '', brand: p.brand || '', pattern: p.pattern || '', price, taxRate: tax, pricePolicy: policy?.name || '', packagingDescription: PACKAGING_DEFAULT };
+  if(!freshQuote && editor.base?.vatChoice===10) setRowVat(row,10);
   // CK theo thương hiệu của khách (Minh Long / Lys / Lock) – thay CK mặc định của dòng khi khách có thiết lập.
   const brandKey = brandDiscountKey(row.brand), configured = !freshQuote && brandKey && editor.brandDiscounts?.[brandKey];
   if (freshQuote) Object.assign(row, {discount:0, discountType:'percent'});
@@ -6960,6 +7013,7 @@ function updateQuoteActions() {
     if (locked && !el.disabled) { el.dataset.approvalLock = '1'; el.disabled = true; }
     else if (!locked && el.dataset.approvalLock) { delete el.dataset.approvalLock; el.disabled = false; }
   }
+  renderQuoteVat();
   $('#save-quote').disabled = $('#save-quote-m').disabled = saving || locked;
   $('#bulk-discount').disabled=locked||editor.loading||qf.inert||!editor.rows.some(discountProduct);
   const pill = $('#editor-approval');
@@ -7112,6 +7166,11 @@ function chooseFlow(label) {
  */
 async function makeFromQuote(flow, q, done) {
   const review = await (q.preflight || api('/quotes/' + encodeURIComponent(q.quoteId) + '/approval-preflight'));
+  if (review.vatPaymentReview) {
+    const {total,deposit}=review.vatPaymentReview;
+    const preview=deposit==null?'Chưa có tỷ lệ cọc xác định.':'Cọc '+money(deposit)+', còn lại '+money(total-deposit)+'.';
+    if (!confirm('Tổng sau đổi VAT '+money(total)+'. '+preview+' Ghi chú riêng có thể còn số cũ. Anh/chị đã đối chiếu số tiền và cập nhật điều khoản thanh toán chưa? Chọn Hủy để kiểm tra lại.')) return false;
+  }
   const debtWarningAccepted=review.debt.total > 0 ? await confirmApprovalDebt(review,flow==='contract'?'Vẫn tạo HĐKT':'Vẫn tạo đơn') : false;
   if(review.debt.total > 0 && !debtWarningAccepted)return false;
   if (flow === 'contract') { openContractForm({ ...q, done, debtWarningAccepted }); return true; }
@@ -7305,7 +7364,7 @@ async function submitQuoteForApproval(confirmed=false) {
 $('#submit-quote').addEventListener('click', submitQuoteForApproval);
 // Excel theo mẫu web cũ (excel-export.js): ảnh sản phẩm + letterhead, 2 sheet báo giá và phí vận chuyển.
 // excel-export.js (chép từ web cũ) gọi QuoteMath.totals và HrcPdf.amountInWords.
-globalThis.QuoteMath = { ...(globalThis.QuoteMath || {}), totals, after, manualLineDescription };
+globalThis.QuoteMath = { ...(globalThis.QuoteMath || {}), totals:doc=>displayTotals(doc,totals), after, manualLineDescription };
 globalThis.HrcPdf = { ...(globalThis.HrcPdf || {}), amountInWords: n => moneyWords(n) };
 function loadCanvasImage(src, timeoutMs = 15000) {
   return new Promise(resolve => {

@@ -100,7 +100,7 @@ import { DEFAULT_SAPO_BASE } from '../../integrations/api/sapo-client.ts';
 import { assertSapoClawReady, sapoPreview, sapoPushRequired, sendOrderToClaw, sendSapoCancellationToClaw, wantsSapoPush, SALE_NO_SAPO, type SapoPushOutcome } from './sapo-push.ts';
 import { recordOrderPushResult } from './sapo-push-tracking.ts';
 import type { AnyDb } from '../../../core/db/client.ts';
-import { amendmentLines, amendmentSchedules } from '../domain/amendments.ts';
+import { amendmentLines, amendmentSchedules, vatLineKey, bindLinkedVatRows } from '../domain/amendments.ts';
 import { CONTRACT_STATUSES, DELIVERY_STATUSES, LEGAL_ENTITIES, ORDER_STATUSES, PAYMENT_METHODS, TRANSFER_SEPAY_ONLY } from '../domain/statuses.ts';
 import {
   addDays, compactCode, contractNumber, debtAging, debtCounts, contractSchedules, orderSchedules, DEPOSIT_GRACE_DAYS, legalCode, nextDocNo, orderLinesFromQuote, orderStatusFromLines,
@@ -704,8 +704,34 @@ async function syncPaymentSchedules(tx: Tx, order: typeof salesOrders.$inferSele
     else await tx.insert(paymentSchedules).values({ id: crypto.randomUUID(), orderId: order.id, contractId: contract?.id ?? null, ...values, createdAt: nowIso() });
   }
 }
-quoteSaveHooks.beforeSave.push(async (tx, old, member, incoming, deliveryConfirmation) => {
+quoteSaveHooks.beforeSave.push(async (tx, old, member, incoming, deliveryConfirmation, sourceRowIds) => {
   const order = await linkedOrder(tx, old.id);
+  if (order && order.status !== 'draft' && member.role !== 'manager') throw new AppError(409, `${docRef(order.id, order.orderNo, (await contractNosOf(tx, [order.id])).get(order.id)).Label} đã duyệt. Chỉ Manager được sửa báo giá và cập nhật chứng từ liên quan.`, 'ORDER_APPROVED');
+  if (incoming) {
+    const previous = JSON.parse(old.data);
+    if (order || previous.contractDocument?.contractNumber) {
+      const prior = orderLinesFromQuote(previous);
+      const next = orderLinesFromQuote({type:incoming.type, vat:incoming.vat, rows:incoming.rows});
+      const issued = order ? await tx.select().from(salesOrderLines)
+        .where(eq(salesOrderLines.orderId,order.id)).for('update') : [];
+      const keys = (lines:typeof prior) => JSON.stringify(lines.map(vatLineKey).sort());
+      // A manually linked inventory SKU exists only on the Sale order.
+      const snapshot = issued.map(l => l.inventoryManual ? {...l,sku:''} : l);
+      const before = orderTotals(prior), after = orderTotals(next);
+      const drift = order && (keys(snapshot)!==keys(prior) || before.tax!==order.tax ||
+        before.subtotal!==order.subtotal || before.total!==order.total);
+      // Keep the existing quantity/price amendment flow on legacy single-rate
+      // quotes. Mixed-rate or explicitly switched quotes require an exact match.
+      const rates = new Set(prior.map(l=>l.taxRate));
+      const strict = rates.size!==1 || previous.vatChoice!=null || !order || order.invoiceStatus!=='none';
+      const switched = strict ? keys(prior)!==keys(next) ||
+        !bindLinkedVatRows(previous.rows, incoming.rows, previous.vat, sourceRowIds) ||
+        after.total!==before.total || after.subtotal!==before.subtotal :
+        next.length!==prior.length || next.some(l=>!rates.has(l.taxRate));
+      if (previous.vatChoice!==incoming.vatChoice || (previous.vat??8)!==incoming.vat || switched || drift)
+        throw new AppError(409,'Đã có đơn hàng / HĐKT. Không đổi VAT tại báo giá.','QUOTE_VAT_LINKED');
+    }
+  }
   if (order && incoming && (incoming.customerId || null) !== order.customerId) {
     const previous = JSON.parse(old.data);
     const fields = (q: Record<string,any>) => [q.contractDocument?.details?.deliveryAddress,quoteNoteTerms(q.notes).address];
@@ -720,7 +746,6 @@ quoteSaveHooks.beforeSave.push(async (tx, old, member, incoming, deliveryConfirm
     }
     Object.assign(incoming,quoteWithContractTerms(incoming,{deliveryAddress:address},true));
   }
-  if (order && order.status !== 'draft' && member.role !== 'manager') throw new AppError(409, `${docRef(order.id, order.orderNo, (await contractNosOf(tx, [order.id])).get(order.id)).Label} đã duyệt. Chỉ Manager được sửa báo giá và cập nhật chứng từ liên quan.`, 'ORDER_APPROVED');
 });
 quoteSaveHooks.afterSave.push(syncDraftOrderFromQuote);
 
@@ -1215,7 +1240,14 @@ export function registerSalesRoutes(router: Router<StaffEnv>, options: { purchas
     const [quote] = await c.env.db.select().from(quotations).where(and(eq(quotations.id, c.params.id!), quotationPredicate(viewer(c))));
     if (!quote) throw new AppError(404, 'Không tìm thấy báo giá.');
     const data = JSON.parse(quote.data);
-    return json({ customerName: quote.customer, asOf: vietnamDate().iso,
+    let vatPaymentReview;
+    if (data.vatChoice && (data.paymentNotesManual || !data.paymentTerms ||
+        (data.contractDocument?.details?.depositRate ?? data.paymentTerms.depositRate) !== data.paymentTerms.depositRate)) {
+      const {total} = orderTotals(orderLinesFromQuote(data));
+      const rate = contractTermsFromQuote(data).depositRate;
+      vatPaymentReview = {total, deposit: rate == null ? null : Math.round(total * rate / 100)};
+    }
+    return json({ vatPaymentReview, customerName: quote.customer, asOf: vietnamDate().iso,
       ...(canApprove(viewer(c)) ? { purchaseCostsReady: !approvalCosts(data).missingPurchase && !missingSalePurchasing(data) } : {}),
       debt: await approvalDebt(c.env.db, data.customerId || null, String(data.customerTaxCode || '')) });
   }, 'business');
