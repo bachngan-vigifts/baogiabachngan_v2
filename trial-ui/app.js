@@ -6358,6 +6358,8 @@ document.addEventListener('click', e => {
   toast(filled ? 'Đã điền ngày cho ' + filled + ' dòng. Kiểm tra lại với ngày in trên từng thùng.' : 'Các dòng đều đã có ngày.');
 });
 document.addEventListener('input', e => {
+  // Ô tick gộp của Kho do sự kiện 'change' xử lý; vẽ lại ở đây sẽ bỏ tick trước khi 'change' chạy (iPhone/Chrome đều bị).
+  if (e.target.id === 'carton-all-ok') return;
   if (!e.target.matches?.('#packing-body .pick-count, #packing-body .carton-date, .carton-check input') || !activeSlip(slipDraft)) return;
   if(e.target.matches('.pick-count,#carton-total')) $('#packing-body #carton-count-ok').checked=false;
   if(e.target.matches('.carton-date,#packing-date')) $('#packing-body #carton-date-ok').checked=false;
