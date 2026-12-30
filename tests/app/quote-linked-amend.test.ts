@@ -3,7 +3,7 @@ import assert from 'node:assert/strict';
 import {setup} from '../helpers/pos-fixture.ts';
 import {approveFixtureOrder} from '../helpers/approval-cost-fixture.ts';
 import {eq} from 'drizzle-orm';
-import {deliveryLines,salesOrders,salesOrderLines,customerPayments,paymentSchedules,orderStockHolds} from '../../src/modules/sales/schema.ts';
+import {deliveryLines,salesContracts,salesOrders,salesOrderLines,customerPayments,paymentSchedules,orderStockHolds} from '../../src/modules/sales/schema.ts';
 import {stockBalances,stockMoves} from '../../src/modules/inventory/schema.ts';
 for (const route of ['orders','contracts']) test(route + ' sửa hàng sau chọn VAT, không tự đổi khách hoặc thuế', async () => {
   const f = await setup();
@@ -104,4 +104,71 @@ test('Hai mã hiển thị cùng quy về dòng thủ công, không mở sửa s
   const result=await f.call(path,f.mgr,'PUT',{revision:doc.revision,data:doc.data});
   assert.equal(result.status,409);
   assert.equal(result.data.code,'QUOTE_VAT_LINKED');
+});
+
+test('Manager linked edit validates link, mixed VAT, product changes and invoice lock',async()=>{
+  const f=await setup();
+  const q=await f.call('/quotes',f.mgr,'POST',{type:'HRC',quoteNo:'VAT-EDIT',customer:'Khách thử',vat:8,vatChoice:8,
+    rows:[{sku:'A',name:'Đĩa',unit:'Cái',qty:20,price:46000,taxRate:8},
+          {sku:'B',name:'Ly',unit:'Cái',qty:1,price:5000,taxRate:10}]});
+  assert.equal(q.status,201);
+  const created=await f.call('/orders',f.mgr,'POST',{quoteId:q.data.id,warehouseId:'pos-wh',pushSapo:false});
+  assert.equal(created.status,201);
+  const id=created.data.id,path='/quotes/'+q.data.id;
+  const read=async()=>(await f.call(path,f.mgr)).data;
+  const order=async()=>(await f.call('/orders/'+id,f.mgr)).data;
+  const save=(doc:any,linkedOrderId=id,who=f.mgr)=>f.call(path,who,'PUT',{revision:doc.revision,data:doc.data,linkedOrderId});
+  const doc=await read(), initial=await order();
+  Object.assign(doc.data,{vat:10,vatChoice:10});
+  Object.assign(doc.data.rows[0],{taxRate:10,vatFrom8:true});
+  assert.equal((await save(doc,crypto.randomUUID())).status,409);
+  assert.ok([403,404,409].includes((await save(doc,id,f.emp)).status));
+  const bad=structuredClone(doc);
+  bad.data.rows[1].vatFrom8=true;
+  assert.equal((await save(bad)).status,409);
+  assert.equal((await read()).revision,doc.revision);
+  const result=await save(doc);
+  assert.equal(result.status,200,JSON.stringify(result.data.error));
+  const back=await read();
+  Object.assign(back.data,{vat:8,vatChoice:8});
+  back.data.rows[0].taxRate=8;
+  delete back.data.rows[0].vatFrom8;
+  back.data.rows.push({sku:'C',name:'Tô',unit:'Cái',qty:3,price:10000,taxRate:8});
+  assert.equal((await save(back)).status,200);
+  const edited=await order();
+  assert.deepEqual(edited.lines.map((l:any)=>l.taxRate),[8,10,8]);
+  assert.equal(edited.lines[1].id,initial.lines[1].id);
+  const remove=await read();
+  remove.data.rows.splice(1,1);
+  assert.equal((await save(remove)).status,200);
+  const replaced=await read();
+  Object.assign(replaced.data.rows[1],{sku:'D',name:'Hũ'});
+  assert.equal((await save(replaced)).status,200);
+  const fresh=await order();
+  assert.deepEqual(fresh.lines.map((l:any)=>l.sku),['A','D']);
+  assert.equal(fresh.lines[0].id,initial.lines[0].id);
+  await f.db.update(salesOrders).set({invoiceStatus:'requested'}).where(eq(salesOrders.id,id));
+  const locked=await read();
+  Object.assign(locked.data,{vat:10,vatChoice:10});
+  for(const row of locked.data.rows)Object.assign(row,{taxRate:10,vatFrom8:true});
+  assert.equal((await save(locked)).status,409);
+  assert.equal((await order()).order.total,fresh.order.total);
+  assert.equal((await read()).revision,locked.revision);
+});
+
+test('A signed HĐKT cannot be rewritten by the Manager VAT switch',async()=>{
+  const f=await setup();
+  const q=await f.call('/quotes',f.mgr,'POST',{type:'HRC',quoteNo:'SIGNED-VAT',customer:'Khách thử',customerTaxCode:'0312345679',
+    vat:8,rows:[{sku:'A',name:'Đĩa',unit:'Cái',qty:20,price:46000,taxRate:8}]});
+  const created=await f.call('/contracts',f.mgr,'POST',{quoteId:q.data.id,warehouseId:'pos-wh',legalEntity:'BN',depositRate:50,paymentDays:5,pushSapo:false});
+  assert.equal(created.status,201);
+  const id=created.data.orderId,path='/quotes/'+q.data.id;
+  await f.db.update(salesContracts).set({signedDate:'2026-12-30'}).where(eq(salesContracts.orderId,id));
+  const doc=(await f.call(path,f.mgr)).data;
+  Object.assign(doc.data,{vat:10,vatChoice:10});
+  Object.assign(doc.data.rows[0],{taxRate:10,vatFrom8:true});
+  const result=await f.call(path,f.mgr,'PUT',{revision:doc.revision,data:doc.data,linkedOrderId:id});
+  assert.equal(result.status,409);
+  assert.equal(result.data.code,'CONTRACT_DOCUMENT_LOCKED');
+  assert.equal((await f.call(path,f.mgr)).data.revision,doc.revision);
 });

@@ -46,6 +46,7 @@ import { deliveryCostInput } from '../domain/delivery-cost.ts';
 import { resolveAreas } from '../../customers/api/address-areas.ts';
 import { assertCrmOrderCompletion } from './crm-stock-lifecycle.ts';
 import { sha256Hex } from '../../staff/domain/session.ts';
+import { lineDemand } from './line-demand.ts';
 import { holdOrderStock, lockHolds, releaseOrderHolds, openEndOrderHolds, OPEN_ENDED_HOLD } from './order-hold-store.ts';
 import { ensurePackingSchedule } from './delivery-store.ts';
 import { saveQuoteStockPlan, assertPlannedDispatch } from './quote-sourcing-routes.ts';
@@ -606,6 +607,33 @@ export async function syncDraftOrderFromQuote(tx: Tx, quote: QuoteRow, member: {
   catch (e) { throw new AppError(409, (e as Error).message, 'ORDER_LINE_IN_USE'); }
   if(order.lineInventory&&(plan.remove.length||plan.updates.some(l=>!l.id||oldLines.find(o=>o.id===l.id)?.lineNo!==l.lineNo)))
     throw new AppError(409,'Không xác định được ID dòng Sale ban đầu.','SALE_LINE_AMEND');
+  // Validate the actual line IDs selected by amendmentLines for both legacy
+  // and Manager quote saves. The order row is already locked.
+  const original = new Map(oldLines.map(l=>[l.id,l]));
+  const resized = plan.updates.filter(l=>l.id && original.get(l.id)?.qty!==l.qty);
+  if (resized.length || plan.remove.length) {
+    if (plan.remove.length) {
+      const removed = plan.remove.map(l=>l.id);
+      const [history] = await tx.select({id:orderStockHolds.id}).from(orderStockHolds)
+        .where(inArray(orderStockHolds.orderLineId,removed)).limit(1);
+      const [source] = await tx.select({id:orderLineSources.id}).from(orderLineSources)
+        .where(inArray(orderLineSources.orderLineId,removed)).limit(1);
+      if (history || source)
+        throw new AppError(409,'Dòng có lịch sử giữ hàng hoặc phân bổ nguồn. Không thể xóa hoặc đổi mã.','ORDER_LINE_IN_USE');
+    }
+    if (resized.length) {
+      const demand = await lineDemand(tx,order.id);
+      for (const next of resized) {
+        const old = original.get(next.id!)!;
+        const {held,issued} = demand.forLine(old);
+        // Match cappedOrderHolds. A quantity edit must neither release stock
+        // implicitly nor revive a previously capped reservation.
+        const effective = (qty:number)=>Math.min(held,Math.max(0,qty-Math.max(old.deliveredQty,issued)));
+        if (effective(old.qty)!==effective(next.qty))
+          throw new AppError(409,'Số lượng mới làm thay đổi phần đang giữ của "'+old.name+'". Kiểm tra và giải phóng giữ hàng trước khi sửa.','ORDER_HOLD_CONFLICT');
+      }
+    }
+  }
   // Legacy approval debits must not silently follow edits to quantities or SKUs.
   const quantities = (rows: readonly { sku: string; qty: number }[]) => {
     const totals = new Map<string, number>(); for (const row of rows) totals.set(row.sku, (totals.get(row.sku) ?? 0) + row.qty);
@@ -704,8 +732,26 @@ async function syncPaymentSchedules(tx: Tx, order: typeof salesOrders.$inferSele
     else await tx.insert(paymentSchedules).values({ id: crypto.randomUUID(), orderId: order.id, contractId: contract?.id ?? null, ...values, createdAt: nowIso() });
   }
 }
-quoteSaveHooks.beforeSave.push(async (tx, old, member, incoming, deliveryConfirmation, sourceRowIds) => {
+// Linked PUT order: stock_holds -> quote -> order. Never wait on stock_holds
+// with either row locked. An unlinked quote need not serialize unrelated stock work.
+quoteSaveHooks.prepareUpdate = async (tx,quoteId) => {
+  const hasOrder = async () => (await tx.select({id:salesOrders.id}).from(salesOrders)
+    .where(eq(salesOrders.quoteId,quoteId)).limit(1)).length>0;
+  if (await hasOrder()) {
+    await lockHolds(tx);
+    return undefined;
+  }
+  // createOrderFromQuote takes FOR SHARE on the quote before inserting.
+  // If it won the race while PUT waited for FOR UPDATE, retry from scratch.
+  return async () => {
+    if (await hasOrder())
+      throw new AppError(409,'Báo giá vừa sinh đơn hàng / HĐKT. Tải lại trước khi sửa.','QUOTE_LINK_CHANGED');
+  };
+};
+quoteSaveHooks.beforeSave.push(async (tx, old, member, incoming, deliveryConfirmation, sourceRowIds, linkedOrderId) => {
   const order = await linkedOrder(tx, old.id);
+  if (linkedOrderId !== undefined && (!order || linkedOrderId !== order.id || member.role !== 'manager'))
+    throw new AppError(409,'Kiểm tra lại quyền Manager và tải lại đơn hàng / HĐKT liên kết.','QUOTE_LINK_CHANGED');
   if (order && order.status !== 'draft' && member.role !== 'manager') throw new AppError(409, `${docRef(order.id, order.orderNo, (await contractNosOf(tx, [order.id])).get(order.id)).Label} đã duyệt. Chỉ Manager được sửa báo giá và cập nhật chứng từ liên quan.`, 'ORDER_APPROVED');
   if (incoming) {
     const previous = JSON.parse(old.data);
@@ -720,6 +766,13 @@ quoteSaveHooks.beforeSave.push(async (tx, old, member, incoming, deliveryConfirm
       const before = orderTotals(prior), after = orderTotals(next);
       const drift = order && (keys(snapshot)!==keys(prior) || before.tax!==order.tax ||
         before.subtotal!==order.subtotal || before.total!==order.total);
+      if (order && (order.sapoOrderId || order.sapoOrderCode || order.sapoPushedAt)) {
+        const financial = (lines:typeof prior)=>lines.map(l=>JSON.stringify([
+          vatLineKey(l),l.listUnitPrice,l.discountType,l.discountValue
+        ])).sort().join('\n');
+        if (financial(prior)!==financial(next) || (previous.vat??8)!==incoming.vat)
+          throw new AppError(409,'Đơn đã liên kết Sapo. Chưa hỗ trợ đồng bộ thay đổi sản phẩm, số lượng, giá, chiết khấu hoặc VAT từ báo giá.','QUOTE_SAPO_LINKED');
+      }
       const rates = new Set(prior.map(l=>l.taxRate));
       const strict = rates.size!==1 || previous.vatChoice!=null || !order || order.invoiceStatus!=='none';
       // Explicit VAT selection must not freeze commercial amounts. Use the same
@@ -730,12 +783,45 @@ quoteSaveHooks.beforeSave.push(async (tx, old, member, incoming, deliveryConfirm
         prior.length===previous.rows.length && new Set(prior.map(key)).size===prior.length &&
         prior.every((l,i)=>key(l)===key(next[i]!) && l.sku===next[i]!.sku && l.name===next[i]!.name &&
           l.taxRate===next[i]!.taxRate);
-      const switched = strict
-        ? (!amountsOnly && (keys(prior)!==keys(next) || after.total!==before.total || after.subtotal!==before.subtotal)) ||
-          !bindLinkedVatRows(previous.rows, incoming.rows, previous.vat, sourceRowIds, amountsOnly)
-        : next.length!==prior.length || next.some(l=>!rates.has(l.taxRate));
-      if (previous.vatChoice!==incoming.vatChoice || (previous.vat??8)!==incoming.vat || switched || drift)
-        throw new AppError(409,'Đã có đơn hàng / HĐKT. Không đổi VAT tại báo giá.','QUOTE_VAT_LINKED');
+      // Only the Manager editor that loaded this exact order can amend its
+      // products and VAT. Match by the same unique identity as amendmentLines.
+      const nextKeys = new Set(next.map(key));
+      const unique = new Set(prior.map(key)).size===prior.length && nextKeys.size===next.length;
+      const managerEdit = linkedOrderId!==undefined && order;
+      if (managerEdit && drift)
+        throw new AppError(409,'Đơn và báo giá không còn khớp. Kiểm tra chứng từ liên kết trước khi sửa.','QUOTE_VAT_LINKED');
+      if (managerEdit && !unique && (keys(prior)!==keys(next) || !bindLinkedVatRows(previous.rows,incoming.rows,previous.vat,sourceRowIds)))
+        throw new AppError(409,'Có dòng trùng mã hàng và đơn vị. Không xác định được dòng đơn tương ứng.','QUOTE_VAT_LINKED');
+      if (managerEdit && unique && order.invoiceStatus==='none' && previous.type===incoming.type &&
+          prior.length===previous.rows.length && next.length===incoming.rows.length) {
+        const [contract] = await tx.select({signed:salesContracts.signedDate}).from(salesContracts)
+          .where(and(eq(salesContracts.orderId,order.id),ne(salesContracts.status,'cancelled'))).for('update');
+        if (contract?.signed) throw new AppError(409,'HĐKT đã ký. Không thể cập nhật từ báo giá.','CONTRACT_DOCUMENT_LOCKED');
+        const oldByKey = new Map(prior.map((line,i)=>[key(line),{line,row:previous.rows[i]}]));
+        const choice = incoming.vatChoice;
+        const switchVat = (choice===8 || choice===10) && incoming.vat===choice;
+        const valid = next.every((line,i)=>{
+          const oldLine = oldByKey.get(key(line));
+          if (!oldLine) return true;
+          if (oldLine.row.id) incoming.rows[i].id=oldLine.row.id;
+          const from8 = incoming.rows[i].vatFrom8===true;
+          const rate = oldLine.line.taxRate;
+          if (rate===line.taxRate && from8===(oldLine.row.vatFrom8===true)) return true;
+          return switchVat && line.taxRate===choice && (rate===8 || (rate===10 && oldLine.row.vatFrom8===true)) &&
+            from8===(choice===10 && oldLine.row.taxRate!=null);
+        });
+        if (!valid || (!switchVat && (previous.vatChoice!==choice || (previous.vat??8)!==incoming.vat)))
+          throw new AppError(409,'Chọn VAT 8% hoặc 10% cho dòng được áp dụng. Giữ nguyên thuế suất riêng.','QUOTE_VAT_LINKED');
+      } else {
+        const switched = strict
+          ? (!amountsOnly && (keys(prior)!==keys(next) || after.total!==before.total || after.subtotal!==before.subtotal)) ||
+            !bindLinkedVatRows(previous.rows, incoming.rows, previous.vat, sourceRowIds, amountsOnly)
+          : next.length!==prior.length || next.some(l=>!rates.has(l.taxRate));
+        if (previous.vatChoice!==incoming.vatChoice || (previous.vat??8)!==incoming.vat || switched || drift)
+          throw new AppError(409,managerEdit && order.invoiceStatus!=='none'
+            ? 'Đơn đã yêu cầu hoặc phát hành hóa đơn. Kiểm tra hóa đơn trước khi sửa.'
+            : 'Đã có đơn hàng / HĐKT. Không đổi VAT tại báo giá.','QUOTE_VAT_LINKED');
+      }
       // An unchanged legacy buyer must not acquire a directory ID between
       // the editor's delivery confirmation and the linked order update.
       if (order && !order.customerId && !previous.customerId && !incoming.customerId &&
