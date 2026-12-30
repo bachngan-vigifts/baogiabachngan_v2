@@ -210,7 +210,7 @@ export async function checkEarlyIssue(tx:Tx,slipId:string,orderId:string,warehou
  if(!proof){
    // Only the quote planner stamps the selling warehouse before issue. PXH slips
    // have no preselected stock warehouse. A note alone cannot establish origin.
-   const [plan]=await tx.execute(sql`SELECT 1 FROM packing_slips s JOIN sales_orders o ON o.id=s.order_id
+   const result=await tx.execute(sql`SELECT 1 FROM packing_slips s JOIN sales_orders o ON o.id=s.order_id
      WHERE s.id=${slipId} AND o.id=${orderId} AND s.stock_warehouse_id=${warehouse}
      AND s.source='warehouse' AND s.plan_source='incoming' AND s.status='sent'
      AND o.channel='crm' AND o.quote_id IS NOT NULL AND s.created_by=o.created_by
@@ -218,6 +218,8 @@ export async function checkEarlyIssue(tx:Tx,slipId:string,orderId:string,warehou
      AND s.note='Kế hoạch từ báo giá: duyệt trước, xuất từng phần khi hàng thực có tại kho bán.'
      AND (s.source_note='Hàng đang chờ về' OR s.source_note LIKE 'Hàng đang chờ về · %')
      AND NOT EXISTS (SELECT FROM audit_logs WHERE id=s.id AND action='packing-early-plan')`);
+   // postgres.js returns a row array, PGlite wraps it in a QueryResult.
+   const [plan]=Array.isArray(result)?result:(result as {rows:unknown[]}).rows;
    if(plan)return undefined; // normal stock, holds and issue checks in packing-routes
    throw new AppError(409,'Phiếu hàng đang về chưa có liên kết. Đối chiếu dòng nguồn trước khi xuất.','EARLY_SOURCE_REQUIRED');
  }
