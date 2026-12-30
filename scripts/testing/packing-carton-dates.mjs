@@ -9,7 +9,7 @@ if(out)await mkdir(out,{recursive:true});
 const browser=await chromium.launch({executablePath:process.env.CHROMIUM_PATH||'/usr/bin/chromium',args:['--no-sandbox']});
 const origin='http://packing.test', day=d=>'2026-12-'+d;
 try {
- for(const width of [390,1280,320])for(const mode of ['short','full','manager']){
+ for(const width of [390,1280,320])for(const mode of ['short','full','common','manager']){
   const kho=mode!=='manager',short=mode==='short';
   const page=await browser.newPage({viewport:{width,height:844},hasTouch:width<850,locale:'vi-VN',serviceWorkers:'block'});
   const errors=[],posts=[];
@@ -44,7 +44,7 @@ try {
   await page.goto(origin+'/#/packing/short');
   const loc=s=>page.locator(s),dates=loc('.carton-date'),counts=loc('.pick-count'),pack=loc('#packing-date'),total=loc('#carton-total');
   const countOK=loc('#carton-count-ok'),dateOK=loc('#carton-date-ok'),confirm=loc('#slip-confirm');
-  const shot=async name=>{if(out&&width!==320&&mode!=='full')await page.screenshot({path:out+'/'+mode+'-'+width+'-'+name+'.png',fullPage:true})};
+  const shot=async name=>{if(out&&mode!=='common')await page.screenshot({path:out+'/'+mode+'-'+width+'-'+name+'.png',fullPage:true})};
   const check=async(c,d)=>assert.deepEqual([await countOK.isChecked(),await dateOK.isChecked()],[c,d]);
   const values=async(a,b)=>assert.deepEqual(await dates.evaluateAll(els=>els.map(e=>e.value)),[day(a),day(b)]);
   await dates.last().waitFor();
@@ -65,7 +65,7 @@ try {
   await loc('[data-carton-same]').click();await values(24,25);
   await dateOK.check();await pack.fill(day(23));await check(true,false);await values(24,25);
   await pack.fill(day(26));await values(24,25);
-  if(mode==='full'){await dates.last().fill('');await loc('[data-carton-same]').click();await values(24,24)}
+  if(mode==='common'){await dates.last().fill('');await loc('[data-carton-same]').click();await values(24,24)}
   await dateOK.check();await total.fill('1');await check(false,true);await total.fill('2');await countOK.check();
   if(kho){
    if(short){
@@ -79,7 +79,19 @@ try {
   await loc('#slip-photo-input').setInputFiles({name:'fixture.jpg',mimeType:'image/jpeg',buffer:Buffer.from(photo,'base64')});
   await loc('#slip-photo-preview img').waitFor();
   assert.ok(await confirm.isDisabled());
-  await dateOK.uncheck();await countOK.check();assert.ok(await confirm.isDisabled());
+  await check(false,true);
+  await dateOK.uncheck();await check(false,false);
+  await countOK.check();await check(true,false);assert.ok(await confirm.isDisabled());
+  await dateOK.check();await check(true,true);
+  await countOK.uncheck();await check(false,true);assert.ok(await confirm.isDisabled());
+  await countOK.check();
+  const lastDate=await dates.last().inputValue();
+  await dates.last().fill('');await check(true,false);
+  await dateOK.check();await check(true,true);assert.ok(await confirm.isDisabled());
+  await dates.last().fill(lastDate);await check(true,false);
+  await pack.fill('');await dateOK.check();assert.ok(await confirm.isDisabled());
+  assert.equal(posts.length,0);
+  await pack.fill(day(26));await check(true,false);
   await dateOK.check();
   if(!kho){
    await counts.last().fill('1');await countOK.check();assert.ok(await confirm.isDisabled());
@@ -88,7 +100,7 @@ try {
   await confirm.waitFor();
   assert.equal((await confirm.innerText()).includes('đóng thiếu'),short);
   assert.ok(await page.evaluate(()=>document.documentElement.scrollWidth<=innerWidth));
-  if(out&&width!==320&&mode!=='full'){
+  if(out&&mode!=='common'){
    await loc('#toasts .toast').last().waitFor({state:'hidden'});
    await loc('.slip-lines-card').evaluate(e=>e.scrollIntoView({block:'start',behavior:'instant'}));await shot('lines');
    await loc('.carton-check').evaluate(e=>e.scrollIntoView({block:'center',behavior:'instant'}));await shot('input');
@@ -101,12 +113,12 @@ try {
   assert.equal(payload.shortConfirm,short?true:undefined);
   assert.equal(payload.warehouseId,'adjust-wh');
   assert.deepEqual(payload.pickedCounts,{s0:2,s1:short?1:3});
-  assert.deepEqual(payload.cartonCheck,{total:2,packingDate:day(26),printedDates:{s0:day(24),s1:day(mode==='full'?24:25)},countConfirmed:true,dateConfirmed:true});
+  assert.deepEqual(payload.cartonCheck,{total:2,packingDate:day(26),printedDates:{s0:day(24),s1:day(mode==='common'?24:25)},countConfirmed:true,dateConfirmed:true});
   await page.reload();await loc('.slip-checked').waitFor();
   assert.match(await loc('.slip-checked').innerText(),/26\/12\/2026/);
   const rows=loc('#packing-body tbody tr');
   assert.ok((await rows.first().innerText()).includes('24/12/2026'));
-  assert.ok((await rows.last().innerText()).includes(mode==='full'?'24/12/2026':'25/12/2026'));
+  assert.ok((await rows.last().innerText()).includes(mode==='common'?'24/12/2026':'25/12/2026'));
   assert.equal(posts.length,1);assert.deepEqual(errors,[]);
   await shot('reopen');
   if(out)await writeFile(out+'/'+mode+'-'+width+'.json',JSON.stringify({width,mode,payload,photoCount:photos.length},null,2));
