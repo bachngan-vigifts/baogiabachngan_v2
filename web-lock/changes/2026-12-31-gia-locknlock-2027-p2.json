@@ -1,0 +1,2461 @@
+{
+ "title": "Giá LocknLock 01/01/2027 - phần 2/3 (307 mã)",
+ "ops": [
+  {
+   "method": "PUT",
+   "path": "/products/3380",
+   "body": {
+    "regular_price": "1166000"
+   },
+   "note": "ENI362BLU: 1.132.000 -> 1.166.000 (giá P1 LocknLock 01/01/2027)"
+  },
+  {
+   "method": "PUT",
+   "path": "/products/2631",
+   "body": {
+    "regular_price": "4010000"
+   },
+   "note": "ENP116WHT: 3.893.000 -> 4.010.000 (giá P1 LocknLock 01/01/2027)"
+  },
+  {
+   "method": "PUT",
+   "path": "/products/2635",
+   "body": {
+    "regular_price": "4900000"
+   },
+   "note": "ENP126WHT: 4.757.000 -> 4.900.000 (giá P1 LocknLock 01/01/2027)"
+  },
+  {
+   "method": "PUT",
+   "path": "/products/2649",
+   "body": {
+    "regular_price": "1554000"
+   },
+   "note": "ENR116MIT: 1.509.000 -> 1.554.000 (giá P1 LocknLock 01/01/2027)"
+  },
+  {
+   "method": "PUT",
+   "path": "/products/12709",
+   "body": {
+    "regular_price": "1277000"
+   },
+   "note": "ENR136WHT: 1.240.000 -> 1.277.000 (giá P1 LocknLock 01/01/2027)"
+  },
+  {
+   "method": "PUT",
+   "path": "/products/8755",
+   "body": {
+    "regular_price": "1737000"
+   },
+   "note": "ENR154WHT: 1.623.000 -> 1.737.000 (giá P1 LocknLock 01/01/2027)"
+  },
+  {
+   "method": "PUT",
+   "path": "/products/2691",
+   "body": {
+    "regular_price": "277000"
+   },
+   "note": "ENR154WHT_RB: 269.000 -> 277.000 (giá P1 LocknLock 01/01/2027)"
+  },
+  {
+   "method": "PUT",
+   "path": "/products/2661",
+   "body": {
+    "regular_price": "1600000"
+   },
+   "note": "ENR156BLU: 1.495.000 -> 1.600.000 (giá P1 LocknLock 01/01/2027)"
+  },
+  {
+   "method": "PUT",
+   "path": "/products/2651",
+   "body": {
+    "regular_price": "1366000"
+   },
+   "note": "ENR164WHT: 1.277.000 -> 1.366.000 (giá P1 LocknLock 01/01/2027)"
+  },
+  {
+   "method": "PUT",
+   "path": "/products/8916",
+   "body": {
+    "regular_price": "1712000"
+   },
+   "note": "ENR166GRY: 1.600.000 -> 1.712.000 (giá P1 LocknLock 01/01/2027)"
+  },
+  {
+   "method": "PUT",
+   "path": "/products/2663",
+   "body": {
+    "regular_price": "1296000"
+   },
+   "note": "ENR226WHT: 1.258.000 -> 1.296.000 (giá P1 LocknLock 01/01/2027)"
+  },
+  {
+   "method": "PUT",
+   "path": "/products/20712/variations/20714",
+   "body": {
+    "regular_price": "874000"
+   },
+   "note": "ENR238BLK: 849.000 -> 874.000 (giá P1 LocknLock 01/01/2027)"
+  },
+  {
+   "method": "PUT",
+   "path": "/products/20712/variations/20713",
+   "body": {
+    "regular_price": "874000"
+   },
+   "note": "ENR238IVY: 849.000 -> 874.000 (giá P1 LocknLock 01/01/2027)"
+  },
+  {
+   "method": "PUT",
+   "path": "/products/2669",
+   "body": {
+    "regular_price": "932000"
+   },
+   "note": "ENR321BLK: 871.000 -> 932.000 (giá P1 LocknLock 01/01/2027)"
+  },
+  {
+   "method": "PUT",
+   "path": "/products/2703",
+   "body": {
+    "regular_price": "139000"
+   },
+   "note": "ENR321BLK_RB: 135.000 -> 139.000 (giá P1 LocknLock 01/01/2027)"
+  },
+  {
+   "method": "PUT",
+   "path": "/products/2657",
+   "body": {
+    "regular_price": "1454000"
+   },
+   "note": "ENR331WHT: 1.412.000 -> 1.454.000 (giá P1 LocknLock 01/01/2027)"
+  },
+  {
+   "method": "PUT",
+   "path": "/products/2695",
+   "body": {
+    "regular_price": "254000"
+   },
+   "note": "ENR331WHT_RB: 247.000 -> 254.000 (giá P1 LocknLock 01/01/2027)"
+  },
+  {
+   "method": "PUT",
+   "path": "/products/3337",
+   "body": {
+    "regular_price": "372000"
+   },
+   "note": "ENR344NVY: 361.000 -> 372.000 (giá P1 LocknLock 01/01/2027)"
+  },
+  {
+   "method": "PUT",
+   "path": "/products/2645/variations/3599",
+   "body": {
+    "regular_price": "2016000"
+   },
+   "note": "ENR346BLK: 1.957.000 -> 2.016.000 (giá P1 LocknLock 01/01/2027)"
+  },
+  {
+   "method": "PUT",
+   "path": "/products/2645/variations/3600",
+   "body": {
+    "regular_price": "2016000"
+   },
+   "note": "ENR346WHT: 1.957.000 -> 2.016.000 (giá P1 LocknLock 01/01/2027)"
+  },
+  {
+   "method": "PUT",
+   "path": "/products/2655/variations/3621",
+   "body": {
+    "regular_price": "1306000"
+   },
+   "note": "ENR386BLK: 1.221.000 -> 1.306.000 (giá P1 LocknLock 01/01/2027)"
+  },
+  {
+   "method": "PUT",
+   "path": "/products/2655/variations/3622",
+   "body": {
+    "regular_price": "1306000"
+   },
+   "note": "ENR386WHT: 1.221.000 -> 1.306.000 (giá P1 LocknLock 01/01/2027)"
+  },
+  {
+   "method": "PUT",
+   "path": "/products/3377/variations/3523",
+   "body": {
+    "regular_price": "291000"
+   },
+   "note": "ENR546BLK: 283.000 -> 291.000 (giá P1 LocknLock 01/01/2027)"
+  },
+  {
+   "method": "PUT",
+   "path": "/products/3377/variations/3524",
+   "body": {
+    "regular_price": "291000"
+   },
+   "note": "ENR546WHT: 283.000 -> 291.000 (giá P1 LocknLock 01/01/2027)"
+  },
+  {
+   "method": "PUT",
+   "path": "/products/2639",
+   "body": {
+    "regular_price": "2163000"
+   },
+   "note": "ENR636BLK: 2.100.000 -> 2.163.000 (giá P1 LocknLock 01/01/2027)"
+  },
+  {
+   "method": "PUT",
+   "path": "/products/20727",
+   "body": {
+    "regular_price": "2216000"
+   },
+   "note": "ENV136WHT: 2.151.000 -> 2.216.000 (giá P1 LocknLock 01/01/2027)"
+  },
+  {
+   "method": "PUT",
+   "path": "/products/2549",
+   "body": {
+    "regular_price": "3947000"
+   },
+   "note": "ENV336BLK: 3.832.000 -> 3.947.000 (giá P1 LocknLock 01/01/2027)"
+  },
+  {
+   "method": "PUT",
+   "path": "/products/2553",
+   "body": {
+    "regular_price": "11992000"
+   },
+   "note": "ENV356GRY: 11.643.000 -> 11.992.000 (giá P1 LocknLock 01/01/2027)"
+  },
+  {
+   "method": "PUT",
+   "path": "/products/11514",
+   "body": {
+    "regular_price": "3449000"
+   },
+   "note": "ENV818IVY: 3.349.000 -> 3.449.000 (giá P1 LocknLock 01/01/2027)"
+  },
+  {
+   "method": "PUT",
+   "path": "/products/9226/variations/17063",
+   "body": {
+    "regular_price": "72000"
+   },
+   "note": "ETM001BEG: 70.000 -> 72.000 (giá P1 LocknLock 01/01/2027)"
+  },
+  {
+   "method": "PUT",
+   "path": "/products/9226/variations/17066",
+   "body": {
+    "regular_price": "72000"
+   },
+   "note": "ETM001IVY: 70.000 -> 72.000 (giá P1 LocknLock 01/01/2027)"
+  },
+  {
+   "method": "PUT",
+   "path": "/products/9226/variations/17065",
+   "body": {
+    "regular_price": "72000"
+   },
+   "note": "ETM001MIT: 70.000 -> 72.000 (giá P1 LocknLock 01/01/2027)"
+  },
+  {
+   "method": "PUT",
+   "path": "/products/9226/variations/17064",
+   "body": {
+    "regular_price": "72000"
+   },
+   "note": "ETM001PIK: 70.000 -> 72.000 (giá P1 LocknLock 01/01/2027)"
+  },
+  {
+   "method": "PUT",
+   "path": "/products/9214/variations/17071",
+   "body": {
+    "regular_price": "160000"
+   },
+   "note": "ETM002BEG: 155.000 -> 160.000 (giá P1 LocknLock 01/01/2027)"
+  },
+  {
+   "method": "PUT",
+   "path": "/products/9214/variations/17074",
+   "body": {
+    "regular_price": "160000"
+   },
+   "note": "ETM002BLU: 155.000 -> 160.000 (giá P1 LocknLock 01/01/2027)"
+  },
+  {
+   "method": "PUT",
+   "path": "/products/9214/variations/17073",
+   "body": {
+    "regular_price": "160000"
+   },
+   "note": "ETM002GRY: 155.000 -> 160.000 (giá P1 LocknLock 01/01/2027)"
+  },
+  {
+   "method": "PUT",
+   "path": "/products/9214/variations/17072",
+   "body": {
+    "regular_price": "160000"
+   },
+   "note": "ETM002PIK: 155.000 -> 160.000 (giá P1 LocknLock 01/01/2027)"
+  },
+  {
+   "method": "PUT",
+   "path": "/products/9214/variations/17075",
+   "body": {
+    "regular_price": "160000"
+   },
+   "note": "ETM002SBLU: 155.000 -> 160.000 (giá P1 LocknLock 01/01/2027)"
+  },
+  {
+   "method": "PUT",
+   "path": "/products/10322/variations/16845",
+   "body": {
+    "regular_price": "275000"
+   },
+   "note": "ETM005NVY: 267.000 -> 275.000 (giá P1 LocknLock 01/01/2027)"
+  },
+  {
+   "method": "PUT",
+   "path": "/products/10322/variations/16844",
+   "body": {
+    "regular_price": "275000"
+   },
+   "note": "ETM005RED: 267.000 -> 275.000 (giá P1 LocknLock 01/01/2027)"
+  },
+  {
+   "method": "PUT",
+   "path": "/products/8537/variations/17081",
+   "body": {
+    "regular_price": "423000"
+   },
+   "note": "ETM010GRY: 411.000 -> 423.000 (giá P1 LocknLock 01/01/2027)"
+  },
+  {
+   "method": "PUT",
+   "path": "/products/8537/variations/17082",
+   "body": {
+    "regular_price": "423000"
+   },
+   "note": "ETM010MIT: 411.000 -> 423.000 (giá P1 LocknLock 01/01/2027)"
+  },
+  {
+   "method": "PUT",
+   "path": "/products/8537/variations/17080",
+   "body": {
+    "regular_price": "423000"
+   },
+   "note": "ETM010PIK: 411.000 -> 423.000 (giá P1 LocknLock 01/01/2027)"
+  },
+  {
+   "method": "PUT",
+   "path": "/products/13785/variations/18008",
+   "body": {
+    "regular_price": "56000"
+   },
+   "note": "ETM113-G: 54.000 -> 56.000 (giá P1 LocknLock 01/01/2027)"
+  },
+  {
+   "method": "PUT",
+   "path": "/products/13785/variations/18007",
+   "body": {
+    "regular_price": "56000"
+   },
+   "note": "ETM114-O: 54.000 -> 56.000 (giá P1 LocknLock 01/01/2027)"
+  },
+  {
+   "method": "PUT",
+   "path": "/products/20241",
+   "body": {
+    "regular_price": "56000"
+   },
+   "note": "ETM117: 54.000 -> 56.000 (giá P1 LocknLock 01/01/2027)"
+  },
+  {
+   "method": "PUT",
+   "path": "/products/9414",
+   "body": {
+    "regular_price": "93000"
+   },
+   "note": "ETM143DGRY: 90.000 -> 93.000 (giá P1 LocknLock 01/01/2027)"
+  },
+  {
+   "method": "PUT",
+   "path": "/products/13796/variations/13799",
+   "body": {
+    "regular_price": "95000"
+   },
+   "note": "ETM245: 92.000 -> 95.000 (giá P1 LocknLock 01/01/2027)"
+  },
+  {
+   "method": "PUT",
+   "path": "/products/13796/variations/13798",
+   "body": {
+    "regular_price": "34000"
+   },
+   "note": "ETM248: 33.000 -> 34.000 (giá P1 LocknLock 01/01/2027)"
+  },
+  {
+   "method": "PUT",
+   "path": "/products/13796/variations/13797",
+   "body": {
+    "regular_price": "23000"
+   },
+   "note": "ETM249: 22.000 -> 23.000 (giá P1 LocknLock 01/01/2027)"
+  },
+  {
+   "method": "PUT",
+   "path": "/products/10867/variations/17313",
+   "body": {
+    "regular_price": "191000"
+   },
+   "note": "ETM370: 185.000 -> 191.000 (giá P1 LocknLock 01/01/2027)"
+  },
+  {
+   "method": "PUT",
+   "path": "/products/10867/variations/17312",
+   "body": {
+    "regular_price": "191000"
+   },
+   "note": "ETM371: 185.000 -> 191.000 (giá P1 LocknLock 01/01/2027)"
+  },
+  {
+   "method": "PUT",
+   "path": "/products/19689",
+   "body": {
+    "regular_price": "183000"
+   },
+   "note": "ETM393: 178.000 -> 183.000 (giá P1 LocknLock 01/01/2027)"
+  },
+  {
+   "method": "PUT",
+   "path": "/products/3347",
+   "body": {
+    "regular_price": "44000"
+   },
+   "note": "ETM415: 43.000 -> 44.000 (giá P1 LocknLock 01/01/2027)"
+  },
+  {
+   "method": "PUT",
+   "path": "/products/13813",
+   "body": {
+    "regular_price": "216000"
+   },
+   "note": "ETM417: 210.000 -> 216.000 (giá P1 LocknLock 01/01/2027)"
+  },
+  {
+   "method": "PUT",
+   "path": "/products/19686",
+   "body": {
+    "regular_price": "1078000"
+   },
+   "note": "ETM440GRY: 1.047.000 -> 1.078.000 (giá P1 LocknLock 01/01/2027)"
+  },
+  {
+   "method": "PUT",
+   "path": "/products/10910",
+   "body": {
+    "regular_price": "173000"
+   },
+   "note": "ETM451: 168.000 -> 173.000 (giá P1 LocknLock 01/01/2027)"
+  },
+  {
+   "method": "PUT",
+   "path": "/products/2423",
+   "body": {
+    "regular_price": "500000"
+   },
+   "note": "ETM465: 485.000 -> 500.000 (giá P1 LocknLock 01/01/2027)"
+  },
+  {
+   "method": "PUT",
+   "path": "/products/2447",
+   "body": {
+    "regular_price": "1184000"
+   },
+   "note": "ETM466: 1.117.000 -> 1.184.000 (giá P1 LocknLock 01/01/2027)"
+  },
+  {
+   "method": "PUT",
+   "path": "/products/2441",
+   "body": {
+    "regular_price": "1144000"
+   },
+   "note": "ETM471: 1.111.000 -> 1.144.000 (giá P1 LocknLock 01/01/2027)"
+  },
+  {
+   "method": "PUT",
+   "path": "/products/2443",
+   "body": {
+    "regular_price": "715000"
+   },
+   "note": "ETM472: 694.000 -> 715.000 (giá P1 LocknLock 01/01/2027)"
+  },
+  {
+   "method": "PUT",
+   "path": "/products/2413",
+   "body": {
+    "regular_price": "1543000"
+   },
+   "note": "ETM478: 1.498.000 -> 1.543.000 (giá P1 LocknLock 01/01/2027)"
+  },
+  {
+   "method": "PUT",
+   "path": "/products/11979",
+   "body": {
+    "regular_price": "939000"
+   },
+   "note": "ETM494: 912.000 -> 939.000 (giá P1 LocknLock 01/01/2027)"
+  },
+  {
+   "method": "PUT",
+   "path": "/products/9944",
+   "body": {
+    "regular_price": "164000"
+   },
+   "note": "ETM494RF: 159.000 -> 164.000 (giá P1 LocknLock 01/01/2027)"
+  },
+  {
+   "method": "PUT",
+   "path": "/products/20154",
+   "body": {
+    "regular_price": "924000"
+   },
+   "note": "ETM498: 897.000 -> 924.000 (giá P1 LocknLock 01/01/2027)"
+  },
+  {
+   "method": "PUT",
+   "path": "/products/9212",
+   "body": {
+    "regular_price": "924000"
+   },
+   "note": "ETM498MIT: 897.000 -> 924.000 (giá P1 LocknLock 01/01/2027)"
+  },
+  {
+   "method": "PUT",
+   "path": "/products/2421",
+   "body": {
+    "regular_price": "1134000"
+   },
+   "note": "ETM498MITS2: 1.101.000 -> 1.134.000 (giá P1 LocknLock 01/01/2027)"
+  },
+  {
+   "method": "PUT",
+   "path": "/products/3338/variations/17199",
+   "body": {
+    "regular_price": "420000"
+   },
+   "note": "ETM524FLW: 408.000 -> 420.000 (giá P1 LocknLock 01/01/2027)"
+  },
+  {
+   "method": "PUT",
+   "path": "/products/3338/variations/17198",
+   "body": {
+    "regular_price": "420000"
+   },
+   "note": "ETM524PIN: 408.000 -> 420.000 (giá P1 LocknLock 01/01/2027)"
+  },
+  {
+   "method": "PUT",
+   "path": "/products/21323",
+   "body": {
+    "regular_price": "88000"
+   },
+   "note": "ETM526P-2377: 85.000 -> 88.000 (giá P1 LocknLock 01/01/2027)"
+  },
+  {
+   "method": "PUT",
+   "path": "/products/21319",
+   "body": {
+    "regular_price": "1643000"
+   },
+   "note": "ETM592: 1.595.000 -> 1.643.000 (giá P1 LocknLock 01/01/2027)"
+  },
+  {
+   "method": "PUT",
+   "path": "/products/2533/variations/11984",
+   "body": {
+    "regular_price": "193000"
+   },
+   "note": "ETM643: 187.000 -> 193.000 (giá P1 LocknLock 01/01/2027)"
+  },
+  {
+   "method": "PUT",
+   "path": "/products/2533/variations/11983",
+   "body": {
+    "regular_price": "193000"
+   },
+   "note": "ETM644: 187.000 -> 193.000 (giá P1 LocknLock 01/01/2027)"
+  },
+  {
+   "method": "PUT",
+   "path": "/products/2535/variations/6754",
+   "body": {
+    "regular_price": "193000"
+   },
+   "note": "ETM645: 187.000 -> 193.000 (giá P1 LocknLock 01/01/2027)"
+  },
+  {
+   "method": "PUT",
+   "path": "/products/2535/variations/6753",
+   "body": {
+    "regular_price": "193000"
+   },
+   "note": "ETM646: 187.000 -> 193.000 (giá P1 LocknLock 01/01/2027)"
+  },
+  {
+   "method": "PUT",
+   "path": "/products/16935",
+   "body": {
+    "regular_price": "55000"
+   },
+   "note": "ETM801P: 53.000 -> 55.000 (giá P1 LocknLock 01/01/2027)"
+  },
+  {
+   "method": "PUT",
+   "path": "/products/16940",
+   "body": {
+    "regular_price": "47000"
+   },
+   "note": "ETM802P: 46.000 -> 47.000 (giá P1 LocknLock 01/01/2027)"
+  },
+  {
+   "method": "PUT",
+   "path": "/products/16943",
+   "body": {
+    "regular_price": "30000"
+   },
+   "note": "ETM803Y: 29.000 -> 30.000 (giá P1 LocknLock 01/01/2027)"
+  },
+  {
+   "method": "PUT",
+   "path": "/products/16945",
+   "body": {
+    "regular_price": "24000"
+   },
+   "note": "ETM804Y: 23.000 -> 24.000 (giá P1 LocknLock 01/01/2027)"
+  },
+  {
+   "method": "PUT",
+   "path": "/products/16948",
+   "body": {
+    "regular_price": "49000"
+   },
+   "note": "ETM805P: 48.000 -> 49.000 (giá P1 LocknLock 01/01/2027)"
+  },
+  {
+   "method": "PUT",
+   "path": "/products/9418/variations/9429",
+   "body": {
+    "regular_price": "63000"
+   },
+   "note": "ETM830: 61.000 -> 63.000 (giá P1 LocknLock 01/01/2027)"
+  },
+  {
+   "method": "PUT",
+   "path": "/products/9418/variations/9428",
+   "body": {
+    "regular_price": "71000"
+   },
+   "note": "ETM831: 69.000 -> 71.000 (giá P1 LocknLock 01/01/2027)"
+  },
+  {
+   "method": "PUT",
+   "path": "/products/9418/variations/9427",
+   "body": {
+    "regular_price": "75000"
+   },
+   "note": "ETM832: 73.000 -> 75.000 (giá P1 LocknLock 01/01/2027)"
+  },
+  {
+   "method": "PUT",
+   "path": "/products/12568/variations/12572",
+   "body": {
+    "regular_price": "79000"
+   },
+   "note": "ETM917GRN: 77.000 -> 79.000 (giá P1 LocknLock 01/01/2027)"
+  },
+  {
+   "method": "PUT",
+   "path": "/products/12568/variations/12569",
+   "body": {
+    "regular_price": "79000"
+   },
+   "note": "ETM918GRN: 77.000 -> 79.000 (giá P1 LocknLock 01/01/2027)"
+  },
+  {
+   "method": "PUT",
+   "path": "/products/12568/variations/12570",
+   "body": {
+    "regular_price": "92000"
+   },
+   "note": "ETM919GRN: 89.000 -> 92.000 (giá P1 LocknLock 01/01/2027)"
+  },
+  {
+   "method": "PUT",
+   "path": "/products/19404",
+   "body": {
+    "regular_price": "549000"
+   },
+   "note": "ETM977: 533.000 -> 549.000 (giá P1 LocknLock 01/01/2027)"
+  },
+  {
+   "method": "PUT",
+   "path": "/products/19386",
+   "body": {
+    "regular_price": "97000"
+   },
+   "note": "F00092: 94.000 -> 97.000 (giá P1 LocknLock 01/01/2027)"
+  },
+  {
+   "method": "PUT",
+   "path": "/products/19383",
+   "body": {
+    "regular_price": "122000"
+   },
+   "note": "F00093: 118.000 -> 122.000 (giá P1 LocknLock 01/01/2027)"
+  },
+  {
+   "method": "PUT",
+   "path": "/products/2487",
+   "body": {
+    "regular_price": "71000"
+   },
+   "note": "F00097: 69.000 -> 71.000 (giá P1 LocknLock 01/01/2027)"
+  },
+  {
+   "method": "PUT",
+   "path": "/products/2475/variations/10833",
+   "body": {
+    "regular_price": "103000"
+   },
+   "note": "F00098-GRN: 100.000 -> 103.000 (giá P1 LocknLock 01/01/2027)"
+  },
+  {
+   "method": "PUT",
+   "path": "/products/2475/variations/10832",
+   "body": {
+    "regular_price": "103000"
+   },
+   "note": "F00098-ORG: 100.000 -> 103.000 (giá P1 LocknLock 01/01/2027)"
+  },
+  {
+   "method": "PUT",
+   "path": "/products/19683",
+   "body": {
+    "regular_price": "338000"
+   },
+   "note": "HAP515WHT: 328.000 -> 338.000 (giá P1 LocknLock 01/01/2027)"
+  },
+  {
+   "method": "PUT",
+   "path": "/products/19555/variations/19556",
+   "body": {
+    "regular_price": "219000"
+   },
+   "note": "HAP524GRN: 213.000 -> 219.000 (giá P1 LocknLock 01/01/2027)"
+  },
+  {
+   "method": "PUT",
+   "path": "/products/19555/variations/19558",
+   "body": {
+    "regular_price": "219000"
+   },
+   "note": "HAP524RED: 213.000 -> 219.000 (giá P1 LocknLock 01/01/2027)"
+  },
+  {
+   "method": "PUT",
+   "path": "/products/21317",
+   "body": {
+    "regular_price": "219000"
+   },
+   "note": "HAP524YEL: 213.000 -> 219.000 (giá P1 LocknLock 01/01/2027)"
+  },
+  {
+   "method": "PUT",
+   "path": "/products/2946/variations/17773",
+   "body": {
+    "regular_price": "242000"
+   },
+   "note": "HAP529GRN: 235.000 -> 242.000 (giá P1 LocknLock 01/01/2027)"
+  },
+  {
+   "method": "PUT",
+   "path": "/products/2946/variations/17771",
+   "body": {
+    "regular_price": "242000"
+   },
+   "note": "HAP529IVY: 235.000 -> 242.000 (giá P1 LocknLock 01/01/2027)"
+  },
+  {
+   "method": "PUT",
+   "path": "/products/2946/variations/17772",
+   "body": {
+    "regular_price": "242000"
+   },
+   "note": "HAP529VOL: 235.000 -> 242.000 (giá P1 LocknLock 01/01/2027)"
+  },
+  {
+   "method": "PUT",
+   "path": "/products/11613",
+   "body": {
+    "regular_price": "316000"
+   },
+   "note": "HAP534BLU: 307.000 -> 316.000 (giá P1 LocknLock 01/01/2027)"
+  },
+  {
+   "method": "PUT",
+   "path": "/products/20732",
+   "body": {
+    "regular_price": "316000"
+   },
+   "note": "HAP534BLUCL: 307.000 -> 316.000 (giá P1 LocknLock 01/01/2027)"
+  },
+  {
+   "method": "PUT",
+   "path": "/products/2986/variations/17726",
+   "body": {
+    "regular_price": "356000"
+   },
+   "note": "HAP538BLU: 346.000 -> 356.000 (giá P1 LocknLock 01/01/2027)"
+  },
+  {
+   "method": "PUT",
+   "path": "/products/2986/variations/17727",
+   "body": {
+    "regular_price": "356000"
+   },
+   "note": "HAP538LBLU: 346.000 -> 356.000 (giá P1 LocknLock 01/01/2027)"
+  },
+  {
+   "method": "PUT",
+   "path": "/products/2986/variations/17725",
+   "body": {
+    "regular_price": "356000"
+   },
+   "note": "HAP538PIK: 346.000 -> 356.000 (giá P1 LocknLock 01/01/2027)"
+  },
+  {
+   "method": "PUT",
+   "path": "/products/2797",
+   "body": {
+    "regular_price": "261000"
+   },
+   "note": "HAP607: 253.000 -> 261.000 (giá P1 LocknLock 01/01/2027)"
+  },
+  {
+   "method": "PUT",
+   "path": "/products/17201/variations/17206",
+   "body": {
+    "regular_price": "61000"
+   },
+   "note": "HAP654B: 59.000 -> 61.000 (giá P1 LocknLock 01/01/2027)"
+  },
+  {
+   "method": "PUT",
+   "path": "/products/17201/variations/17208",
+   "body": {
+    "regular_price": "61000"
+   },
+   "note": "HAP654P: 59.000 -> 61.000 (giá P1 LocknLock 01/01/2027)"
+  },
+  {
+   "method": "PUT",
+   "path": "/products/17201/variations/17207",
+   "body": {
+    "regular_price": "61000"
+   },
+   "note": "HAP654W: 59.000 -> 61.000 (giá P1 LocknLock 01/01/2027)"
+  },
+  {
+   "method": "PUT",
+   "path": "/products/2805/variations/17214",
+   "body": {
+    "regular_price": "61000"
+   },
+   "note": "HAP730: 59.000 -> 61.000 (giá P1 LocknLock 01/01/2027)"
+  },
+  {
+   "method": "PUT",
+   "path": "/products/2897",
+   "body": {
+    "regular_price": "61000"
+   },
+   "note": "HAP730SG: 59.000 -> 61.000 (giá P1 LocknLock 01/01/2027)"
+  },
+  {
+   "method": "PUT",
+   "path": "/products/2805/variations/17213",
+   "body": {
+    "regular_price": "79000"
+   },
+   "note": "HAP731: 77.000 -> 79.000 (giá P1 LocknLock 01/01/2027)"
+  },
+  {
+   "method": "PUT",
+   "path": "/products/17217",
+   "body": {
+    "regular_price": "93000"
+   },
+   "note": "HAP736: 90.000 -> 93.000 (giá P1 LocknLock 01/01/2027)"
+  },
+  {
+   "method": "PUT",
+   "path": "/products/17219/variations/17220",
+   "body": {
+    "regular_price": "109000"
+   },
+   "note": "HAP739B: 102.000 -> 109.000 (giá P1 LocknLock 01/01/2027)"
+  },
+  {
+   "method": "PUT",
+   "path": "/products/17219/variations/17221",
+   "body": {
+    "regular_price": "109000"
+   },
+   "note": "HAP739W: 102.000 -> 109.000 (giá P1 LocknLock 01/01/2027)"
+  },
+  {
+   "method": "PUT",
+   "path": "/products/2811",
+   "body": {
+    "regular_price": "221000"
+   },
+   "note": "HAP770: 215.000 -> 221.000 (giá P1 LocknLock 01/01/2027)"
+  },
+  {
+   "method": "PUT",
+   "path": "/products/19741",
+   "body": {
+    "regular_price": "344000"
+   },
+   "note": "HAP792: 334.000 -> 344.000 (giá P1 LocknLock 01/01/2027)"
+  },
+  {
+   "method": "PUT",
+   "path": "/products/19744",
+   "body": {
+    "regular_price": "427000"
+   },
+   "note": "HAP794: 415.000 -> 427.000 (giá P1 LocknLock 01/01/2027)"
+  },
+  {
+   "method": "PUT",
+   "path": "/products/11905/variations/17102",
+   "body": {
+    "regular_price": "97000"
+   },
+   "note": "HAP817GRY: 94.000 -> 97.000 (giá P1 LocknLock 01/01/2027)"
+  },
+  {
+   "method": "PUT",
+   "path": "/products/11905/variations/17103",
+   "body": {
+    "regular_price": "97000"
+   },
+   "note": "HAP817MIT: 94.000 -> 97.000 (giá P1 LocknLock 01/01/2027)"
+  },
+  {
+   "method": "PUT",
+   "path": "/products/11905/variations/17101",
+   "body": {
+    "regular_price": "97000"
+   },
+   "note": "HAP817PIK: 94.000 -> 97.000 (giá P1 LocknLock 01/01/2027)"
+  },
+  {
+   "method": "PUT",
+   "path": "/products/19303",
+   "body": {
+    "regular_price": "145000"
+   },
+   "note": "HAP818DGRY: 141.000 -> 145.000 (giá P1 LocknLock 01/01/2027)"
+  },
+  {
+   "method": "PUT",
+   "path": "/products/19330",
+   "body": {
+    "regular_price": "145000"
+   },
+   "note": "HAP818MIT: 141.000 -> 145.000 (giá P1 LocknLock 01/01/2027)"
+  },
+  {
+   "method": "PUT",
+   "path": "/products/19308",
+   "body": {
+    "regular_price": "145000"
+   },
+   "note": "HAP818PIK: 141.000 -> 145.000 (giá P1 LocknLock 01/01/2027)"
+  },
+  {
+   "method": "PUT",
+   "path": "/products/2807/variations/17857",
+   "body": {
+    "regular_price": "72000"
+   },
+   "note": "HAP823MIT: 70.000 -> 72.000 (giá P1 LocknLock 01/01/2027)"
+  },
+  {
+   "method": "PUT",
+   "path": "/products/2807/variations/17856",
+   "body": {
+    "regular_price": "72000"
+   },
+   "note": "HAP823WHT: 70.000 -> 72.000 (giá P1 LocknLock 01/01/2027)"
+  },
+  {
+   "method": "PUT",
+   "path": "/products/2944/variations/17775",
+   "body": {
+    "regular_price": "82000"
+   },
+   "note": "HAP824MIT: 80.000 -> 82.000 (giá P1 LocknLock 01/01/2027)"
+  },
+  {
+   "method": "PUT",
+   "path": "/products/2944/variations/17774",
+   "body": {
+    "regular_price": "82000"
+   },
+   "note": "HAP824WHT: 80.000 -> 82.000 (giá P1 LocknLock 01/01/2027)"
+  },
+  {
+   "method": "PUT",
+   "path": "/products/19585/variations/19591",
+   "body": {
+    "regular_price": "415000"
+   },
+   "note": "HAP918GRN: 403.000 -> 415.000 (giá P1 LocknLock 01/01/2027)"
+  },
+  {
+   "method": "PUT",
+   "path": "/products/19585/variations/19592",
+   "body": {
+    "regular_price": "415000"
+   },
+   "note": "HAP918PIK: 403.000 -> 415.000 (giá P1 LocknLock 01/01/2027)"
+  },
+  {
+   "method": "PUT",
+   "path": "/products/17234/variations/17235",
+   "body": {
+    "regular_price": "220000"
+   },
+   "note": "HAP941GRN: 214.000 -> 220.000 (giá P1 LocknLock 01/01/2027)"
+  },
+  {
+   "method": "PUT",
+   "path": "/products/17234/variations/17236",
+   "body": {
+    "regular_price": "220000"
+   },
+   "note": "HAP941VOL: 214.000 -> 220.000 (giá P1 LocknLock 01/01/2027)"
+  },
+  {
+   "method": "PUT",
+   "path": "/products/3006/variations/17691",
+   "body": {
+    "regular_price": "328000"
+   },
+   "note": "HAP949BLK: 318.000 -> 328.000 (giá P1 LocknLock 01/01/2027)"
+  },
+  {
+   "method": "PUT",
+   "path": "/products/3006/variations/17692",
+   "body": {
+    "regular_price": "328000"
+   },
+   "note": "HAP949WHT: 318.000 -> 328.000 (giá P1 LocknLock 01/01/2027)"
+  },
+  {
+   "method": "PUT",
+   "path": "/products/5051/variations/5052",
+   "body": {
+    "regular_price": "58000"
+   },
+   "note": "HFL101: 56.000 -> 58.000 (giá P1 LocknLock 01/01/2027)"
+  },
+  {
+   "method": "PUT",
+   "path": "/products/5051/variations/5053",
+   "body": {
+    "regular_price": "63000"
+   },
+   "note": "HFL102: 61.000 -> 63.000 (giá P1 LocknLock 01/01/2027)"
+  },
+  {
+   "method": "PUT",
+   "path": "/products/5051/variations/5054",
+   "body": {
+    "regular_price": "83000"
+   },
+   "note": "HFL103: 81.000 -> 83.000 (giá P1 LocknLock 01/01/2027)"
+  },
+  {
+   "method": "PUT",
+   "path": "/products/5051/variations/5055",
+   "body": {
+    "regular_price": "94000"
+   },
+   "note": "HFL104: 91.000 -> 94.000 (giá P1 LocknLock 01/01/2027)"
+  },
+  {
+   "method": "PUT",
+   "path": "/products/17246",
+   "body": {
+    "regular_price": "123000"
+   },
+   "note": "HFL104D18: 119.000 -> 123.000 (giá P1 LocknLock 01/01/2027)"
+  },
+  {
+   "method": "PUT",
+   "path": "/products/12219",
+   "body": {
+    "regular_price": "123000"
+   },
+   "note": "HFL104D8: 119.000 -> 123.000 (giá P1 LocknLock 01/01/2027)"
+  },
+  {
+   "method": "PUT",
+   "path": "/products/5051/variations/5056",
+   "body": {
+    "regular_price": "141000"
+   },
+   "note": "HFL105: 137.000 -> 141.000 (giá P1 LocknLock 01/01/2027)"
+  },
+  {
+   "method": "PUT",
+   "path": "/products/5051/variations/5057",
+   "body": {
+    "regular_price": "156000"
+   },
+   "note": "HFL106: 151.000 -> 156.000 (giá P1 LocknLock 01/01/2027)"
+  },
+  {
+   "method": "PUT",
+   "path": "/products/17249",
+   "body": {
+    "regular_price": "193000"
+   },
+   "note": "HFL106DR: 187.000 -> 193.000 (giá P1 LocknLock 01/01/2027)"
+  },
+  {
+   "method": "PUT",
+   "path": "/products/19342",
+   "body": {
+    "regular_price": "143000"
+   },
+   "note": "HFL107: 139.000 -> 143.000 (giá P1 LocknLock 01/01/2027)"
+  },
+  {
+   "method": "PUT",
+   "path": "/products/19348",
+   "body": {
+    "regular_price": "103000"
+   },
+   "note": "HFL108: 100.000 -> 103.000 (giá P1 LocknLock 01/01/2027)"
+  },
+  {
+   "method": "PUT",
+   "path": "/products/19359",
+   "body": {
+    "regular_price": "112000"
+   },
+   "note": "HFL1081: 109.000 -> 112.000 (giá P1 LocknLock 01/01/2027)"
+  },
+  {
+   "method": "PUT",
+   "path": "/products/19380",
+   "body": {
+    "regular_price": "137000"
+   },
+   "note": "HFL1082: 133.000 -> 137.000 (giá P1 LocknLock 01/01/2027)"
+  },
+  {
+   "method": "PUT",
+   "path": "/products/5372/variations/20165",
+   "body": {
+    "regular_price": "131000"
+   },
+   "note": "HLE5100NS2: 127.000 -> 131.000 (giá P1 LocknLock 01/01/2027)"
+  },
+  {
+   "method": "PUT",
+   "path": "/products/5372/variations/20171",
+   "body": {
+    "regular_price": "152000"
+   },
+   "note": "HLE5200NS2: 148.000 -> 152.000 (giá P1 LocknLock 01/01/2027)"
+  },
+  {
+   "method": "PUT",
+   "path": "/products/5372/variations/20162",
+   "body": {
+    "regular_price": "194000"
+   },
+   "note": "HLE5300NS2: 188.000 -> 194.000 (giá P1 LocknLock 01/01/2027)"
+  },
+  {
+   "method": "PUT",
+   "path": "/products/5372/variations/20179",
+   "body": {
+    "regular_price": "157000"
+   },
+   "note": "HLE5350NS2: 152.000 -> 157.000 (giá P1 LocknLock 01/01/2027)"
+  },
+  {
+   "method": "PUT",
+   "path": "/products/5372/variations/20173",
+   "body": {
+    "regular_price": "234000"
+   },
+   "note": "HLE5400NS2: 227.000 -> 234.000 (giá P1 LocknLock 01/01/2027)"
+  },
+  {
+   "method": "PUT",
+   "path": "/products/5372/variations/20169",
+   "body": {
+    "regular_price": "144000"
+   },
+   "note": "HLE5400NT: 140.000 -> 144.000 (giá P1 LocknLock 01/01/2027)"
+  },
+  {
+   "method": "PUT",
+   "path": "/products/5372/variations/20177",
+   "body": {
+    "regular_price": "462000"
+   },
+   "note": "HLE5600NS2: 449.000 -> 462.000 (giá P1 LocknLock 01/01/2027)"
+  },
+  {
+   "method": "PUT",
+   "path": "/products/5372/variations/20167",
+   "body": {
+    "regular_price": "235000"
+   },
+   "note": "HLE5700NS2: 228.000 -> 235.000 (giá P1 LocknLock 01/01/2027)"
+  },
+  {
+   "method": "PUT",
+   "path": "/products/6774",
+   "body": {
+    "regular_price": "586000"
+   },
+   "note": "HLW111: 548.000 -> 586.000 (giá P1 LocknLock 01/01/2027)"
+  },
+  {
+   "method": "PUT",
+   "path": "/products/20282",
+   "body": {
+    "regular_price": "185000"
+   },
+   "note": "HLW111CV: 180.000 -> 185.000 (giá P1 LocknLock 01/01/2027)"
+  },
+  {
+   "method": "PUT",
+   "path": "/products/17253",
+   "body": {
+    "regular_price": "512000"
+   },
+   "note": "HLW112: 497.000 -> 512.000 (giá P1 LocknLock 01/01/2027)"
+  },
+  {
+   "method": "PUT",
+   "path": "/products/17255",
+   "body": {
+    "regular_price": "920000"
+   },
+   "note": "HLW113: 893.000 -> 920.000 (giá P1 LocknLock 01/01/2027)"
+  },
+  {
+   "method": "PUT",
+   "path": "/products/6379",
+   "body": {
+    "regular_price": "927000"
+   },
+   "note": "HLW114: 900.000 -> 927.000 (giá P1 LocknLock 01/01/2027)"
+  },
+  {
+   "method": "PUT",
+   "path": "/products/10153",
+   "body": {
+    "regular_price": "234000"
+   },
+   "note": "HLW114CV: 227.000 -> 234.000 (giá P1 LocknLock 01/01/2027)"
+  },
+  {
+   "method": "PUT",
+   "path": "/products/10886",
+   "body": {
+    "regular_price": "707000"
+   },
+   "note": "HLW115: 686.000 -> 707.000 (giá P1 LocknLock 01/01/2027)"
+  },
+  {
+   "method": "PUT",
+   "path": "/products/6755/variations/16814",
+   "body": {
+    "regular_price": "450000"
+   },
+   "note": "HLW181BLU: 437.000 -> 450.000 (giá P1 LocknLock 01/01/2027)"
+  },
+  {
+   "method": "PUT",
+   "path": "/products/6755/variations/16813",
+   "body": {
+    "regular_price": "450000"
+   },
+   "note": "HLW181PIK: 437.000 -> 450.000 (giá P1 LocknLock 01/01/2027)"
+  },
+  {
+   "method": "PUT",
+   "path": "/products/13855/variations/18019",
+   "body": {
+    "regular_price": "190000"
+   },
+   "note": "HPL105GRY: 184.000 -> 190.000 (giá P1 LocknLock 01/01/2027)"
+  },
+  {
+   "method": "PUT",
+   "path": "/products/13855/variations/18020",
+   "body": {
+    "regular_price": "190000"
+   },
+   "note": "HPL105NVY: 184.000 -> 190.000 (giá P1 LocknLock 01/01/2027)"
+  },
+  {
+   "method": "PUT",
+   "path": "/products/5160",
+   "body": {
+    "regular_price": "583000"
+   },
+   "note": "HPL510: 566.000 -> 583.000 (giá P1 LocknLock 01/01/2027)"
+  },
+  {
+   "method": "PUT",
+   "path": "/products/11046",
+   "body": {
+    "regular_price": "773000"
+   },
+   "note": "HPL510MS2: 750.000 -> 773.000 (giá P1 LocknLock 01/01/2027)"
+  },
+  {
+   "method": "PUT",
+   "path": "/products/19804",
+   "body": {
+    "regular_price": "156000"
+   },
+   "note": "HPL733: 151.000 -> 156.000 (giá P1 LocknLock 01/01/2027)"
+  },
+  {
+   "method": "PUT",
+   "path": "/products/21362",
+   "body": {
+    "regular_price": "173000"
+   },
+   "note": "HPL735: 168.000 -> 173.000 (giá P1 LocknLock 01/01/2027)"
+  },
+  {
+   "method": "PUT",
+   "path": "/products/2895",
+   "body": {
+    "regular_price": "275000"
+   },
+   "note": "HPL770: 267.000 -> 275.000 (giá P1 LocknLock 01/01/2027)"
+  },
+  {
+   "method": "PUT",
+   "path": "/products/5310/variations/5322",
+   "body": {
+    "regular_price": "295000"
+   },
+   "note": "HPL826BDG: 286.000 -> 295.000 (giá P1 LocknLock 01/01/2027)"
+  },
+  {
+   "method": "PUT",
+   "path": "/products/5310/variations/5323",
+   "body": {
+    "regular_price": "311000"
+   },
+   "note": "HPL827BDG: 302.000 -> 311.000 (giá P1 LocknLock 01/01/2027)"
+  },
+  {
+   "method": "PUT",
+   "path": "/products/5310/variations/5324",
+   "body": {
+    "regular_price": "359000"
+   },
+   "note": "HPL827DBPDG: 349.000 -> 359.000 (giá P1 LocknLock 01/01/2027)"
+  },
+  {
+   "method": "PUT",
+   "path": "/products/5310/variations/5338",
+   "body": {
+    "regular_price": "339000"
+   },
+   "note": "HPL828HBDG: 329.000 -> 339.000 (giá P1 LocknLock 01/01/2027)"
+  },
+  {
+   "method": "PUT",
+   "path": "/products/22277/variations/22278",
+   "body": {
+    "regular_price": "165000"
+   },
+   "note": "HPP961GRN: 160.000 -> 165.000 (giá P1 LocknLock 01/01/2027)"
+  },
+  {
+   "method": "PUT",
+   "path": "/products/22277/variations/22279",
+   "body": {
+    "regular_price": "165000"
+   },
+   "note": "HPP961PIK: 160.000 -> 165.000 (giá P1 LocknLock 01/01/2027)"
+  },
+  {
+   "method": "PUT",
+   "path": "/products/22287/variations/22293",
+   "body": {
+    "regular_price": "191000"
+   },
+   "note": "HPP962GRN: 185.000 -> 191.000 (giá P1 LocknLock 01/01/2027)"
+  },
+  {
+   "method": "PUT",
+   "path": "/products/22287/variations/22294",
+   "body": {
+    "regular_price": "191000"
+   },
+   "note": "HPP962PIK: 185.000 -> 191.000 (giá P1 LocknLock 01/01/2027)"
+  },
+  {
+   "method": "PUT",
+   "path": "/products/22295/variations/22297",
+   "body": {
+    "regular_price": "132000"
+   },
+   "note": "HPP963IVY: 128.000 -> 132.000 (giá P1 LocknLock 01/01/2027)"
+  },
+  {
+   "method": "PUT",
+   "path": "/products/22295/variations/22296",
+   "body": {
+    "regular_price": "132000"
+   },
+   "note": "HPP963YEL: 128.000 -> 132.000 (giá P1 LocknLock 01/01/2027)"
+  },
+  {
+   "method": "PUT",
+   "path": "/products/11194",
+   "body": {
+    "regular_price": "69000"
+   },
+   "note": "HTE530: 67.000 -> 69.000 (giá P1 LocknLock 01/01/2027)"
+  },
+  {
+   "method": "PUT",
+   "path": "/products/11190",
+   "body": {
+    "regular_price": "76000"
+   },
+   "note": "HTE531: 74.000 -> 76.000 (giá P1 LocknLock 01/01/2027)"
+  },
+  {
+   "method": "PUT",
+   "path": "/products/11187",
+   "body": {
+    "regular_price": "81000"
+   },
+   "note": "HTE532: 79.000 -> 81.000 (giá P1 LocknLock 01/01/2027)"
+  },
+  {
+   "method": "PUT",
+   "path": "/products/21328/variations/21330",
+   "body": {
+    "regular_price": "221000"
+   },
+   "note": "HTE901: 215.000 -> 221.000 (giá P1 LocknLock 01/01/2027)"
+  },
+  {
+   "method": "PUT",
+   "path": "/products/21328/variations/21329",
+   "body": {
+    "regular_price": "185000"
+   },
+   "note": "HTE902: 180.000 -> 185.000 (giá P1 LocknLock 01/01/2027)"
+  },
+  {
+   "method": "PUT",
+   "path": "/products/19973",
+   "body": {
+    "regular_price": "161000"
+   },
+   "note": "HTE903: 156.000 -> 161.000 (giá P1 LocknLock 01/01/2027)"
+  },
+  {
+   "method": "PUT",
+   "path": "/products/12060/variations/12061",
+   "body": {
+    "regular_price": "304000"
+   },
+   "note": "HTE904: 295.000 -> 304.000 (giá P1 LocknLock 01/01/2027)"
+  },
+  {
+   "method": "PUT",
+   "path": "/products/12060/variations/12062",
+   "body": {
+    "regular_price": "268000"
+   },
+   "note": "HTE905: 260.000 -> 268.000 (giá P1 LocknLock 01/01/2027)"
+  },
+  {
+   "method": "PUT",
+   "path": "/products/12060/variations/12063",
+   "body": {
+    "regular_price": "241000"
+   },
+   "note": "HTE906: 234.000 -> 241.000 (giá P1 LocknLock 01/01/2027)"
+  },
+  {
+   "method": "PUT",
+   "path": "/products/9932/variations/15787",
+   "body": {
+    "regular_price": "386000"
+   },
+   "note": "HWB821GRY: 375.000 -> 386.000 (giá P1 LocknLock 01/01/2027)"
+  },
+  {
+   "method": "PUT",
+   "path": "/products/9932/variations/15788",
+   "body": {
+    "regular_price": "386000"
+   },
+   "note": "HWB821NVY: 375.000 -> 386.000 (giá P1 LocknLock 01/01/2027)"
+  },
+  {
+   "method": "PUT",
+   "path": "/products/11025",
+   "body": {
+    "regular_price": "131000"
+   },
+   "note": "INL201S3: 127.000 -> 131.000 (giá P1 LocknLock 01/01/2027)"
+  },
+  {
+   "method": "PUT",
+   "path": "/products/11028",
+   "body": {
+    "regular_price": "38000"
+   },
+   "note": "INL201W: 37.000 -> 38.000 (giá P1 LocknLock 01/01/2027)"
+  },
+  {
+   "method": "PUT",
+   "path": "/products/11022",
+   "body": {
+    "regular_price": "113000"
+   },
+   "note": "INL202S2: 110.000 -> 113.000 (giá P1 LocknLock 01/01/2027)"
+  },
+  {
+   "method": "PUT",
+   "path": "/products/10999",
+   "body": {
+    "regular_price": "49000"
+   },
+   "note": "INL202W: 48.000 -> 49.000 (giá P1 LocknLock 01/01/2027)"
+  },
+  {
+   "method": "PUT",
+   "path": "/products/10996",
+   "body": {
+    "regular_price": "63000"
+   },
+   "note": "INL203W: 61.000 -> 63.000 (giá P1 LocknLock 01/01/2027)"
+  },
+  {
+   "method": "PUT",
+   "path": "/products/19293",
+   "body": {
+    "regular_price": "58000"
+   },
+   "note": "INL301W: 56.000 -> 58.000 (giá P1 LocknLock 01/01/2027)"
+  },
+  {
+   "method": "PUT",
+   "path": "/products/11238",
+   "body": {
+    "regular_price": "76000"
+   },
+   "note": "INL302W: 74.000 -> 76.000 (giá P1 LocknLock 01/01/2027)"
+  },
+  {
+   "method": "PUT",
+   "path": "/products/11235",
+   "body": {
+    "regular_price": "98000"
+   },
+   "note": "INL303W: 95.000 -> 98.000 (giá P1 LocknLock 01/01/2027)"
+  },
+  {
+   "method": "PUT",
+   "path": "/products/11019",
+   "body": {
+    "regular_price": "71000"
+   },
+   "note": "INL304W: 69.000 -> 71.000 (giá P1 LocknLock 01/01/2027)"
+  },
+  {
+   "method": "PUT",
+   "path": "/products/11071",
+   "body": {
+    "regular_price": "132000"
+   },
+   "note": "INL304WS2: 128.000 -> 132.000 (giá P1 LocknLock 01/01/2027)"
+  },
+  {
+   "method": "PUT",
+   "path": "/products/11016",
+   "body": {
+    "regular_price": "186000"
+   },
+   "note": "INL305S3: 181.000 -> 186.000 (giá P1 LocknLock 01/01/2027)"
+  },
+  {
+   "method": "PUT",
+   "path": "/products/10990",
+   "body": {
+    "regular_price": "46000"
+   },
+   "note": "INL305W: 45.000 -> 46.000 (giá P1 LocknLock 01/01/2027)"
+  },
+  {
+   "method": "PUT",
+   "path": "/products/10993",
+   "body": {
+    "regular_price": "50000"
+   },
+   "note": "INL306W: 49.000 -> 50.000 (giá P1 LocknLock 01/01/2027)"
+  },
+  {
+   "method": "PUT",
+   "path": "/products/20121",
+   "body": {
+    "regular_price": "85000"
+   },
+   "note": "INL312W: 83.000 -> 85.000 (giá P1 LocknLock 01/01/2027)"
+  },
+  {
+   "method": "PUT",
+   "path": "/products/19872",
+   "body": {
+    "regular_price": "97000"
+   },
+   "note": "INL313W: 94.000 -> 97.000 (giá P1 LocknLock 01/01/2027)"
+  },
+  {
+   "method": "PUT",
+   "path": "/products/17375",
+   "body": {
+    "regular_price": "61000"
+   },
+   "note": "INL401W: 59.000 -> 61.000 (giá P1 LocknLock 01/01/2027)"
+  },
+  {
+   "method": "PUT",
+   "path": "/products/17377",
+   "body": {
+    "regular_price": "77000"
+   },
+   "note": "INL402W: 75.000 -> 77.000 (giá P1 LocknLock 01/01/2027)"
+  },
+  {
+   "method": "PUT",
+   "path": "/products/17383",
+   "body": {
+    "regular_price": "89000"
+   },
+   "note": "INL403W: 86.000 -> 89.000 (giá P1 LocknLock 01/01/2027)"
+  },
+  {
+   "method": "PUT",
+   "path": "/products/11013",
+   "body": {
+    "regular_price": "122000"
+   },
+   "note": "INL412W: 118.000 -> 122.000 (giá P1 LocknLock 01/01/2027)"
+  },
+  {
+   "method": "PUT",
+   "path": "/products/11009",
+   "body": {
+    "regular_price": "134000"
+   },
+   "note": "INL413W: 130.000 -> 134.000 (giá P1 LocknLock 01/01/2027)"
+  },
+  {
+   "method": "PUT",
+   "path": "/products/12854/variations/12856",
+   "body": {
+    "regular_price": "9228000"
+   },
+   "note": "JRG-DH0801GR: 8.959.000 -> 9.228.000 (giá P1 LocknLock 01/01/2027)"
+  },
+  {
+   "method": "PUT",
+   "path": "/products/12854/variations/12855",
+   "body": {
+    "regular_price": "9228000"
+   },
+   "note": "JRG-DH0801OM: 8.959.000 -> 9.228.000 (giá P1 LocknLock 01/01/2027)"
+  },
+  {
+   "method": "PUT",
+   "path": "/products/11371/variations/16891",
+   "body": {
+    "regular_price": "3600000"
+   },
+   "note": "JRG-HD1502LOM: 3.495.000 -> 3.600.000 (giá P1 LocknLock 01/01/2027)"
+  },
+  {
+   "method": "PUT",
+   "path": "/products/11371/variations/16893",
+   "body": {
+    "regular_price": "3600000"
+   },
+   "note": "JRG-HD1502LVL: 3.495.000 -> 3.600.000 (giá P1 LocknLock 01/01/2027)"
+  },
+  {
+   "method": "PUT",
+   "path": "/products/2601/variations/16532",
+   "body": {
+    "regular_price": "1788000"
+   },
+   "note": "JRK-BLP101OG: 1.736.000 -> 1.788.000 (giá P1 LocknLock 01/01/2027)"
+  },
+  {
+   "method": "PUT",
+   "path": "/products/2601/variations/16531",
+   "body": {
+    "regular_price": "1788000"
+   },
+   "note": "JRK-BLP101OM: 1.736.000 -> 1.788.000 (giá P1 LocknLock 01/01/2027)"
+  },
+  {
+   "method": "PUT",
+   "path": "/products/12457/variations/12459",
+   "body": {
+    "regular_price": "2250000"
+   },
+   "note": "JRK-KT0801BR: 2.184.000 -> 2.250.000 (giá P1 LocknLock 01/01/2027)"
+  },
+  {
+   "method": "PUT",
+   "path": "/products/12457/variations/12458",
+   "body": {
+    "regular_price": "2250000"
+   },
+   "note": "JRK-KT0801OM: 2.184.000 -> 2.250.000 (giá P1 LocknLock 01/01/2027)"
+  },
+  {
+   "method": "PUT",
+   "path": "/products/8458/variations/17933",
+   "body": {
+    "regular_price": "3600000"
+   },
+   "note": "JRK-OT1201SBR: 3.495.000 -> 3.600.000 (giá P1 LocknLock 01/01/2027)"
+  },
+  {
+   "method": "PUT",
+   "path": "/products/8458/variations/17932",
+   "body": {
+    "regular_price": "3600000"
+   },
+   "note": "JRK-OT1201SOM: 3.495.000 -> 3.600.000 (giá P1 LocknLock 01/01/2027)"
+  },
+  {
+   "method": "PUT",
+   "path": "/products/2603",
+   "body": {
+    "regular_price": "3438000"
+   },
+   "note": "JRL-FF085COM: 3.338.000 -> 3.438.000 (giá P1 LocknLock 01/01/2027)"
+  },
+  {
+   "method": "PUT",
+   "path": "/products/22303/variations/22304",
+   "body": {
+    "regular_price": "165000"
+   },
+   "note": "LBB430BLU: 160.000 -> 165.000 (giá P1 LocknLock 01/01/2027)"
+  },
+  {
+   "method": "PUT",
+   "path": "/products/22303/variations/22306",
+   "body": {
+    "regular_price": "165000"
+   },
+   "note": "LBB430IVY: 160.000 -> 165.000 (giá P1 LocknLock 01/01/2027)"
+  },
+  {
+   "method": "PUT",
+   "path": "/products/22303/variations/22307",
+   "body": {
+    "regular_price": "165000"
+   },
+   "note": "LBB430PIK: 160.000 -> 165.000 (giá P1 LocknLock 01/01/2027)"
+  },
+  {
+   "method": "PUT",
+   "path": "/products/22303/variations/22305",
+   "body": {
+    "regular_price": "165000"
+   },
+   "note": "LBB430YEL: 160.000 -> 165.000 (giá P1 LocknLock 01/01/2027)"
+  },
+  {
+   "method": "PUT",
+   "path": "/products/22020",
+   "body": {
+    "regular_price": "405000"
+   },
+   "note": "LCB410: 393.000 -> 405.000 (giá P1 LocknLock 01/01/2027)"
+  },
+  {
+   "method": "PUT",
+   "path": "/products/17644",
+   "body": {
+    "regular_price": "384000"
+   },
+   "note": "LCB411: 373.000 -> 384.000 (giá P1 LocknLock 01/01/2027)"
+  },
+  {
+   "method": "PUT",
+   "path": "/products/17843",
+   "body": {
+    "regular_price": "283000"
+   },
+   "note": "LCB412: 275.000 -> 283.000 (giá P1 LocknLock 01/01/2027)"
+  },
+  {
+   "method": "PUT",
+   "path": "/products/2907/variations/16011",
+   "body": {
+    "regular_price": "536000"
+   },
+   "note": "LCB500GRN: 520.000 -> 536.000 (giá P1 LocknLock 01/01/2027)"
+  },
+  {
+   "method": "PUT",
+   "path": "/products/2907/variations/16010",
+   "body": {
+    "regular_price": "536000"
+   },
+   "note": "LCB500YEL: 520.000 -> 536.000 (giá P1 LocknLock 01/01/2027)"
+  },
+  {
+   "method": "PUT",
+   "path": "/products/20735",
+   "body": {
+    "regular_price": "188000"
+   },
+   "note": "LCB940GRN: 183.000 -> 188.000 (giá P1 LocknLock 01/01/2027)"
+  },
+  {
+   "method": "PUT",
+   "path": "/products/19631/variations/19634",
+   "body": {
+    "regular_price": "187000"
+   },
+   "note": "LCB951BRW: 182.000 -> 187.000 (giá P1 LocknLock 01/01/2027)"
+  },
+  {
+   "method": "PUT",
+   "path": "/products/19631/variations/19632",
+   "body": {
+    "regular_price": "187000"
+   },
+   "note": "LCB951GRN: 182.000 -> 187.000 (giá P1 LocknLock 01/01/2027)"
+  },
+  {
+   "method": "PUT",
+   "path": "/products/19631/variations/19633",
+   "body": {
+    "regular_price": "187000"
+   },
+   "note": "LCB951YEL: 182.000 -> 187.000 (giá P1 LocknLock 01/01/2027)"
+  },
+  {
+   "method": "PUT",
+   "path": "/products/21334",
+   "body": {
+    "regular_price": "1345000"
+   },
+   "note": "LDR204: 1.306.000 -> 1.345.000 (giá P1 LocknLock 01/01/2027)"
+  },
+  {
+   "method": "PUT",
+   "path": "/products/19464/variations/19465",
+   "body": {
+    "regular_price": "586000"
+   },
+   "note": "LHC1439BLU: 569.000 -> 586.000 (giá P1 LocknLock 01/01/2027)"
+  },
+  {
+   "method": "PUT",
+   "path": "/products/19464/variations/19466",
+   "body": {
+    "regular_price": "586000"
+   },
+   "note": "LHC1439SLV: 569.000 -> 586.000 (giá P1 LocknLock 01/01/2027)"
+  },
+  {
+   "method": "PUT",
+   "path": "/products/3081/variations/15253",
+   "body": {
+    "regular_price": "1316000"
+   },
+   "note": "LHC1484IVY: 1.278.000 -> 1.316.000 (giá P1 LocknLock 01/01/2027)"
+  },
+  {
+   "method": "PUT",
+   "path": "/products/3081/variations/15254",
+   "body": {
+    "regular_price": "1316000"
+   },
+   "note": "LHC1484NVY: 1.278.000 -> 1.316.000 (giá P1 LocknLock 01/01/2027)"
+  },
+  {
+   "method": "PUT",
+   "path": "/products/6294/variations/14978",
+   "body": {
+    "regular_price": "1484000"
+   },
+   "note": "LHC1485IVY: 1.441.000 -> 1.484.000 (giá P1 LocknLock 01/01/2027)"
+  },
+  {
+   "method": "PUT",
+   "path": "/products/6294/variations/14979",
+   "body": {
+    "regular_price": "1484000"
+   },
+   "note": "LHC1485NVY: 1.441.000 -> 1.484.000 (giá P1 LocknLock 01/01/2027)"
+  },
+  {
+   "method": "PUT",
+   "path": "/products/3165/variations/14882",
+   "body": {
+    "regular_price": "672000"
+   },
+   "note": "LHC3249BEG: 628.000 -> 672.000 (giá P1 LocknLock 01/01/2027)"
+  },
+  {
+   "method": "PUT",
+   "path": "/products/3165/variations/14881",
+   "body": {
+    "regular_price": "672000"
+   },
+   "note": "LHC3249BLK: 628.000 -> 672.000 (giá P1 LocknLock 01/01/2027)"
+  },
+  {
+   "method": "PUT",
+   "path": "/products/19320",
+   "body": {
+    "regular_price": "672000"
+   },
+   "note": "LHC3249BLUCL: 628.000 -> 672.000 (giá P1 LocknLock 01/01/2027)"
+  },
+  {
+   "method": "PUT",
+   "path": "/products/11334/variations/14815",
+   "body": {
+    "regular_price": "672000"
+   },
+   "note": "LHC3249LPIKS01: 628.000 -> 672.000 (giá P1 LocknLock 01/01/2027)"
+  },
+  {
+   "method": "PUT",
+   "path": "/products/19641/variations/19643",
+   "body": {
+    "regular_price": "672000"
+   },
+   "note": "LHC3249LYEL: 628.000 -> 672.000 (giá P1 LocknLock 01/01/2027)"
+  },
+  {
+   "method": "PUT",
+   "path": "/products/19641/variations/19642",
+   "body": {
+    "regular_price": "672000"
+   },
+   "note": "LHC3249MIT: 628.000 -> 672.000 (giá P1 LocknLock 01/01/2027)"
+  },
+  {
+   "method": "PUT",
+   "path": "/products/3165/variations/14877",
+   "body": {
+    "regular_price": "672000"
+   },
+   "note": "LHC3249NVY: 628.000 -> 672.000 (giá P1 LocknLock 01/01/2027)"
+  },
+  {
+   "method": "PUT",
+   "path": "/products/3165/variations/14880",
+   "body": {
+    "regular_price": "672000"
+   },
+   "note": "LHC3249PIK: 628.000 -> 672.000 (giá P1 LocknLock 01/01/2027)"
+  },
+  {
+   "method": "PUT",
+   "path": "/products/2964/variations/15512",
+   "body": {
+    "regular_price": "746000"
+   },
+   "note": "LHC3249PIKPB: 697.000 -> 746.000 (giá P1 LocknLock 01/01/2027)"
+  },
+  {
+   "method": "PUT",
+   "path": "/products/2964/variations/15513",
+   "body": {
+    "regular_price": "746000"
+   },
+   "note": "LHC3249VOLPB: 697.000 -> 746.000 (giá P1 LocknLock 01/01/2027)"
+  },
+  {
+   "method": "PUT",
+   "path": "/products/3165/variations/14879",
+   "body": {
+    "regular_price": "672000"
+   },
+   "note": "LHC3249WHT: 628.000 -> 672.000 (giá P1 LocknLock 01/01/2027)"
+  },
+  {
+   "method": "PUT",
+   "path": "/products/20296",
+   "body": {
+    "regular_price": "672000"
+   },
+   "note": "LHC3249YEL: 628.000 -> 672.000 (giá P1 LocknLock 01/01/2027)"
+  },
+  {
+   "method": "PUT",
+   "path": "/products/11334/variations/14816",
+   "body": {
+    "regular_price": "672000"
+   },
+   "note": "LHC3249YELS01: 628.000 -> 672.000 (giá P1 LocknLock 01/01/2027)"
+  },
+  {
+   "method": "PUT",
+   "path": "/products/3123/variations/15054",
+   "body": {
+    "regular_price": "681000"
+   },
+   "note": "LHC3257LVOL: 661.000 -> 681.000 (giá P1 LocknLock 01/01/2027)"
+  },
+  {
+   "method": "PUT",
+   "path": "/products/3123/variations/15056",
+   "body": {
+    "regular_price": "681000"
+   },
+   "note": "LHC3257NVY: 661.000 -> 681.000 (giá P1 LocknLock 01/01/2027)"
+  },
+  {
+   "method": "PUT",
+   "path": "/products/3123/variations/15053",
+   "body": {
+    "regular_price": "681000"
+   },
+   "note": "LHC3257PIK: 661.000 -> 681.000 (giá P1 LocknLock 01/01/2027)"
+  },
+  {
+   "method": "PUT",
+   "path": "/products/3123/variations/15055",
+   "body": {
+    "regular_price": "681000"
+   },
+   "note": "LHC3257WHT: 661.000 -> 681.000 (giá P1 LocknLock 01/01/2027)"
+  },
+  {
+   "method": "PUT",
+   "path": "/products/3115",
+   "body": {
+    "regular_price": "610000"
+   },
+   "note": "LHC3272BRW: 592.000 -> 610.000 (giá P1 LocknLock 01/01/2027)"
+  },
+  {
+   "method": "PUT",
+   "path": "/products/2998/variations/15480",
+   "body": {
+    "regular_price": "616000"
+   },
+   "note": "LHC3275NVY: 576.000 -> 616.000 (giá P1 LocknLock 01/01/2027)"
+  },
+  {
+   "method": "PUT",
+   "path": "/products/2998/variations/15479",
+   "body": {
+    "regular_price": "616000"
+   },
+   "note": "LHC3275SBLU: 576.000 -> 616.000 (giá P1 LocknLock 01/01/2027)"
+  },
+  {
+   "method": "PUT",
+   "path": "/products/2998/variations/15478",
+   "body": {
+    "regular_price": "616000"
+   },
+   "note": "LHC3275YRED: 576.000 -> 616.000 (giá P1 LocknLock 01/01/2027)"
+  },
+  {
+   "method": "PUT",
+   "path": "/products/2952/variations/15022",
+   "body": {
+    "regular_price": "602000"
+   },
+   "note": "LHC3281BLU: 584.000 -> 602.000 (giá P1 LocknLock 01/01/2027)"
+  },
+  {
+   "method": "PUT",
+   "path": "/products/2952/variations/15023",
+   "body": {
+    "regular_price": "602000"
+   },
+   "note": "LHC3281LBLU: 584.000 -> 602.000 (giá P1 LocknLock 01/01/2027)"
+  },
+  {
+   "method": "PUT",
+   "path": "/products/2952/variations/15024",
+   "body": {
+    "regular_price": "602000"
+   },
+   "note": "LHC3281PIK: 584.000 -> 602.000 (giá P1 LocknLock 01/01/2027)"
+  },
+  {
+   "method": "PUT",
+   "path": "/products/3105/variations/15209",
+   "body": {
+    "regular_price": "600000"
+   },
+   "note": "LHC3283BLU: 583.000 -> 600.000 (giá P1 LocknLock 01/01/2027)"
+  },
+  {
+   "method": "PUT",
+   "path": "/products/3105/variations/15208",
+   "body": {
+    "regular_price": "600000"
+   },
+   "note": "LHC3283YEL: 583.000 -> 600.000 (giá P1 LocknLock 01/01/2027)"
+  },
+  {
+   "method": "PUT",
+   "path": "/products/3014/variations/17411",
+   "body": {
+    "regular_price": "504000"
+   },
+   "note": "LHC3296BLK: 489.000 -> 504.000 (giá P1 LocknLock 01/01/2027)"
+  },
+  {
+   "method": "PUT",
+   "path": "/products/3014/variations/17410",
+   "body": {
+    "regular_price": "504000"
+   },
+   "note": "LHC3296WHT: 489.000 -> 504.000 (giá P1 LocknLock 01/01/2027)"
+  },
+  {
+   "method": "PUT",
+   "path": "/products/13190/variations/14522",
+   "body": {
+    "regular_price": "670000"
+   },
+   "note": "LHC3321GRN: 650.000 -> 670.000 (giá P1 LocknLock 01/01/2027)"
+  },
+  {
+   "method": "PUT",
+   "path": "/products/13190/variations/14523",
+   "body": {
+    "regular_price": "670000"
+   },
+   "note": "LHC3321GRP: 650.000 -> 670.000 (giá P1 LocknLock 01/01/2027)"
+  },
+  {
+   "method": "PUT",
+   "path": "/products/13190/variations/14524",
+   "body": {
+    "regular_price": "670000"
+   },
+   "note": "LHC3321IVY: 650.000 -> 670.000 (giá P1 LocknLock 01/01/2027)"
+  },
+  {
+   "method": "PUT",
+   "path": "/products/13190/variations/14525",
+   "body": {
+    "regular_price": "670000"
+   },
+   "note": "LHC3321NVY: 650.000 -> 670.000 (giá P1 LocknLock 01/01/2027)"
+  },
+  {
+   "method": "PUT",
+   "path": "/products/8651/variations/14941",
+   "body": {
+    "regular_price": "605000"
+   },
+   "note": "LHC3329BEG: 587.000 -> 605.000 (giá P1 LocknLock 01/01/2027)"
+  },
+  {
+   "method": "PUT",
+   "path": "/products/8651/variations/14940",
+   "body": {
+    "regular_price": "605000"
+   },
+   "note": "LHC3329DGRN: 587.000 -> 605.000 (giá P1 LocknLock 01/01/2027)"
+  },
+  {
+   "method": "PUT",
+   "path": "/products/3068",
+   "body": {
+    "regular_price": "1123000"
+   },
+   "note": "LHC3340BLU_TL: 1.090.000 -> 1.123.000 (giá P1 LocknLock 01/01/2027)"
+  },
+  {
+   "method": "PUT",
+   "path": "/products/3091/variations/15246",
+   "body": {
+    "regular_price": "610000"
+   },
+   "note": "LHC3345BLU: 592.000 -> 610.000 (giá P1 LocknLock 01/01/2027)"
+  },
+  {
+   "method": "PUT",
+   "path": "/products/3091/variations/15247",
+   "body": {
+    "regular_price": "610000"
+   },
+   "note": "LHC3345GRN: 592.000 -> 610.000 (giá P1 LocknLock 01/01/2027)"
+  },
+  {
+   "method": "PUT",
+   "path": "/products/3091/variations/15245",
+   "body": {
+    "regular_price": "610000"
+   },
+   "note": "LHC3345VOL: 592.000 -> 610.000 (giá P1 LocknLock 01/01/2027)"
+  },
+  {
+   "method": "PUT",
+   "path": "/products/20748",
+   "body": {
+    "regular_price": "617000"
+   },
+   "note": "LHC3345WHTCL: 599.000 -> 617.000 (giá P1 LocknLock 01/01/2027)"
+  },
+  {
+   "method": "PUT",
+   "path": "/products/6475/variations/15646",
+   "body": {
+    "regular_price": "670000"
+   },
+   "note": "LHC3387ORG: 650.000 -> 670.000 (giá P1 LocknLock 01/01/2027)"
+  },
+  {
+   "method": "PUT",
+   "path": "/products/6475/variations/15650",
+   "body": {
+    "regular_price": "670000"
+   },
+   "note": "LHC3387SBLU: 650.000 -> 670.000 (giá P1 LocknLock 01/01/2027)"
+  },
+  {
+   "method": "PUT",
+   "path": "/products/6475/variations/15645",
+   "body": {
+    "regular_price": "716000"
+   },
+   "note": "LHC3388BEG: 695.000 -> 716.000 (giá P1 LocknLock 01/01/2027)"
+  },
+  {
+   "method": "PUT",
+   "path": "/products/6475/variations/15649",
+   "body": {
+    "regular_price": "716000"
+   },
+   "note": "LHC3388VOL: 695.000 -> 716.000 (giá P1 LocknLock 01/01/2027)"
+  },
+  {
+   "method": "PUT",
+   "path": "/products/17314/variations/17325",
+   "body": {
+    "regular_price": "600000"
+   },
+   "note": "LHC3400SBLU: 583.000 -> 600.000 (giá P1 LocknLock 01/01/2027)"
+  },
+  {
+   "method": "PUT",
+   "path": "/products/17314/variations/17326",
+   "body": {
+    "regular_price": "600000"
+   },
+   "note": "LHC3400YEL: 583.000 -> 600.000 (giá P1 LocknLock 01/01/2027)"
+  },
+  {
+   "method": "PUT",
+   "path": "/products/6821/variations/14969",
+   "body": {
+    "regular_price": "707000"
+   },
+   "note": "LHC3414BEG: 661.000 -> 707.000 (giá P1 LocknLock 01/01/2027)"
+  },
+  {
+   "method": "PUT",
+   "path": "/products/6821/variations/14970",
+   "body": {
+    "regular_price": "707000"
+   },
+   "note": "LHC3414DBRW: 661.000 -> 707.000 (giá P1 LocknLock 01/01/2027)"
+  },
+  {
+   "method": "PUT",
+   "path": "/products/3077/variations/15261",
+   "body": {
+    "regular_price": "489000"
+   },
+   "note": "LHC4026B: 475.000 -> 489.000 (giá P1 LocknLock 01/01/2027)"
+  },
+  {
+   "method": "PUT",
+   "path": "/products/3077/variations/15262",
+   "body": {
+    "regular_price": "489000"
+   },
+   "note": "LHC4026RR: 475.000 -> 489.000 (giá P1 LocknLock 01/01/2027)"
+  },
+  {
+   "method": "PUT",
+   "path": "/products/19993/variations/19995",
+   "body": {
+    "regular_price": "667000"
+   },
+   "note": "LHC4130BLU: 648.000 -> 667.000 (giá P1 LocknLock 01/01/2027)"
+  },
+  {
+   "method": "PUT",
+   "path": "/products/19993/variations/19997",
+   "body": {
+    "regular_price": "667000"
+   },
+   "note": "LHC4130CHO: 648.000 -> 667.000 (giá P1 LocknLock 01/01/2027)"
+  },
+  {
+   "method": "PUT",
+   "path": "/products/19993/variations/19994",
+   "body": {
+    "regular_price": "667000"
+   },
+   "note": "LHC4130GRN: 648.000 -> 667.000 (giá P1 LocknLock 01/01/2027)"
+  },
+  {
+   "method": "PUT",
+   "path": "/products/19993/variations/19996",
+   "body": {
+    "regular_price": "667000"
+   },
+   "note": "LHC4130IVY: 648.000 -> 667.000 (giá P1 LocknLock 01/01/2027)"
+  },
+  {
+   "method": "PUT",
+   "path": "/products/3157/variations/15453",
+   "body": {
+    "regular_price": "660000"
+   },
+   "note": "LHC4131BKB: 641.000 -> 660.000 (giá P1 LocknLock 01/01/2027)"
+  },
+  {
+   "method": "PUT",
+   "path": "/products/3157/variations/15452",
+   "body": {
+    "regular_price": "660000"
+   },
+   "note": "LHC4131BKR: 641.000 -> 660.000 (giá P1 LocknLock 01/01/2027)"
+  },
+  {
+   "method": "PUT",
+   "path": "/products/3157/variations/15455",
+   "body": {
+    "regular_price": "660000"
+   },
+   "note": "LHC4131IVY: 641.000 -> 660.000 (giá P1 LocknLock 01/01/2027)"
+  },
+  {
+   "method": "PUT",
+   "path": "/products/3157/variations/15454",
+   "body": {
+    "regular_price": "660000"
+   },
+   "note": "LHC4131PIK: 641.000 -> 660.000 (giá P1 LocknLock 01/01/2027)"
+  },
+  {
+   "method": "PUT",
+   "path": "/products/3157/variations/15457",
+   "body": {
+    "regular_price": "660000"
+   },
+   "note": "LHC4131WB: 641.000 -> 660.000 (giá P1 LocknLock 01/01/2027)"
+  },
+  {
+   "method": "PUT",
+   "path": "/products/3157/variations/15456",
+   "body": {
+    "regular_price": "660000"
+   },
+   "note": "LHC4131WR: 641.000 -> 660.000 (giá P1 LocknLock 01/01/2027)"
+  },
+  {
+   "method": "PUT",
+   "path": "/products/19827/variations/19831",
+   "body": {
+    "regular_price": "667000"
+   },
+   "note": "LHC4156BLU: 648.000 -> 667.000 (giá P1 LocknLock 01/01/2027)"
+  },
+  {
+   "method": "PUT",
+   "path": "/products/19827/variations/19833",
+   "body": {
+    "regular_price": "667000"
+   },
+   "note": "LHC4156CHO: 648.000 -> 667.000 (giá P1 LocknLock 01/01/2027)"
+  },
+  {
+   "method": "PUT",
+   "path": "/products/19827/variations/19830",
+   "body": {
+    "regular_price": "667000"
+   },
+   "note": "LHC4156GRN: 648.000 -> 667.000 (giá P1 LocknLock 01/01/2027)"
+  },
+  {
+   "method": "PUT",
+   "path": "/products/19827/variations/19832",
+   "body": {
+    "regular_price": "667000"
+   },
+   "note": "LHC4156IVY: 648.000 -> 667.000 (giá P1 LocknLock 01/01/2027)"
+  },
+  {
+   "method": "PUT",
+   "path": "/products/3151/variations/15013",
+   "body": {
+    "regular_price": "883000"
+   },
+   "note": "LHC4160BEG: 825.000 -> 883.000 (giá P1 LocknLock 01/01/2027)"
+  },
+  {
+   "method": "PUT",
+   "path": "/products/10515/variations/14875",
+   "body": {
+    "regular_price": "883000"
+   },
+   "note": "LHC4160BLU: 825.000 -> 883.000 (giá P1 LocknLock 01/01/2027)"
+  }
+ ]
+}
