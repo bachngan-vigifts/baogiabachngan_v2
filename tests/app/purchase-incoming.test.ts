@@ -117,8 +117,11 @@ test('hàng đang về hiển thị phiếu lấy trước đã lưu: lọc lo�
   const counts=async()=>(await client.query(`select (select count(*)::int from stock_moves) as moves,(select count(*)::int from stock_balances) as balances,(select count(*)::int from supplier_receipts) as receipts,(select count(*)::int from supplier_payments) as payments,(select count(*)::int from purchase_early_requests) as requests`)).rows[0];
   const before=await counts();
   const full=await call('/purchase-incoming?type=early&supplierId=a&q=031106000',c.mgr);
-  // NCC a đã được phiếu đầu giữ hết: phiếu 100 sau lấy từ NCC b, không còn hiện khi lọc NCC a.
-  assert.equal(full.data.rows[0].earlyRequests.length,52);assert.equal(full.data.rows[0].earlyRequests[0].id,first.data.id);
+  assert.equal(full.data.rows[0].earlyRequests.length,52);
+  assert.equal(full.data.rows[0].earlyRequests[0].id,first.data.id);
+  assert.ok(!full.data.rows[0].earlyRequests.some((r:any)=>r.id===another.data.id));
+  const onlyB=await call('/purchase-incoming?type=early&supplierId=b&q=031106000',c.mgr);
+  assert.equal(onlyB.data.rows[0].earlyRequests[0].id,another.data.id);
   assert.equal(full.data.rows[0].quantity,15000);assert.equal(full.data.kpis.earlyRequests,52);
   const paged=await call('/purchase-incoming?type=early&limit=1',c.mgr);
   assert.equal(paged.data.rows.length,1);assert.equal(paged.data.total,2);assert.equal(paged.data.kpis.earlyRequests,53);
