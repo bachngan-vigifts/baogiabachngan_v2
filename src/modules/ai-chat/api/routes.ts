@@ -3,6 +3,8 @@ import { AppError } from '../../../core/errors.ts';
 import { json, readJson, type Router } from '../../../core/http/router.ts';
 import type { SessionState, StaffEnv } from '../../staff/api/auth-routes.ts';
 import { sha256Hex } from '../../staff/domain/session.ts';
+import { cleanPageLabel } from '../domain/guide.ts';
+import { askCrmHelper } from './claude.ts';
 import { employees } from '../../staff/schema.ts';
 import { aiChatHelpfulVotes as votes, aiChatQuestions as questions } from '../schema.ts';
 
@@ -12,37 +14,10 @@ const nowIso = () => new Date().toISOString();
 const clean = (value: unknown, max: number) => String(value ?? '').replace(/\r\n/g, '\n').trim().slice(0, max);
 const sensitive = (value: string) => /(?:mật\s*khẩu|password|access[_ -]?token|api[_ -]?key|secret|lương|thưởng|sức khỏe|kỷ luật|mâu thuẫn cá nhân|\b0\d{9}\b|\b\d{9,12}\b)/iu.test(value);
 
-function integration(env: StaffEnv) {
-  const cfg = env.aiChatIntegration;
-  if (!cfg || cfg.webhookToken.length < 32) throw new AppError(503, 'Chat cùng AI chưa được kết nối n8n.');
-  try { const u = new URL(cfg.webhookUrl); if (u.protocol !== 'https:' || u.username || u.password) throw new Error(); } catch { throw new AppError(503, 'Webhook Chat cùng AI không hợp lệ.'); }
-  return cfg;
-}
-function callbackOrigin(env: StaffEnv) {
-  const u = new URL(env.aiChatIntegration?.callbackOrigin || 'https://crm.minhlongonline.com');
-  if (u.protocol !== 'https:' || u.pathname !== '/' || u.search || u.hash) throw new AppError(503, 'Địa chỉ callback CRM không hợp lệ.');
-  return u.origin;
-}
-
-async function sendToAi(env: StaffEnv, row: typeof questions.$inferSelect, author: { id: string; name: string; positionId: string | null }, token: string) {
-  const cfg = integration(env);
-  try {
-    const response = await (cfg.fetch ?? fetch)(cfg.webhookUrl, { method: 'POST', redirect: 'error', signal: AbortSignal.timeout(15_000), headers: { 'content-type': 'application/json', authorization: `Bearer ${cfg.webhookToken}` }, body: JSON.stringify({
-      schema_version: 1, action: 'answer_public_crm_question', question: { id: row.id, text: row.question, topic: row.topic, author: { id: author.id, name: author.name, positionId: author.positionId } },
-      visibility: 'all_employees', rules: ['Không tiết lộ bí mật hoặc dữ liệu ngoài quyền.', 'Trả lời bằng tiếng Việt, rõ ràng, thực tế.', 'Nếu chưa chắc, yêu cầu quản lý xác nhận.'],
-      callback: { url: `${callbackOrigin(env)}/api/staff/integrations/ai-chat/${encodeURIComponent(row.id)}/result`, token },
-    }) });
-    await response.body?.cancel();
-    if (!response.ok) throw new Error(`N8N_HTTP_${response.status}`);
-  } catch {
-    await env.db.update(questions).set({ status: 'needs_review', error: 'Chưa xác định AI đã nhận câu hỏi. Có thể gửi lại sau khi kiểm tra n8n.', updatedAt: nowIso() }).where(and(eq(questions.id, row.id), eq(questions.status, 'pending')));
-  }
-}
-
 export function registerAiChatRoutes(router: Router<StaffEnv>) {
   router.get('/ai-chat/questions', async c => {
     const m = member(c), q = clean(c.url.searchParams.get('q'), 100), topic = clean(c.url.searchParams.get('topic'), 60), page = Math.max(1, Number(c.url.searchParams.get('page')) || 1), limit = 20;
-    const where = and(topic ? eq(questions.topic, topic) : undefined, q ? or(ilike(questions.question, `%${q.replace(/[%_\\]/g, '\\$&')}%`), ilike(questions.answer, `%${q.replace(/[%_\\]/g, '\\$&')}%`)) : undefined);
+    const where = and(eq(questions.createdBy, m.id), topic ? eq(questions.topic, topic) : undefined, q ? or(ilike(questions.question, `%${q.replace(/[%_\\]/g, '\\$&')}%`), ilike(questions.answer, `%${q.replace(/[%_\\]/g, '\\$&')}%`)) : undefined);
     const helpful = sql<number>`(select count(*) from ${votes} v where v.question_id = ${questions.id})`.mapWith(Number);
     const mine = sql<boolean>`exists(select 1 from ${votes} v where v.question_id = ${questions.id} and v.member_id = ${m.id})`;
     const [items, [total]] = await Promise.all([
@@ -52,15 +27,26 @@ export function registerAiChatRoutes(router: Router<StaffEnv>) {
     return json({ items, total: total?.n ?? 0, page, pageSize: limit });
   }, 'business');
 
+  // Nhân viên hỏi, AI chỉ trả lời bằng chữ (hướng dẫn thao tác / sửa lỗi). Mỗi người chỉ thấy câu hỏi của mình.
   router.post('/ai-chat/questions', async c => {
-    const m = member(c), b = await readJson(c.req, 20_000), question = clean(b.question, 3000), topic = clean(b.topic, 60) || 'CRM';
+    const m = member(c), b = await readJson(c.req, 20_000), question = clean(b.question, 3000), page = cleanPageLabel(b.page);
     if (question.length < 5) throw new AppError(400, 'Nhập câu hỏi rõ hơn để AI hỗ trợ.');
-    if (sensitive(question)) throw new AppError(422, 'Câu hỏi có thể chứa thông tin cá nhân hoặc nhạy cảm nên chưa thể đăng công khai. Hãy bỏ dữ liệu nhận diện hoặc trao đổi riêng với quản lý.');
-    const cfg = integration(c.env), id = crypto.randomUUID(), token = crypto.randomUUID(), at = nowIso();
-    const [row] = await c.env.db.insert(questions).values({ id, question, topic, createdBy: m.id, callbackTokenHash: sha256Hex(token), createdAt: at, updatedAt: at }).returning();
-    const work = sendToAi(c.env, row!, { id: m.id, name: m.name, positionId: m.positionId }, token);
-    if (c.env.waitUntil) c.env.waitUntil(work); else await work;
-    return json({ id, status: 'pending', configured: !!cfg }, 202);
+    if (sensitive(question)) throw new AppError(422, 'Câu hỏi có thể chứa mật khẩu, số điện thoại, số tài khoản hoặc thông tin lương thưởng, cá nhân. Hãy bỏ các thông tin đó rồi hỏi lại, hoặc trao đổi riêng với quản lý.');
+    if (!c.env.aiHelp?.apiKey) throw new AppError(503, 'Trợ lý AI chưa được cấu hình. Báo quản lý để bật.');
+    const history = (await c.env.db.select({ question: questions.question, answer: questions.answer }).from(questions)
+      .where(and(eq(questions.createdBy, m.id), eq(questions.status, 'answered'))).orderBy(desc(questions.createdAt)).limit(3)).reverse();
+    const id = crypto.randomUUID(), at = nowIso();
+    await c.env.db.insert(questions).values({ id, question, topic: page || 'CRM', createdBy: m.id, createdAt: at, updatedAt: at });
+    try {
+      const answer = await askCrmHelper(c.env.aiHelp, { question, page, history });
+      const done = nowIso();
+      await c.env.db.update(questions).set({ status: 'answered', answer, error: '', answeredAt: done, updatedAt: done }).where(eq(questions.id, id));
+      return json({ id, status: 'answered', answer });
+    } catch (err) {
+      const message = err instanceof AppError ? err.message : 'AI chưa trả lời được, thử lại sau.';
+      await c.env.db.update(questions).set({ status: 'failed', error: message, updatedAt: nowIso() }).where(eq(questions.id, id));
+      return json({ id, status: 'failed', error: message });
+    }
   }, 'business');
 
   router.post('/ai-chat/questions/:id/helpful', async c => {

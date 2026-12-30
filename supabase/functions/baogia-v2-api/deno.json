@@ -8,6 +8,7 @@
     "drizzle-orm/postgres-js": "npm:drizzle-orm@0.45.2/postgres-js",
     "drizzle-orm/pg-core": "npm:drizzle-orm@0.45.2/pg-core",
     "fflate": "npm:fflate@0.8.2",
-    "saxes": "npm:saxes@6.0.0"
+    "saxes": "npm:saxes@6.0.0",
+    "@anthropic-ai/sdk": "npm:@anthropic-ai/sdk@1.25.0"
   }
 }

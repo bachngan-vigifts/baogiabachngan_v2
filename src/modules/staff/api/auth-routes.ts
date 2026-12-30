@@ -56,6 +56,8 @@ export interface StaffEnv {
   warehouseImageIntegration?: { webhookUrl: string; webhookToken: string; callbackOrigin?: string; fetch?: typeof fetch };
   /** Hỏi đáp CRM công khai: n8n chuyển câu hỏi cho Claw, trả lời qua callback dùng một lần. */
   aiChatIntegration?: { webhookUrl: string; webhookToken: string; callbackOrigin?: string; fetch?: typeof fetch };
+  /** Nút "Hỏi AI": Claude trả lời bằng chữ, không có công cụ (src/modules/ai-chat/api/claude.ts). */
+  aiHelp?: import('../../ai-chat/api/claude.ts').AiHelpConfig;
   /** Báo cáo kết ca POS được đẩy bất đồng bộ sang hàng đợi Claw/Zalo. */
   posShiftReportWebhook?: { url: string; token: string; fetch?: typeof fetch };
   /** Cho phép tạo mới đơn cọc / ship trả trước. Production tắt (đã bỏ tính năng); chỉ bộ kiểm thử bật để dựng dữ liệu đơn cũ. */

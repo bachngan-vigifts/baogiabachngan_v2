@@ -28,7 +28,7 @@ test('popup Barcode và Chụp báo giá có nút × đóng; popup nhỏ cùng k
 
 test('ô chỉ có placeholder đã có aria-label', () => {
   assert.match(read('index.html'), /<textarea name="notes"[^>]*aria-label="Ghi chú báo giá"/);
-  assert.match(read('ai-chat.js'), /aria-label="Tìm trong câu hỏi và câu trả lời" data-search/);
+  assert.match(read('ai-help.js'), /placeholder="Hỏi cách làm hoặc dán thông báo lỗi…" aria-label="Câu hỏi"/);
   assert.match(read('suppliers.js'), /status\.setAttribute\('aria-label', 'Trạng thái nhà cung cấp'\)/);
 });
 
