@@ -1,6 +1,7 @@
+import {quoteSaveSource} from '../helpers/quote-save-source.ts';
 import{test}from'node:test';import assert from'node:assert/strict';import{readFileSync}from'node:fs';import{runInNewContext}from'node:vm';
 const source=readFileSync(new URL('../../trial-ui/app.js',import.meta.url),'utf8');
-const save=source.slice(source.indexOf('let quoteCarePrompt;'),source.indexOf("qf.addEventListener('submit'",source.indexOf('let quoteCarePrompt;')));
+const save=quoteSaveSource(source);
 function harness(){
  const elements:Record<string,any>={},requests:any[]=[],offers:any[]=[],toasts:string[]=[];
  const el=(key:string)=>elements[key]||=( {textContent:'',hidden:key==='#conflict-banner',disabled:false,valid:true,validationMessage:'Cước không hợp lệ',checkValidity(){return this.valid;},focus(){this.focused=true;},scrollIntoView(){}} );
@@ -44,5 +45,26 @@ test('all templates ask on save, reject old placeholders, permit blank, preserve
   await h.ctx.saveForTest();assert.equal(h.requests.length,1);
   h.ctx.window.prompt=()=> 'Khu $&';
   await h.ctx.saveForTest();assert.equal(h.requests[1].b.data.notes,'- Địa chỉ giao hàng: Khu $&\n- Ghi chú riêng: OK');
+ }
+});
+
+test('PUT sends the resolved order only for Manager and preserves the delivery confirmation',async()=>{
+ for(const mode of ['manager','employee','loading','error','unlinked']){
+  const h=harness();
+  h.ctx.isManager=()=>mode!=='employee';
+  Object.assign(h.ctx.editor,{
+   document:mode==='unlinked'?null:{id:'order-1'},
+   documentLoading:mode==='loading',documentError:mode==='error'
+  });
+  h.ctx.window.prompt=()=> 'Kho thử';
+  assert.equal(await h.ctx.saveForTest({promptCare:true}),true,mode);
+  assert.equal(h.requests.length,1);
+  const {m,b}=h.requests[0];
+  assert.equal(m,'PUT');
+  const body=JSON.parse(JSON.stringify(b));
+  assert.equal(Object.hasOwn(body,'linkedOrderId'),mode==='manager',mode);
+  if(mode==='manager')assert.equal(body.linkedOrderId,'order-1');
+  assert.deepEqual(body.deliveryConfirmation,{buyerId:'c1',address:'Kho thử',fromQuotePrompt:true});
+  assert.equal(h.offers.length,1);
  }
 });

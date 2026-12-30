@@ -68,7 +68,63 @@ try{for(const width of [390,1634])for(const route of ['orders','contracts']){
  if(await products.isVisible())await products.click();
  if(process.env.QUOTE_EVIDENCE)await page.screenshot({path:process.env.QUOTE_EVIDENCE+'/'+width+'-'+route+'.png'});
  console.log('PASS',width,route,d.order.total,fresh.order.total);
+ const vatQuote=await f.call('/quotes',f.mgr,'POST',{type:'HRC',quoteNo:'VAT_EDIT_'+width+route,date:'2026-12-30',
+   customer:'Khách thử',customerTaxCode:'0312345679',vat:8,vatChoice:8,rows:[{name:'Đĩa',sku:'041821000',unit:'Cái',qty:20,price:46000,discountType:'percent',discount:16,taxRate:8}]});
+ assert.equal(vatQuote.status,201);
+ const linked=await f.call('/'+route,f.mgr,'POST',{quoteId:vatQuote.data.id,warehouseId:'pos-wh',legalEntity:'BN',depositRate:50,paymentDays:5,pushSapo:false});
+ assert.equal(linked.status,201,JSON.stringify(linked.data.error));
+ const path='/orders/'+(linked.data.orderId||linked.data.id);
  if(route==='orders'){
+   const approval=await approveFixtureOrder(f,path+'/status',f.mgr,'PUT',{status:'confirmed',verified:true,costWarningsReviewed:true});
+   assert.equal(approval.status,200,JSON.stringify(approval.data.error));
+ }
+ await page.goto(origin+'/#/quotes/'+vatQuote.data.id);
+ await page.waitForFunction(()=>document.querySelector('#line-list [data-k=qty]')?.value==='20');
+ const review=page.locator('[data-quote-step=review]');
+ for(const rate of [10,8]){
+   if(await review.isVisible())await review.click();
+   const toggle=page.locator('[data-quote-vat="'+rate+'"]');
+   await toggle.click();
+   assert.equal(await toggle.getAttribute('aria-pressed'),'true');
+   if(process.env.QUOTE_EVIDENCE)await page.screenshot({animations:'disabled',path:process.env.QUOTE_EVIDENCE+'/'+width+'-'+route+'-vat'+rate+'.png'});
+   const saving=page.waitForResponse(r=>r.request().method()==='PUT'&&r.url().endsWith('/quotes/'+vatQuote.data.id));
+   await page.locator(width===390?'#save-quote-m':'#save-quote').click();
+   const put=await saving;
+   assert.equal(put.status(),200,JSON.stringify((await put.json()).error));
+   const after=(await f.call(path,f.mgr)).data;
+   assert.equal(after.lines[0].taxRate,rate);
+   assert.equal(after.order.total,rate===10?850080:834624);
+   assert.equal(after.schedules.reduce((sum,item)=>sum+item.amount,0),after.order.total);
+   if(route==='contracts')assert.equal(after.contract.value,after.order.total);
+   await page.reload();
+   await page.waitForFunction(rate=>document.querySelector('[data-quote-vat="'+rate+'"]:enabled')?.getAttribute('aria-pressed')==='true',rate);
+   console.log('PASS VAT reload',width,route,rate,after.order.total);
+ }
+ if(route==='orders'){
+   const held=await f.call('/quotes',f.mgr,'POST',{type:'HRC',quoteNo:'HOLD_'+width,customer:'Khách thử',date:'2026-12-30',vat:8,
+     rows:[{sku:'00123',name:'Ly sứ',unit:'Cái',qty:10,price:1000,taxRate:8}]});
+   assert.equal(held.status,201);
+   const linkedOrder=await f.call('/orders',f.mgr,'POST',{quoteId:held.data.id,warehouseId:'pos-wh',pushSapo:false});
+   assert.equal(linkedOrder.status,201);
+   const orderPath='/orders/'+linkedOrder.data.id;
+   const confirm=await approveFixtureOrder(f,orderPath+'/status',f.mgr,'PUT',{status:'confirmed',verified:true,costWarningsReviewed:true});
+   assert.equal(confirm.status,200);
+   await page.goto(origin+'/#/quotes/'+held.data.id);
+   await page.waitForFunction(()=>document.querySelector('#line-list [data-k=qty]')?.value==='10');
+   if(await products.isVisible())await products.click();
+   await qty.fill('1');await qty.blur();
+   const rejected=page.waitForResponse(r=>r.request().method()==='PUT'&&r.url().endsWith('/quotes/'+held.data.id));
+   await page.locator(width===390?'#save-quote-m':'#save-quote').click();
+   const conflict=await rejected;
+   assert.equal(conflict.status(),409);
+   assert.equal((await conflict.json()).code,'ORDER_HOLD_CONFLICT');
+   assert.equal((await f.call(orderPath,f.mgr)).data.lines[0].qty,10);
+   assert.equal((await f.call('/quotes/'+held.data.id,f.mgr)).data.data.rows[0].qty,10);
+   if(process.env.QUOTE_EVIDENCE)await page.screenshot({path:process.env.QUOTE_EVIDENCE+'/'+width+'-hold.png'});
+   assert.equal((await f.call(orderPath+'/holds/release',f.mgr,'POST',{reason:'Kết thúc kiểm thử'})).status,200);
+   console.log('PASS',width,'held quantity protected on Save');
+   await page.reload(); // Discard the intentionally rejected edit before switching fixtures.
+   await page.waitForFunction(()=>document.querySelector('#line-list [data-k=qty]')?.value==='10');
    const sample=await f.call('/quotes',f.mgr,'POST',{type:'B2B',quoteNo:'DUP_'+width,customer:'Khách thử',date:'2026-12-24',vat:8,vatChoice:8,
      rows:['A','B'].map((logo,i)=>({sku:'00123',name:'Ly sứ',unit:'cái',qty:i+2,price:(i+1)*100000,taxRate:8,printDescription:'Logo '+logo,deliveryDate:i?'2027-01-02':'2026-12-31'}))});
    assert.equal(sample.status,201);
@@ -99,5 +155,5 @@ try{for(const width of [390,1634])for(const route of ['orders','contracts']){
  }
  await context.close();
 }
-assert.equal(writes,10);
+assert.equal(writes,20);
 }finally{await browser.close();server.close();await f.client.close();}

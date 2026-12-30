@@ -2078,8 +2078,11 @@ function addLine() {
 }
 $('#add-line').addEventListener('click', addLine);
 
+function linkedManagerOrder(){
+  return isManager() && !editor.documentLoading && !editor.documentError ? editor.document?.id : undefined;
+}
 function vatLock(){
-  if(editor.document || editor.base?.contractDocument?.contractNumber) return 'Đã có đơn hàng / HĐKT. Không đổi VAT tại báo giá.';
+  if(!linkedManagerOrder() && (editor.document || editor.base?.contractDocument?.contractNumber)) return 'Đã có đơn hàng / HĐKT. Không đổi VAT tại báo giá.';
   if(editor.id && (editor.documentLoading || editor.documentError)) return editor.documentLoading?'Đang kiểm tra đơn liên kết…':'Chưa kiểm tra được đơn liên kết. Tải lại báo giá.';
   if(editor.approval?.canEdit===false || (editor.approval?.status==='approved' && !isManager() && !editor.approval.editRequest?.canEditApproved)) return 'Cần quyền sửa báo giá để đổi VAT.';
   if(editor.loading || qf.inert || saving) return 'Đang xử lý báo giá…';
@@ -2122,7 +2125,9 @@ $('#quote-vat-options').addEventListener('click',e=>{
   const rate=Number(button.dataset.quoteVat), vat=parseNum(field('vat').value);
   const rows=editor.rows.filter(r=>followsVat(r,vat));
   if(![8,10].includes(rate)||!rows.some(r=>(r.taxRate??vat)!==rate))return;
-  if(editor.approval?.status==='approved' && !window.confirm('Đổi VAT dự kiến sang '+rate+'% trên báo giá đã duyệt? Khi lưu sẽ tạo phiên bản mới. '+(isManager()?'Manager giữ trạng thái duyệt nếu đủ điều kiện.':'Bạn phải gửi duyệt lại.')))return;
+  if(linkedManagerOrder()){
+    if(!window.confirm('Đổi VAT sang '+rate+'% cho các dòng áp dụng? Khi lưu, CRM sẽ cập nhật cả đơn hàng / HĐKT và các kỳ thu liên quan.'))return;
+  } else if(editor.approval?.status==='approved' && !window.confirm('Đổi VAT dự kiến sang '+rate+'% trên báo giá đã duyệt? Khi lưu sẽ tạo phiên bản mới. '+(isManager()?'Manager giữ trạng thái duyệt nếu đủ điều kiện.':'Bạn phải gửi duyệt lại.')))return;
   if(vat===8||vat===10) field('vat').value=String(rate);
   editor.base.vatChoice=rate;
   for(const r of rows)setRowVat(r,rate);
@@ -2728,7 +2733,7 @@ async function saveQuote({promptCare=false}={}) {
       if (editor.id) deliveryConfirmation = {buyerId:data.customerId||'',address,fromQuotePrompt:true};
     }
     const saved = editor.id
-      ? await api('/quotes/' + encodeURIComponent(editor.id), 'PUT', { revision: editor.revision, data, rememberCustomer: true, customerFields, deliveryConfirmation })
+      ? await api('/quotes/' + encodeURIComponent(editor.id), 'PUT', { revision: editor.revision, data, rememberCustomer: true, customerFields, deliveryConfirmation, linkedOrderId: linkedManagerOrder() })
       : await api('/quotes', 'POST', { ...data, rememberCustomer: true, customerFields });
     if (saveSequence !== editorLoadSequence || location.hash !== saveHash) { toast('Đã lưu ' + saved.data.quoteNo); loadQuotes(); return; }
     const keepApproval = !wasNew && saved.approvalStatus === 'approved' ? { approvedAt: editor.approval?.at, approvedByName: editor.approval?.by } : {};
