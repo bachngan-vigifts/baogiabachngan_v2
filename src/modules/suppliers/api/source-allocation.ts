@@ -56,7 +56,7 @@ async function sourceLines(db: AnyDb, kind: Kind, ids: readonly string[]): Promi
 /** Tổng đã phân bổ (đang mở + đã về) vào từng dòng nguồn, gộp mọi đơn. */
 async function allocatedBySource(db: AnyDb, kind: Kind, ids: readonly string[], exceptId?: string) {
   if (!ids.length) return new Map<string, number>();
-  if(kind==='purchase' && !exceptId)return purchaseUsage(db,ids);
+  if(kind==='purchase' && !exceptId)return purchaseUsage(db,ids,true);
   const rows = await db.select({ id: orderLineSources.sourceLineId, qty: sql<number>`sum(${orderLineSources.qty})`.mapWith(Number) }).from(orderLineSources)
     .where(and(eq(orderLineSources.kind, kind), inArray(orderLineSources.sourceLineId, [...ids]), inArray(orderLineSources.status, [...OPEN]), exceptId ? ne(orderLineSources.id, exceptId) : undefined))
     .groupBy(orderLineSources.sourceLineId);

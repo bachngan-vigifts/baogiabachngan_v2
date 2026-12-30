@@ -36,7 +36,7 @@ export async function packingClaims(db:Reader,ids:readonly string[]){
 }
 
 // One receipt line counts once, even on event replay. Ordinary receipts never prove early pickup.
-async function receipts(db:Reader,ids:readonly string[]){
+export async function receipts(db:Reader,ids:readonly string[]){
  const items=await db.select({line:supplierReceiptLines.lineId,
    id:supplierReceipts.id,po:supplierReceipts.shipmentId,sku:supplierReceiptLines.sku,
    qty:sql<number>`${supplierReceiptLines.goodQty}-${supplierReceiptLines.returnedGoodQty}`.mapWith(Number)})
@@ -136,25 +136,59 @@ export async function assertPackingCapacity(tx:Tx,ids:string[]){
 
 // Already received goods consume PO capacity. Do not count them twice as both
 // a fulfilled allocation and a receipt. Pending packing plans consume the balance.
-export async function purchaseUsage(db:Reader,ids:readonly string[]){
- const totals=new Map<string,number>();
- if(!ids.length)return totals;
+// Packing claims overlap the same request's allocation. Ordinary receipts
+// consume PO capacity but never discharge an unrelated request.
+export async function earlyCapacity(db:Reader,ids:readonly string[],exclude?:string,includeRequests=true){
+ const result=new Map<string,{available:number;limit:number;used:number;tickets:string[]}>();
+ const keys=[...new Set(ids)];
+ if(!keys.length)return result;
+ const sources=await db.select({id:incomingShipmentLines.id,qty:incomingShipmentLines.quantity,
+   credit:incomingShipmentLines.creditedQty,closed:incomingShipments.remainderClosedAt,
+   cancelled:incomingShipments.cancelledAt,approval:incomingShipments.approvalStatus})
+   .from(incomingShipmentLines).innerJoin(incomingShipments,eq(incomingShipments.id,incomingShipmentLines.shipmentId))
+   .where(inArray(incomingShipmentLines.id,keys));
+ const allocations=!includeRequests?[]:await db.select({line:parts.purchaseLineId,request:lines.requestId,
+   ticket:requests.ticketNumber,qty:parts.quantity}).from(parts)
+   .innerJoin(lines,eq(parts.requestLineId,lines.id)).innerJoin(requests,eq(requests.id,lines.requestId))
+   .where(and(inArray(parts.purchaseLineId,keys),ne(parts.status,'rejected'),isNull(requests.deletedAt),
+     exclude?ne(requests.id,exclude):undefined));
  const orders=await db.select().from(orderLineSources).where(and(eq(orderLineSources.kind,'purchase'),
    inArray(orderLineSources.sourceLineId,[...ids]),inArray(orderLineSources.status,['active','fulfilled'])));
  const plans=await packingClaims(db,ids), goods=await receipts(db,ids);
- for(const id of new Set(ids)){
-   const rows=orders.filter(o=>o.sourceLineId===id), arrived=goods.filter(g=>g.line===id);
-   let pending=0,matched=0;
-   for(const p of plans.filter(p=>p.poLine===id)){
-     const left=outstanding(p,arrived);
-     pending+=left;
-     matched+=Math.max(0,p.qty-left);
-   }
+ for(const source of sources){
+   const id=source.id,arrived=goods.filter(g=>g.line===id);
+   const rows=orders.filter(o=>o.sourceLineId===id);
+   const open=rows.reduce((n,o)=>n+Math.max(0,o.qty-o.fulfilledQty),0);
    const fulfilled=rows.reduce((n,o)=>n+o.fulfilledQty,0);
-   const open=rows.reduce((n,o)=>n+o.qty-o.fulfilledQty,0);
-   totals.set(id,open+pending+Math.max(fulfilled+matched,arrived.reduce((n,g)=>n+g.qty,0)));
+   const pending=new Map<string,number>();
+   let matched=0;
+   for(const plan of plans.filter(p=>p.poLine===id)){
+     const left=outstanding(plan,arrived);
+     pending.set(plan.requestId,(pending.get(plan.requestId)??0)+left);
+     matched+=Math.max(0,plan.qty-left);
+   }
+   const tickets:string[]=[];
+   const requested=new Map<string,number>();
+   for(const a of allocations.filter(a=>a.line===id)){
+     requested.set(a.request,(requested.get(a.request)??0)+a.qty);
+   }
+   for(const [request,qty] of requested){
+     const received=arrived.filter(g=>g.request===request).reduce((n,g)=>n+g.qty,0);
+     const left=Math.max(0,qty-received);
+     if(left)tickets.push(allocations.find(a=>a.request===request)!.ticket);
+     pending.set(request,Math.max(pending.get(request)??0,left));
+   }
+   const used=open+[...pending.values()].reduce((n,v)=>n+v,0)
+     +Math.max(fulfilled+matched,arrived.reduce((n,g)=>n+g.qty,0));
+   const limit=source.closed||source.cancelled||source.approval!=='approved'?0:source.qty-source.credit;
+   result.set(id,{limit,used,tickets,available:Math.max(0,Math.round((limit-used)*1000)/1000)});
  }
- return totals;
+ return result;
+}
+
+export async function purchaseUsage(db:Reader,ids:readonly string[],includeRequests=false){
+ if(includeRequests)return new Map([...(await earlyCapacity(db,ids))].map(([id,b])=>[id,b.used]));
+ return new Map([...(await earlyCapacity(db,ids,undefined,false))].map(([id,b])=>[id,b.used]));
 }
 
 export async function checkEarlyIssue(tx:Tx,slipId:string,orderId:string,warehouse:string|null){

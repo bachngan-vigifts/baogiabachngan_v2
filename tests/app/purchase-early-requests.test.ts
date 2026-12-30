@@ -29,7 +29,9 @@ test('gửi nhiều mã: phân bổ ngày sớm, pending, cùng key chỉ một 
   await db.update(incomingShipmentLines).set({quantity:1}).where(eq(incomingShipmentLines.id,'line-a1'));
   assert.equal((await call('/purchase-early-requests',c.mgr,'POST',body)).data.id,first.data.id);
   const admin=await call('/purchase-early-requests',c.sa,'POST',{clientKey:'test-admin-001',lines:[{sku:'01654020803',quantity:1}]});assert.equal(admin.status,201);
-  const scope=await call('/purchase-early-requests',c.mgr,'POST',{clientKey:'test-scope-001',scope:{supplierId:'b'},lines:[{sku:'031106000',quantity:3000}]});assert.equal(scope.status,201);
+  const scoped=(quantity:number)=>call('/purchase-early-requests',c.mgr,'POST',{clientKey:'test-scope-'+quantity,scope:{supplierId:'b'},lines:[{sku:'031106000',quantity}]});
+  assert.equal((await scoped(5000)).data.code,'EARLY_CAPACITY_EXCEEDED');
+  const scope=await scoped(3000);assert.equal(scope.status,201);
   assert.equal(scope.data.request.lines[0].allocations.every((a:any)=>a.supplierId==='b'),true);
 });
 
