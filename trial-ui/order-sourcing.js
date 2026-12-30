@@ -51,6 +51,8 @@ export async function showOrderSourcing({ api, toast, root, orderId, scheduledQt
     root.hidden = false;
     if (!d.lines.length) { box.append(el('p', 'muted small', 'Đơn không có mã hàng cần nguồn.')); root.replaceChildren(box); return; }
     box.append(el('p', 'muted small', `Kịp hạn = hàng về trước ngày giao ít nhất 2 ngày. Hàng về ${d.warehouseName || 'kho bán'} sẽ tự giữ cho dòng đã gắn nguồn.`));
+    // Các mã lấy được từ kho gom vào một lần đóng gói → một phiếu (máy chủ gộp theo nguồn kho).
+    const pickable=[];
     for (const l of d.lines) {
       const card = el('section', 'sourcing-line'), head = el('div', 'sourcing-head');
       const line=packing?.lines?.find(x=>x.id===l.lineId && x.sku===l.sku && x.qty===l.qty);
@@ -83,7 +85,10 @@ export async function showOrderSourcing({ api, toast, root, orderId, scheduledQt
         // Derive the shortcut from the refreshed order, including after Back/reload.
         const protectedElsewhere=packing.lines.filter(x=>x.id!==l.lineId && x.sku===l.sku).reduce((n,x)=>n+(x.heldForLine||0),0);
         const qty=Math.min(line.left,line.packRoom??line.left,available-protectedElsewhere,line.heldForLine||Infinity);
-        if(qty>0){
+        if(qty>0 && packing.lines.filter(x=>x.sku===l.sku).length===1){
+          pickable.push({lineId:l.lineId,qty});
+          card.append(el('p','small','Sẵn trong kho cho dòng này · '+num(qty)+' '+l.unit+'. Đóng gói chung bằng nút phía trên.'));
+        }else if(qty>0){
           const next=el('button','btn primary small','Đóng gói & lên lịch giao');
           next.type='button';
           next.onclick=()=>{if(isCurrent()&&!busy)choosePickup({lineId:l.lineId,stockQty:qty});};
@@ -223,6 +228,12 @@ export async function showOrderSourcing({ api, toast, root, orderId, scheduledQt
       }
       if (actions.childElementCount) card.append(actions);
       box.append(card);
+    }
+    if(pickable.length){
+      const all=el('button','btn primary small',pickable.length>1?`Đóng gói & lên lịch giao ${pickable.length} mã từ ${d.warehouseName} (1 phiếu)`:'Đóng gói & lên lịch giao');
+      all.type='button';
+      all.onclick=()=>{if(isCurrent()&&!busy)choosePickup({stock:pickable.map(x=>({...x}))});};
+      box.children[1].after(all);
     }
     root.replaceChildren(box);
   }
