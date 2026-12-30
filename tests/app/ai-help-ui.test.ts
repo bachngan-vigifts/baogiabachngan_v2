@@ -23,6 +23,13 @@ test('thả nút: nép cạnh gần nhất, nhớ tỉ lệ chiều cao và khô
   assert.ok(p.y + 52 <= 360 - 62 && p.x + 52 <= 800);
 });
 
+test('máy tính: nút nép trái không đè menu bên', () => {
+  const desk = { width: 1440, height: 900, bottomReserve: 0, topReserve: 0, leftInset: 240 };
+  assert.equal(ui.clampFab({ x: 0, y: 400 }, desk).x, 250);
+  assert.equal(ui.snapFab({ x: 300, y: 400 }, desk).side, 'left');
+  assert.equal(ui.fabPoint({ side: 'left', ratio: 0.5 }, desk).x, 250);
+});
+
 test('vị trí lưu: chỉ nhận dữ liệu hợp lệ', () => {
   const store = (v: string | null) => ({ getItem: () => v });
   assert.deepEqual(ui.readSavedFab(store('{"side":"left","ratio":0.4}')), { side: 'left', ratio: 0.4 });

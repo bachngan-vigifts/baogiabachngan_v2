@@ -8,21 +8,21 @@ export const AI_HELP_POS_KEY = 'crm.aiHelpFab.v1';
 export const FAB_SIZE = 52, FAB_MARGIN = 10, DRAG_THRESHOLD = 6;
 
 /** Giữ nút trong màn hình, chừa thanh dưới (điện thoại). */
-export function clampFab({ x, y }, { width, height, bottomReserve = 0, topReserve = 0 }) {
-  const maxX = Math.max(FAB_MARGIN, width - FAB_SIZE - FAB_MARGIN);
+export function clampFab({ x, y }, { width, height, bottomReserve = 0, topReserve = 0, leftInset = 0 }) {
+  const minX = FAB_MARGIN + leftInset, maxX = Math.max(minX, width - FAB_SIZE - FAB_MARGIN);
   const maxY = Math.max(FAB_MARGIN + topReserve, height - bottomReserve - FAB_SIZE - FAB_MARGIN);
-  return { x: Math.min(Math.max(x, FAB_MARGIN), maxX), y: Math.min(Math.max(y, FAB_MARGIN + topReserve), maxY) };
+  return { x: Math.min(Math.max(x, minX), maxX), y: Math.min(Math.max(y, FAB_MARGIN + topReserve), maxY) };
 }
-/** Thả nút: nép vào cạnh trái/phải gần nhất, giữ chiều cao theo tỉ lệ để xoay màn hình vẫn đúng chỗ. */
+/** Thả nút: nép vào cạnh trái/phải gần nhất (cạnh trái tính từ mép menu bên trên máy tính), giữ chiều cao theo tỉ lệ để xoay màn hình vẫn đúng chỗ. */
 export function snapFab({ x, y }, view) {
-  const side = x + FAB_SIZE / 2 < view.width / 2 ? 'left' : 'right';
+  const side = x + FAB_SIZE / 2 < ((view.leftInset || 0) + view.width) / 2 ? 'left' : 'right';
   const c = clampFab({ x, y }, view);
   const span = Math.max(1, view.height - (view.bottomReserve || 0) - FAB_SIZE - 2 * FAB_MARGIN - (view.topReserve || 0));
   return { side, ratio: Math.min(1, Math.max(0, (c.y - FAB_MARGIN - (view.topReserve || 0)) / span)) };
 }
 export function fabPoint(saved, view) {
   const span = Math.max(0, view.height - (view.bottomReserve || 0) - FAB_SIZE - 2 * FAB_MARGIN - (view.topReserve || 0));
-  const x = saved.side === 'left' ? FAB_MARGIN : view.width - FAB_SIZE - FAB_MARGIN;
+  const x = saved.side === 'left' ? FAB_MARGIN + (view.leftInset || 0) : view.width - FAB_SIZE - FAB_MARGIN;
   return clampFab({ x, y: FAB_MARGIN + (view.topReserve || 0) + span * saved.ratio }, view);
 }
 export function readSavedFab(storage) {
@@ -58,8 +58,9 @@ export function initAiHelp({ api, toast, esc, fmtDate, pageLabel = () => '', win
 
   const view = () => {
     const css = win.getComputedStyle(doc.documentElement), nav = parseFloat(css.getPropertyValue('--nav-h'));
-    const narrow = win.innerWidth <= 860;
-    return { width: win.innerWidth, height: win.innerHeight, bottomReserve: narrow ? (Number.isFinite(nav) ? nav : 62) : 0, topReserve: narrow ? 56 : 0 };
+    const narrow = win.innerWidth <= 860, side = narrow ? null : doc.querySelector('aside.sidebar');
+    const leftInset = side && side.offsetParent !== null ? Math.max(0, Math.round(side.getBoundingClientRect().right)) : 0;
+    return { width: win.innerWidth, height: win.innerHeight, bottomReserve: narrow ? (Number.isFinite(nav) ? nav : 62) : 0, topReserve: narrow ? 56 : 0, leftInset };
   };
   const obstacles = () => ['#chat-launcher', '#quick-lookup'].map(s => doc.querySelector(s)).filter(el => el && !el.hidden && el.offsetParent !== null).map(el => el.getBoundingClientRect());
   /** Không đè nút tin nhắn / tra giá: đẩy lên trên chúng. */
@@ -71,7 +72,7 @@ export function initAiHelp({ api, toast, esc, fmtDate, pageLabel = () => '', win
     }
     return clampFab({ x, y }, view());
   }
-  function place(p) { fab.style.left = p.x + 'px'; fab.style.top = p.y + 'px'; fab.dataset.side = p.x + FAB_SIZE / 2 < win.innerWidth / 2 ? 'left' : 'right'; }
+  function place(p) { const v = view(); fab.style.left = p.x + 'px'; fab.style.top = p.y + 'px'; fab.dataset.side = p.x + FAB_SIZE / 2 < (v.leftInset + v.width) / 2 ? 'left' : 'right'; }
   function applySaved() {
     const v = view();
     if (saved) return place(avoid(fabPoint(saved, v)));
@@ -126,7 +127,8 @@ export function initAiHelp({ api, toast, esc, fmtDate, pageLabel = () => '', win
     items = (data.items || []).slice().reverse(); loaded = true; render();
   }
   function open() {
-    panel.hidden = false; panel.dataset.side = fab.dataset.side || 'right'; fab.classList.add('active'); fab.setAttribute('aria-expanded', 'true');
+    panel.hidden = false; panel.dataset.side = fab.dataset.side || 'right';
+    panel.style.left = panel.dataset.side === 'left' && win.innerWidth > 700 ? (view().leftInset + 16) + 'px' : ''; fab.classList.add('active'); fab.setAttribute('aria-expanded', 'true');
     if (!loaded) { list.innerHTML = '<p class="ai-help-wait">Đang tải…</p>'; load().catch(e => { list.innerHTML = ''; toast(e.message || 'Không tải được hỏi đáp.', 'err'); render(); }); }
     else render();
     setTimeout(() => input.focus({ preventScroll: true }), 0);
