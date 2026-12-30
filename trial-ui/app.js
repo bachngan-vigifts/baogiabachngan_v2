@@ -158,6 +158,9 @@ installSidebarGroups();
 const esc = v => String(v ?? '').normalize('NFC').replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
 const vnd = new Intl.NumberFormat('vi-VN', { style: 'currency', currency: 'VND', maximumFractionDigits: 0 });
 const money = v => vnd.format(Math.round(Number(v) || 0));
+// Đơn giá trên bản in luôn có 2 số lẻ (150.000,00 ₫); thành tiền và tổng vẫn làm tròn.
+const unitVnd = new Intl.NumberFormat('vi-VN', { style: 'currency', currency: 'VND', minimumFractionDigits: 2, maximumFractionDigits: 2 });
+const unitMoney = v => unitVnd.format(Number(v) || 0);
 const shortMoney = v => {
   const n = Number(v) || 0, a = Math.abs(n);
   if (a >= 1e9) return (n / 1e9).toLocaleString('vi-VN', { maximumFractionDigits: 2 }) + ' tỷ';
@@ -2936,9 +2939,9 @@ $('#print-quote').addEventListener('click', async () => {
       <thead><tr><th>STT</th>${showImg ? '<th>Hình ảnh</th>' : ''}<th>Sản phẩm</th><th>ĐVT</th><th>SL</th><th>Đơn giá</th>${showDisc ? '<th>Chiết khấu</th>' : ''}${showPrint ? '<th>Phí in</th>' : ''}${showTax ? '<th>VAT</th>' : ''}<th>Thành tiền</th></tr></thead>
       <tbody>${d.rows.map((r, i) => `<tr>
         <td class="c">${i + 1}</td>${showImg ? `<td class="c">${r.image ? `<img class="ps-img" src="${esc(displayImage(r.image))}" alt="" referrerpolicy="no-referrer">` : ''}</td>` : ''}<td>${esc(r.name)}${r.sku ? `<br><small>Mã: ${esc(r.sku)}</small>` : ''}</td><td class="c">${esc(r.unit)}</td>
-        <td class="n">${fmtNum(Number(r.qty), 4)}</td><td class="n">${money(r.price)}</td>
-        ${showDisc ? `<td class="n">${Number(r.discount) > 0 ? (r.discountType === 'amount' ? money(r.discount) : fmtNum(Number(r.discount)) + '%') : ''}</td>` : ''}
-        ${showPrint ? `<td class="n">${Number(r.printFee) > 0 ? money(r.printFee) : ''}</td>` : ''}
+        <td class="n">${fmtNum(Number(r.qty), 4)}</td><td class="n">${unitMoney(r.price)}</td>
+        ${showDisc ? `<td class="n">${Number(r.discount) > 0 ? (r.discountType === 'amount' ? unitMoney(r.discount) : fmtNum(Number(r.discount)) + '%') : ''}</td>` : ''}
+        ${showPrint ? `<td class="n">${Number(r.printFee) > 0 ? unitMoney(r.printFee) : ''}</td>` : ''}
         ${showTax ? `<td class="n">${fmtNum(Number.isFinite(r.taxRate) ? r.taxRate : d.vat)}%</td>` : ''}
         <td class="n">${money(after(r, doc) * Number(r.qty || 0))}</td></tr>`).join('')}
         <tr class="ps-total"><td colspan="${cols - 1}" class="n">Cộng tiền hàng</td><td class="n">${money(t.subtotal)}</td></tr>

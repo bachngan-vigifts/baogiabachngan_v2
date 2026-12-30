@@ -100,9 +100,9 @@ test('CRM and HĐKT share the POS eight-column form, use net price basis, includ
     renderOrderLineDetails({head,body,details,order,lines:[crmLine]});
     assert.deepEqual(head.children.map(c=>c.textContent),['Sản phẩm / khoản phí','SL','Đã giao','Đơn giá gốc','CK','Giá sau CK','VAT','Thành tiền']);
     const cells=body.children[0]!.children;
-    assert.equal(cells[3]!.textContent,'100.000 đchưa VAT');
+    assert.equal(cells[3]!.textContent,'100.000,00 đchưa VAT');
     assert.equal(cells[4]!.textContent,'10%Giảm 20.000 đ');
-    assert.equal(cells[5]!.textContent,'95.000 đchưa VAT · Đã gồm phí in 5.000 đ / SP');
+    assert.equal(cells[5]!.textContent,'95.000,00 đchưa VAT · Đã gồm phí in 5.000,00 đ / SP');
     assert.equal(cells[6]!.textContent,'8%15.200 đ');
     assert.equal(cells[7]!.textContent,'205.200 đgồm VAT');
     assert.match(details.textContent,/Tổng thanh toán205.200 đ/);
@@ -114,6 +114,6 @@ test('CRM and HĐKT share the POS eight-column form, use net price basis, includ
     assert.match(details.textContent,/Chưa có đủ dữ liệu/);
     assert.match(details.textContent,/Tổng thanh toán205.200 đ/);
     renderOrderLineDetails({head,body,details,order,lines:[{...crmLine,discountType:'amount',discountValue:10000}]});
-    assert.equal(body.children[0]!.children[4]!.textContent,'10.000 đ / SPGiảm 20.000 đ');
+    assert.equal(body.children[0]!.children[4]!.textContent,'10.000,00 đ / SPGiảm 20.000 đ');
   } finally {Object.assign(globalThis,{document:previous});}
 });
