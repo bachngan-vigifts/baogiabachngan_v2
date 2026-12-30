@@ -836,26 +836,26 @@ img.thumb { object-fit: cover; background: var(--surface-2); }
 .catalog-filters[hidden] { display: none; }
 #picker-filter-toggle { margin-top: 8px; }
 .catalog-filters .btn { margin-top: 22px; }
-.quote-print-editor .scope { margin:4px 0 16px; font-size:13px }
-.quote-print-editor footer { margin-top:14px }
-.quote-print-editor article p { margin:10px 0; line-height:1.35 }
-.quote-print-editor aside .muted { margin-top:12px }
-.quote-print-editor textarea { resize:vertical; font:inherit; font-weight:400; line-height:1.4 }
-dialog.quote-print-editor { width:min(820px,94vw); max-height:92dvh; padding:20px; border:none; border-radius:14px; color:#162a45; overflow:auto }
-.quote-print-editor::backdrop { background:#11243e70 }
-.quote-print-editor :is(header,footer) { display:flex; align-items:center; justify-content:space-between; gap:8px; flex-wrap:wrap }
-.quote-print-editor h2 { font-size:18px; margin:0 }
-.quote-print-editor section { display:grid; grid-template-columns:minmax(0,1fr) minmax(0,1fr); gap:20px }
-.quote-print-editor label { display:grid; gap:4px; margin-bottom:10px; font-size:13px }
-.quote-print-editor :is(input,select,textarea) { width:100%; min-width:0; padding:9px; border:1px solid #bccad9; border-radius:6px }
-.quote-print-editor aside { padding:14px; background:#eff4fa; border-radius:10px; font-size:13px }
-.quote-print-editor article { background:white; margin-top:12px; padding:24px 16px; font:14px Georgia,serif; overflow-wrap:anywhere; box-shadow:0 1px 5px #15284220 }
-.quote-print-editor article b { display:block; text-align:center; font-size:17px }
-.quote-print-editor article div { padding:24px 8px; text-align:center; background:#f4f7fb; border:1px solid #cfdce9 }
-.quote-print-editor small { display:block; text-align:right; margin:20px 0; font-weight:bold }
-.quote-print-editor .reset { margin-right:auto }
-.quote-print-editor [role=alert] { color:#972135 }
-@media(max-width:650px){dialog.quote-print-editor{padding:12px}.quote-print-editor section{grid-template-columns:minmax(0,1fr)}.quote-print-editor .reset{width:100%}}
+/* Form mẫu in báo giá: dùng khung .contract-docs của hồ sơ HĐKT, chỉ thêm phần trang A4 bấm sửa được. */
+.quote-print-editor .cd-form textarea { resize:vertical; }
+.quote-print-editor .cd-tabs { margin-bottom:0; }
+.quote-print-editor .modal-foot .reset { margin-right:auto; }
+.quote-print-editor .qpe-hide { display:flex; align-items:center; gap:6px; align-self:end; min-height:36px; font-size:13px; }
+.quote-print-editor .qpe-hide input { width:auto; }
+.quote-print-editor .qpe-error { color:var(--red); font-weight:600; }
+.qpe-frame { overflow:auto; padding:16px; box-sizing:border-box; }
+.qpe-frame[aria-busy="true"] { cursor:progress; }
+.quote-print-editor .cd-form .crm-required { display:inline; margin:0; }
+.quote-print-editor .cd-format button[aria-pressed="true"] { background:#dbeafe!important; border-color:#1d4ed8!important; color:#153b73!important; }
+/* Máy tính: chỉ cột trái và trang A4 cuộn, thanh công cụ luôn đứng yên. */
+@media(min-width:901px){
+  .contract-docs.quote-print-editor[open] { height:calc(100dvh - 24px); }
+  .contract-docs.quote-print-editor .cd-body { flex:1; overflow:hidden; grid-template-rows:minmax(0,1fr); }
+  .quote-print-editor .cd-form { max-height:none; min-height:0; }
+  .quote-print-editor .cd-preview { display:flex; flex-direction:column; min-height:0; }
+  .quote-print-editor .qpe-frame { flex:1; height:auto; min-height:0; }
+}
+@media(max-width:600px){.qpe-frame{padding:8px}.quote-print-editor .modal-foot .reset{width:100%}}
 
 #picker-dialog { width: min(1040px, calc(100vw - 24px)); max-width: none; }
 .catalog-filters label span { display: block; font-size: var(--text-caption); font-weight: 700; color: #49566a; margin-bottom: 5px; }

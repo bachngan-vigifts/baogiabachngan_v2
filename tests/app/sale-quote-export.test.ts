@@ -112,6 +112,7 @@ test('new PDF entry points use canonical legal identity, preserve saved data, an
   const render=(value:any)=>template==='sale'?c.buildPdf(value,assets,{images,banner}):c.EditableQuotePdf.create({state:value,images,banner,resources:assets});
   const text=(await pdfText(await render(reopened))).map(x=>x.str).join(' ');
   assert.ok(text.includes(name));assert.ok(text.includes(tax));assert.equal(JSON.stringify(reopened),before);
+  assert.ok(!text.includes(seller.name+' · MST '),'the letterhead already names the company');
   const other=c.QuoteSellerIdentity.sellerFor(type==='VIGIFTS'?'B2B':'VIGIFTS');
   for(const label of ['Chủ tài khoản','Tên tài khoản','Người thụ hưởng','Tài khoản']) {
    const invalid={...doc,notes:label+': '+other.name};
