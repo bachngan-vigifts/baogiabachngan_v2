@@ -11,7 +11,7 @@ test('mỗi mẫu Word HĐKT có ?v= theo nội dung file', () => {
   const source = readFileSync(new URL('contract-document.js', ui), 'utf8');
   const refs = [...source.matchAll(/path:\s*'([\w-]+\.docx)(?:\?v=([\w]+))?'/g)];
   assert.ok(refs.length >= 6, 'không tìm thấy danh sách mẫu Word');
-  for (const [, file, version] of refs) {
+  for (const [, file = "", version] of refs) {
     const hash = createHash('sha256').update(readFileSync(new URL(file, ui))).digest('hex').slice(0, 12);
     assert.equal(version, hash, `${file}: đổi ?v= thành ${hash} (file mẫu đã sửa)`);
   }
