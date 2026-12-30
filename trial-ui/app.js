@@ -5568,6 +5568,9 @@ async function openPackDialog(choice) {
     const d = await api(`/orders/${encodeURIComponent(o.id)}/packing?early=1`,'GET',undefined,{fresh:true}); if(!current())return;
     checked=d;
     const stockPick=choice?.stock||(choice?.stockQty?[{lineId:choice.lineId,qty:choice.stockQty}]:null);
+    if(choice?.trip && !d.schedules?.some(t=>t.id===choice.trip.id && t.version===choice.trip.version &&
+        stockPick.every(x=>t.room?.[x.lineId]+1e-9>=x.qty)))
+      return toast('Lịch giao vừa đổi. Tải lại đơn để chọn chuyến.', 'err');
     const picked=new Map((stockPick||[]).map(x=>[x.lineId,x.qty]));
     if(choice && !stockPick && !d.lines.some(l=>l.id===choice.lineId && l.early?.some(a=>a.id===choice.id && a.fingerprint===choice.fingerprint)))
       return toast('Nguồn hàng vừa thay đổi. Mở lại đơn để kiểm tra phiếu NCC.', 'err');
@@ -5626,7 +5629,7 @@ async function openPackDialog(choice) {
     for(const src of $$('#pack-lines [data-budget] .pack-src'))src.dataset.auto='1';
     balancePackRows();
     packingSupplierChoices.setSuppliers(d.supplierChoices || []);
-    fillPackShip(d.delivery); fillPackSchedule(d.schedules || [], o);
+    fillPackShip(d.delivery); fillPackSchedule(d.schedules || [], o, choice?.trip?.id);
     for(const row of $$('.pack-line',$('#pack-lines'))){
       const line=todo.find(l=>l.id===row.dataset.line);
       if(stockPick)continue;
@@ -5660,7 +5663,14 @@ async function openPackDialog(choice) {
   }
 }
 /** A single save can schedule the selected quantities and create the packing slips. */
-function fillPackSchedule(schedules, order) {
+function fillPackSchedule(schedules, order, selectedId) {
+  packing.schedules=schedules;
+  const picker=$('#pack-form').elements?.existingTrip;
+  if(picker){
+    picker.replaceChildren(new Option('Chọn chuyến giao',''));
+    for(const t of schedules)picker.add(new Option(t.deliveryNo+' · '+fmtDate(t.plannedDate)+' '+(t.timeSlot||''),t.id));
+    picker.value=selectedId || (schedules.length===1?schedules[0].id:'');
+  }
   const f = $('#pack-form'); packing.hasSchedule = schedules.length > 0;
   f.createSchedule.checked = !packing.hasSchedule; f.createSchedule.disabled = !packing.hasSchedule;
   f.plannedDate.value = order.expectedDeliveryDate || todayIso(); f.timeSlot.value = ''; f.receiverName.value = orderRecipient(order).receiverName;
@@ -5671,6 +5681,11 @@ function fillPackSchedule(schedules, order) {
 }
 function showPackSchedule() {
   const f = $('#pack-form');
+  const picker=f.elements?.existingTrip;
+  if(picker){
+    picker.disabled=f.createSchedule.checked || f.shipTo.value!=='customer' || (sales.order.channel||'crm')!=='crm';
+    picker.closest('label').hidden=picker.disabled;
+  }
   for (const input of $('#pack-schedule-fields').querySelectorAll('input')) input.disabled = !f.createSchedule.checked;
 }
 /** Phần "Giao hàng" của hộp đóng gói: có phí in → mặc định về xưởng in; chọn xưởng / nhà xe trong danh sách tự điền địa chỉ, SĐT. */
@@ -5696,7 +5711,7 @@ function readPackShip() {
   if (to === 'workshop' && !ship.name) throw new Error('Chọn hoặc gõ tên xưởng in nhận hàng.');
   return { ...ship, carrierName: f.carrierName.value.trim(), carrierPhone: f.carrierPhone.value.trim() };
 }
-$('#pack-form').addEventListener('change', e => { if (e.target.name === 'shipTo') showPackShip(); if (e.target.name === 'createSchedule') showPackSchedule(); });
+$('#pack-form').addEventListener('change', e => { if (e.target.name === 'shipTo') showPackShip(); if (['shipTo','createSchedule'].includes(e.target.name)) showPackSchedule(); });
 $('#pack-form').addEventListener('input', e => {
   const f = $('#pack-form'), pick = (list, v) => list.find(x => normalize(x.name) === normalize(v));
   if (e.target.name === 'wsName') { const w = pick(packShip.workshops, e.target.value); if (w) { f.wsAddress.value = w.address || f.wsAddress.value; f.wsPhone.value = w.phone || f.wsPhone.value; } }
@@ -5880,7 +5895,18 @@ $('#pack-form').addEventListener('submit', async e => {
       receiverName: f.receiverName.value, receiverPhone: delivery.to === 'customer' ? delivery.phone : orderRecipient(order).receiverPhone,
       address: delivery.to === 'customer' ? delivery.address : order.address,
       carrier: delivery.to === 'customer' ? delivery.carrierName : '', note: f.note.value } : undefined;
-    const r = await api(`/orders/${encodeURIComponent(order.id)}/packing`, 'POST', { allocations, delivery, schedule, sendToWarehouse: groups.size === 1 && !allocations.some(x=>x.earlyId), note: f.note.value });
+    const warehouse=allocations.filter(x=>x.source==='warehouse' && !x.earlyId);
+    let existingTrip;
+    if(!schedule && delivery.to==='customer' && (order.channel||'crm')==='crm' && warehouse.length && f.elements?.existingTrip){
+      const trip=packing.schedules.find(t=>t.id===f.elements.existingTrip.value);
+      if(!trip)throw Error('Chọn chuyến giao cho các dòng lấy từ kho.');
+      const need=new Map();
+      for(const x of warehouse)need.set(x.orderLineId,(need.get(x.orderLineId)||0)+x.qty);
+      if(![...need].every(([id,n])=>trip.room?.[id]+1e-9>=n))
+        throw Error('Chuyến đã chọn không đủ số lượng từng dòng. Chọn lại hoặc tách phiếu theo chuyến trong Nguồn hàng.');
+      existingTrip={id:trip.id,version:trip.version};
+    }
+    const r = await api(`/orders/${encodeURIComponent(order.id)}/packing`, 'POST', { allocations, delivery, schedule, existingTrip, sendToWarehouse: groups.size === 1 && !allocations.some(x=>x.earlyId), note: f.note.value });
     if(!live())return;
     $('#pack-dialog').close();
     toast(allocations.some(x=>x.earlyId)?'Đã lưu nháp. Chờ nhận hàng và kiểm tra tồn trước khi gửi kho.':r.sentToWarehouse ? 'Đã lưu và gửi phiếu cho kho đóng hàng.' : `Đã lưu ${r.slips.length} phiếu nháp. Kiểm tra nguồn hàng rồi bấm "Gửi kho".`);
