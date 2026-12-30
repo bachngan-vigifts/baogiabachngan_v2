@@ -6,6 +6,7 @@ import {quoteSellerNotes} from './quote-seller-notes.js';
 import {approvalDateFields,mountApprovalDate,validApprovalDate} from './approval-delivery-date.js';
 import {mountOrderPaymentQr} from './order-payment-qr.js';
 import {orderOpenHref} from './pos-saved-order.js';
+import {webInvoiceLine} from './web-order-invoice-line.js';
 import {contractsQuery,bindContractExport} from './contract-list-export.js';
 import {openPriceImport} from './product-price-import.js';
 import { initSapoBrowserConnect } from './sapo-browser-connect.js';
@@ -4349,7 +4350,7 @@ async function loadOrders() {
     salesListSummary('orders', d.summary);
     ordersPager.render(d.total ?? d.orders.length);
     fillList('orders', d.orders.map(o => `<tr class="clickable" data-href="${esc(orderOpenHref(o,can('pos.sell')))}">
-      <td><a href="${esc(orderOpenHref(o,can('pos.sell')))}">${esc(o.orderNo)}</a><small>${esc(o.external?'Web '+o.sourceOrderNo:(o.quoteNo || 'Không từ báo giá'))} · ${fmtDate(String(o.createdAt || o.orderDate).slice(0, 10))}</small></td>
+      <td><a href="${esc(orderOpenHref(o,can('pos.sell')))}">${esc(o.orderNo)}</a><small>${esc(o.external?'Web '+o.sourceOrderNo:(o.quoteNo || 'Không từ báo giá'))} · ${fmtDate(String(o.createdAt || o.orderDate).slice(0, 10))}</small>${webInvoiceLine(o,esc)}</td>
       <td>${esc(o.customerName)}<small>${esc([o.contact, o.phone].filter(Boolean).join(' · '))}</small></td>
       <td><span class="pill ${o.orderSource === 'ghn' ? 'warn' : o.orderSource === 'pos' ? 'ok' : 'blue'}">${esc(ORDER_SOURCE[o.orderSource] || o.orderSource)}</span><small>${esc(o.branchName || '—')}</small></td>
       <td>${esc(o.ownerName || '—')}${o.quoteId ? adminLabel(o.supportName) : ''}</td>

@@ -36,7 +36,7 @@ import { allowedRegister, posScope } from './pos-access.ts';
 import { allowedPosRegisters, assertSellRegister, sellRegister } from './pos-register-scope.ts';
 import { canListRetailCustomers } from '../../customers/domain/customer-config.ts';
 import { cashLock, nextCashOpening, closeCashShift, drawerOf, cashAudit, reconciliationFor } from './cash-store.ts';
-import { and, asc, desc, eq, getTableColumns, gte, inArray, isNull, lte, ne, notInArray, or, sql } from 'drizzle-orm';
+import { and, asc, desc, eq, getTableColumns, gte, inArray, isNull, lte, ne, notInArray, or, sql, type SQL } from 'drizzle-orm';
 import type { Router, RouteContext } from '../../../core/http/router.ts';
 import { json, readJson } from '../../../core/http/router.ts';
 import { AppError } from '../../../core/errors.ts';
@@ -88,6 +88,7 @@ import {
 import { autoCreateGhnForOrder } from './pos-ghn-create.ts';
 import { cancelWebOrderGhn, createWebOrderGhn, minhLongDirect, suggestedWebCod } from './web-order-ghn.ts';
 import { webGhnOrderStatus } from '../domain/ghn-status.ts';
+import { parseWooSourceInvoice } from '../domain/web-order-source-invoice.ts';
 import { readWebBridgeResult, validWebGhnCode } from './web-order-bridge-result.ts';
 const member = (c: RouteContext<StaffEnv>) => (c.state.session as SessionState).member;
 const ghnLocationCache = new Map<string, { expires: number; locations: unknown[] }>();
@@ -226,6 +227,8 @@ export function registerPosRoutes(router: Router<StaffEnv>) {
       wardCode: posText(meta(`_lnl_ghn_${addressPrefix}_ward_code`, '_lnl_ghn_ward_code'), 50),
       wardName: posText(meta(`_lnl_ghn_${addressPrefix}_ward_name`, '_lnl_ghn_ward_name') || shipping.address_2, 100),
     };
+    // Khách tick "xuất hoá đơn công ty" ở checkout → crm_edit_snapshot.sourceInvoice (dữ liệu nguồn web, không phải sửa của CRM).
+    const sourceInvoice = Array.isArray(b.meta_data) ? parseWooSourceInvoice(b.meta_data, billing) : undefined;
     const financials = webOrderFinancials(b);
     // Retain Woo's source claim; date_paid can be set by a status transition, not just collection.
     const hasPayment = Object.hasOwn(b, 'date_paid_gmt') || Object.hasOwn(b, 'date_paid');
@@ -288,14 +291,16 @@ export function registerPosRoutes(router: Router<StaffEnv>) {
     const locallyEdited=sql`coalesce((${webStoreOrders.crmEditSnapshot}::jsonb->>'revision')::int,0)>0`;
     const sourcePatch=JSON.stringify(Object.fromEntries(['lines','total','financialSnapshot'].filter(k=>k in updateFields).map(k=>[k,(updateFields as Record<string,unknown>)[k]])));
     const sourceBase=sql`coalesce(${webStoreOrders.crmEditSnapshot}::jsonb->'latestSource',${webStoreOrders.crmEditSnapshot}::jsonb->'original','{}'::jsonb)`;
+    // Chỉ khi webhook có meta_data: có yêu cầu thì ghi/ghi đè sourceInvoice, không còn thì xoá; hoá đơn CRM đã sửa (accounting) giữ nguyên.
+    const withSourceInvoice=(snapshot:SQL)=>sourceInvoice===undefined?snapshot:sql`((((${snapshot})::jsonb) - 'sourceInvoice') || ${JSON.stringify(sourceInvoice?{sourceInvoice}:{})}::jsonb)::text`;
     const protectedUpdate={...updateFields,
       ...(updateFields.lines!==undefined?{lines:sql`case when ${locallyEdited} then ${webStoreOrders.lines} else ${updateFields.lines} end`}:{}),
       ...(updateFields.total!==undefined?{total:sql`case when ${locallyEdited} then ${webStoreOrders.total} else ${updateFields.total} end`}:{}),
       ...(updateFields.financialSnapshot!==undefined?{financialSnapshot:sql`case when ${locallyEdited} then ${webStoreOrders.financialSnapshot} else ${updateFields.financialSnapshot} end`}:{}),
       crmOrderNo:sql`case when ${webStoreOrders.crmOrderNo}='' then ${b.billing&&Array.isArray(b.line_items)?'Web_'+number+'_'+fullName:''} else ${webStoreOrders.crmOrderNo} end`,
-      crmEditSnapshot:sql`case when ${locallyEdited} then (${webStoreOrders.crmEditSnapshot}::jsonb || jsonb_build_object('latestSource',${sourceBase} || ${sourcePatch}::jsonb,'ghnCartReviewRequired',coalesce((${webStoreOrders.crmEditSnapshot}::jsonb->>'ghnCartReviewRequired')::boolean,false) or (${!!fields.ghnOrderCode} and ${webStoreOrders.crmEditSnapshot}::jsonb->>'ghnAttemptedAt' is null),'sourceConflict',coalesce((${webStoreOrders.crmEditSnapshot}::jsonb->>'sourceConflict')::boolean,false) or ((${sourceBase} || ${sourcePatch}::jsonb) is distinct from ${sourceBase})))::text else ${webStoreOrders.crmEditSnapshot} end`,
+      crmEditSnapshot:withSourceInvoice(sql`case when ${locallyEdited} then (${webStoreOrders.crmEditSnapshot}::jsonb || jsonb_build_object('latestSource',${sourceBase} || ${sourcePatch}::jsonb,'ghnCartReviewRequired',coalesce((${webStoreOrders.crmEditSnapshot}::jsonb->>'ghnCartReviewRequired')::boolean,false) or (${!!fields.ghnOrderCode} and ${webStoreOrders.crmEditSnapshot}::jsonb->>'ghnAttemptedAt' is null),'sourceConflict',coalesce((${webStoreOrders.crmEditSnapshot}::jsonb->>'sourceConflict')::boolean,false) or ((${sourceBase} || ${sourcePatch}::jsonb) is distinct from ${sourceBase})))::text else ${webStoreOrders.crmEditSnapshot} end`),
     };
-    const [saved] = await c.env.db.insert(webStoreOrders).values({ id: crypto.randomUUID(), source, externalId, ...fields,crmOrderNo:b.billing&&Array.isArray(b.line_items)?'Web_'+number+'_'+fullName:'' })
+    const [saved] = await c.env.db.insert(webStoreOrders).values({ id: crypto.randomUUID(), source, externalId, ...fields,crmEditSnapshot:JSON.stringify(sourceInvoice?{sourceInvoice}:{}),crmOrderNo:b.billing&&Array.isArray(b.line_items)?'Web_'+number+'_'+fullName:'' })
       .onConflictDoUpdate({ target: [webStoreOrders.source, webStoreOrders.externalId], set: protectedUpdate }).returning({ id: webStoreOrders.id });
     // Khách huỷ trên website: GHN chưa lấy hàng → huỷ vận đơn + huỷ đơn CRM; đã lấy → theo quy trình GHN (web-order-customer-cancel.ts).
     if (websiteCancelled(b.status)) await applyWebsiteCancel(c.env, saved!.id);
