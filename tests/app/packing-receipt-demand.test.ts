@@ -61,6 +61,10 @@ for(const mode of ['full','partial','race','release','reverse','multiple','wrong
  };
  if(mode==='release'){
    assert.equal((await call('/packing/'+slip.id+'/cancel',mgr,'POST',{})).status,200);
+   // Cancelling packing alone leaves the accepted early request reserved.
+   await reject(8000);
+   const removed=await call('/purchase-early-requests/'+id,mgr,'DELETE',{});
+   assert.equal(removed.status,200,JSON.stringify(removed.data));
    assert.equal((await receive(8000)).status,201);
    assert.equal(await balance(),10564);
    assert.equal(await usage(),8000);
