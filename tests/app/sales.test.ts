@@ -349,6 +349,11 @@ test('đơn / HĐKT sinh từ báo giá luôn là nháp chờ Manager duyệt; c
   assert.equal(updated.contract.value, updated.order.total);
   assert.equal(updated.schedules.reduce((sum: number, x: any) => sum + x.amount, 0), updated.order.total);
   assert.equal((await call(`/contracts/${k.data.id}`, mgr, 'PUT', { status: 'signed', revision:updated.contract.revision,quoteRevision:updated.contract.quoteRevision,signedDate: '2026-10-09' })).status, 200);
+  const signed = (await call(`/quotes/${q.data.id}`, mgr)).data;
+  const denied = await call(`/quotes/${q.data.id}`, mgr, 'PUT', {revision:signed.revision, data:doc(151, 1_704_000)});
+  assert.equal(denied.data.code, 'CONTRACT_DOCUMENT_LOCKED');
+  assert.equal((await call(`/quotes/${q.data.id}`, mgr)).data.revision, signed.revision);
+  assert.equal((await call(`/orders/${o.data.id}`, mgr)).data.lines[0].qty, 150);
 });
 
 

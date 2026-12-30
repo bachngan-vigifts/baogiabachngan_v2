@@ -3547,6 +3547,14 @@ body.chat-fab-tucked .reminder-launcher { transform:translateY(calc(100% + 120px
     #view-packing #slip-confirm-wh:disabled { appearance: none; -webkit-appearance: none; background: var(--surface-2); background-image: none; color: var(--ink); opacity: 1; }
     /* Nút nổi không che số lượng trên mọi phiếu đang mở (cả phiếu đã đóng). */
     body:has(#view-packing:not([hidden]) .slip-head) :is(#quick-lookup, #chat-launcher, #approval-launcher) { display: none !important; }
+    /* Tên trang / số phiếu đã có ở tiêu đề trang: không lặp ở thanh trên cùng (thanh trên vẫn giữ nút Trở lại và Trang chủ). */
+    body:has(#view-packing:not([hidden])) .topbar #breadcrumb { visibility: hidden; }
+    /* Số phiếu hiện đủ, xuống dòng khi chật thay vì cắt "DG_019_2912…". */
+    #view-packing .editor-title { min-width: 0; flex-wrap: wrap; row-gap: 4px; }
+    #view-packing .editor-title h1 { min-width: 0; white-space: normal; overflow-wrap: anywhere; }
+    /* Thanh dưới chỉ còn nút chính: nút đã ghi bước tiếp theo. Dòng gợi ý dài vẫn cho trình đọc màn hình. */
+    #view-packing .slip-bar { padding-block: 10px; }
+    #view-packing .slip-bar > p { position: absolute; width: 1px; height: 1px; overflow: hidden; clip: rect(0 0 0 0); white-space: nowrap; }
   }
 }
 
@@ -3737,3 +3745,32 @@ body.chat-fab-tucked .reminder-launcher { transform:translateY(calc(100% + 120px
 #quote-vat-options button { min-width:48px; min-height:36px; color:#14549c; background:white; border:1px solid #abbfda }
 #quote-vat-options button[aria-pressed=true] { color:white; background:#075fc1; border-color:#075fc1 }
 #quote-vat-hint { line-height:1.5; margin:8px 0 }
+/* Phiếu đóng gói – màn hình của Kho (#packing-body.kho-compact, chỉ khi Kho đang đóng phiếu):
+   ẩn khách, địa chỉ, hạn giao, quy cách, cân nặng, quét mã, ghi chú tuỳ chọn, thông tin phiếu.
+   Giữ đủ ô máy chủ bắt buộc: SL thực lấy, ngày in trên thùng, ngày đóng gói, số thùng, 2 ô tick, kho xuất, ảnh. */
+@media screen {
+  .pick-code { display: none; }
+  #packing-body.kho-compact :is(.slip-cust, .slip-ship, .slip-due, .slip-progress, .slip-steps, .slip-total, .pick-scan, .slip-more, #slip-wh-hint) { display: none; }
+  #packing-body.kho-compact .slip-head:not(:has(.slip-note)) { display: none; }
+  #packing-body.kho-compact .pack-steps > p.muted, #packing-body.kho-compact label:has(#slip-confirm-note) { display: none; }
+  #packing-body.kho-compact .pick-code { display: block; font-size: 17px; line-height: 1.3; overflow-wrap: anywhere; }
+  #packing-body.kho-compact .pick-code + .pick-name { font-size: 13px; color: var(--muted); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+  #packing-body.kho-compact .pick-info small { display: none; }
+  #packing-body.kho-compact .slip-lines .pick-date { gap: 6px 12px; justify-content: space-between; }
+  #packing-body.kho-compact .pick-date input { min-height: 44px; min-width: 0; }
+  #packing-body.kho-compact .carton-same { grid-column: 1 / -1; min-height: 44px; white-space: normal; margin: 0; }
+  /* Kiểu Sapo: bấm Đủ hoặc mở ô nhập SL thực lấy bằng nút Thiếu. */
+  .pick-full, .pick-short { display: none; }
+  #packing-body.kho-compact .slip-lines .pick-actual label { display: none; }
+  #packing-body.kho-compact .pick-full { display: inline-flex; align-items: center; justify-content: center; min-width: 96px; min-height: 44px; font-size: 16px; }
+  #packing-body.kho-compact .pick-row.short { border-color: var(--amber); background: var(--amber-50); }
+  #packing-body.kho-compact .pick-row.picked .pick-full { background: var(--green); border-color: var(--green); color: var(--surface); }
+  #packing-body.kho-compact .pick-row.picked .pick-full::before { content: '✓ '; white-space: pre; }
+  #packing-body.kho-compact .slip-lines .pick-row:not(.short-open) .pick-actual small { display: none; }
+  #packing-body.kho-compact .pick-short { display: inline-flex; align-items: center; justify-content: center; min-height: 44px; min-width: 76px; font-size: 15px; }
+  #packing-body.kho-compact .pick-row.short-open .pick-actual { flex-wrap: wrap; gap: 8px; }
+  #packing-body.kho-compact .pick-row.short-open .pick-actual label { display: flex; flex: 1 1 100%; }
+  #packing-body.kho-compact .pick-row.short-open .pick-actual small { flex: 1 1 100%; color: var(--red-700); }
+  #packing-body.kho-compact .slip-lines .pick-actual { grid-column: 1 / -1; display: flex; align-items: center; justify-content: flex-end; gap: 8px; }
+  #packing-body.kho-compact .slip-lines .pick-full { flex: 1 1 auto; }
+}

@@ -42,7 +42,9 @@ type QuoteRow = typeof quotations.$inferSelect;
  *  - `afterSave`: đồng bộ chứng từ sinh từ báo giá (đơn / HĐKT nhận số lượng, giá mới theo quyền người sửa).
  */
 export const quoteSaveHooks: {
-  beforeSave: ((tx: Tx, old: QuoteRow, viewer: { id: string; role: string }, incoming?: ReturnType<typeof cleanQuotation>, deliveryConfirmation?: unknown, sourceRowIds?: readonly unknown[]) => Promise<void>)[]; afterSave: ((tx: Tx, saved: QuoteRow, viewer: { id: string; role: string }, previous?: QuoteRow, deliveryConfirmation?: unknown) => Promise<void>)[];
+  /** PUT only. Acquire cross-module locks before the quote, then recheck under its row lock. */
+  prepareUpdate?: (tx: Tx, quoteId: string) => Promise<(() => Promise<void>) | undefined>;
+  beforeSave: ((tx: Tx, old: QuoteRow, viewer: { id: string; role: string }, incoming?: ReturnType<typeof cleanQuotation>, deliveryConfirmation?: unknown, sourceRowIds?: readonly unknown[], linkedOrderId?: unknown) => Promise<void | {keepBuyer: boolean}>)[]; afterSave: ((tx: Tx, saved: QuoteRow, viewer: { id: string; role: string }, previous?: QuoteRow, deliveryConfirmation?: unknown) => Promise<void>)[];
   /** Sau khi tạo / lưu báo giá xong (ngoài giao dịch): vd. tasks tạo ngay việc "Duyệt báo giá" + thông báo, không đợi ai mở trang Công việc. */
   afterCommit: ((env: StaffEnv) => Promise<void>)[];
 } = { beforeSave: [], afterSave: [], afterCommit: [] };
@@ -322,9 +324,11 @@ export function registerQuoteRoutes(router: Router<StaffEnv>, options: { remembe
     let customerMemory: Awaited<ReturnType<QuoteCustomerMemory>> | undefined;
     const now = new Date().toISOString();
     const saved = await c.env.db.transaction(async tx => {
+      const recheckLink = await quoteSaveHooks.prepareUpdate?.(tx,c.params.id!);
       const condition = and(eq(quotations.id, c.params.id!), eq(quotations.revision, Number(body.revision)), quotationPredicate(viewer, true));
       const [old] = await tx.select().from(quotations).where(condition).limit(1).for('update');
       if (!old) throw new AppError(409, 'Báo giá đã thay đổi hoặc anh không có quyền sửa. Vui lòng tải lại.');
+      await recheckLink?.();
       if (old.approvalStatus === 'approved' && !isManager(viewer) && !(await quoteEditState(tx,old,viewer)).canEditApproved)
         throw new AppError(403, 'Báo giá đã duyệt. Gửi yêu cầu và chờ Manager cho phép sửa.', 'QUOTE_APPROVED');
       checkDesignKeys(viewer, data, JSON.parse(old.data));
@@ -335,9 +339,13 @@ export function registerQuoteRoutes(router: Router<StaffEnv>, options: { remembe
       // Cleaning generates fresh IDs. Only the linked-document hook may
       // recover a previous ID, after checking the locked quote revision.
       const sourceRowIds = (body.data as {rows:{id?:unknown}[]}).rows.map(row=>row.id);
-      for (const h of quoteSaveHooks.beforeSave) await h(tx, old, viewer, data, body.deliveryConfirmation, sourceRowIds);
+      let keepBuyer = false;
+      for (const h of quoteSaveHooks.beforeSave) {
+        const result = await h(tx, old, viewer, data, body.deliveryConfirmation, sourceRowIds, body.linkedOrderId);
+        if (result?.keepBuyer) keepBuyer = true;
+      }
       if (data.quoteNo !== old.quoteNo) data.quoteNo = await assignQuoteNo(tx, data.quoteNo, old.id);
-      if (body.rememberCustomer === true && options.rememberCustomer) customerMemory = await options.rememberCustomer(tx, data, JSON.parse(old.data), viewer, Array.isArray(body.customerFields) ? body.customerFields.filter((k: unknown): k is string => typeof k === 'string') : []);
+      if (!keepBuyer && body.rememberCustomer === true && options.rememberCustomer) customerMemory = await options.rememberCustomer(tx, data, JSON.parse(old.data), viewer, Array.isArray(body.customerFields) ? body.customerFields.filter((k: unknown): k is string => typeof k === 'string') : []);
       const next = old.revision + 1, encoded = JSON.stringify(data);
       // Nhân viên sửa nội dung báo giá đã duyệt → mất duyệt, về nháp, phải bấm "Gửi duyệt" lại. Manager sửa thì giữ trạng thái; mỗi lần lưu bằng quyền sửa được cấp đều phải duyệt lại.
       const changed = contentKey(data) !== contentKey(old.data);

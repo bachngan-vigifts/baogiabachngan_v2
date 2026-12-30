@@ -51,13 +51,13 @@ type VatRow = Record<string,unknown>;
  * Old clients without IDs may only retain the original positional binding.
  * The order only records amounts, so also verify the quote's design and
  * delivery details where equal-priced rows can carry different tax rates. */
-export function bindLinkedVatRows(previous:VatRow[], next:VatRow[], vat:number, ids:readonly unknown[] = []) {
+export function bindLinkedVatRows(previous:VatRow[], next:VatRow[], vat:number, ids:readonly unknown[] = [], amountsOnly = false) {
   if (previous.length!==next.length) return false;
   const byId = new Map(previous.map(row=>[row.id,row]));
   const reliable = byId.size===previous.length && previous.every(r=>typeof r.id==='string' && r.id);
   const positional = !reliable || ids.every(id=>id==null || id==='');
-  const basis = (r:VatRow) => JSON.stringify([r.sku||'',r.name||'',r.unit||'',r.qty??0,
-    r.price??0,r.discountType||'percent',r.discount??0,r.printFee??0]);
+  const basis = (r:VatRow) => JSON.stringify([r.sku||'',r.name||'',r.unit||'',r.printFee??0,
+    ...(amountsOnly ? [] : [r.qty??0,r.price??0,r.discountType||'percent',r.discount??0])]);
   const product = (r:VatRow) => String(r.sku || r.name || "");
   const rates = new Map<string,Set<unknown>>();
   for (const row of previous) {
