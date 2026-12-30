@@ -5567,21 +5567,23 @@ async function openPackDialog(choice) {
   try {
     const d = await api(`/orders/${encodeURIComponent(o.id)}/packing?early=1`,'GET',undefined,{fresh:true}); if(!current())return;
     checked=d;
-    if(choice && !choice.stockQty && !d.lines.some(l=>l.id===choice.lineId && l.early?.some(a=>a.id===choice.id && a.fingerprint===choice.fingerprint)))
+    const stockPick=choice?.stock||(choice?.stockQty?[{lineId:choice.lineId,qty:choice.stockQty}]:null);
+    const picked=new Map((stockPick||[]).map(x=>[x.lineId,x.qty]));
+    if(choice && !stockPick && !d.lines.some(l=>l.id===choice.lineId && l.early?.some(a=>a.id===choice.id && a.fingerprint===choice.fingerprint)))
       return toast('Nguồn hàng vừa thay đổi. Mở lại đơn để kiểm tra phiếu NCC.', 'err');
-    if(choice?.stockQty){
-      const line=d.lines.find(x=>x.id===choice.lineId);
+    for(const pick of stockPick||[]){
+      const line=d.lines.find(x=>x.id===pick.lineId);
       const stock=d.stockAvailability?.find(x=>x.sku===line?.sku && x.warehouseId===o.warehouseId);
-      const other=d.lines.filter(x=>x.id!==choice.lineId && x.sku===line?.sku).reduce((n,x)=>n+(x.heldForLine||0),0);
-      if(!line||!stock||choice.stockQty>Math.min(line.left,line.packRoom??line.left,stock.available-other,line.heldForLine||Infinity))
+      const other=d.lines.filter(x=>x.id!==pick.lineId && x.sku===line?.sku).reduce((n,x)=>n+(x.heldForLine||0),0);
+      if(!line||!stock||(stockPick.length>1&&other>0)||pick.qty>Math.min(line.left,line.packRoom??line.left,stock.available-other,line.heldForLine||Infinity))
         return toast('Số lượng hoặc kho vừa thay đổi. Tải lại đơn để kiểm tra.','err');
       stock.available-=other;
     }
     packing.lines = d.lines;
     syncOrderPackingButton(d);
     if (!d.canRequest) return toast('Đơn chưa xác nhận, đã huỷ hoặc đã giao xong.', 'err');
-    const todo = d.lines.filter(l => l.left > 1e-9 && (!choice?.stockQty || (l.id===choice.lineId && (l.packRoom??l.left)>0)))
-      .map(l=>({...l,left:Math.min(l.left,l.packRoom??l.left,choice?.stockQty??Infinity)}));
+    const todo = d.lines.filter(l => l.left > 1e-9 && (!stockPick || (picked.has(l.id) && (l.packRoom??l.left)>0)))
+      .map(l=>({...l,left:Math.min(l.left,l.packRoom??l.left,picked.get(l.id)??Infinity)}));
     if (!todo.length) return toast('Mọi dòng hàng đã có phiếu đóng gói. Huỷ phiếu cũ nếu cần lập lại.', 'err');
     // Tồn khả dụng của kho (như trang Khách hỏi tồn): mặc định lấy từ kho tối đa bằng tồn, phần thiếu bắt buộc nhập nguồn khác.
     const skus = [...new Set(todo.map(l => l.sku).filter(Boolean))], stock = new Map();
@@ -5627,7 +5629,7 @@ async function openPackDialog(choice) {
     fillPackShip(d.delivery); fillPackSchedule(d.schedules || [], o);
     for(const row of $$('.pack-line',$('#pack-lines'))){
       const line=todo.find(l=>l.id===row.dataset.line);
-      if(choice?.stockQty)continue;
+      if(stockPick)continue;
       if(choice && choice.lineId===line.id){
         const box=$$('[data-approved]',row).find(b=>b.dataset.approved===choice.id);
         if(!box)return toast('Mở lại đơn để kiểm tra nguồn hàng.', 'err');
