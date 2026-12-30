@@ -21,12 +21,12 @@ test('ô tick gộp của Kho giữ được dấu tick sau sự kiện input r�
   });
   const box = boxes['carton-all-ok']!;
   box.checked = true; // người dùng bấm vào ô
-  for (const type of ['input', 'change']) for (const fn of listeners[type]) fn({target: box});
+  for (const type of ['input', 'change']) for (const fn of listeners[type] ?? []) fn({target: box});
   assert.equal(box.checked, true);
   assert.equal(boxes['carton-count-ok']!.checked, true);
   assert.equal(boxes['carton-date-ok']!.checked, true);
   box.checked = false; // bỏ tick
-  for (const type of ['input', 'change']) for (const fn of listeners[type]) fn({target: box});
+  for (const type of ['input', 'change']) for (const fn of listeners[type] ?? []) fn({target: box});
   assert.equal(boxes['carton-count-ok']!.checked, false);
   assert.equal(boxes['carton-date-ok']!.checked, false);
 });
