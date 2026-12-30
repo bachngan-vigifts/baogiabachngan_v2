@@ -118,6 +118,7 @@ test('hàng đang về hiển thị phiếu lấy trước đã lưu: lọc lo�
   const before=await counts();
   const full=await call('/purchase-incoming?type=early&supplierId=a&q=031106000',c.mgr);
   assert.equal(full.data.rows[0].earlyRequests.length,52);
+  assert.equal(full.data.rows[0].earlyRequests[0].id,first.data.id);
   assert.ok(!full.data.rows[0].earlyRequests.some((r:any)=>r.id===another.data.id));
   const onlyB=await call('/purchase-incoming?type=early&supplierId=b&q=031106000',c.mgr);
   assert.equal(onlyB.data.rows[0].earlyRequests[0].id,another.data.id);

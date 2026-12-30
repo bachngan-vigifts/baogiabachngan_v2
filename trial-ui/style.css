@@ -3536,6 +3536,17 @@ body.chat-fab-tucked .reminder-launcher { transform:translateY(calc(100% + 120px
     .slip-lines .pick-actual label { display: flex; align-items: center; gap: 10px; font-size: 14px; }
     .slip-lines .pick-actual label span { display: inline; }
     .slip-lines .pick-actual input.pick-count { width: 120px; }
+    /* 3 nút trạng thái chia đều cả hàng (.chips của mobile-design.css đổi về flex làm hở bên phải). */
+    #view-packing .packing-seg { display: grid; grid-auto-flow: column; grid-auto-columns: minmax(0, 1fr); width: 100%; padding: 3px; overflow: visible; }
+    #view-packing .packing-more { width: 100%; min-height: 44px; margin-top: 10px; }
+    /* Hàng nút đầu phiếu xuống dòng thay vì tràn mất nút in ở mép phải. */
+    #view-packing .editor-actions { flex-wrap: wrap; }
+    #view-packing .pick-photo, #view-packing .carton-same { width: 100%; min-height: 48px; justify-content: center; }
+    #view-packing .carton-same { margin-top: 10px; white-space: normal; }
+    /* Kho xuất cố định theo đơn: hiện như dòng chữ, không giống ô chọn được. */
+    #view-packing #slip-confirm-wh:disabled { appearance: none; -webkit-appearance: none; background: var(--surface-2); background-image: none; color: var(--ink); opacity: 1; }
+    /* Nút nổi không che số lượng trên mọi phiếu đang mở (cả phiếu đã đóng). */
+    body:has(#view-packing:not([hidden]) .slip-head) :is(#quick-lookup, #chat-launcher, #approval-launcher) { display: none !important; }
   }
 }
 

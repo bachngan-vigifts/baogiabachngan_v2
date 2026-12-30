@@ -1,3 +1,4 @@
+import {openEarlyClaims,describeClaims} from './early-capacity.ts';
 import {lineDemand} from '../../sales/api/line-demand.ts';
 import { receipts, packingClaims, earlyCapacity, lockPackingSources, packingOwner } from './packing-early-budget.ts';
 import {earlyChildren} from '../early-request-schema.ts';
@@ -251,8 +252,12 @@ async function replaceDraftLines(tx:Tx,id:string,input:ReturnType<typeof cleanIn
       // Preserve validation errors when the original selection itself was invalid.
       try{resolveEarlyOrderSources(row?.orders??[],want.sourceOrders??[{orderNo:'',supplierOrderNo:'',quantity:want.quantity}]);}
       catch(original){if(original instanceof EarlySourceError)fail(409,want.sku+': '+original.message,original.code);throw original;}
+      // Describe the active reservations without subtracting them again from the budget.
+      const claimed=await openEarlyClaims(tx,keys,{excludeRequestId:id});
+      const busy=allOrders.map(o=>describeClaims(claimed,o.lineId)).filter(Boolean).join('; ');
       const tickets=[...new Set(allOrders.flatMap(o=>capacity.get(o.lineId)?.tickets??[]))];
-      fail(409, want.sku+': '+e.message+(tickets.length?' Phiếu đang giữ: '+tickets.join(', '):''),'EARLY_CAPACITY_EXCEEDED');
+      const detail=busy||tickets.join(', ');
+      fail(409, want.sku+': '+e.message+(detail?' Phiếu đang giữ: '+detail:''),'EARLY_CAPACITY_EXCEEDED');
     }else if(e instanceof EarlySourceError)fail(409,`${want.sku}: ${e.message}`,e.code);else throw e;}
     if(want.sourceOrders)resolvedSources[want.sku]=resolved?.sources.length?resolved.sources:want.sourceOrders;
     const item=catalog.get(want.sku),lineId=crypto.randomUUID();

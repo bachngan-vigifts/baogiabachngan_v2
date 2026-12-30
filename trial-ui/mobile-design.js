@@ -190,7 +190,7 @@ export function installMobileDesign(profiles){
   }
  }
  function formLabels(){
-  for(const n of document.querySelectorAll('input[required],select[required],textarea[required]')){
+  for(const n of document.querySelectorAll('input[required],select[required],textarea[required]')){if(n.type==='checkbox'||n.type==='radio')continue;// Ô tick "Tôi xác nhận…": dấu * đứng lẻ bên trái ô tick, nút xác nhận đã nói rõ còn thiếu gì.
    const label=n.closest('label');if(label&&!label.querySelector('.crm-required')&&!label.textContent.includes('*')){const star=make('span','crm-required',' *');star.setAttribute('aria-hidden','true');const caption=label.querySelector(':scope > span');if(caption)caption.append(star);else{const text=make('span');for(const child of [...label.childNodes]){if(child.nodeType!==Node.TEXT_NODE)break;text.append(child);}text.append(star);label.prepend(text);}}
   }
  }
