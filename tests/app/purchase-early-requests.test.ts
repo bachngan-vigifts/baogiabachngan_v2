@@ -124,6 +124,7 @@ test('lịch nhận: phiếu xin mới trên cùng, lọc loại/SKU/NCC trướ
   assert.equal(early.status,200);assert.equal((await call('/navigation-counts',c.mgr)).data.receiving,(await call('/purchase-receiving-calendar',c.mgr)).data.orderCount);assert.equal(early.data.canConfirmEarly,true);assert.equal(early.data.total,3);
   assert.equal(early.data.rows[0].requestId,newer.data.id);assert.equal(early.data.rows[1].requestId,newer.data.id);
   assert.equal(early.data.rows.every((r:any)=>r.lines.every((l:any)=>l.sku==='031106000')),true);
+  // Phiếu cũ (nháp 100) đã giữ 100 trên PO-a1: phiếu mới chỉ còn 14.900 từ NCC a, phần còn lại sang NCC b.
   assert.equal(early.data.rows.find((r:any)=>r.supplierId==='a'&&r.requestId===newer.data.id).lines[0].requestedQty,14900);
   const one=await call('/purchase-receiving-calendar?type=early&sku=031106000&supplierId=b',c.mgr);
   assert.equal(one.data.total,1);assert.equal(one.data.rows[0].lines[0].requestedQty,2100);
@@ -147,7 +148,8 @@ test('lịch nhận: phiếu xin mới trên cùng, lọc loại/SKU/NCC trướ
   assert.equal(audit.rows.length,1);assert.equal(audit.rows[0]!.actor_id,'mgr');assert.equal(JSON.parse(audit.rows[0]!.data).allocations.reduce((s:number,a:any)=>s+a.quantity,0),14900);
   const draftLine=old.data.request.lines[0].id;
   assert.equal((await call('/purchase-early-request-lines/'+draftLine+'/manager-confirm',c.mgr,'POST',{supplierId:'a'})).status,404);
-  const rejected=await call('/purchase-early-requests',c.mgr,'POST',{clientKey:'calendar-reject',pickupDate:'2026-10-23',lines:[{sku:'031106000',quantity:1}]});
+  // NCC a đã được giữ hết (phiếu cũ 100 + phiếu mới 14.900): phiếu từ chối lấy từ NCC b.
+  const rejected=await call('/purchase-early-requests',c.mgr,'POST',{clientKey:'calendar-reject',pickupDate:'2026-10-23',scope:{supplierId:'b'},lines:[{sku:'031106000',quantity:1}]});
   rejected.data.request=(await call('/purchase-early-requests/'+rejected.data.id+'/submit',c.mgr,'POST',{revision:1})).data.request;
   const rejectedLine=rejected.data.request.lines[0].id;
   await call('/supplier-portal/early-requests/'+rejectedLine+'/respond',c.ncc2,'POST',{status:'rejected'});

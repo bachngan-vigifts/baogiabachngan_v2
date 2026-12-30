@@ -1,0 +1,45 @@
+# Plugin bắt lỗi gõ sai đuôi email trên web Lock (web-lock/email-typo-guard/lnl-email-typo-guard.php).
+# dry-run: chỉ kiểm tra web và file; apply: thêm file, kiểm tra trang chủ / sản phẩm / giỏ / tài khoản, lỗi thì tự gỡ; rollback: gỡ file.
+# Chỉ ghi / xoá đúng 1 file trong wp-content/mu-plugins. Không xoá cache. Không in token, tên đăng nhập, máy chủ.
+name: Plugin bắt lỗi email gõ sai trên web Lock
+on:
+  workflow_dispatch:
+    inputs:
+      mode:
+        description: dry-run = chỉ kiểm tra; apply = cài; rollback = gỡ
+        required: true
+        default: dry-run
+        type: choice
+        options: [dry-run, apply, rollback]
+permissions:
+  contents: read
+concurrency: web-lock-mu-plugin
+jobs:
+  deploy:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+      - name: Kiểm thử trước khi cài
+        run: |
+          php -l web-lock/email-typo-guard/lnl-email-typo-guard.php
+          php web-lock/email-typo-guard/test.php
+          node web-lock/email-typo-guard/test-js.mjs
+      - name: Plugin bắt lỗi email gõ sai
+        env:
+          MODE: ${{ inputs.mode }}
+          FILE: lnl-email-typo-guard.php
+          SRC: web-lock/email-typo-guard/lnl-email-typo-guard.php
+          MAX_BYTES: '16000'
+          ALLOW_UTF8: '1'
+          EXTRA_PAGES: account=/tai-khoan/,checkout=/thanh-toan/
+          VERIFY_PATH: /tai-khoan/
+          VERIFY_MARKER: lnl-email-typo-script
+          CPANEL_BASE_URL: ${{ secrets.CPANEL_BASE_URL }}
+          CPANEL_USERNAME: ${{ secrets.CPANEL_USERNAME }}
+          CPANEL_API_TOKEN: ${{ secrets.CPANEL_API_TOKEN }}
+          LOCKNLOCK_DOCROOT: ${{ secrets.LOCKNLOCK_DOCROOT }}
+        run: node scripts/maintenance/cpanel-deploy-newfile.mjs
