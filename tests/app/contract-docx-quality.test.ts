@@ -18,7 +18,7 @@ for(const brand of ['bach-ngan','vigifts'])for(const type of ['HDKT','TAM_UNG','
  for(const node of xml.matchAll(/<w:t\b([^>]*)>([^<]*)<\/w:t>/g))if(/^\s|\s$/.test(node[2]!))assert.match(node[1]!,/xml:space="preserve"/);
  if(type==='HDKT'){
   assert.match(t,/91\/2015\/QH13/);assert.match(t,/36\/2005\/QH11/);assert.doesNotMatch(t,/Tòa kinh tế/);
-  assert.match(t,/1\.110\.000/);assert.doesNotMatch(t,/1\.110\.000,00/);assert.match(t,/2,5 Bộ/);assert.match(t,/2\.997\.000/);
+  assert.match(t,/1\.110\.000,00/);assert.match(t,/2,5 Bộ/);assert.match(t,/2\.997\.000/);
   const p=paragraphs(xml).find(p=>p.includes('Bộ gồm:'))!;assert.equal((p.match(/<w:br/g)||[]).length,2);
  }else if(type==='TAM_UNG'){
   assert.match(t,/giữa CÔNG TY THỬ/);assert.doesNotMatch(t,/hợp đồng số này/);

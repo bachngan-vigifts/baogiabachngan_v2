@@ -145,6 +145,14 @@ test('bản in đơn hiển thị 2 số lẻ đơn giá thay vì làm tròn tr�
   assert.match(print.orderSheetHtml(p, { prices: true }), /255\.851,64 đ/);
 });
 
+test('đơn CRM in đơn giá tròn có ,00; đơn POS giữ cách in cũ', () => {
+  const lines = [{ name: 'Ly', qty: 2, unitPrice: 150000, amount: 300000 }];
+  assert.match(print.orderSheetHtml(print.orderPrintData({ order: { ...order, channel: 'crm' }, lines }), { prices: true }), /150\.000,00 đ/);
+  const pos = print.orderSheetHtml(print.orderPrintData({ order: { ...order, channel: 'pos' }, lines }), { prices: true });
+  assert.match(pos, /150\.000 đ/);
+  assert.doesNotMatch(pos, /150\.000,00/);
+});
+
 test('đơn POS nhiều phí: bản in tách đủ khoản, ship không VAT và tên độc hại được escape', () => {
   const p = print.orderPrintData({ order: { ...order, posFees: { services: [{ name: 'Phí in', amount: 21600, subtotal: 20000, taxRate: 8 }, { name: '<img src=x onerror=1>', amount: 5400, subtotal: 5000, taxRate: 8 }], shippingFee: 20000 } }, lines: [] });
   assert.deepEqual(p.charges, [{ name: 'Phí in', amount: 20000, taxRate: 8 }, { name: '<img src=x onerror=1>', amount: 5000, taxRate: 8 }, { name: 'Phí ship (không VAT)', amount: 20000, taxRate: 0 }]);

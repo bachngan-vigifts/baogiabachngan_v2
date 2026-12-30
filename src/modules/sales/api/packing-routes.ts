@@ -62,6 +62,68 @@ export const isWarehouse = (m: { role: string; positionId?: string | null }) => 
 /** Kho đóng gói (quyền "Phiếu đóng gói" – trang Phân quyền): xem mọi phiếu, xác nhận đóng xong. */
 const isPacker = (m: Member) => can(m, 'page.packing');
 const EPS = 1e-9;
+async function packingBindings(db: StaffEnv['db'] | Tx, orderId: string) {
+  const bindings = await db.select({slip:auditLogs.entityId,data:auditLogs.data})
+    .from(auditLogs).innerJoin(packingSlips,eq(packingSlips.id,auditLogs.entityId))
+    .where(and(eq(packingSlips.orderId,orderId),eq(auditLogs.entityType,'packing_slips'),eq(auditLogs.action,'packing-trip')));
+  const bound = new Map<string,{deliveryId:string;version?:string;plannedDate?:string}>();
+  for (const row of bindings) {
+    const link = JSON.parse(row.data);
+    const previous = bound.get(row.slip);
+    // Older records only have deliveryId. Conflicting bindings are never inferred.
+    if (previous && (previous.deliveryId !== link.deliveryId ||
+        (previous.version && link.version && previous.version !== link.version) ||
+        (previous.plannedDate && link.plannedDate && previous.plannedDate !== link.plannedDate))) {
+      bound.set(row.slip,{deliveryId:''});
+    } else bound.set(row.slip,{...previous,...link});
+  }
+  return bound;
+}
+
+// Called only after order access checks. Reserve draft/sent slips too. For historical
+// unbound slips, conservatively exclude their quantity on every possible date.
+async function packingSchedules(db: StaffEnv['db'] | Tx, orderId: string, lockId?: string, excludeSlip?: string) {
+  const query = db.select({id:deliveries.id,deliveryNo:deliveries.deliveryNo,plannedDate:deliveries.plannedDate,
+    timeSlot:deliveries.timeSlot,receiverName:deliveries.receiverName,version:deliveries.updatedAt})
+    .from(deliveries).where(and(eq(deliveries.orderId,orderId),inArray(deliveries.status,['planned','in_transit']),
+      lockId ? eq(deliveries.id,lockId) : undefined)).orderBy(asc(deliveries.plannedDate));
+  const trips = await (lockId ? query.for('share',{skipLocked:true}) : query);
+  if (!trips.length) return [];
+  const lines = db.select({id:deliveryLines.deliveryId,line:deliveryLines.orderLineId,qty:deliveryLines.qty})
+    .from(deliveryLines).where(inArray(deliveryLines.deliveryId,trips.map(t=>t.id)));
+  const rows = await (lockId ? lines.for('share') : lines);
+  const bound = await packingBindings(db,orderId);
+  const used = await db.select({id:packingSlips.id,date:packingSlips.plannedDeliveryDate,line:packingSlipLines.orderLineId,qty:packingSlipLines.qty})
+    .from(packingSlips).innerJoin(packingSlipLines,eq(packingSlips.id,packingSlipLines.slipId))
+    .where(and(eq(packingSlips.orderId,orderId),eq(packingSlips.shipTo,'customer'),ne(packingSlips.status,'cancelled')));
+  return trips.map(t=>{
+    const room = new Map<string,number>();
+    for (const r of rows) if (r.id===t.id) room.set(r.line,r.qty);
+    for (const r of used) {
+      if (r.id===excludeSlip || !room.has(r.line)) continue;
+      const link=bound.get(r.id)?.deliveryId;
+      if (link ? link!==t.id : r.date && r.date!==t.plannedDate) continue;
+      room.set(r.line,room.get(r.line)!-r.qty);
+    }
+    return {...t,room:Object.fromEntries([...room].map(([id,n])=>[id,Math.max(0,n)]))};
+  });
+}
+
+function fitsPackingTrip(room:Record<string,number>, need:Map<string,number>) {
+  return [...need].every(([line,n])=>(room[line]??0)+EPS>=n);
+}
+
+async function checkPackingTrip(tx:Tx, orderId:string, id:string, need:Map<string,number>, version:unknown, draft?:{id:string;plannedDeliveryDate:string|null}, boundDate?:string) {
+  if (!id) throw new AppError(409,'Chọn đúng chuyến giao hoặc tách phiếu theo từng chuyến.');
+  const [trip]=await packingSchedules(tx,orderId,id,draft?.id);
+  if (!trip || ((!draft || version!==undefined) && trip.version!==version) ||
+      (boundDate && trip.plannedDate!==boundDate) ||
+      (draft?.plannedDeliveryDate && trip.plannedDate!==draft.plannedDeliveryDate) ||
+      !need.size || !fitsPackingTrip(trip.room,need))
+    throw new AppError(409,'Lịch giao đã đổi hoặc không đủ số lượng từng dòng. Mở lại đơn và tách phiếu theo chuyến.');
+  return trip;
+}
+
 // A packing slip belongs to an order, not a trip. Offer candidates only, never infer a link by SKU.
 async function calendarTrip(db: StaffEnv['db'] | Tx, m: Member, id: string, lock = false) {
   if (!isPacker(m) || !can(m,'page.deliveries')) throw new AppError(403,'Bạn không có quyền đóng gói từ lịch giao.');
@@ -82,20 +144,13 @@ async function calendarTrip(db: StaffEnv['db'] | Tx, m: Member, id: string, lock
   }
   // No foreign key on historical slips. Never guess between two compatible trips,
   // including a previously cancelled trip. Bind new schedules in the same transaction.
-  const bindings = await db.select({slip:auditLogs.entityId,data:auditLogs.data})
-    .from(auditLogs).innerJoin(packingSlips,eq(packingSlips.id,auditLogs.entityId))
-    .where(and(eq(packingSlips.orderId,trip.orderId),eq(auditLogs.entityType,'packing_slips'),eq(auditLogs.action,'packing-trip')));
-  const bound = new Map<string,string>();
-  for (const row of bindings) {
-    const key = JSON.parse(row.data).deliveryId;
-    bound.set(row.slip,bound.has(row.slip) && bound.get(row.slip)!==key ? '' : key);
-  }
+  const bound = await packingBindings(db,trip.orderId);
   const packed = await db.select({id:packingSlips.id,date:packingSlips.plannedDeliveryDate,line:packingSlipLines.orderLineId,qty:packingSlipLines.qty})
     .from(packingSlips).innerJoin(packingSlipLines,eq(packingSlipLines.slipId,packingSlips.id))
     .where(and(eq(packingSlips.orderId,trip.orderId),eq(packingSlips.shipTo,'customer'),eq(packingSlips.status,'packed')));
   const remaining = new Map(capacity.get(id)?.left);
   for (const row of packed) {
-    if (bound.has(row.id) ? bound.get(row.id)!==id : row.date && row.date!==trip.date) continue;
+    if (bound.has(row.id) ? bound.get(row.id)?.deliveryId!==id : row.date && row.date!==trip.date) continue;
     remaining.set(row.line,(remaining.get(row.line)??0)-row.qty);
   }
   return {...trip, bound, fits(slip: {id:string;status:string;plannedDeliveryDate:string|null;shipTo:string}, lines: {orderLineId:string;qty:number}[]) {
@@ -104,14 +159,14 @@ async function calendarTrip(db: StaffEnv['db'] | Tx, m: Member, id: string, lock
     for (const l of lines) need.set(l.orderLineId,(need.get(l.orderLineId)??0)+l.qty);
     const enough = (stock:Map<string,number>) => [...need].every(([line,qty])=>qty>0 && (stock.get(line)??0)+EPS>=qty);
     const matches = [...capacity].filter(([key,t]) =>
-      (!bound.has(slip.id)||bound.get(slip.id)===key) && (!slip.plannedDeliveryDate||slip.plannedDeliveryDate===t.date) && enough(t.left));
+      (!bound.has(slip.id)||bound.get(slip.id)?.deliveryId===key) && (!slip.plannedDeliveryDate||slip.plannedDeliveryDate===t.date) && enough(t.left));
     return matches.length===1 && matches[0]![0]===id && (slip.status==='packed'||enough(remaining));
   }};
 }
 
-async function bindPackingTrip(tx:Tx, actorId:string, entityId:string, deliveryId:string, createdAt:string) {
+async function bindPackingTrip(tx:Tx, actorId:string, entityId:string, deliveryId:string, createdAt:string, snapshot?:{version:string;plannedDate:string}) {
   await tx.insert(auditLogs).values({id:crypto.randomUUID(),actorId,module:'sales',action:'packing-trip',
-    entityType:'packing_slips',entityId,data:JSON.stringify({deliveryId}),createdAt});
+    entityType:'packing_slips',entityId,data:JSON.stringify({deliveryId,version:snapshot?.version,plannedDate:snapshot?.plannedDate}),createdAt});
 }
 
 /** Ảnh xác nhận: 1–3 ảnh JPEG / WebP / PNG dạng data URL, mỗi ảnh tối đa ~600 KB (đã nén ở trình duyệt). */
@@ -272,8 +327,7 @@ export function registerPackingRoutes(router: Router<StaffEnv>, options: {
       db.select().from(packingSlips).where(eq(packingSlips.orderId, order.id)).orderBy(asc(packingSlips.createdAt)),
       db.select().from(salesOrderLines).where(eq(salesOrderLines.orderId, order.id)).orderBy(asc(salesOrderLines.lineNo)),
       allocatedByLine(db, order.id),
-      db.select({ id: deliveries.id, deliveryNo: deliveries.deliveryNo, plannedDate: deliveries.plannedDate, timeSlot: deliveries.timeSlot, receiverName: deliveries.receiverName })
-        .from(deliveries).where(and(eq(deliveries.orderId, order.id), inArray(deliveries.status, ['planned', 'in_transit']))).orderBy(asc(deliveries.plannedDate)),
+      packingSchedules(db,order.id),
       options.supplierChoices(db),
     ]);
     const ids = slips.map(s => s.id);
@@ -336,6 +390,8 @@ export function registerPackingRoutes(router: Router<StaffEnv>, options: {
   router.post('/orders/:id/packing', async c => {
     const body = await readJson(c.req, 64_000), me = viewer(c), order = await loadOrder(c, c.params.id!);
     if (order.status === 'cancelled' || order.status === 'draft') throw new AppError(409, 'Đơn chưa xác nhận hoặc đã huỷ, chưa yêu cầu đóng gói được.');
+    if (body.existingTrip !== undefined && (body.schedule !== undefined || !body.existingTrip || typeof body.existingTrip!=='object' || Array.isArray(body.existingTrip)))
+      throw new AppError(400,'Chỉ chọn một chuyến có sẵn hoặc tạo lịch giao mới.');
     if (body.schedule !== undefined && (!body.schedule || typeof body.schedule !== 'object' || Array.isArray(body.schedule))) throw new AppError(400, 'Lịch giao hàng không hợp lệ.');
     if (body.sendToWarehouse !== undefined && typeof body.sendToWarehouse !== 'boolean') throw new AppError(400, 'Lựa chọn gửi kho không hợp lệ.');
     if (!body.schedule && !await hasDeliverySchedule(c.env.db, order.id)) throw new AppError(409, NO_SCHEDULE, 'NO_DELIVERY_SCHEDULE');
@@ -368,6 +424,7 @@ export function registerPackingRoutes(router: Router<StaffEnv>, options: {
     const today = vietnamDate().iso, now = nowIso(), note = text(body.note, 1000), created: { id: string; slipNo: string }[] = [];
     const earlyItems=items.filter(i=>i.earlyId);
     const sentToWarehouse = !earlyItems.length && body.sendToWarehouse === true && groups.size === 1;
+    let existing: {id:string;version:string;plannedDate:string} | undefined;
     let deliveryId: string | null = null;
     await saleTransaction(c.env.db,order.lineInventory,async (tx,check) => {
       if(earlyItems.length)await tx.execute(sql`select pg_advisory_xact_lock(hashtext('supplier_order_sources'))`);
@@ -451,8 +508,25 @@ export function registerPackingRoutes(router: Router<StaffEnv>, options: {
         deliveryId = made.id;
       } else if (!await hasDeliverySchedule(tx, order.id)) throw new AppError(409, NO_SCHEDULE, 'NO_DELIVERY_SCHEDULE');
       const ship = await readDelivery(c, body.delivery, order, tx);
+      const selected = body.existingTrip as Record<string,unknown> | undefined;
+      if (selected && (locked.channel!=='crm' || ship.shipTo!=='customer'))
+        throw new AppError(400,'Chuyến đã chọn không phù hợp đích giao.');
+      if (!body.schedule && locked.channel==='crm' && ship.shipTo==='customer') {
+        // Validate the total across groups too: sourceNote can split one warehouse into several slips.
+        const need = new Map<string,number>();
+        for (const row of items) {
+          if (row.source==='warehouse' && !row.earlyId)
+            need.set(row.line.id,(need.get(row.line.id)??0)+row.qty);
+        }
+        // Older clients can still stage a mixed-source draft. The send endpoint checks it again.
+        if ((need.size>1 && sentToWarehouse) || selected)
+          existing=await checkPackingTrip(tx,order.id,text(selected?.id),need,selected?.version);
+      }
       await tx.execute(sql`select pg_advisory_xact_lock(hashtext(${'packing-number:' + today}))`);
       const used = (await tx.select({ n: packingSlips.slipNo }).from(packingSlips).where(or(...documentNumberPatterns('DG', today).map(pattern => sql`${packingSlips.slipNo} LIKE ${pattern}`)))).map(r => r.n);
+      // Keep the exact schedule version for deferred sends, including a newly created trip.
+      const [createdTrip] = deliveryId && !sentToWarehouse && locked.channel==='crm' && ship.shipTo==='customer'
+        ? await tx.select({version:deliveries.updatedAt,plannedDate:deliveries.plannedDate}).from(deliveries).where(eq(deliveries.id,deliveryId)) : [];
       for (const group of groups.values()) {
         const id = crypto.randomUUID(), slipNo = nextDocNo('DG', today, [...used, ...created.map(x => x.slipNo)]);
         const rows = group.map(i => { const s = packingSuggestion(i.qty, i.line.unit, cartons.find(x => x.sku === i.line.sku));
@@ -465,7 +539,8 @@ export function registerPackingRoutes(router: Router<StaffEnv>, options: {
         await tx.insert(packingSlipLines).values(rows);
         if(group[0]!.earlyId) await tx.insert(auditLogs).values({id,actorId:me.id,module:'sales',action:'packing-early-plan',
           entityType:'purchase-early-allocations',entityId:group[0]!.earlyId,data:JSON.stringify({...group[0]!.binding,orderId:order.id,orderLineId:group[0]!.line.id,qty:group[0]!.qty,slipNo}),createdAt:now});
-        if (deliveryId && ship.shipTo==='customer') await bindPackingTrip(tx,me.id,id,deliveryId,now);
+        const tripId = deliveryId ?? (group[0]!.source==='warehouse' && !group[0]!.earlyId ? existing?.id : null);
+        if (tripId && ship.shipTo==='customer') await bindPackingTrip(tx,me.id,id,tripId,now,createdTrip ?? existing);
         created.push({ id, slipNo });
       }
       if(locked.lineInventory&&deliveryId&&body.schedule)
@@ -576,6 +651,27 @@ export function registerPackingRoutes(router: Router<StaffEnv>, options: {
       const [freshOrder] = await tx.select({status:salesOrders.status}).from(salesOrders).where(eq(salesOrders.id,order.id)).for('update');
       if (!freshOrder || ['draft','cancelled','delivered'].includes(freshOrder.status)) throw new AppError(409,'Duyệt đơn trước khi gửi phiếu đóng gói.');
       await ensurePackingSchedule(tx,order.id,viewer(c).id);
+      if (order.channel==='crm') {
+        const [draft]=await tx.select().from(packingSlips).where(eq(packingSlips.id,slip.id)).for('update');
+        if (!draft || draft.status!=='draft' || draft.revision!==slip.revision || draft.orderId!==order.id)
+          throw new AppError(409,'Phiếu vừa thay đổi. Mở lại phiếu trước khi gửi.');
+        if (draft.shipTo==='customer') {
+          const binding=(await packingBindings(tx,order.id)).get(draft.id);
+          const rows=await tx.select().from(packingSlipLines).where(eq(packingSlipLines.slipId,draft.id)).for('share');
+          const need=new Map<string,number>();
+          for (const r of rows) need.set(r.orderLineId,(need.get(r.orderLineId)??0)+r.qty);
+          if (binding) {
+            // A cancelled trip must never fall back to another active trip, even for one line.
+            await checkPackingTrip(tx,order.id,binding.deliveryId,need,binding.version,draft,binding.plannedDate);
+          } else if (need.size>1 && draft.source==='warehouse' && draft.planSource!=='incoming') {
+            const trips=await packingSchedules(tx,order.id,undefined,draft.id);
+            const matches=trips.filter(t=>(!draft.plannedDeliveryDate || draft.plannedDeliveryDate===t.plannedDate) && fitsPackingTrip(t.room,need));
+            if (matches.length!==1) throw new AppError(409,'Phiếu chưa gắn được với một chuyến duy nhất. Kiểm tra lịch giao trước khi gửi kho.');
+            const trip=await checkPackingTrip(tx,order.id,matches[0]!.id,need,matches[0]!.version,draft);
+            await bindPackingTrip(tx,viewer(c).id,draft.id,trip.id,now,trip);
+          }
+        }
+      }
       if (!await hasDeliverySchedule(tx,order.id)) throw new AppError(409,NO_SCHEDULE,'NO_DELIVERY_SCHEDULE');
       const changed=await tx.update(packingSlips).set({ status: 'sent', sentAt: now, sentBy: viewer(c).id, updatedAt: now, revision: sql`${packingSlips.revision} + 1` })
         .where(and(eq(packingSlips.id, slip.id), eq(packingSlips.status, 'draft'))).returning({id:packingSlips.id});
