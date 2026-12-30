@@ -720,16 +720,28 @@ quoteSaveHooks.beforeSave.push(async (tx, old, member, incoming, deliveryConfirm
       const before = orderTotals(prior), after = orderTotals(next);
       const drift = order && (keys(snapshot)!==keys(prior) || before.tax!==order.tax ||
         before.subtotal!==order.subtotal || before.total!==order.total);
-      // Keep the existing quantity/price amendment flow on legacy single-rate
-      // quotes. Mixed-rate or explicitly switched quotes require an exact match.
       const rates = new Set(prior.map(l=>l.taxRate));
       const strict = rates.size!==1 || previous.vatChoice!=null || !order || order.invoiceStatus!=='none';
-      const switched = strict ? keys(prior)!==keys(next) ||
-        !bindLinkedVatRows(previous.rows, incoming.rows, previous.vat, sourceRowIds) ||
-        after.total!==before.total || after.subtotal!==before.subtotal :
-        next.length!==prior.length || next.some(l=>!rates.has(l.taxRate));
+      // Explicit VAT selection must not freeze commercial amounts. Use the same
+      // effective key as amendmentLines; ambiguous rows keep the existing lock.
+      const key = (l:typeof prior[number]) => JSON.stringify([l.sku || l.name,l.unit]);
+      const amountsOnly = previous.vatChoice!=null && rates.size===1 && order?.invoiceStatus==='none' &&
+        !order.lineInventory && previous.type===incoming.type && prior.length===next.length &&
+        prior.length===previous.rows.length && new Set(prior.map(key)).size===prior.length &&
+        prior.every((l,i)=>key(l)===key(next[i]!) && l.sku===next[i]!.sku && l.name===next[i]!.name &&
+          l.taxRate===next[i]!.taxRate);
+      const switched = strict
+        ? (!amountsOnly && (keys(prior)!==keys(next) || after.total!==before.total || after.subtotal!==before.subtotal)) ||
+          !bindLinkedVatRows(previous.rows, incoming.rows, previous.vat, sourceRowIds, amountsOnly)
+        : next.length!==prior.length || next.some(l=>!rates.has(l.taxRate));
       if (previous.vatChoice!==incoming.vatChoice || (previous.vat??8)!==incoming.vat || switched || drift)
         throw new AppError(409,'Đã có đơn hàng / HĐKT. Không đổi VAT tại báo giá.','QUOTE_VAT_LINKED');
+      // An unchanged legacy buyer must not acquire a directory ID between
+      // the editor's delivery confirmation and the linked order update.
+      if (order && !order.customerId && !previous.customerId && !incoming.customerId &&
+          (deliveryConfirmation as {fromQuotePrompt?:boolean}|null)?.fromQuotePrompt===true &&
+          ['customer','contact','phone','email','customerTaxCode','customerAddress'].every(k=>(previous[k]||'')===(incoming[k]||'')))
+        return {keepBuyer:true};
     }
   }
   if (order && incoming && (incoming.customerId || null) !== order.customerId) {
