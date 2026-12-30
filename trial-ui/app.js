@@ -6235,15 +6235,20 @@ function drawSlipGate() {
   const whSel = document.getElementById('slip-confirm-wh');
   const fields = $$('.pick-count', btn.closest('section'));
   const counts = Object.create(null);
-  let matched = 0;
+  // Màn hình Kho (không qua lịch giao): cho xác nhận đóng thiếu theo SL thực, mỗi dòng 0 < SL ≤ SL phiếu.
+  const allowShort = !!document.querySelector('#packing-body.kho-compact') && !draft.calendar;
+  let matched = 0, short = 0;
   for (const field of fields) {
     const raw = field.value.trim(), expected = Number(field.dataset.qty);
     const qty = /^\d+(?:[.,]\d+)?$/.test(raw) ? Number(raw.replace(',', '.')) : NaN;
     const ok = Number.isFinite(qty) && qty === expected;
-    if (ok) { counts[field.dataset.line] = qty; matched++; }
+    const isShort = allowShort && Number.isFinite(qty) && qty > 0 && qty < expected && Math.abs(qty - Math.round(qty * 1000) / 1000) < 1e-9;
+    if (ok || isShort) { counts[field.dataset.line] = qty; matched++; if (isShort) short++; }
     field.closest('.pick-row').classList.toggle('picked', ok);
-    field.setAttribute('aria-invalid', String(!!raw && !ok));
+    field.closest('.pick-row').classList.toggle('short', isShort);
+    field.setAttribute('aria-invalid', String(!!raw && !ok && !isShort));
     const hint = !raw ? '' : ok ? '✓ Đủ' : !Number.isFinite(qty) ? 'Nhập số hợp lệ'
+      : allowShort && qty === 0 ? 'Dòng không có hàng: nhờ Sale bỏ khỏi phiếu'
       : (qty < expected ? 'Thiếu ' : 'Dư ') + fmtNum(Math.abs(expected - qty), 12);
     const status = field.closest('.pick-actual').querySelector('small');
     if (status.textContent !== hint) status.textContent = hint;
@@ -6254,6 +6259,10 @@ function drawSlipGate() {
   prog.classList.toggle('done', !left);
   const missing = [!fields.length ? 'kiểm tra lại phiếu' : left ? 'nhập đúng SL thực lấy cho ' + left + ' dòng' : '', draft.pending ? 'chờ xử lý ảnh' : draft.error ? 'chọn lại ảnh bị lỗi' : draft.photos.length ? '' : 'chụp ít nhất 1 ảnh', whSel && !whSel.value ? (whSel.disabled ? 'kiểm tra kho xuất với quản lý' : 'chọn kho xuất') : '', readCartons().hint].filter(Boolean);
   btn.disabled = missing.length > 0 || draft.saving;
+  if (!btn.dataset.label) btn.dataset.label = btn.textContent;
+  draft.short = short > 0;
+  const label = short ? 'Xác nhận đóng thiếu (' + short + ' dòng)' : btn.dataset.label;
+  if (btn.textContent !== label) btn.textContent = label;
   document.getElementById('slip-confirm-hint').textContent = missing.length ? 'Cần ' + missing.join(', ') + '.' : 'Sẵn sàng – bấm nút dưới để báo đã đóng xong.';
   drawSlipSteps(draft, btn, whSel, fields.length, matched, missing.length);
   if (!btn.disabled) return counts;
@@ -6393,7 +6402,7 @@ document.addEventListener('click', async e => {
   let confirmed = false;
   const payload = {
     ...(draft.calendar ? {calendarDeliveryId:draft.calendar.trip.id,calendarDeliveryDate:draft.calendar.trip.plannedDate,calendarVersion:draft.calendar.trip.updatedAt} : {}),
-    cartonCheck, pickedCounts, expectedRevision: packingView.slip.revision,
+    cartonCheck, pickedCounts, expectedRevision: packingView.slip.revision, ...(draft.short ? { shortConfirm: true } : {}),
     photos: [...draft.photos], note: document.getElementById('slip-confirm-note').value,
     ...(whSel ? { warehouseId: whSel.value, expectedWarehouseId: packingView.fixedIssueWarehouse?.id ?? null } : {}),
   };

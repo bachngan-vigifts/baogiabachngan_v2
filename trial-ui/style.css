@@ -3762,6 +3762,7 @@ body.chat-fab-tucked .reminder-launcher { transform:translateY(calc(100% + 120px
   .pick-full, .pick-short { display: none; }
   #packing-body.kho-compact .slip-lines .pick-actual label, #packing-body.kho-compact .carton-check > label:has(#carton-count-ok, #carton-date-ok) { display: none; }
   #packing-body.kho-compact .pick-full { display: inline-flex; align-items: center; justify-content: center; min-width: 96px; min-height: 44px; font-size: 16px; }
+  #packing-body.kho-compact .pick-row.short { border-color: var(--amber); background: var(--amber-50); }
   #packing-body.kho-compact .pick-row.picked .pick-full { background: var(--green); border-color: var(--green); color: var(--surface); }
   #packing-body.kho-compact .pick-row.picked .pick-full::before { content: '✓ '; white-space: pre; }
   #packing-body.kho-compact .slip-lines .pick-row:not(.short-open) .pick-actual small { display: none; }

@@ -199,6 +199,22 @@ export async function hasDeliverySchedule(db: StaffEnv['db'] | Tx, orderId: stri
 }
 export const NO_SCHEDULE = 'Lên lịch giao trước rồi mới yêu cầu đóng gói / in phiếu đóng gói, phiếu giao hàng.';
 
+/** SL thực khi kho đóng thiếu: đủ mọi dòng, mỗi dòng 0 < SL ≤ SL phiếu (tối đa 3 số lẻ), ít nhất một dòng thiếu. */
+export function packingShortCounts(data:unknown,lines:{id:string;qty:number}[]){
+  const v=data as Record<string,unknown>|null;
+  if(!v||typeof v!=='object'||Array.isArray(v)||!lines.length||Object.keys(v).length!==lines.length)
+    throw new AppError(400,'Nhập SL thực đã đóng cho từng dòng.','SHORT_COUNTS');
+  const out=new Map<string,number>();
+  for(const line of lines){
+    const qty=v[line.id];
+    if(typeof qty!=='number'||!Number.isFinite(qty)||qty<=0||qty>line.qty+1e-9||Math.abs(qty-Math.round(qty*1000)/1000)>1e-8)
+      throw new AppError(400,'SL thực đã đóng phải lớn hơn 0 và không quá SL trên phiếu. Dòng không có hàng: nhờ Sale bỏ khỏi phiếu.','SHORT_COUNTS');
+    out.set(line.id,Math.min(qty,line.qty));
+  }
+  if(lines.every(l=>out.get(l.id)===l.qty))throw new AppError(400,'Không có dòng nào thiếu. Xác nhận đóng đủ như bình thường.','SHORT_COUNTS');
+  return out;
+}
+
 function cartonCheck(data:unknown,lines:{id:string;qty:number}[]){
   const v=data as Record<string,unknown>|null;
   const validDate=(date:unknown):date is string=>{
@@ -602,8 +618,16 @@ export function registerPackingRoutes(router: Router<StaffEnv>, options: {
     // NCC/đại lý/điều chuyển chỉ là nguồn bổ sung: mọi hàng có SKU phải thực nhập rồi xuất từ kho thật.
     const columns = { unit:packingSlipLines.unit, id: packingSlipLines.id, orderLineId: packingSlipLines.orderLineId, sku: packingSlipLines.sku, qty: packingSlipLines.qty };
     const slipLines=await c.env.db.select(columns).from(packingSlipLines).where(eq(packingSlipLines.slipId,slip.id));
+    // Kho đóng thiếu (shortConfirm): mỗi dòng 0 < SL thực ≤ SL phiếu, ít nhất 1 dòng thiếu. Chỉ đơn / HĐKT CRM,
+    // không áp cho phiếu xin giao trước hay xác nhận từ lịch giao (các luồng đó vẫn phải đóng đủ).
+    const shortCounts = body.shortConfirm === true ? packingShortCounts(body.pickedCounts, slipLines) : null;
+    if (shortCounts) {
+      if (order.channel !== 'crm') throw new AppError(409, 'Đơn POS phải đóng đủ số lượng trên phiếu.', 'SHORT_NOT_ALLOWED');
+      if (slip.planSource === 'incoming') throw new AppError(409, 'Phiếu xin giao trước phải đóng đủ số lượng.', 'SHORT_NOT_ALLOWED');
+      if (body.calendarDeliveryId !== undefined) throw new AppError(409, 'Xác nhận từ lịch giao phải đóng đủ. Mở phiếu đóng gói để xác nhận đóng thiếu.', 'SHORT_NOT_ALLOWED');
+    }
     // Client cũ chưa gửi số đếm. Khi có, đối chiếu toàn bộ theo ID dòng trước khi xuất kho.
-    if (body.pickedCounts !== undefined || body.expectedRevision !== undefined) {
+    else if (body.pickedCounts !== undefined || body.expectedRevision !== undefined) {
       const counts = body.pickedCounts as Record<string, unknown>;
       if (!counts || typeof counts !== 'object' || Array.isArray(counts) || !slipLines.length ||
           Object.keys(counts).length !== slipLines.length || slipLines.some(line => counts[line.id] !== line.qty)) {
@@ -611,6 +635,7 @@ export function registerPackingRoutes(router: Router<StaffEnv>, options: {
       }
     }
     let stockWarehouseId: string | null = null;
+    const shortLines: { id: string; sku: string; name: string; unit: string; planned: number; actual: number }[] = [];
     // Đơn Sale không quản lý tồn: phiếu chỉ là bằng chứng đóng/giao, không chọn kho, không ghi sổ kho (docs/SALE-KHONG-QUAN-LY-TON.md).
     const tracked=order.lineInventory?managedIds(await c.env.db.select().from(salesOrderLines).where(eq(salesOrderLines.orderId,order.id))):null;
     if (tracked?slipLines.some(l=>tracked.has(l.orderLineId)):order.stockMode !== 'untracked' && (slip.source === 'warehouse'||slipLines.some(l=>l.sku.trim()))) {
@@ -678,6 +703,23 @@ export function registerPackingRoutes(router: Router<StaffEnv>, options: {
         const old = initial.get(line.id);
         return !old || old.qty !== line.qty || old.sku !== line.sku || old.orderLineId !== line.orderLineId;
       })) throw new AppError(409, 'Hàng trên phiếu vừa thay đổi. Mở lại phiếu và kiểm đếm từng dòng.');
+      if (shortCounts) {
+        // Ghi lại SL từng dòng theo số kho đã đóng; phần thiếu trả về "chưa đóng" của đơn (Sale lập phiếu mới khi có hàng).
+        const full = await tx.select().from(packingSlipLines).where(eq(packingSlipLines.slipId, slip.id));
+        let totalQty = 0, totalWeight: number | null = 0;
+        for (const l of full) {
+          const qty = shortCounts.get(l.id)!, weight = qty === l.qty ? l.weight : packingSuggestion(qty, l.unit, l).weight;
+          totalQty += qty; totalWeight = totalWeight === null || weight === null ? null : totalWeight + weight;
+          if (qty !== l.qty) {
+            shortLines.push({ id: l.id, sku: l.sku, name: l.name, unit: l.unit, planned: l.qty, actual: qty });
+            await tx.update(packingSlipLines).set({ qty, weight }).where(eq(packingSlipLines.id, l.id));
+          }
+        }
+        await tx.update(packingSlips).set({ totalQty: Math.round(totalQty * 1000) / 1000, totalWeight: totalWeight === null ? null : Math.round(totalWeight * 10) / 10 }).where(eq(packingSlips.id, slip.id));
+        for (const l of lines) l.qty = shortCounts.get(l.id)!;
+        await tx.insert(auditLogs).values({ id: crypto.randomUUID(), actorId: m.id, module: 'sales', action: 'packing_short',
+          entityType: 'packing_slips', entityId: slip.id, createdAt: nowIso(), data: JSON.stringify({ lines: shortLines }) });
+      }
       const live=order.lineInventory?await tx.select().from(salesOrderLines).where(eq(salesOrderLines.orderId,order.id)).for('update'):[];
       const active=order.lineInventory?await check(live,fresh.quoteId,true):null;
       if(active&&lines.some(l=>!live.some(r=>r.id===l.orderLineId&&r.sku===l.sku&&sameSaleUnit(r.unit,l.unit))))throw new AppError(409,'Mã hoặc đơn vị trên phiếu khác đơn hàng. Nhờ Manager đối chiếu.','LINE_REVIEW');
@@ -711,7 +753,9 @@ export function registerPackingRoutes(router: Router<StaffEnv>, options: {
     const to = slip.sentBy ?? slip.createdBy;
     const [k] = await c.env.db.select({ no: salesContracts.contractNo }).from(salesContracts).where(eq(salesContracts.orderId, order.id)).limit(1);
     // Người gửi phiếu + nhân viên phụ trách đơn (để lên lịch giao).
-    await notifyMany(c.env, [to, order.ownerId], { eventType: 'packing_done', title: 'Kho đã đóng hàng', body: `${slip.slipNo} · ${docRef(order.id, order.orderNo, k?.no).Label} – ${order.customerName}`,
+    const shortText = shortLines.map(l => `${l.sku || l.name} thiếu ${Math.round((l.planned - l.actual) * 1000) / 1000} ${l.unit}`.trim()).join('; ');
+    await notifyMany(c.env, [to, order.ownerId], { eventType: 'packing_done', title: shortLines.length ? 'Kho đóng thiếu hàng' : 'Kho đã đóng hàng',
+      body: `${slip.slipNo} · ${docRef(order.id, order.orderNo, k?.no).Label} – ${order.customerName}` + (shortText ? `. ${shortText}. Lập phiếu mới cho phần thiếu khi có hàng.` : ''),
       url: `/index.html#/packing/${slip.id}`, actorId: m.id });
     return json({ ok: true });
   }, 'business');
