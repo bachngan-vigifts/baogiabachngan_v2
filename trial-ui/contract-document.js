@@ -4,14 +4,14 @@
 globalThis.ContractDocument = (() => {
   const {unzipSync, zipSync, strFromU8, strToU8} = globalThis.fflate || {};
   const bachNganTemplates = [
-    {path: 'mau-hop-dong-bach-ngan-hdkt.docx?v=20260922', name: 'HOP_DONG_KINH_TE', file: 'HDKT'},
-    {path: 'mau-bien-ban-ban-giao-nghiem-thu.docx?v=20261228', name: 'BIEN_BAN_BAN_GIAO_VA_NGHIEM_THU_SAN_PHAM', file: 'BBNT'},
-    {path: 'mau-hop-dong-bach-ngan-tam-ung.docx?v=20260922', name: 'DE_NGHI_TAM_UNG', file: 'TAM_UNG'}
+    {path: 'mau-hop-dong-bach-ngan-hdkt.docx?v=f8f70fcb5892', name: 'HOP_DONG_KINH_TE', file: 'HDKT'},
+    {path: 'mau-bien-ban-ban-giao-nghiem-thu.docx?v=959fa0f596be', name: 'BIEN_BAN_BAN_GIAO_VA_NGHIEM_THU_SAN_PHAM', file: 'BBNT'},
+    {path: 'mau-hop-dong-bach-ngan-tam-ung.docx?v=dc7867dfff00', name: 'DE_NGHI_TAM_UNG', file: 'TAM_UNG'}
   ];
   const vigiftsTemplates = [
-    {path: 'mau-hop-dong-vigifts-hdkt.docx', name: 'HOP_DONG_KINH_TE_VIGIFTS', file: 'HDKT'},
-    {path: 'mau-bien-ban-vigifts-ban-giao-nghiem-thu.docx?v=20261228', name: 'BIEN_BAN_BAN_GIAO_VA_NGHIEM_THU_SAN_PHAM_VIGIFTS', file: 'BBNT'},
-    {path: 'mau-hop-dong-vigifts-tam-ung.docx', name: 'DE_NGHI_TAM_UNG_VIGIFTS', file: 'TAM_UNG'}
+    {path: 'mau-hop-dong-vigifts-hdkt.docx?v=de18657e270a', name: 'HOP_DONG_KINH_TE_VIGIFTS', file: 'HDKT'},
+    {path: 'mau-bien-ban-vigifts-ban-giao-nghiem-thu.docx?v=8d737b9169f3', name: 'BIEN_BAN_BAN_GIAO_VA_NGHIEM_THU_SAN_PHAM_VIGIFTS', file: 'BBNT'},
+    {path: 'mau-hop-dong-vigifts-tam-ung.docx?v=24289621d042', name: 'DE_NGHI_TAM_UNG_VIGIFTS', file: 'TAM_UNG'}
   ];
   const templatesFor = quote => quote.quote_type === 'VIGIFTS'
     ? vigiftsTemplates
