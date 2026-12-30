@@ -194,28 +194,49 @@ async function templateEdits(bytes,edits){
   });
 }
 const templateBytes = new Map();
+// Bản gốc ngay trước #1118 (2cd3f29a). Không thay mẫu đã gắn với hồ sơ bằng mẫu mới.
+const archivedContracts = {
+  BN: ['25e8cf496ecdcf38d9520f65ff1ec79d9e4c274e402aed6f075c9a85bc9fbb97', 'hdkt-bn-25e8cf496ecd.docx'],
+  VG: ['7f8a068b54efb7bfc1ae62b38b90d5c430b53532146cf6a40e86ddfded5e4707', 'hdkt-vg-7f8a068b54ef.docx']
+};
+async function readTemplate(path, expected, source) {
+  let bytes = source ? source.bytes : templateBytes.get(path);
+  for (let attempt = 0; attempt < 2; attempt++) {
+    if (!bytes) {
+      const res = await fetch(path, {signal:AbortSignal.timeout(30000), cache:attempt ? 'reload' : 'default'});
+      if (!res.ok) throw Error(source ? 'Không tải được đúng file mẫu đã gắn với hồ sơ. Mở lại bảng và thử lại.' : 'Không tải được mẫu biểu HĐKT.');
+      bytes = await res.arrayBuffer();
+    }
+    if (bytes.byteLength > MAX_TEMPLATE_BYTES) throw Error('File mẫu vượt giới hạn.');
+    if (expected) {
+      const digest = [...new Uint8Array(await crypto.subtle.digest('SHA-256',bytes))].map(n=>n.toString(16).padStart(2,'0')).join('');
+      if (digest !== expected) {
+        bytes = null;
+        if (source) delete source.bytes; else templateBytes.delete(path);
+        continue;
+      }
+    }
+    if (source) source.bytes = bytes; else templateBytes.set(path,bytes);
+    return bytes;
+  }
+  throw Error('File mẫu không khớp phiên bản của hồ sơ. Liên hệ Manager.');
+}
 async function templatesFor(quote, snapshot, sources = {}) {
+  const brand = quote.quote_type === 'VIGIFTS' ? 'VG' : 'BN';
+  if (snapshot && snapshot.brand !== brand) throw Error('File mẫu không khớp phiên bản của hồ sơ. Liên hệ Manager.');
   return Promise.all(globalThis.ContractDocument.templatesFor(quote).map(async t => {
-    if (!templateBytes.has(t.path)) {
-      const res = await fetch(t.path,{signal:AbortSignal.timeout(30000)}); if (!res.ok) throw Error('Không tải được mẫu biểu HĐKT.');
-      templateBytes.set(t.path, await res.arrayBuffer());
+    const source = sources[t.file];
+    const ref = snapshot?.sources?.[t.file];
+    if (ref && (!source || source.sourceHash !== ref.sourceHash || source.revision !== ref.revision)) {
+      throw Error('File mẫu không khớp phiên bản của hồ sơ. Liên hệ Manager.');
     }
-    let bytes=templateBytes.get(t.path);
-    const source=sources[t.file];
-    if(source){
-      if(source.bytes)bytes=source.bytes;else{
-      const response=await fetch(source.url,{signal:AbortSignal.timeout(30000)});
-      if(!response.ok)throw Error('Không tải được đúng file mẫu đã gắn với hồ sơ. Mở lại bảng và thử lại.');
-      bytes=await response.arrayBuffer();
-      source.bytes=bytes;}
-      if(bytes.byteLength>MAX_TEMPLATE_BYTES)throw Error('File mẫu vượt giới hạn.');
-      const digest=[...new Uint8Array(await crypto.subtle.digest('SHA-256',bytes))].map(n=>n.toString(16).padStart(2,'0')).join('');
-      if(digest!==source.sourceHash)throw Error('File mẫu không khớp phiên bản của hồ sơ. Liên hệ Manager.');
-    }
-    if(t.file==='HDKT'&&snapshot&&!source){
-      const brand=quote.quote_type==='VIGIFTS'?'VG':'BN';
-      const hash=[...new Uint8Array(await crypto.subtle.digest('SHA-256',bytes))].map(n=>n.toString(16).padStart(2,'0')).join('');
-      if(snapshot.brand!==brand||(snapshot.baseSourceHash||snapshot.sourceHash)!==hash)throw Error('File mẫu không khớp phiên bản của hồ sơ. Liên hệ Manager.');
+    const pinned = t.file === 'HDKT' && snapshot && !source;
+    const expected = source ? source.sourceHash : pinned ? snapshot.baseSourceHash || snapshot.sourceHash : null;
+    if ((source || pinned) && !expected) throw Error('Thiếu mã phiên bản file mẫu của hồ sơ.');
+    const [oldHash, oldPath] = archivedContracts[brand];
+    const path = source ? source.url : pinned && expected === oldHash ? oldPath : t.path;
+    let bytes = await readTemplate(path, expected, source);
+    if (pinned) {
       bytes=await globalThis.ContractWordEdit.apply(bytes,await templateEdits(bytes,snapshot.edits));
     }
     return { ...t, templateBytes: bytes };
