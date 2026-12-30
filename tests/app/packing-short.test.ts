@@ -26,7 +26,8 @@ async function shortFixture() {
 test('Kho confirms a short slip: stock issued for actual qty only, slip lines rewritten, audit + Sale notice', async () => {
   const f = await shortFixture();
   assert.equal(await f.balance(), 40);
-  const res = await f.confirm({s0:2,s1:1});
+  const cartonCheck = {total:2,packingDate:'2026-12-26',printedDates:{s0:'2026-12-24',s1:'2026-12-25'},countConfirmed:true,dateConfirmed:true};
+  const res = await f.confirm({s0:2,s1:1}, {cartonCheck});
   assert.equal(res.status, 200, JSON.stringify(res.data));
   assert.equal(await f.balance(), 37, 'only the 3 packed units leave the warehouse');
   const [slip] = await f.db.select().from(packingSlips).where(eq(packingSlips.id,'short'));
@@ -39,6 +40,8 @@ test('Kho confirms a short slip: stock issued for actual qty only, slip lines re
   assert.ok(notes.some(n => n.title === 'Kho đóng thiếu hàng' && n.body.includes('PACK-ADJUST thiếu 2 Bộ')), JSON.stringify(notes.map(n=>n.title+' '+n.body)));
   const saved = (await f.call('/packing/short', f.kho)).data;
   assert.deepEqual(saved.cartonCheck.quantities, {s0:2,s1:1});
+  assert.equal(saved.cartonCheck.packingDate, cartonCheck.packingDate);
+  assert.deepEqual(saved.cartonCheck.printedDates, cartonCheck.printedDates);
 });
 
 test('Short confirm rejects zero, over, nothing-short, and POS orders; strict confirm stays exact', async () => {

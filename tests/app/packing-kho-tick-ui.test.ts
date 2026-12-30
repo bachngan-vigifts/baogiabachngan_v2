@@ -3,30 +3,63 @@ import assert from 'node:assert/strict';
 import {readFileSync} from 'node:fs';
 import {runInNewContext} from 'node:vm';
 
-// Kho tick ô "Tôi xác nhận đã đếm đủ số thùng…": trình duyệt bắn 'input' rồi mới 'change'.
-// Nếu 'input' vẽ lại màn hình trước, ô bị bỏ tick ngay và kho không tick được.
-test('ô tick gộp của Kho giữ được dấu tick sau sự kiện input rồi change', () => {
+test('Kho giữ từng dấu tick qua input rồi change và chỉ cho xác nhận khi đủ ngày và hai dấu tick', () => {
   const source = readFileSync(new URL('../../trial-ui/app.js', import.meta.url), 'utf8');
-  const listeners: Record<string, ((e: unknown) => void)[]> = {input: [], change: []};
-  const boxes: Record<string, {id: string; checked: boolean; matches: (s: string) => boolean}> = {};
-  for (const id of ['carton-all-ok', 'carton-count-ok', 'carton-date-ok'])
-    boxes[id] = {id, checked: false, matches: (s: string) => s.includes('.carton-check input')};
-  const drawSlipGate = () => { boxes['carton-all-ok']!.checked = boxes['carton-count-ok']!.checked && boxes['carton-date-ok']!.checked; };
-  const start = source.indexOf("document.addEventListener('change', e => {\n  if (e.target.id !== 'carton-all-ok'");
-  const end = source.indexOf('// Quét mã ở bước Lấy hàng');
-  assert.ok(start > 0 && end > start);
-  runInNewContext(source.slice(start, end), {
-    document: {addEventListener: (type: string, fn: (e: unknown) => void) => (listeners[type] ??= []).push(fn), getElementById: (id: string) => boxes[id]},
-    $: (s: string) => boxes[s.replace(/^.*#/, '')], $$: () => [], activeSlip: () => true, slipDraft: {}, drawSlipGate, toast: () => {}, Event: class {},
+  const section = (from: string, to: string) => {
+    const start = source.indexOf(from), end = source.indexOf(to, start);
+    assert.ok(start >= 0 && end > start);
+    return source.slice(start, end);
+  };
+  const field = (id: string, value: string, selector = '') => ({
+    id, value, checked: false, validity: {valid: true}, dataset: {line: 's0', qty: '2'},
+    matches: (s: string) => s.split(',').some(part => {
+      const key = part.trim().replace('#packing-body ', '');
+      return key === '#' + id || key === selector || (key === '.carton-check input' && !selector);
+    }),
+    closest: () => ({classList: {toggle() {}}, querySelector: () => ({})}), setAttribute() {},
   });
-  const box = boxes['carton-all-ok']!;
-  box.checked = true; // người dùng bấm vào ô
-  for (const type of ['input', 'change']) for (const fn of listeners[type] ?? []) fn({target: box});
-  assert.equal(box.checked, true);
-  assert.equal(boxes['carton-count-ok']!.checked, true);
-  assert.equal(boxes['carton-date-ok']!.checked, true);
-  box.checked = false; // bỏ tick
-  for (const type of ['input', 'change']) for (const fn of listeners[type] ?? []) fn({target: box});
-  assert.equal(boxes['carton-count-ok']!.checked, false);
-  assert.equal(boxes['carton-date-ok']!.checked, false);
+  const count = field('carton-count-ok', ''), date = field('carton-date-ok', '');
+  const total = field('carton-total', '1'), pack = field('packing-date', '2026-12-26');
+  const printed = field('printed', '2026-12-24', '.carton-date'), qty = field('qty', '2', '.pick-count');
+  const btn = {disabled: true, textContent: 'Xác nhận', dataset: {}, closest: () => ({})};
+  const fields = new Map([count,date,total,pack].map(f => [f.id,f]));
+  const elements = {'slip-confirm': btn, 'pick-progress': {classList: {toggle() {}}}, 'slip-confirm-hint': {}};
+  type Handler = (event: {target: typeof count}) => void;
+  const handlers: Record<string, Handler[]> = {};
+  // Chạy cả hàm kiểm tra và vẽ lại thật để phát hiện việc đổi dấu tick giữa hai sự kiện.
+  runInNewContext(section('function readCartons()', '/** Thanh tiến độ') +
+    section("for (const type of ['input','change']) document.addEventListener(type", '// Quét mã ở bước Lấy hàng'), {
+    document: {
+      addEventListener: (type: string, fn: Handler) => (handlers[type] ??= []).push(fn),
+      getElementById: (id: keyof typeof elements) => elements[id] ?? fields.get(id),
+      querySelector: (s: string) => s === '#packing-body.kho-compact',
+    },
+    $: (s: string) => fields.get(s.slice(s.lastIndexOf('#') + 1)),
+    $$: (s: string) => s === '.pick-count' ? [qty] : [printed],
+    slipDraft: {photos: ['fixture'], saving: false}, activeSlip: () => true,
+    fmtNum: String, packingToday: () => '2026-12-27', drawSlipSteps() {},
+  });
+  function edit(target: typeof count, checkedCount: boolean, checkedDate: boolean, enabled = false) {
+    for (const type of ['input','change']) {
+      assert.ok(handlers[type]?.length);
+      for (const fn of handlers[type]!) fn({target});
+      assert.deepEqual([count.checked,date.checked,!btn.disabled], [checkedCount,checkedDate,enabled], target.id + ' ' + type);
+    }
+  }
+  count.checked = true; edit(count,true,false);
+  date.checked = true; edit(date,true,true,true);
+  count.checked = false; edit(count,false,true);
+  date.checked = false; edit(date,false,false);
+  date.checked = true; edit(date,false,true);
+  count.checked = true; edit(count,true,true,true);
+  qty.value = '1'; edit(qty,false,true);
+  count.checked = true; edit(count,true,true,true);
+  total.value = '2'; edit(total,false,true);
+  count.checked = true; edit(count,true,true,true);
+  for (const f of [printed, pack]) {
+    f.value = ''; edit(f,true,false);
+    date.checked = true; edit(date,true,true);
+    f.value = '2026-12-25'; edit(f,true,false);
+    date.checked = true; edit(date,true,true,true);
+  }
 });
