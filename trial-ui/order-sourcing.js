@@ -87,7 +87,7 @@ export async function showOrderSourcing({ api, toast, root, orderId, scheduledQt
         const qty=Math.min(line.left,line.packRoom??line.left,available-protectedElsewhere,line.heldForLine||Infinity);
         if(qty>0 && packing.lines.filter(x=>x.sku===l.sku).length===1){
           pickable.push({lineId:l.lineId,qty});
-          card.append(el('p','small','Sẵn trong kho cho dòng này · '+num(qty)+' '+l.unit+'. Đóng gói chung bằng nút phía trên.'));
+          card.append(el('p','small','Sẵn trong kho cho dòng này · '+num(qty)+' '+l.unit+'.'));
         }else if(qty>0){
           const next=el('button','btn primary small','Đóng gói & lên lịch giao');
           next.type='button';
@@ -230,10 +230,28 @@ export async function showOrderSourcing({ api, toast, root, orderId, scheduledQt
       box.append(card);
     }
     if(pickable.length){
-      const all=el('button','btn primary small',pickable.length>1?`Đóng gói & lên lịch giao ${pickable.length} mã từ ${d.warehouseName} (1 phiếu)`:'Đóng gói & lên lịch giao');
-      all.type='button';
-      all.onclick=()=>{if(isCurrent()&&!busy)choosePickup({stock:pickable.map(x=>({...x}))});};
-      box.children[1].after(all);
+      const trips=packing.schedules || [];
+      const actions=el('div','sourcing-actions');
+      if(trips.length && !packing.delivery?.hasPrintFee){
+        // Keep quantities per order line, even when two lines use the same SKU.
+        const choices=trips.map(trip=>({trip,stock:pickable.map(x=>({
+          lineId:x.lineId,qty:Math.min(x.qty,trip.room?.[x.lineId]||0)
+        })).filter(x=>x.qty>0)})).filter(x=>x.stock.length);
+        if(choices.length!==1 || choices[0].stock.length!==pickable.length)
+          actions.append(el('p','small','Chọn từng chuyến để đóng riêng. Dòng chưa có lịch phù hợp cần kiểm tra lại lịch giao.'));
+        for(const {trip,stock} of choices){
+          const button=el('button','btn primary small',`Đóng gói ${stock.length} mã · ${trip.deliveryNo} · ${trip.plannedDate.split('-').reverse().join('/')}`);
+          button.type='button';
+          button.onclick=()=>{if(isCurrent()&&!busy)choosePickup({stock,trip});};
+          actions.append(button);
+        }
+      }else{
+        const all=el('button','btn primary small',pickable.length>1?`Đóng gói & lên lịch giao ${pickable.length} mã từ ${d.warehouseName} (1 phiếu)`:'Đóng gói & lên lịch giao');
+        all.type='button';
+        all.onclick=()=>{if(isCurrent()&&!busy)choosePickup({stock:pickable.map(x=>({...x}))});};
+        actions.append(all);
+      }
+      box.children[1].after(actions);
     }
     root.replaceChildren(box);
   }
