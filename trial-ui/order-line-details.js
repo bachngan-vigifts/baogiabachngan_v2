@@ -5,6 +5,8 @@ const el = (tag, text = '', cls = '') => {
 };
 const num = n => new Intl.NumberFormat('vi-VN', { maximumFractionDigits: 2 }).format(n);
 const money = n => Number.isFinite(n) ? num(n) + ' đ' : 'Chưa có dữ liệu';
+// CRM orders and contracts always show unit prices with two decimals (150.000,00 đ).
+const unitMoney = n => Number.isFinite(n) ? new Intl.NumberFormat('vi-VN', { minimumFractionDigits: 2, maximumFractionDigits: 2 }).format(n) + ' đ' : 'Chưa có dữ liệu';
 const snapshotOf = order => { try { return JSON.parse(order.posSnapshot || '{}') || {}; } catch { return {}; } };
 
 /** Show persisted sales prices and charges. Rendering never changes the amount due. */
@@ -46,11 +48,11 @@ export function renderOrderLineDetails({ head, body, details, order, lines,retur
     } else if (crm) {
       const known = Number.isFinite(line.listUnitPrice) && Number.isFinite(line.discountAmount) && Number.isFinite(line.discountValue);
       const basis = line.taxRate > 0 ? 'chưa VAT' : 'không VAT';
-      cell(tr, money(line.listUnitPrice), true, basis);
-      cell(tr, known ? (line.discountType === 'amount' ? money(line.discountValue) + ' / SP' : num(line.discountValue) + '%') : 'Chưa lưu CK', true, known ? 'Giảm ' + money(line.discountAmount) : '');
+      cell(tr, unitMoney(line.listUnitPrice), true, basis);
+      cell(tr, known ? (line.discountType === 'amount' ? unitMoney(line.discountValue) + ' / SP' : num(line.discountValue) + '%') : 'Chưa lưu CK', true, known ? 'Giảm ' + money(line.discountAmount) : '');
       // CRM unitPrice already contains printing fees. Explain that component; never add it a second time.
       const printing = known && line.qty > 0 ? line.unitPrice - (line.listUnitPrice - line.discountAmount / line.qty) : 0;
-      cell(tr, money(line.unitPrice), true, basis + (printing > 0.000001 ? ' · Đã gồm phí in ' + money(printing) + ' / SP' : ''));
+      cell(tr, unitMoney(line.unitPrice), true, basis + (printing > 0.000001 ? ' · Đã gồm phí in ' + unitMoney(printing) + ' / SP' : ''));
       const tax = line.amount * line.taxRate / 100;
       cell(tr, num(line.taxRate) + '%', true, money(tax));
       cell(tr, money(line.amount + tax), true, line.taxRate > 0 ? 'gồm VAT' : 'không VAT');

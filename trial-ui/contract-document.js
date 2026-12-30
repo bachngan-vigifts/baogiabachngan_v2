@@ -497,7 +497,7 @@ globalThis.ContractDocument = (() => {
         const cs=row.match(/<w:tc\b[\s\S]*?<\/w:tc>/g)||[];
         if(cs.length!==cells.length||!/^\s*\d+\s*$/.test(text(cs[0]||'')))return row;
         const item=quote.items?.[i++];if(!item)return row;
-        for(const [col,value] of [[price,money(contractUnitPrice(item))],[qty,new Intl.NumberFormat('vi-VN',{maximumFractionDigits:20}).format(Number(item.quantity)||0)+(item.unit?' '+item.unit:'')]]){
+        for(const [col,value] of [[price,unitMoney(contractUnitPrice(item))],[qty,new Intl.NumberFormat('vi-VN',{maximumFractionDigits:20}).format(Number(item.quantity)||0)+(item.unit?' '+item.unit:'')]]){
           const cell=cs[col];if(!cell)continue;
           const displayed=text(cell).trim();
           const expected=col===price?unitMoney(contractUnitPrice(item)):money(item.quantity)+(item.unit?' '+item.unit:'');

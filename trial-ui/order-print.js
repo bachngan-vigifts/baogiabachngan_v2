@@ -5,7 +5,8 @@ import { orderRecipient } from './order-notes.js';
 // Dùng chung cho xem trước (HTML), in / lưu PDF (trình duyệt) và tải Excel (exceljs).
 const esc = v => String(v ?? '').normalize('NFC').replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
 const num = v => new Intl.NumberFormat('vi-VN', { maximumFractionDigits: 3 }).format(Number(v) || 0);
-const unitVnd = v => new Intl.NumberFormat('vi-VN', { maximumFractionDigits: 2 }).format(Number(v) || 0) + ' đ';
+// Đơn CRM và HĐKT luôn in đơn giá 2 số lẻ (150.000,00 đ); đơn POS giữ cách in cũ.
+const unitVnd = (v, fixed = false) => new Intl.NumberFormat('vi-VN', { minimumFractionDigits: fixed ? 2 : 0, maximumFractionDigits: 2 }).format(Number(v) || 0) + ' đ';
 const vnd = v => new Intl.NumberFormat('vi-VN').format(Math.round(Number(v) || 0)) + ' đ';
 export const ORDER_SIGNER_LABELS = ['Người đặt', 'Người phụ trách', 'Người phê duyệt'];
 const dmy = iso => iso ? String(iso).slice(0, 10).split('-').reverse().join('/') : '';
@@ -39,6 +40,7 @@ export function orderPrintData(d, me = '') {
     contact: [o.contact, o.phone].filter(Boolean).join(' · '), orderDate: dmy(o.orderDate), expectedDeliveryDate: dmy(o.expectedDeliveryDate),
     lines: d.lines.map(l => ({ sku: l.sku, name: l.name, unit: l.unit, qty: l.qty, delivered: l.deliveredQty || 0, date: dmy(o.expectedDeliveryDate), note: '', unitPrice: l.unitPrice, taxRate: l.taxRate, amount: l.amount })),
     charges: [...((o.posFees?.services ?? (o.posFees?.service ? [o.posFees.service] : [])).filter(f => f.amount).map(f => ({ name: f.name, amount: f.subtotal, taxRate: f.taxRate }))), ...(o.posFees?.shippingFee ? [{ name: o.posFees.shipping?.taxRate ? 'Phí ship' : 'Phí ship (không VAT)', amount: o.posFees.shipping?.subtotal ?? o.posFees.shippingFee, taxRate: o.posFees.shipping?.taxRate ?? 0 }] : [])],
+    fixedUnitPrice: o.channel !== 'pos',
     subtotal: o.subtotal, tax: o.tax, total: o.total, note: o.channel === 'crm' ? sourceSummaryText(o.note || '') : (o.note || ''),
     signDate: `Ngày ${String(today.getDate()).padStart(2, '0')} Tháng ${String(today.getMonth() + 1).padStart(2, '0')} Năm ${today.getFullYear()}`,
     // Người đặt: tên người liên hệ của khách (không ghi tên công ty); trống thì để ký tay.
@@ -64,7 +66,7 @@ export function orderSheetHtml(p, { prices = false, edit = false } = {}) {
     </div>
     <table class="ddh-table"><thead><tr>${head.map(h => `<th>${h}</th>`).join('')}</tr></thead><tbody>
       ${p.lines.map((l, i) => `<tr><td class="c">${i + 1}</td><td${ce(`lines.${i}.sku`)}>${esc(l.sku)}</td><td${ce(`lines.${i}.name`)}>${esc(l.name)}</td><td class="c"${ce(`lines.${i}.unit`)}>${esc(l.unit)}</td>
-        <td class="n">${num(l.qty)}</td><td class="n">${l.delivered ? num(l.delivered) : ''}</td>${prices ? `<td class="n">${unitVnd(l.unitPrice)}</td><td class="n">${vnd(l.amount)}</td>` : ''}
+        <td class="n">${num(l.qty)}</td><td class="n">${l.delivered ? num(l.delivered) : ''}</td>${prices ? `<td class="n">${unitVnd(l.unitPrice, p.fixedUnitPrice)}</td><td class="n">${vnd(l.amount)}</td>` : ''}
         <td class="c"${ce(`lines.${i}.date`)}>${esc(l.date)}</td><td${ce(`lines.${i}.note`)}>${esc(l.note)}</td></tr>`).join('')}
       ${prices ? (p.charges || []).map(c => `<tr><td colspan="7">${esc(c.name)} (VAT ${num(c.taxRate)}%)</td><td class="n">${vnd(c.amount)}</td><td colspan="2"></td></tr>`).join('') : ''}
       <tr class="ddh-sum"><td colspan="4" class="c"><b>Tổng cộng</b></td><td class="n"><b>${num(totalQty)}</b></td><td></td>${prices ? `<td></td><td class="n"><b>${vnd(p.subtotal)}</b></td>` : ''}<td></td><td></td></tr>
