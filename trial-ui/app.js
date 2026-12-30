@@ -6025,6 +6025,19 @@ async function openCalendarPacking(trip) {
   } catch(e) { if(current()) panel.textContent=e.message; }
 }
 
+// Tên hàng thường đã có mã trong ngoặc, ví dụ "Chén cơm (031199000) - Jas Lys": không lặp mã thêm một dòng.
+const packingSkuLine = l => { const sku = String(l.sku || '').trim(); return sku && !String(l.name || '').includes(sku) ? `<small>${esc(sku)}</small>` : ''; };
+const PACKING_NARROW = matchMedia('(max-width: 850px)'), PACKING_CARD_PAGE = 40;
+let packingMoreCards = [];
+const packingMoreButton = () => packingMoreCards.length ? `<button type="button" class="btn secondary packing-more" data-packing-more>Xem thêm ${fmtNum(Math.min(PACKING_CARD_PAGE, packingMoreCards.length))} phiếu (còn ${fmtNum(packingMoreCards.length)})</button>` : '';
+document.addEventListener('click', e => {
+  const more = e.target.closest?.('[data-packing-more]'); if (!more) return;
+  const list = more.previousElementSibling; if (!list?.matches('.packing-cards')) return;
+  list.insertAdjacentHTML('beforeend', packingMoreCards.splice(0, PACKING_CARD_PAGE).join(''));
+  more.outerHTML = packingMoreButton();
+});
+// Xoay máy / đổi khổ cửa sổ giữa điện thoại và máy tính: vẽ lại danh sách theo khổ mới.
+PACKING_NARROW.addEventListener?.('change', () => { if (/^#\/packing(?:\?|$)/.test(location.hash)) openPacking('').catch(() => {}); });
 async function openPacking(id, previewDelivery = false, calendar = null) {
   discardSlipDraft();
   const target = location.hash;
@@ -6056,7 +6069,9 @@ async function openPacking(id, previewDelivery = false, calendar = null) {
       const { slips } = await api('/packing?' + p);
       if (openPacking.run !== mine) return;
       const filtered = q.q || q.source || q.from || q.to;
-      const rows = slips.map(x => `<tr class="clickable" tabindex="0" data-packing-open="${esc(x.id)}" title="${esc(x.sourceNote || '')}">
+      // Chỉ vẽ một kiểu: bảng (máy tính) hoặc thẻ (điện thoại). Vẽ cả hai làm trang nặng gấp đôi và chậm trên điện thoại.
+      const narrow = PACKING_NARROW.matches;
+      const rows = narrow ? '' : slips.map(x => `<tr class="clickable" tabindex="0" data-packing-open="${esc(x.id)}" title="${esc(x.sourceNote || '')}">
         <td class="first"><b>${esc(x.slipNo)}</b><small>${new Date(x.createdAt).toLocaleDateString('vi-VN')}</small></td>
         <td data-label="Khách hàng">${esc(x.customerName)}<small>${esc(x.contractNo ? 'HĐKT ' + x.contractNo : x.orderNo)}</small></td>
         <td data-label="Nguồn hàng">${esc(x.sourceLabel)}${x.sourceNote ? `<small>${esc(x.sourceNote)}</small>` : ''}</td>
@@ -6065,16 +6080,18 @@ async function openPacking(id, previewDelivery = false, calendar = null) {
         <td data-label="Trạng thái">${pill(PACK_STATUS, x.status)}${x.packedAt ? `<small>đóng ${new Date(x.packedAt).toLocaleDateString('vi-VN')}</small>` : ''}</td>
         <td class="actions-cell"><div class="row-actions"><a class="btn ${x.status === 'sent' ? 'primary' : 'secondary'}" href="#/packing/${esc(x.id)}">${x.status === 'sent' ? 'Đóng gói' : 'Xem phiếu'}</a></div></td></tr>`).join('');
       // Điện thoại: mỗi phiếu một thẻ, đủ khách, đơn, hạn, trạng thái và một nút lớn (không qua nút "Chi tiết").
-      const cards = slips.map(x => { const late = x.status === 'sent' && x.expectedDeliveryDate && x.expectedDeliveryDate < todayIso();
+      const cards = !narrow ? [] : slips.map(x => { const late = x.status === 'sent' && x.expectedDeliveryDate && x.expectedDeliveryDate < todayIso();
         const tone = late ? 'late' : x.status === 'sent' ? 'wait' : x.status === 'packed' ? 'ok' : 'muted';
         const label = late ? 'Trễ hạn – chờ đóng' : x.status === 'sent' ? 'Chờ đóng' : PACK_STATUS[x.status]?.[0] || x.status;
         return `<li class="packing-card" data-packing-open="${esc(x.id)}"><div class="packing-card-top"><b>${esc(x.slipNo)}</b><span class="packing-card-pill ${tone}">${esc(label)}</span></div>
         <p class="packing-card-cust">${esc(x.customerName)}</p>
         <p class="packing-card-meta"><span>${esc(x.contractNo ? 'HĐKT ' + x.contractNo : x.orderNo)}</span><span>${fmtNum(x.totalQty, 12)} sp${x.totalWeight ? ' · ' + kg(x.totalWeight) : ''}</span>${x.source !== 'warehouse' ? `<span>${esc(x.sourceLabel)}${x.sourceNote ? ': ' + esc(x.sourceNote) : ''}</span>` : ''}</p>
         <p class="packing-card-due">${x.status === 'packed' && x.packedAt ? 'Đóng ' + new Date(x.packedAt).toLocaleDateString('vi-VN') : x.expectedDeliveryDate ? 'Hạn giao ' + duePill(x.expectedDeliveryDate, { done: x.status === 'packed', fmt: fmtDate }) : 'Chưa có hạn giao'}</p>
-        <a class="btn ${x.status === 'sent' ? 'primary' : 'secondary'} packing-card-btn" href="#/packing/${esc(x.id)}">${x.status === 'sent' ? 'Đóng gói' : 'Xem phiếu'}</a></li>`; }).join('');
+        <a class="btn ${x.status === 'sent' ? 'primary' : 'secondary'} packing-card-btn" href="#/packing/${esc(x.id)}">${x.status === 'sent' ? 'Đóng gói' : 'Xem phiếu'}</a></li>`; });
+      packingMoreCards = cards.slice(PACKING_CARD_PAGE);
       body.innerHTML = top + `<p class="muted transfer-filter-note" role="status">${slips.length ? `${fmtNum(slips.length)} phiếu${slips.length >= 200 ? ' · hiện 200 phiếu mới nhất' : ''}` : filtered ? 'Không có phiếu khớp bộ lọc.' : filter === 'packed' ? 'Chưa có phiếu nào đã đóng.' : 'Không có phiếu nào chờ đóng gói.'}</p>`
-        + (slips.length ? `<div class="table-wrap"><table class="data-table packing-table"><thead><tr><th>Số phiếu</th><th>Khách hàng</th><th>Nguồn hàng</th><th>Giao dự kiến</th><th class="num">Cân nặng</th><th>Trạng thái</th><th></th></tr></thead><tbody>${rows}</tbody></table></div><ul class="packing-cards">${cards}</ul>` : '') + '</section>';
+        + (!slips.length ? '' : narrow ? `<ul class="packing-cards">${cards.slice(0, PACKING_CARD_PAGE).join('')}</ul>${packingMoreButton()}`
+          : `<div class="table-wrap"><table class="data-table packing-table"><thead><tr><th>Số phiếu</th><th>Khách hàng</th><th>Nguồn hàng</th><th>Giao dự kiến</th><th class="num">Cân nặng</th><th>Trạng thái</th><th></th></tr></thead><tbody>${rows}</tbody></table></div>`) + '</section>';
     } catch (e) { if (openPacking.run === mine) body.innerHTML = top + `<p class="error transfer-filter-note">${esc(e.message)}</p></section>`; }
     return;
   }
@@ -6119,13 +6136,14 @@ async function openPacking(id, previewDelivery = false, calendar = null) {
         <form class="pick-scan-form" id="pick-scan-form" autocomplete="off"><label class="sr-only" for="pick-scan-code">Mã vạch hoặc SKU (mỗi lần cộng 1)</label><input id="pick-scan-code" placeholder="Gõ / quét mã rồi Enter" enterkeyhint="done" autocapitalize="characters" spellcheck="false"><button type="submit" class="btn secondary">+1</button></form>
         <p class="sr-only" id="pick-scan-live" aria-live="polite"></p></div>
       <ul class="slip-lines">
-      ${d.lines.map((l, i) => `<li class="pick-row"><div class="pick-info"><span class="pick-name">${esc(l.name)}</span>${l.sku ? `<small>${esc(l.sku)}</small>` : ''}${spec(l) ? `<small>${spec(l)}</small>` : ''}${l.weight ? `<small>${kg(l.weight)}</small>` : ''}</div>
+      ${d.lines.map((l, i) => `<li class="pick-row"><div class="pick-info"><span class="pick-name">${esc(l.name)}</span>${packingSkuLine(l)}${spec(l) ? `<small>${spec(l)}</small>` : ''}${l.weight ? `<small>${kg(l.weight)}</small>` : ''}</div>
         <div class="pick-need"><b class="pick-qty">${fmtNum(l.qty, 12)}</b><small>${esc(l.unit)}</small></div>
         <div class="pick-actual"><label><span>SL thực lấy</span><input class="pick-count" data-line="${esc(l.id)}" data-qty="${l.qty}" inputmode="decimal" autocomplete="off" required placeholder="Nhập SL" aria-label="SL thực lấy dòng ${i+1}, ${esc(l.name)}" aria-describedby="pick-status-${i}"></label><small id="pick-status-${i}" aria-live="polite"></small></div>
         <label class="pick-date">Ngày in trên thùng <input type="date" class="carton-date" data-line="${esc(l.id)}" required autocomplete="off" aria-label="Ngày in trên thùng dòng ${i+1}, ${esc(l.name)}"></label></li>`).join('')}</ul>
+      ${d.lines.length > 1 ? '<button type="button" class="btn secondary carton-same" data-carton-same>Dùng ngày in của dòng 1 cho các dòng còn trống</button>' : ''}
       <p class="slip-total">Tổng ${fmtNum(k.totalQty, 12)}${k.totalWeight ? ' · ' + kg(k.totalWeight) : ''}</p></section>`
     : `<section class="card"><h2 class="card-title">Hàng cần đóng</h2><div class="table-wrap"><table class="data-table"><thead><tr><th>Sản phẩm</th><th class="right">SL</th>${hasSpec ? '<th>Quy cách gợi ý</th>' : ''}${hasWeight ? '<th class="right">Cân nặng</th>' : ''}</tr></thead><tbody>
-      ${d.lines.map(l => `<tr><td>${esc(l.name)}<small>${esc(l.sku || '')}</small>${d.cartonCheck?.printedDates[l.id]?`<small>Ngày in trên thùng: ${esc(fmtDate(d.cartonCheck.printedDates[l.id]))}</small>`:''}</td><td class="right"><b class="pick-qty">${fmtNum(l.qty, 12)}</b> ${esc(l.unit)}</td>${hasSpec ? `<td>${spec(l) || '—'}</td>` : ''}${hasWeight ? `<td class="right">${l.weight ? kg(l.weight) : '—'}</td>` : ''}</tr>`).join('')}</tbody>
+      ${d.lines.map(l => `<tr><td>${esc(l.name)}${packingSkuLine(l)}${d.cartonCheck?.printedDates[l.id]?`<small>Ngày in trên thùng: ${esc(fmtDate(d.cartonCheck.printedDates[l.id]))}</small>`:''}</td><td class="right"><b class="pick-qty">${fmtNum(l.qty, 12)}</b> ${esc(l.unit)}</td>${hasSpec ? `<td>${spec(l) || '—'}</td>` : ''}${hasWeight ? `<td class="right">${l.weight ? kg(l.weight) : '—'}</td>` : ''}</tr>`).join('')}</tbody>
       <tfoot><tr><td><b>Tổng</b></td><td class="right"><b>${fmtNum(k.totalQty, 12)}</b></td>${hasSpec ? '<td></td>' : ''}${hasWeight ? `<td class="right"><b>${k.totalWeight ? kg(k.totalWeight) : '—'}</b></td>` : ''}</tr></tfoot></table></div></section>`}
     ${d.photos.length ? `<div class="card"><h2 class="card-title">Ảnh hàng đã đóng</h2><div class="pack-photos">${d.photos.map(p => `<img src="${esc(p.dataUrl)}" alt="Ảnh hàng đã đóng" loading="lazy">`).join('')}</div></div>` : ''}
     ${d.canConfirm ? `<section class="card pack-steps">
@@ -6255,6 +6273,15 @@ document.addEventListener('click', e => {
 });
 document.addEventListener('change', e => {
   if (e.target.id === 'slip-confirm-wh') drawSlipGate();
+});
+// Chỉ điền các ô ngày còn trống; kho vẫn phải tick "ngày ở từng dòng đúng với ngày in trên thùng" trước khi xác nhận.
+document.addEventListener('click', e => {
+  if (!e.target.closest?.('[data-carton-same]') || !activeSlip(slipDraft)) return;
+  const [first, ...rest] = $$('#packing-body .carton-date');
+  if (!first?.value) { toast('Nhập ngày in trên thùng ở dòng 1 trước.', 'err'); first?.focus(); return; }
+  let filled = 0;
+  for (const f of rest) if (!f.value) { f.value = first.value; f.dispatchEvent(new Event('input', { bubbles: true })); filled++; }
+  toast(filled ? 'Đã điền ngày cho ' + filled + ' dòng. Kiểm tra lại với ngày in trên từng thùng.' : 'Các dòng đều đã có ngày.');
 });
 document.addEventListener('input', e => {
   if (!e.target.matches?.('#packing-body .pick-count, #packing-body .carton-date, .carton-check input') || !activeSlip(slipDraft)) return;
