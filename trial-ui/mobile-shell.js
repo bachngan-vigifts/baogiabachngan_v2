@@ -41,6 +41,7 @@ function menu(id,label,items){
  box.addEventListener('beforetoggle',e=>{if(e.newState==='open')for(const i of items)i.update();});
  return box;
 }
+const phone=matchMedia('(max-width: 850px)');
 export function installMobileShell(){
  if(document.querySelector('.crm-head-more')||!('showPopover' in HTMLElement.prototype))return;
  const topRight=$('.topbar .topbar-right');if(!topRight)return;
@@ -79,7 +80,8 @@ export function installMobileShell(){
   approvals.update();
   const n=count($('#staff-bell .bell-badge'))+approvalCount();
   total.hidden=!n;total.textContent=n>99?'99+':String(n);
-  if(bell){const base=bell.getAttribute('title')||'Thông báo';bell.setAttribute('aria-label',n?base+' · '+n+' mới':base);}
+  // Tên đọc của chuông theo đúng số đang hiển thị: điện thoại = tổng, máy tính = số thông báo như cũ.
+  if(bell){const base=bell.getAttribute('title')||'Thông báo',shown=phone.matches?n:count($('#staff-bell .bell-badge'));bell.setAttribute('aria-label',shown?base+' · '+shown+' mới':base);}
   const chat=count($('#nav-chat-count'));fabBadge.hidden=!chat;fabBadge.textContent=chat>99?'99+':String(chat);
   // Không có tiện ích nào được phép → không hiện nút nổi.
   fab.hidden=!(available('#chat-launcher')||available('#quick-lookup')||available('#reminder-launcher'));
@@ -90,5 +92,6 @@ export function installMobileShell(){
  for(const sel of ['#staff-bell','#approval-launcher','#chat-launcher','#quick-lookup','#reminder-launcher','#nav-chat-count'])
   {const n=$(sel);if(n)watch.observe(n,{subtree:true,childList:true,characterData:true,attributes:true,attributeFilter:['hidden','data-empty']});}
  addEventListener('hashchange',()=>{for(const m of [headMenu,fabMenu])if(m.matches(':popover-open'))m.hidePopover();schedule();});
+ phone.addEventListener('change',schedule);
  sync();
 }
