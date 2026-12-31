@@ -36,7 +36,7 @@ import {runInNewContext} from 'node:vm';
 test('chụp báo giá không cần lưu/duyệt, không ghi API; tải file vẫn giữ điều kiện cũ',async()=>{
  const source=readFileSync('trial-ui/app.js','utf8');
  const vat=await import(new URL('../../trial-ui/quote-vat.js',import.meta.url).href);
- const vatControls=source.slice(source.indexOf('function vatLock()'),source.indexOf("$('#vat-check-terms').addEventListener"));
+ const vatControls=source.slice(source.indexOf('function linkedManagerOrder()'),source.indexOf("$('#vat-check-terms').addEventListener"));
  const actions=source.slice(source.indexOf('function updateQuoteActions()'),source.indexOf('function closeDownloadMenu()'));
  const handler=source.slice(source.indexOf("$('#quote-capture').addEventListener"),source.indexOf("$('#quote-download').addEventListener"));
  for(const scenario of [{id:null,dirty:true,status:'draft',canEdit:true},{id:'q1',dirty:true,status:'draft',canEdit:true},{id:'q1',dirty:false,status:'pending',canEdit:true},{id:'q1',dirty:false,status:'approved',canEdit:false},{id:'q1',dirty:true,status:'approved',canEdit:true,editRequest:{canEditApproved:true}}]){

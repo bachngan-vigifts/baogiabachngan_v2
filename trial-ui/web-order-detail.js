@@ -117,6 +117,8 @@ export function renderWebOrderDetail({
     ['MST', billing.taxCode],
     ['Địa chỉ xuất hoá đơn', billing.address],
     ['Email hoá đơn', billing.email],
+    ...(o.billingSource === 'web' ? [['Nguồn thông tin hoá đơn', 'Khách nhập khi đặt trên web']] : []),
+    ...(o.sourceInvoiceNote ? [['Khách ghi về hoá đơn', o.sourceInvoiceNote]] : []),
   ]);
   if (d.canEditBilling) {
     const box = el('dd');

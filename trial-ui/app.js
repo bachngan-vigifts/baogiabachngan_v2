@@ -7,6 +7,7 @@ import {quoteSellerNotes} from './quote-seller-notes.js';
 import {approvalDateFields,mountApprovalDate,validApprovalDate} from './approval-delivery-date.js';
 import {mountOrderPaymentQr} from './order-payment-qr.js';
 import {orderOpenHref} from './pos-saved-order.js';
+import {webInvoiceLine} from './web-order-invoice-line.js';
 import {contractsQuery,bindContractExport} from './contract-list-export.js';
 import {openPriceImport} from './product-price-import.js';
 import { initSapoBrowserConnect } from './sapo-browser-connect.js';
@@ -319,17 +320,24 @@ function confirmBox(text, { title = 'Xác nhận', ok = 'Đồng ý', danger = f
 }
 $$('[data-close]').forEach(b => b.addEventListener('click', () => b.closest('dialog').close()));
 /** Hộp nhập lý do (trả lại báo giá…): trả chuỗi đã nhập (≥ 3 ký tự), hoặc null khi bấm Huỷ. */
-function reasonBox({ title, text = '', placeholder = '', ok = 'Gửi' }) {
+function reasonBox({ title, text = '', placeholder = '', ok = 'Gửi', deliveryAddress }) {
   const dlg = document.createElement('dialog'); dlg.className = 'modal narrow';
   dlg.innerHTML = `<form method="dialog"><div class="modal-head"><h2></h2></div><div class="modal-body"><p class="muted"></p>
     <textarea name="reason" rows="3" required minlength="3" maxlength="500" style="width:100%"></textarea></div>
     <div class="modal-foot"><button type="button" class="btn secondary" data-act="no">Huỷ</button><button class="btn primary" data-act="ok"></button></div></form>`;
   dlg.querySelector('h2').textContent = title; dlg.querySelector('.modal-body > p').textContent = text;
   const input = dlg.querySelector('textarea'); input.placeholder = placeholder; input.setAttribute('aria-label', title); dlg.querySelector('[data-act=ok]').textContent = ok;
+  const isAddress = deliveryAddress !== undefined;
+  if (isAddress) {
+    input.required = false;
+    input.minLength = 0;
+    input.maxLength = 2000;
+    input.value = deliveryAddress;
+  }
   document.body.append(dlg);
   return new Promise(resolve => {
     const done = v => { dlg.close(); dlg.remove(); resolve(v); };
-    dlg.querySelector('form').onsubmit = e => { e.preventDefault(); const v = input.value.trim(); if (v.length >= 3) done(v); else input.reportValidity(); };
+    dlg.querySelector('form').onsubmit = e => { e.preventDefault(); const v = input.value.trim(); if (isAddress || v.length >= 3) done(v); else input.reportValidity(); };
     dlg.querySelector('[data-act=no]').onclick = () => done(null);
     dlg.oncancel = e => { e.preventDefault(); done(null); };
     dlg.showModal(); input.focus();
@@ -2079,8 +2087,11 @@ function addLine() {
 }
 $('#add-line').addEventListener('click', addLine);
 
+function linkedManagerOrder(){
+  return isManager() && !editor.documentLoading && !editor.documentError ? editor.document?.id : undefined;
+}
 function vatLock(){
-  if(editor.document || editor.base?.contractDocument?.contractNumber) return 'Đã có đơn hàng / HĐKT. Không đổi VAT tại báo giá.';
+  if(!linkedManagerOrder() && (editor.document || editor.base?.contractDocument?.contractNumber)) return 'Đã có đơn hàng / HĐKT. Không đổi VAT tại báo giá.';
   if(editor.id && (editor.documentLoading || editor.documentError)) return editor.documentLoading?'Đang kiểm tra đơn liên kết…':'Chưa kiểm tra được đơn liên kết. Tải lại báo giá.';
   if(editor.approval?.canEdit===false || (editor.approval?.status==='approved' && !isManager() && !editor.approval.editRequest?.canEditApproved)) return 'Cần quyền sửa báo giá để đổi VAT.';
   if(editor.loading || qf.inert || saving) return 'Đang xử lý báo giá…';
@@ -2123,7 +2134,9 @@ $('#quote-vat-options').addEventListener('click',e=>{
   const rate=Number(button.dataset.quoteVat), vat=parseNum(field('vat').value);
   const rows=editor.rows.filter(r=>followsVat(r,vat));
   if(![8,10].includes(rate)||!rows.some(r=>(r.taxRate??vat)!==rate))return;
-  if(editor.approval?.status==='approved' && !window.confirm('Đổi VAT dự kiến sang '+rate+'% trên báo giá đã duyệt? Khi lưu sẽ tạo phiên bản mới. '+(isManager()?'Manager giữ trạng thái duyệt nếu đủ điều kiện.':'Bạn phải gửi duyệt lại.')))return;
+  if(linkedManagerOrder()){
+    if(!window.confirm('Đổi VAT sang '+rate+'% cho các dòng áp dụng? Khi lưu, CRM sẽ cập nhật cả đơn hàng / HĐKT và các kỳ thu liên quan.'))return;
+  } else if(editor.approval?.status==='approved' && !window.confirm('Đổi VAT dự kiến sang '+rate+'% trên báo giá đã duyệt? Khi lưu sẽ tạo phiên bản mới. '+(isManager()?'Manager giữ trạng thái duyệt nếu đủ điều kiện.':'Bạn phải gửi duyệt lại.')))return;
   if(vat===8||vat===10) field('vat').value=String(rate);
   editor.base.vatChoice=rate;
   for(const r of rows)setRowVat(r,rate);
@@ -2716,20 +2729,29 @@ async function saveQuote({promptCare=false}={}) {
       if (!changingBuyer && confirmed && noteAddress && confirmed!==noteAddress)
         throw Error('Địa chỉ ghi chú khác địa chỉ hồ sơ. Kiểm tra lại trước khi lưu.');
       const initial = changingBuyer ? '' : confirmed || noteAddress;
-      let answer = window.prompt('Xác nhận địa chỉ giao hàng cho ' + (data.customer || 'khách hàng') + '. Để trống nếu chưa xác định. Bấm Huỷ để quay lại báo giá.', initial);
-      while (answer !== null && genericPlace(answer)) {
-        answer = window.prompt('Nhập địa chỉ giao hàng cụ thể, không ghi "Theo thỏa thuận". Để trống nếu chưa xác định.', '');
-      }
+      const addressVersion = quoteEditVersion, addressRevision = editor.revision;
+      let answer = initial, retry = false;
+      do {
+        answer = await reasonBox({
+          title: 'Xác nhận địa chỉ giao hàng',
+          text: (data.customer || 'Khách hàng') + ' · ' + (retry ? 'Nhập địa chỉ cụ thể, không ghi “Theo thỏa thuận”. ' : '') + 'Để trống nếu chưa xác định.',
+          deliveryAddress: retry ? '' : initial, ok: 'Xác nhận'
+        });
+        retry = answer !== null && genericPlace(answer);
+      } while (retry);
       if (answer === null) { saving = false; updateQuoteActions(); return; }
       const address = answer.trim();
       if (address.length>2000 || /[\r\n]/.test(address)) throw Error('Nhập địa chỉ trên một dòng, tối đa 2.000 ký tự.');
-      if (!changingBuyer && confirmed && address!==confirmed && !window.confirm('Thay địa chỉ đã lưu trong hồ sơ báo giá “'+confirmed+'” bằng “'+(address||'Chưa xác định')+'”?')) return;
+      if (!changingBuyer && confirmed && address!==confirmed && !await confirmBox('Thay địa chỉ đã lưu trong hồ sơ báo giá “'+confirmed+'” bằng “'+(address||'Chưa xác định')+'”?')) return;
+      if (saveSequence !== editorLoadSequence || location.hash !== saveHash) return;
+      if (addressVersion !== quoteEditVersion || addressRevision !== editor.revision)
+        throw Error('Báo giá vừa thay đổi. Vui lòng kiểm tra và lưu lại.');
       if (currentPlace!==address || !addressLabels) data.notes = setDeliveryAddressNote(data.notes, address);
       if (data.contractDocument?.details) data.contractDocument = { ...data.contractDocument, details: { ...data.contractDocument.details, deliveryAddress: address } };
       if (editor.id) deliveryConfirmation = {buyerId:data.customerId||'',address,fromQuotePrompt:true};
     }
     const saved = editor.id
-      ? await api('/quotes/' + encodeURIComponent(editor.id), 'PUT', { revision: editor.revision, data, rememberCustomer: true, customerFields, deliveryConfirmation })
+      ? await api('/quotes/' + encodeURIComponent(editor.id), 'PUT', { revision: editor.revision, data, rememberCustomer: true, customerFields, deliveryConfirmation, linkedOrderId: linkedManagerOrder() })
       : await api('/quotes', 'POST', { ...data, rememberCustomer: true, customerFields });
     if (saveSequence !== editorLoadSequence || location.hash !== saveHash) { toast('Đã lưu ' + saved.data.quoteNo); loadQuotes(); return; }
     const keepApproval = !wasNew && saved.approvalStatus === 'approved' ? { approvedAt: editor.approval?.at, approvedByName: editor.approval?.by } : {};
@@ -4355,7 +4377,7 @@ async function loadOrders() {
     salesListSummary('orders', d.summary);
     ordersPager.render(d.total ?? d.orders.length);
     fillList('orders', d.orders.map(o => `<tr class="clickable" data-href="${esc(orderOpenHref(o,can('pos.sell')))}">
-      <td><a href="${esc(orderOpenHref(o,can('pos.sell')))}">${esc(o.orderNo)}</a><small>${esc(o.external?'Web '+o.sourceOrderNo:(o.quoteNo || 'Không từ báo giá'))} · ${fmtDate(String(o.createdAt || o.orderDate).slice(0, 10))}</small></td>
+      <td><a href="${esc(orderOpenHref(o,can('pos.sell')))}">${esc(o.orderNo)}</a><small>${esc(o.external?'Web '+o.sourceOrderNo:(o.quoteNo || 'Không từ báo giá'))} · ${fmtDate(String(o.createdAt || o.orderDate).slice(0, 10))}</small>${webInvoiceLine(o,esc)}</td>
       <td>${esc(o.customerName)}<small>${esc([o.contact, o.phone].filter(Boolean).join(' · '))}</small></td>
       <td><span class="pill ${o.orderSource === 'ghn' ? 'warn' : o.orderSource === 'pos' ? 'ok' : 'blue'}">${esc(ORDER_SOURCE[o.orderSource] || o.orderSource)}</span><small>${esc(o.branchName || '—')}</small></td>
       <td>${esc(o.ownerName || '—')}${o.quoteId ? adminLabel(o.supportName) : ''}</td>
@@ -6145,7 +6167,7 @@ async function openPacking(id, previewDelivery = false, calendar = null) {
   $('#packing-title').textContent = k.slipNo; $('#breadcrumb').textContent = k.slipNo; document.title = k.slipNo + ' · Bách Ngân';
   $('#packing-status').innerHTML = pill(PACK_STATUS, k.status);
   $('#packing-back').href = d.canOpenOrder ? docHref(o.id, o.contractNo) : isWarehouse() ? '#/packing' : '#/tasks'; $('#packing-back').textContent = d.canOpenOrder ? (o.contractNo ? '‹ HĐKT' : '‹ Đơn hàng') : isWarehouse() ? '‹ Phiếu đóng gói' : '‹ Công việc';
-  $('#packing-actions').innerHTML = (d.canAdjustQuantities ? '<button class="btn primary" data-packed-adjust data-mobile-confirmation-page data-mobile-inline>Điều chỉnh số lượng</button><button class="btn ghost" data-packed-history data-mobile-navigation>Lịch sử điều chỉnh</button>' : '') + '<button class="btn secondary slip-icon-btn" data-slip-print="packing" aria-label="In phiếu đóng gói" title="In phiếu đóng gói"><svg viewBox="0 0 24 24" width="20" height="20" fill="none" stroke="currentColor" stroke-width="1.8" aria-hidden="true"><path d="M7 9V3h10v6"/><rect x="3" y="9" width="18" height="8" rx="2"/><path d="M7 14h10v7H7z"/></svg><span>In phiếu đóng gói</span></button><button class="btn secondary slip-icon-btn" data-slip-print="delivery" aria-label="In phiếu giao hàng" title="In phiếu giao hàng"><svg viewBox="0 0 24 24" width="20" height="20" fill="none" stroke="currentColor" stroke-width="1.8" aria-hidden="true"><path d="M3 6h11v10H3z"/><path d="M14 10h4l3 3v3h-7"/><circle cx="7" cy="18" r="1.6"/><circle cx="17" cy="18" r="1.6"/></svg><span>In phiếu giao hàng</span></button>' + (d.canSend ? `<button class="btn primary" data-slip-send="${esc(k.id)}">Gửi kho</button>` : '') + (d.canCancel ? `<button class="btn ghost" data-slip-cancel="${esc(k.id)}">Huỷ phiếu</button>` : '');
+  $('#packing-actions').innerHTML = (d.canCancelPacked && isManager() ? '<button type="button" class="btn danger" data-packed-cancel data-mobile-confirmation-page data-mobile-inline>Huỷ phiếu đóng gói</button>' : '') + (d.canAdjustQuantities ? '<button class="btn primary" data-packed-adjust data-mobile-confirmation-page data-mobile-inline>Điều chỉnh số lượng</button><button class="btn ghost" data-packed-history data-mobile-navigation>Lịch sử điều chỉnh</button>' : '') + '<button class="btn secondary slip-icon-btn" data-slip-print="packing" aria-label="In phiếu đóng gói" title="In phiếu đóng gói"><svg viewBox="0 0 24 24" width="20" height="20" fill="none" stroke="currentColor" stroke-width="1.8" aria-hidden="true"><path d="M7 9V3h10v6"/><rect x="3" y="9" width="18" height="8" rx="2"/><path d="M7 14h10v7H7z"/></svg><span>In phiếu đóng gói</span></button><button class="btn secondary slip-icon-btn" data-slip-print="delivery" aria-label="In phiếu giao hàng" title="In phiếu giao hàng"><svg viewBox="0 0 24 24" width="20" height="20" fill="none" stroke="currentColor" stroke-width="1.8" aria-hidden="true"><path d="M3 6h11v10H3z"/><path d="M14 10h4l3 3v3h-7"/><circle cx="7" cy="18" r="1.6"/><circle cx="17" cy="18" r="1.6"/></svg><span>In phiếu giao hàng</span></button>' + (d.canSend ? `<button class="btn primary" data-slip-send="${esc(k.id)}">Gửi kho</button>` : '') + (d.canCancel ? `<button class="btn ghost" data-slip-cancel="${esc(k.id)}">Huỷ phiếu</button>` : '');
   }
   const at = v => v ? new Date(v).toLocaleString('vi-VN') : '';
   // "Từng bước" (bản mẫu Phieu.dc.html): đầu phiếu gọn → bước 1 lấy hàng (mỗi dòng một thẻ) → 2 chụp ảnh → 3 xuất kho; thông tin lập phiếu gập ở cuối.
@@ -6196,8 +6218,7 @@ async function openPacking(id, previewDelivery = false, calendar = null) {
       ${o.stockMode === 'untracked' ? '<p class="muted small">Đơn Sale không quản lý tồn: xác nhận chỉ ghi đã đóng hàng, không trừ kho.</p>' : ''}
       ${needsWarehouse ? '<p class="muted small" id="slip-wh-hint">Hàng từ NCC, đại lý hoặc điều chuyển phải nhập đủ vào kho xuất trước khi giao.</p><label class="sr-only" for="slip-confirm-wh">Xuất từ kho</label><select id="slip-confirm-wh" class="big-select" required><option value="">— Chọn kho xuất —</option></select>' : ''}
       <fieldset class="carton-check"><legend>Kiểm tra thùng hàng</legend>
-        <div><label>Ngày đóng gói<input type="date" id="packing-date" required autocomplete="off" max="${packingToday()}"></label>
-        <label>Tổng số thùng<input id="carton-total" inputmode="numeric" pattern="[0-9]+" required autocomplete="off" placeholder="Nhập số thùng thực tế"></label></div>
+        <label>Tổng số thùng<input id="carton-total" inputmode="numeric" pattern="[0-9]+" required autocomplete="off" placeholder="Nhập số thùng thực tế"></label>
         <label><input type="checkbox" id="carton-count-ok" autocomplete="off" required> Tôi xác nhận đã kiểm đếm đủ số thùng đã nhập.</label>
         <label><input type="checkbox" id="carton-date-ok" autocomplete="off" required> Tôi xác nhận ngày đã nhập ở từng dòng đúng với ngày in trên thùng.</label>
       </fieldset>
@@ -6205,7 +6226,7 @@ async function openPacking(id, previewDelivery = false, calendar = null) {
     ${more}
     ${d.canConfirm ? `<div class="slip-bar"><p class="muted small" id="slip-confirm-hint"></p><button type="button" class="btn primary big-btn" id="slip-next" hidden></button>
       <button class="btn primary big-btn" id="slip-confirm" disabled>${needsWarehouse ? 'Xác nhận xuất kho' : 'Xác nhận đã đóng xong'}</button></div>` : ''}`;
-  // Kho chỉ cần: số phiếu, mã hàng (kèm tên 1 dòng), SL, ngày in, ngày đóng gói, số thùng, ảnh, ô xác nhận và ghi chú Sale (nếu có).
+  // Kho chỉ cần: số phiếu, mã hàng (kèm tên 1 dòng), SL, ngày in, số thùng, ảnh, ô xác nhận và ghi chú Sale (nếu có).
   body.classList.toggle('kho-compact', isWarehouse() && !!d.canConfirm);
   if (d.canConfirm) slipDraft = {
     calendar, view: d, session, target, run: mine, input: body.querySelector('#slip-photo-input'),
@@ -6235,6 +6256,21 @@ async function openPacking(id, previewDelivery = false, calendar = null) {
   });
 }
 document.addEventListener('click',async e=>{
+  const cancelPacked=e.target.closest?.('[data-packed-cancel]');
+  if(cancelPacked&&packingView?.canCancelPacked&&isManager()){
+    const view=packingView, {slip}=view;
+    cancelPacked.disabled=true;
+    try{
+      const reason=await reasonBox({title:'Huỷ phiếu '+slip.slipNo,text:'Nhập lý do huỷ (ít nhất 5 ký tự). Phiếu vẫn được lưu trong lịch sử.',ok:'Tiếp tục'});
+      if(reason===null||view!==packingView)return;
+      if(reason.length<5)return toast('Lý do huỷ cần ít nhất 5 ký tự.','err');
+      if(!await confirmBox('Huỷ '+slip.slipNo+' và hoàn lại số hàng đã trừ kho? Đơn hàng và thanh toán được giữ nguyên.',{ok:'Huỷ phiếu',danger:true,mobileAllowed:true})||view!==packingView)return;
+      await api('/packing/'+encodeURIComponent(slip.id)+'/cancel-packed','POST',{revision:slip.revision,clientKey:crypto.randomUUID(),reason});
+      toast('Đã huỷ phiếu '+slip.slipNo);
+      if(view===packingView)await openPacking(slip.id);
+    }catch(ex){toast(ex.message,'err');}finally{cancelPacked.disabled=false;}
+    return;
+  }
   if(e.target.closest?.('[data-packed-adjust]')&&packingView?.canAdjustQuantities){
     try{const module=await import('./packing-adjustment.js');const data=packingView;module.showPackingAdjustment({data,api,toast,esc,onSaved:()=>{if(location.hash==='#/packing/'+data.slip.id)return openPacking(data.slip.id);}});}catch(ex){toast(ex.message,'err');}
   }
@@ -6251,17 +6287,15 @@ function packingToday() {
   return new Date(Date.now()+7*3600000).toISOString().slice(0,10);
 }
 function readCartons() {
-  const dates=$$('#packing-body .carton-date'), packed=$('#packing-body #packing-date'), total=$('#packing-body #carton-total');
+  const dates=$$('#packing-body .carton-date'), total=$('#packing-body #carton-total');
   const countOk=$('#packing-body #carton-count-ok'),dateOk=$('#packing-body #carton-date-ok');
   const validDate=f=>/^[1-9]\d{3}-\d{2}-\d{2}$/.test(f.value)&&f.validity.valid;
-  packed.max=packingToday();
   const missing=dates.find(f=>!validDate(f));
   if(missing)return {target:missing,hint:'nhập ngày in trên từng thùng'};
-  if(!validDate(packed))return {target:packed,hint:'chọn ngày đóng gói không sau hôm nay'};
   if(!/^\d+$/.test(total.value)||!Number.isSafeInteger(Number(total.value))||Number(total.value)<1)
     return {target:total,hint:'nhập tổng số thùng là số nguyên dương'};
   if(!countOk.checked||!dateOk.checked)return {target:!countOk.checked?countOk:dateOk,hint:'xác nhận kiểm đếm và ngày in'};
-  return {value:{total:Number(total.value),packingDate:packed.value,printedDates:Object.fromEntries(dates.map(f=>[f.dataset.line,f.value])),
+  return {value:{total:Number(total.value),packingDate:packingToday(),printedDates:Object.fromEntries(dates.map(f=>[f.dataset.line,f.value])),
     countConfirmed:countOk.checked,dateConfirmed:dateOk.checked}};
 }
 function drawSlipGate() {
@@ -6354,7 +6388,7 @@ document.addEventListener('click', e => {
 for (const type of ['input','change']) document.addEventListener(type, e => {
   if (!e.target.matches?.('#packing-body .pick-count, #packing-body .carton-date, .carton-check input') || !activeSlip(slipDraft)) return;
   if(e.target.matches('.pick-count,#carton-total')) $('#packing-body #carton-count-ok').checked=false;
-  if(e.target.matches('.carton-date,#packing-date')) $('#packing-body #carton-date-ok').checked=false;
+  if(e.target.matches('.carton-date')) $('#packing-body #carton-date-ok').checked=false;
   drawSlipGate();
 });
 // Quét mã ở bước Lấy hàng: mỗi mã khớp cộng 1 vào ô "SL thực lấy" (pick-scan.js); không gửi gì lên máy chủ.

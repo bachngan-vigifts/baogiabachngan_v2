@@ -19,10 +19,10 @@ test('Kho giữ từng dấu tick qua input rồi change và chỉ cho xác nh�
     closest: () => ({classList: {toggle() {}}, querySelector: () => ({})}), setAttribute() {},
   });
   const count = field('carton-count-ok', ''), date = field('carton-date-ok', '');
-  const total = field('carton-total', '1'), pack = field('packing-date', '2026-12-26');
+  const total = field('carton-total', '1');
   const printed = field('printed', '2026-12-24', '.carton-date'), qty = field('qty', '2', '.pick-count');
   const btn = {disabled: true, textContent: 'Xác nhận', dataset: {}, closest: () => ({})};
-  const fields = new Map([count,date,total,pack].map(f => [f.id,f]));
+  const fields = new Map([count,date,total].map(f => [f.id,f]));
   const elements = {'slip-confirm': btn, 'pick-progress': {classList: {toggle() {}}}, 'slip-confirm-hint': {}};
   type Handler = (event: {target: typeof count}) => void;
   const handlers: Record<string, Handler[]> = {};
@@ -56,7 +56,8 @@ test('Kho giữ từng dấu tick qua input rồi change và chỉ cho xác nh�
   count.checked = true; edit(count,true,true,true);
   total.value = '2'; edit(total,false,true);
   count.checked = true; edit(count,true,true,true);
-  for (const f of [printed, pack]) {
+  {
+    const f = printed;
     f.value = ''; edit(f,true,false);
     date.checked = true; edit(date,true,true);
     f.value = '2026-12-25'; edit(f,true,false);

@@ -6,6 +6,8 @@ import type { InvoiceTaskRef } from '../../sales/api/invoice-task-hooks.ts';
 import { customerPayments, orderProgressMarks, salesContracts, salesOrders } from '../../sales/schema.ts';
 import { webStoreOrders } from '../../sales/pos-schema.ts';
 import { readWebAccounting } from '../../sales/domain/web-order-accounting.ts';
+import { readWebSourceInvoice, webEffectiveBilling } from '../../sales/domain/web-order-source-invoice.ts';
+import { readWebEdit } from '../../sales/domain/web-order-edit.ts';
 import { GHN_FAILED } from '../../sales/domain/ghn-status.ts';
 import { docRef } from '../../sales/domain/doc-ref.ts';
 import { vietnamDate } from '../../sales/domain/sales.ts';
@@ -63,7 +65,9 @@ export async function invoiceTasks(db: StaffEnv['db'], ref?: InvoiceTaskRef): Pr
     const rows = await db.select().from(webStoreOrders).where(and(ref ? eq(webStoreOrders.id, ref.webOrderId) : undefined,
       requestedWebInvoice(), sql`not coalesce(${issuedWebInvoice()},false)`));
     for (const o of rows) {
-      const accounting = readWebAccounting(o.crmEditSnapshot), invoice = accounting.invoice, billing = accounting.billing;
+      const accounting = readWebAccounting(o.crmEditSnapshot), invoice = accounting.invoice, source = readWebSourceInvoice(readWebEdit(o.crmEditSnapshot));
+      // Nhân viên đã sửa > khách nhập ở checkout web > thông tin giao hàng.
+      const billing = webEffectiveBilling(accounting.billing, source, { name: o.customerName, taxCode: '', address: o.address, email: o.email }).billing;
       const website = o.source === 'lock' ? 'Web LocknLock' : 'Web Minh Long';
       let items = '';
       try { const lines: unknown = JSON.parse(o.lines); if (Array.isArray(lines)) items = lines.map(l => `${String(l.sku || '')} ${String(l.name || '')} × ${Number(l.quantity) || 0}`).join('; '); } catch { /* Older snapshots may lack line details. */ }
@@ -71,7 +75,7 @@ export async function invoiceTasks(db: StaffEnv['db'], ref?: InvoiceTaskRef): Pr
       const financialText = webFinancialDescription(readWebOrderFinancials(o.financialSnapshot),o.currency);
       out.push({ autoKey: `invoice-web:${o.id}`, source: 'invoice', sourceId: o.id,
         title: `${o.ghnStatus==='delivered'?'Đã giao hàng · ':''}Chờ hoá đơn – ${website} ${o.orderNo} – ${o.customerName}`,
-        description: `${o.ghnStatus==='delivered'?'GHN xác nhận giao thành công':'Đã yêu cầu xuất hoá đơn'} · Mã vận đơn: ${o.ghnOrderCode || '—'}\nKhách: ${billing?.name || o.customerName} · ${o.phone} · ${invoice?.email || billing?.email || o.email}\nĐịa chỉ xuất hoá đơn: ${billing?.address || o.address}${billing?.taxCode?'\nMST: '+billing.taxCode:''}${invoice?.note?'\nGhi chú: '+invoice.note:''}${invoice?.mode==='draft'?'\nGửi bản nháp cho khách kiểm tra.':''}\nGiá trị đơn: ${new Intl.NumberFormat('vi-VN').format(o.total)} ${o.currency}\nHàng: ${items || 'Chưa có chi tiết đồng bộ'}${financialText?'\n'+financialText:''}\nMở trang đơn hàng để nhập số hoá đơn sau khi xuất.`,
+        description: `${o.ghnStatus==='delivered'?'GHN xác nhận giao thành công':'Đã yêu cầu xuất hoá đơn'} · Mã vận đơn: ${o.ghnOrderCode || '—'}\nKhách: ${billing?.name || o.customerName} · ${o.phone} · ${invoice?.email || billing?.email || o.email}\nĐịa chỉ xuất hoá đơn: ${billing?.address || o.address}${billing?.taxCode?'\nMST: '+billing.taxCode:''}${invoice?.note?'\nGhi chú: '+invoice.note:''}${source?.note?'\nKhách ghi trên web: '+source.note:''}${invoice?.mode==='draft'?'\nGửi bản nháp cho khách kiểm tra.':''}\nGiá trị đơn: ${new Intl.NumberFormat('vi-VN').format(o.total)} ${o.currency}\nHàng: ${items || 'Chưa có chi tiết đồng bộ'}${financialText?'\n'+financialText:''}\nMở trang đơn hàng để nhập số hoá đơn sau khi xuất.`,
         link: `/index.html#/orders/${encodeURIComponent('web:'+o.id)}`, assigneeId: null, assigneePosition: 'accounting', priority: 'normal', dueDate: dueDate(o.updatedAt) });
     }
   }

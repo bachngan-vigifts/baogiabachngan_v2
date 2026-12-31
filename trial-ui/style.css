@@ -956,6 +956,13 @@ a.flow-step:hover { border-color: var(--blue); }
 .contracts-stats .stat-note { color: var(--muted); font-size: var(--text-caption); }
 .orders-table { min-width: 1200px; }
 .orders-table td small { display: block; margin-top: 4px; color: var(--muted); }
+/* Thông tin xuất hoá đơn dưới số đơn web (web-order-invoice-line.js) */
+.orders-table td small.order-invoice-line, .orders-table td small.order-invoice-mail { max-width: 360px; white-space: normal; overflow-wrap: anywhere; line-height: 1.35; }
+.orders-table td small.order-invoice-line.company { margin-top: 6px; color: var(--ink); }
+.orders-table td small.order-invoice-line.company b { font-weight: 600; }
+.orders-table td small.order-invoice-mail { margin-top: 2px; }
+.order-invoice-label { color: var(--blue); font-weight: 600; }
+.order-invoice-missing { color: var(--amber); }
 .orders-table td:nth-child(8) { white-space: nowrap; }
 @media (max-width: 600px) { .delivery-range { grid-template-columns: 1fr 1fr; } .delivery-status { grid-column: 1 / -1; } .delivery-status .chips { min-height: 0; overflow: visible; display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); } .delivery-status .chip { padding: 6px 8px; white-space: nowrap; text-align: center; } }
 @media (max-width: 850px) {
