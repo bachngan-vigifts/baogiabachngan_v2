@@ -143,3 +143,18 @@ test('VG draft: require explicit choices for repeated SKU even with unique quant
     assert.throws(()=>legacyQuote({...detail,lines:changed},rows,{}),/Cần đối chiếu/);
   }
 });
+
+test('HĐKT keeps two half-đồng rows without inflating the displayed subtotal', async () => {
+  const bytes = await g.ContractDocument.build({
+    quote: {quote_type:'VIGIFTS', quote_date:'2026-12-31', customer:{name:'Khách thử'},
+      subtotal:75775065, vat_amount:7577507, total:83352572,
+      items:['Đỏ','Trắng'].map(name=>({name,quantity:150,unit:'cái',price_after_discount:252583.55,line_total:37887532.5,tax_percent:10}))},
+    contractNumber:'TEST',templateBytes:readFileSync(join(ui,'mau-hop-dong-vigifts-hdkt.docx')),documentType:'HDKT',
+    details:{documentQualityVersion:1,depositRate:50,paymentDays:10}
+  });
+  const xml=g.fflate.strFromU8(g.fflate.unzipSync(bytes)['word/document.xml']!);
+  assert.equal(xml.match(/37\.887\.532,50/g)?.length,2);
+  assert.doesNotMatch(xml,/37\.887\.533/);
+  assert.match(xml,/75\.775\.065/);
+  assert.match(xml,/83\.352\.572/);
+});
