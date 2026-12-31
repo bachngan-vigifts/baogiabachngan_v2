@@ -1,0 +1,139 @@
+{
+  "name": "DRAFT — CRM sửa số lượng đơn Sapo (v1)",
+  "active": false,
+  "nodes": [
+    {
+      "parameters": {
+        "httpMethod": "POST",
+        "path": "crm-sapo-order-quantity-v1",
+        "authentication": "headerAuth",
+        "responseMode": "responseNode",
+        "options": {}
+      },
+      "id": "b1f0a7c2-5d1e-4c39-9a55-0f2f6f1f1001",
+      "name": "Webhook - sửa số lượng",
+      "type": "n8n-nodes-base.webhook",
+      "typeVersion": 2,
+      "position": [
+        240,
+        300
+      ],
+      "webhookId": "crm-sapo-order-quantity-v1"
+    },
+    {
+      "parameters": {
+        "jsCode": "// Chỉ nhận đúng lệnh sửa số lượng. Không chuyển nội dung tự do từ webhook cho Madam Sen.\nconst p = $input.first().json.body || {};\nconst UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;\nif (p.schema_version !== 1 || p.event !== 'crm_update_sapo_order_quantity' || p.action !== 'update_quantity') throw new Error('Sai loai lenh: luong nay chi sua so luong.');\nif (!UUID.test(String(p.request_id || '')) || !UUID.test(String(p.crm_order_id || '')) || !/^\\d{1,20}$/.test(String(p.sapo_order_id || ''))) throw new Error('Thieu hoac sai ma yeu cau / ma don.');\nconst job = { request_id: p.request_id, crm_order_id: p.crm_order_id };\nconst message = [\n  '[CRM Sapo quantity v1] SUA SO LUONG don ban hang Sapo DA CO. KHONG tao don moi.',\n  'Chay dung mot lenh: cd /home/node/.openclaw/workspace && node scripts/sapo_order_quantity_from_crm_v1.js, truyen JSON duoi day qua stdin.',\n  'Neu script khong ton tai hoac bao loi: dung lai, khong tu thao tac tren Sapo, khong dung script tao don.',\n  JSON.stringify(job),\n].join('\\n');\nreturn [{ json: { hook: { message, name: 'CRM Sapo quantity ' + p.request_id, agentId: 'main', idempotencyKey: 'crm-sapo-qty:' + p.request_id, wakeMode: 'now', deliver: false, thinking: 'low', timeoutSeconds: 900 } } }];"
+      },
+      "id": "b1f0a7c2-5d1e-4c39-9a55-0f2f6f1f1002",
+      "name": "Kiểm tra lệnh",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        520,
+        300
+      ]
+    },
+    {
+      "parameters": {
+        "method": "POST",
+        "url": "http://host.docker.internal:18890/hooks/agent",
+        "authentication": "genericCredentialType",
+        "genericAuthType": "httpHeaderAuth",
+        "sendBody": true,
+        "specifyBody": "json",
+        "jsonBody": "={{ JSON.stringify($json.hook) }}",
+        "options": {
+          "timeout": 10000
+        }
+      },
+      "id": "b1f0a7c2-5d1e-4c39-9a55-0f2f6f1f1003",
+      "name": "Giao Madam Sen",
+      "type": "n8n-nodes-base.httpRequest",
+      "typeVersion": 4.2,
+      "position": [
+        800,
+        300
+      ],
+      "onError": "continueErrorOutput"
+    },
+    {
+      "parameters": {
+        "respondWith": "json",
+        "responseBody": "={{ { success: true } }}",
+        "options": {
+          "responseCode": 202
+        }
+      },
+      "id": "b1f0a7c2-5d1e-4c39-9a55-0f2f6f1f1004",
+      "name": "Đã nhận",
+      "type": "n8n-nodes-base.respondToWebhook",
+      "typeVersion": 1.1,
+      "position": [
+        1060,
+        200
+      ]
+    },
+    {
+      "parameters": {
+        "respondWith": "json",
+        "responseBody": "={{ { success: false } }}",
+        "options": {
+          "responseCode": 502
+        }
+      },
+      "id": "b1f0a7c2-5d1e-4c39-9a55-0f2f6f1f1005",
+      "name": "Không giao được",
+      "type": "n8n-nodes-base.respondToWebhook",
+      "typeVersion": 1.1,
+      "position": [
+        1060,
+        400
+      ]
+    }
+  ],
+  "connections": {
+    "Webhook - sửa số lượng": {
+      "main": [
+        [
+          {
+            "node": "Kiểm tra lệnh",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Kiểm tra lệnh": {
+      "main": [
+        [
+          {
+            "node": "Giao Madam Sen",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Giao Madam Sen": {
+      "main": [
+        [
+          {
+            "node": "Đã nhận",
+            "type": "main",
+            "index": 0
+          }
+        ],
+        [
+          {
+            "node": "Không giao được",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    }
+  },
+  "settings": {
+    "executionOrder": "v1"
+  }
+}

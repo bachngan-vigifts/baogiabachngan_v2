@@ -9,5 +9,6 @@ export function quoteSaveSource(source: string) {
   return `globalThis.quoteEditVersion ??= 0;
     globalThis.reasonBox ??= ({text,deliveryAddress}) => window.prompt(text,deliveryAddress);
     globalThis.confirmBox ??= message => window.confirm(message);
+    globalThis.sapoQuantityToast ??= () => null;
   ` + source.slice(link, linkEnd + 2) + '\n' + source.slice(start, end);
 }

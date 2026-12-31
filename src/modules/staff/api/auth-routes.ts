@@ -46,6 +46,8 @@ export interface StaffEnv {
   sapoOrderWebhookUrl?: string;
   sapoHdktOrderWebhookUrl?: string;
   sapoPosOrderWebhookUrl?: string;
+  /** Luồng n8n riêng để sửa số lượng đơn Sapo đã liên kết. Bỏ trống = tắt, báo giá vẫn bị chặn đổi số lượng. */
+  sapoOrderUpdate?: { webhookUrl: string; webhookToken: string };
   /** Phiếu nhận hàng CRM → n8n/OpenClaw → Sapo; callback dùng chung SAPO_SYNC_TOKEN. */
   supplierReturnsDisabled?: boolean;
   sapoGoodsReceiptWebhookUrl?: string;
