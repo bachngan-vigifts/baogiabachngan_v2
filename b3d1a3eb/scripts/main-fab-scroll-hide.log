@@ -1,0 +1,15 @@
+1440 chưa cuộn: tâm nút nổi trúng nút nổi true
+1440 cuộn tối đa 1961 nút { tucked: false, shown: [ true, true ], n: 2 }
+1440 cuộn xuống { tucked: true, shown: [ false, false ], n: 2 } điểm nút nổi còn bắt chuột [ false, false ]
+1440 cuộn lên { tucked: false, shown: [ true, true ], n: 2 }
+1440 chat mở + cuộn { tucked: false, shown: [ true, true ], n: 2 }
+1366 chưa cuộn: tâm nút nổi trúng nút nổi true
+1366 cuộn tối đa 2093 nút { tucked: false, shown: [ true, true ], n: 2 }
+1366 cuộn xuống { tucked: true, shown: [ false, false ], n: 2 } điểm nút nổi còn bắt chuột [ false, false ]
+1366 cuộn lên { tucked: false, shown: [ true, true ], n: 2 }
+1366 chat mở + cuộn { tucked: false, shown: [ true, true ], n: 2 }
+390 cuộn tối đa 6512 nút { tucked: false, shown: [ true, true ], n: 2 }
+390 cuộn xuống { tucked: true, shown: [ false, false ], n: 2 } điểm nút nổi còn bắt chuột [ false, false ]
+390 cuộn lên { tucked: false, shown: [ true, true ], n: 2 }
+390 chat mở + cuộn { tucked: false, shown: [ true, true ], n: 2 }
+OK

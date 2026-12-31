@@ -1,0 +1,30 @@
+TAP version 13
+web push skipped: Máy chủ chưa bật thông báo đẩy (thiếu secret SAPO_SYNC_TOKEN ≥ 32 ký tự).
+web push skipped: Máy chủ chưa bật thông báo đẩy (thiếu secret SAPO_SYNC_TOKEN ≥ 32 ký tự).
+web push skipped: Máy chủ chưa bật thông báo đẩy (thiếu secret SAPO_SYNC_TOKEN ≥ 32 ký tự).
+web push skipped: Máy chủ chưa bật thông báo đẩy (thiếu secret SAPO_SYNC_TOKEN ≥ 32 ký tự).
+web push skipped: Máy chủ chưa bật thông báo đẩy (thiếu secret SAPO_SYNC_TOKEN ≥ 32 ký tự).
+web push skipped: Máy chủ chưa bật thông báo đẩy (thiếu secret SAPO_SYNC_TOKEN ≥ 32 ký tự).
+web push skipped: Máy chủ chưa bật thông báo đẩy (thiếu secret SAPO_SYNC_TOKEN ≥ 32 ký tự).
+✘ dashboard: thiếu [tháng này ⇐ div.dash-seg.crm-inline-field | # tháng ⇐ div.dash-seg.crm-inline-field] tràn [] cắt chữ [] cuộn ngang 0px
+✘ quotes/new: thiếu [tải báo giá ⇐ span.menu-wrap.mobile-secondary-action] tràn [] cắt chữ [] cuộn ngang 0px
+✘ packing: thiếu [lọc ⇐ button.btn.primary.crm-inline-field | xoá bộ lọc ⇐ button.btn.secondary.crm-inline-field] tràn [] cắt chữ [] cuộn ngang 0px
+✘ inventory: thiếu [lọc ⇐ button.btn.primary.small.crm-inline-field | xoá bộ lọc ⇐ button.btn.secondary.small.crm-inline-field] tràn [] cắt chữ [] cuộn ngang 0px
+✘ transfers: thiếu [lọc ⇐ button.btn.primary.small.crm-inline-field | xoá bộ lọc ⇐ button.btn.secondary.small.crm-inline-field] tràn [] cắt chữ [] cuộn ngang 0px
+✘ transfers/3e016cda-9bdc-4ef2-941d-c35e87b432bc: thiếu [lọc ⇐ button.btn.primary.small.crm-inline-field | xoá bộ lọc ⇐ button.btn.secondary.small.crm-inline-field] tràn [] cắt chữ [] cuộn ngang 0px
+✘ feedback: thiếu [đang mở (#) ⇐ div.seg.crm-inline-field | đã đóng ⇐ div.seg.crm-inline-field | tất cả ⇐ div.seg.crm-inline-field | của tôi ⇐ div.seg.crm-inline-field] tràn [] cắt chữ [] cuộn ngang 0px
+✘ shift-reports: thiếu [hôm nay ⇐ div.chips.srp-periods.crm-inline-field | # ngày gần nhất ⇐ div.chips.srp-periods.crm-inline-field | tháng này ⇐ div.chips.srp-periods.crm-inline-field | tháng trước ⇐ div.chips.srp-periods.crm-inline-field | xoá bộ lọc ⇐ div.srp-filter-actions.crm-inline-field | xem báo cáo ⇐ div.srp-filter-actions.crm-inline-field] tràn [] cắt chữ [] cuộn ngang 0px
+✘ finance: thiếu [xem báo cáo ⇐ button.btn.navy.crm-inline-field | làm mới số liệu ⇐ button.btn.crm-inline-field] tràn [] cắt chữ [] cuộn ngang 0px
+✘ profit: thiếu [ngày ⇐ div.seg.crm-inline-field | tuần ⇐ div.seg.crm-inline-field | tháng ⇐ div.seg.crm-inline-field | năm ⇐ div.seg.crm-inline-field | ⬇ xuất excel ⇐ button#pf-csv.btn.secondary.crm-inline-field] tràn [] cắt chữ [] cuộn ngang 0px
+✘ accounting: thiếu [xem báo cáo ⇐ button.crm-inline-field] tràn [] cắt chữ [] cuộn ngang 0px
+✘ sepay: thiếu [lọc giao dịch ⇐ div.sp-filter-actions.crm-inline-field | bỏ lọc ⇐ div.sp-filter-actions.crm-inline-field] tràn [] cắt chữ [] cuộn ngang 0px
+{"routes":43,"problems":12}
+1..0
+# tests 0
+# suites 0
+# pass 0
+# fail 0
+# cancelled 0
+# skipped 0
+# todo 0
+# duration_ms 242180.060389
