@@ -7,14 +7,14 @@ import {incomingShipments} from '../../src/modules/suppliers/schema.ts';
 import {products,warehouses} from '../../src/modules/catalog/schema.ts';
 import {postMoves} from '../../src/modules/inventory/api/ledger.ts';
 const ok=(r:any,status=200)=>{assert.equal(r.status,status,JSON.stringify(r.data));return r.data;};
-async function fixture(){
+async function fixture(initial=16000){
  const f=await setupEarly(),c=f.cookies;
  for(const id of ['a1','a2'])await f.db.update(incomingShipments).set({supplierInternalOrderNumber:'NCC-A'}).where(eq(incomingShipments.id,id));
  for(const id of ['b1','excel'])await f.db.update(incomingShipments).set({supplierInternalOrderNumber:'NCC-B'}).where(eq(incomingShipments.id,id));
  await f.db.insert(products).values({sku:'031106000',name:'Ly',unit:'Cái',updatedAt:new Date().toISOString()});await f.db.insert(warehouses).values({id:'receive',name:'KHO NHẬN',kind:'stock'});
  await f.db.insert(warehouseSellers).values({warehouseId:'receive',positionId:'warehouse'});await f.db.update(incomingShipments).set({warehouse:'KHO NHẬN'});
  await postMoves(f.db,'mgr',[{sku:'031106000',warehouseId:'receive',qty:1,kind:'opening',refType:'opening',refId:'opening'}]);
- const made=ok(await f.call('/purchase-early-requests',c.mgr,'POST',{clientKey:crypto.randomUUID(),pickupDate:'2026-10-27',lines:[{sku:'031106000',quantity:16000},{sku:'01654020803',quantity:2}]}),201),id=made.id;
+ const made=ok(await f.call('/purchase-early-requests',c.mgr,'POST',{clientKey:crypto.randomUUID(),pickupDate:'2026-10-27',lines:[{sku:'031106000',quantity:initial},{sku:'01654020803',quantity:2}]}),201),id=made.id;
  const submitted=ok(await f.call('/purchase-early-requests/'+id+'/submit',c.mgr,'POST',{revision:made.request.revision}));
  for(const line of submitted.request.lines)for(const supplierId of [...new Set(line.allocations.map((a:any)=>a.supplierId))])ok(await f.call('/purchase-early-request-lines/'+line.id+'/manager-confirm',c.mgr,'POST',{supplierId}));
  const receipt=ok(await f.call('/purchase-orders/a1/receipts',c.kho,'POST',{clientKey:crypto.randomUUID(),earlyRequestId:id,createSapo:false,receivedDate:'2026-10-27',warehouse:'KHO NHẬN',lines:[{lineId:'line-a1',goodQty:4000,damagedQty:0}]}),201);
@@ -47,9 +47,7 @@ test('cancel untouched slip directly when its sibling is received; received slip
 });
 
 test('same SKU on different requests never shares own received quantity; shared purchase balance is explicit',async()=>{
- const f=await fixture(),c=f.cookies;
- // PXH gốc đã giữ hết a1/a2: thêm 10 cái còn về trên a1 để hai phiếu 'a' mới (5 + 5) có chỗ, không hứa vượt PO.
- await f.client.query("update incoming_shipment_lines set quantity=8010 where id='line-a1'");
+ const f=await fixture(4000),c=f.cookies;
  const create=async(supplierId:string)=>{
   const made=ok(await f.call('/purchase-early-requests',c.mgr,'POST',{clientKey:crypto.randomUUID(),pickupDate:'2026-10-27',scope:{supplierId},lines:[{sku:'031106000',quantity:5}]}),201);
   const submitted=ok(await f.call('/purchase-early-requests/'+made.id+'/submit',c.mgr,'POST',{revision:made.request.revision}));
@@ -61,8 +59,8 @@ test('same SKU on different requests never shares own received quantity; shared 
  ok(await f.call('/purchase-orders/a1/receipts',c.kho,'POST',{clientKey:crypto.randomUUID(),earlyRequestId:a,createSapo:false,receivedDate:'2026-10-27',warehouse:'KHO NHẬN',lines:[{lineId:'line-a1',goodQty:5,damagedQty:0}]}),201);
  assert.equal((await part(a)).receivedQty,5);assert.equal((await part(b)).receivedQty,0);assert.equal((await part(b)).remainingToReceive,5);
  const secondA=await create('a');assert.equal((await part(secondA)).receivedQty,0);assert.equal((await part(secondA)).remainingToReceive,5);
- ok(await f.call('/purchase-orders/a1/receipts',c.kho,'POST',{clientKey:crypto.randomUUID(),createSapo:false,warehouse:'KHO NHẬN',lines:[{lineId:'line-a1',goodQty:4005,damagedQty:0}]}),201);
- const blocked=await part(secondA);assert.equal(blocked.receivedQty,0);assert.equal(blocked.purchaseRemaining,0);assert.equal(blocked.remainingToReceive,0);assert.equal(blocked.receivedElsewhere,8010);
+ ok(await f.call('/purchase-orders/a1/receipts',c.kho,'POST',{clientKey:crypto.randomUUID(),createSapo:false,warehouse:'KHO NHẬN',lines:[{lineId:'line-a1',goodQty:3995,damagedQty:0}]}),201);
+ const blocked=await part(secondA);assert.equal(blocked.receivedQty,0);assert.equal(blocked.purchaseRemaining,0);assert.equal(blocked.remainingToReceive,0);assert.equal(blocked.receivedElsewhere,8000);
  assert.equal((await part(b)).remainingToReceive,5);
 });
 

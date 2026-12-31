@@ -37,7 +37,15 @@ for(const mode of ['đúng dòng','chọn lại phiếu cũ','cùng nguồn vư�
     const over=mode.endsWith('vượt hạn mức');
     const reserve=await call('/orders/'+order+'/sourcing/allocations',mgr,'POST',{clientKey:crypto.randomUUID(),kind:'purchase',
       orderLineId:second.id,sourceLineId:'line-a1',qty:over?6700:5400});
-    assert.equal(reserve.status,201);
+    if(over){
+      assert.equal(reserve.status,409);
+      assert.equal(reserve.data.code,'SOURCE_OVER_CAPACITY');
+      // Reproduce historic overcommit after the new guard blocks creation.
+      const valid=await call('/orders/'+order+'/sourcing/allocations',mgr,'POST',{clientKey:crypto.randomUUID(),kind:'purchase',
+        orderLineId:second.id,sourceLineId:'line-a1',qty:5400});
+      assert.equal(valid.status,201);
+      await client.query("update order_line_sources set qty=6700 where source_line_id='line-a1'");
+    }else assert.equal(reserve.status,201);
     const choices=(await read())[0].early;
     assert.equal(choices.length,2);
     type Line={ticket:string;purchase:string;id:string;fingerprint:string;qty:number;selectableTogether:boolean};
@@ -80,7 +88,7 @@ for(const mode of ['đúng dòng','chọn lại phiếu cũ','cùng nguồn vư�
   await client.query("update incoming_shipments set receiving_warehouse_id=null where id='a1'");
   assert.equal((await save([{...part,orderLineId:second.id,qty:10}])).status,409);
   const free=async()=> (await call('/orders/'+order+'/sourcing',mgr)).data.candidates.find((x:any)=>x.sourceLineId==='line-a1')?.free;
-  assert.equal(await free(),8000);
+  assert.equal(await free(),6700); // PXH remains reserved even without a packing slip
   await client.query("update sales_orders set quote_type='VIGIFTS' where id=$1",[order]);
   if(linked)assert.deepEqual((await read())[0].early,[]);
   assert.equal((await save([part])).status,409);
@@ -121,7 +129,7 @@ for(const mode of ['đúng dòng','chọn lại phiếu cũ','cùng nguồn vư�
   assert.equal(await balance(),2564);
   if(!linked){
     assert.equal((await call('/packing/'+slip.id+'/cancel',mgr,'POST',{})).status,200);
-    assert.equal(await free(),8000);
+    assert.equal(await free(),6700); // PXH remains reserved even without a packing slip
     assert.equal((await read())[0].early[0].qty,1300);
   }
   const received=await call('/purchase-orders/a1/receipts',mgr,'POST',{
@@ -151,7 +159,7 @@ for(const mode of ['đúng dòng','chọn lại phiếu cũ','cùng nguồn vư�
   assert.equal((await save([part])).status,409);
   assert.equal((await read())[0].left,1300);
   const undo=await call('/supplier-receipts/'+received.data.receiptId+'/cancel',mgr,'POST',{reason:'Huỷ phiếu nhận thử'});assert.equal(undo.status,200,JSON.stringify(undo.data));
-  assert.equal(await free(),8000);
+  assert.equal(await free(),6700); // PXH remains reserved even without a packing slip
   assert.equal((await read())[0].early[0].qty,1300);
   const q2=await call('/quotes',emp,'POST',{type:'VIGIFTS',quoteNo:'VG_P2',customer:'Khách khác',vat:8,rows:[{name:'Cốc',sku,unit:'cái',qty:8000,price:10000}]});
   await call('/quotes/'+q2.data.id+'/approve',mgr,'POST',{revision:1});

@@ -93,6 +93,24 @@ export function initEarlyRequests({api,host,canWrite=()=>false,portal=false,supp
         if(browse)product.href='/#/products?sku='+encodeURIComponent(line.sku);
         if(!portal){product.dataset.productCard=line.sku;product.dataset.name=line.name;product.title='Xem tồn kho và lịch sử sản phẩm';}
         box.append(product,el('p','',`${number(line.quantity)} ${line.unit||''} · ${labels[line.status]||line.status}`));
+        if(!portal&&canViewPortal){
+          box.append(el('p','small',line.orderLineId?'Cho đơn '+line.forOrder+' · dòng '+line.forLine:'Chưa gắn đơn'));
+          if(!line.orderLineId&&request.requestStatus==='draft'&&canWrite()){
+            const bind=btn('Gắn dòng đơn',async()=>{
+              const orderNo=window.prompt('Số đơn bán cho '+line.sku)?.trim();
+              if(!orderNo)return;
+              const lineNo=Number(window.prompt('Số dòng trên đơn '+orderNo));
+              if(!Number.isSafeInteger(lineNo)||lineNo<1)return;
+              if(!window.confirm('Gắn '+number(line.quantity)+' '+line.unit+' mã '+line.sku+' cho '+orderNo+' dòng '+lineNo+'?'))return;
+              bind.disabled=true;
+              try{
+                await api('/purchase-early-requests/'+encodeURIComponent(request.id)+'/bind-line','POST',{revision:request.revision,lineId:line.id,orderNo,lineNo});
+                await load();
+              }catch(error){window.alert(error.message);bind.disabled=false;}
+            });
+            box.append(bind);
+          }
+        }
         for(const a of line.allocations) {
           const p=el('p','muted small');
           if(!portal||browse) {const order=el('a','',a.ticketNumber);order.href=(portal?'/':'')+'#/purchases/'+encodeURIComponent(a.orderId)+'?mode=incoming';p.append(order);}
