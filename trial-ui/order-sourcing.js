@@ -187,7 +187,21 @@ export async function showOrderSourcing({ api, toast, root, orderId, scheduledQt
         b.addEventListener('click', () => {
           const src = select(candidates.map(x => [x.kind + '|' + x.sourceLineId, `${x.kind === 'purchase' ? 'Đơn mua' : 'Điều chuyển'} ${x.label} · còn ${num(x.free)}${x.arrivalDate ? ' · về ' + x.arrivalDate.split('-').reverse().join('/') : ''} · ${STATE[x.state] || ''}`]));
           const qty = numberInput(Math.min(need, candidates[0].free));
-          openForm(card, 'Gắn nguồn đã có cho dòng này', [field('Nguồn', src), field('Số lượng', qty)], 'Gắn nguồn', async () => {
+          const detail = el('div', 'sourcing-actions');
+          const showPurchase = () => {
+            const selected = candidates[src.selectedIndex];
+            detail.replaceChildren();
+            if (selected?.kind !== 'purchase' || !selected.purchaseId) return;
+            const link = el('a', 'btn secondary small', 'Xem đơn mua ' + selected.label + ' ↗');
+            link.href = '#/purchases/' + encodeURIComponent(selected.purchaseId);
+            link.target = '_blank';
+            link.rel = 'noopener';
+            link.title = 'Mở chi tiết đơn mua trong thẻ mới';
+            detail.append(link);
+          };
+          src.addEventListener('change', showPurchase);
+          showPurchase();
+          openForm(card, 'Gắn nguồn đã có cho dòng này', [field('Nguồn', src), detail, field('Số lượng', qty)], 'Gắn nguồn', async () => {
             const [kind, sourceLineId] = src.value.split('|');
             await api(base + '/allocations', 'POST', { clientKey: key(), orderLineId: l.lineId, kind, sourceLineId, qty: Number(qty.value) }); toast('Đã gắn nguồn.');
           });
