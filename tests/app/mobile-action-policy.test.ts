@@ -38,3 +38,20 @@ test('read-only navigation containing workflow status stays visible; destructive
 test('product removal opens an explicit confirmation context; outside it the action stays reachable in the ⋮ menu',()=>{
  assert.equal(actionKind(control('Xoá khỏi danh mục TEST-SKU',{confirmationPage:true})),'inline');assert.equal(actionKind(control('Xoá khỏi danh mục TEST-SKU')),'secondary');
 });
+
+// @ts-ignore browser policy is DOM independent when supplied a node adapter
+import {singlePrimaryKind,singlePrimaryGroup} from '../../trial-ui/mobile-action-policy.js';
+test('thanh hành động 1 nút chính: nút chính ở lại, mọi nút khác (kể cả Xuất file, Lưu) vào ⋮; nút lọc/ô nhập giữ tại chỗ',()=>{
+ const node=(cls:string[])=>({matches:(sel:string)=>sel.split(',').some(s=>cls.some(c=>s.trim()===c)),querySelector:()=>null});
+ const head={primary:'.btn-add,[data-mobile-primary],.btn.primary'};
+ assert.equal(singlePrimaryKind(node(['.btn-add']),head),'inline');
+ assert.equal(singlePrimaryKind(node(['.btn.secondary']),head),'secondary');
+ assert.equal(singlePrimaryKind(node(['.crm-filter-trigger']),head),'inline');
+ assert.equal(singlePrimaryKind(node(['label']),head),'inline');
+ assert.equal(singlePrimaryKind(node(['.btn.primary']),{primary:null}),'secondary','báo giá: nút Lưu ở thanh dưới, thanh trên chỉ còn ⋮');
+ const parent=(own:string[],ancestors:string[])=>({matches:(sel:string)=>sel.split(',').some(s=>own.includes(s.trim())),closest:(sel:string)=>sel.split(',').some(s=>ancestors.includes(s.trim()))?{}:null});
+ assert.deepEqual(singlePrimaryGroup(parent(['.head-actions'],['.page-head'])),head);
+ assert.equal(singlePrimaryGroup(parent(['.row-actions'],['.page-head','td'])),null);
+ assert.equal(singlePrimaryGroup(parent(['.head-actions'],['.page-head','dialog'])),null);
+ assert.deepEqual(singlePrimaryGroup(parent(['[data-mobile-one-inline]'],[])),{primary:'[data-mobile-inline]'});
+});

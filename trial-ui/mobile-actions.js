@@ -1,4 +1,4 @@
-import {actionKind} from './mobile-action-policy.js';
+import {actionKind,singlePrimaryGroup,singlePrimaryKind} from './mobile-action-policy.js';
 /** Mobile action sheets keep original controls in their form/delegation tree. No cloned click proxies. */
 const containers=[
  '[data-mobile-actions]','.page-head','.editor-head','.card-title-row','.toolbar','.row-gap','td','form',
@@ -12,6 +12,7 @@ const skip='#view-pos,.pos-modal,.pos-shell,.mobile-action-list,.mobile-action-t
 export const GROUP_MIN=4;
 const shown=n=>!n.hidden&&n.style.display!=='none';
 let installed=false;
+const kindIn=(node,single)=>single?(actionKind(node)==='desktop'?'desktop':singlePrimaryKind(node,single)):actionKind(node);
 export function installMobileActions(){
  if(installed||!('showPopover' in HTMLElement.prototype))return;
  installed=true;
@@ -44,7 +45,7 @@ export function installMobileActions(){
  }
  function sync(r){
   r.items=r.items.filter(n=>n.isConnected);
-  for(const item of [...r.items])if(actionKind(item)!=='secondary'){
+  for(const item of [...r.items])if(kindIn(item,r.single)!=='secondary'){
    if(r.list.matches(':popover-open')){close(r);restore(r);}
    const slot=r.slots.get(item);
    item.classList.remove('mobile-secondary-action');r.items=r.items.filter(n=>n!==item);slot?.remove();r.slots.delete(item);
@@ -52,7 +53,8 @@ export function installMobileActions(){
   // Gom khi có từ 4 thao tác hiện được trở lên. 1 nút luôn nằm tại chỗ; 2–3 nút nằm tại chỗ nếu vừa màn hình, khu vực bị rối
   // (tràn ngang hoặc làm tiêu đề cùng hàng bị co) thì mới gom – gom vào ⋮ thêm một lần bấm, chỉ đáng khi tiết kiệm được chỗ.
   const visible=r.items.filter(shown).length,open=r.list.matches(':popover-open');
-  let grouped=visible>=GROUP_MIN||(open&&visible>1);
+  // Thanh hành động của trang (1 nút chính): mọi nút phụ luôn vào ⋮ trên điện thoại.
+  let grouped=visible>=GROUP_MIN||(open&&visible>1)||(!!r.single&&media.matches&&visible>=1);
   if(!grouped&&visible>1&&media.matches){for(const item of r.items)item.classList.remove('mobile-secondary-action');grouped=overflows(r);}
   if(!grouped&&r.list.matches(':popover-open')){close(r);restore(r);}
   for(const item of r.items)item.classList.toggle('mobile-secondary-action',grouped);
@@ -66,7 +68,8 @@ export function installMobileActions(){
   if(parent.closest(skip))return;
   for(const n of parent.querySelectorAll('button,a.btn'))if(actionKind(n)==='desktop')n.classList.add('mobile-desktop-only');
   // Filters and editable values stay inline. Group only their adjacent action controls.
-  const items=[...parent.children].filter(n=>n.matches(controls)&&actionKind(n)==='secondary'&&!n.matches('.mobile-action-trigger,.crm-filter-trigger,.btn-add,[data-mobile-primary],[data-mobile-inline],.chip,[role="tab"],[role="radio"]'));
+  const single=singlePrimaryGroup(parent);
+  const items=[...parent.children].filter(n=>n.matches(controls)&&kindIn(n,single)==='secondary'&&(single||!n.matches('.mobile-action-trigger,.crm-filter-trigger,.btn-add,[data-mobile-primary],[data-mobile-inline],.chip,[role="tab"],[role="radio"]')));
   if(!items.length)return;
   const existing=records.get(parent);
   if(existing){for(const item of items){if(existing.slots.has(item))continue;const slot=document.createComment('action position');item.before(slot);existing.slots.set(item,slot);labelIcons(item);item.classList.add('mobile-secondary-action');existing.items.push(item);}return;}
@@ -86,7 +89,7 @@ export function installMobileActions(){
    item.classList.add('mobile-secondary-action');
    labelIcons(item);
   }
-  const r={parent,list,trigger,items,slots};records.set(parent,r);
+  const r={parent,list,trigger,items,slots,single};records.set(parent,r);
   trigger.addEventListener('click',()=>{if(list.matches(':popover-open'))close(r);else{for(const item of r.items)r.list.append(item);list.showPopover();list.querySelector('button:not(:disabled):not([hidden]),a[href]')?.focus({preventScroll:true});}});
   dismiss.addEventListener('click',()=>close(r));
   list.addEventListener('toggle',e=>{

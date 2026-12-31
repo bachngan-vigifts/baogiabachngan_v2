@@ -17,3 +17,20 @@ export function actionKind(node){
  if(/gọi|báo giá|hồ sơ|đóng|quay lại|xuất (excel|file)|tải file mẫu|thêm sản phẩm/i.test(text))return 'inline';
  return 'secondary';
 }
+/**
+ * Thanh hành động của trang trên điện thoại giữ tối đa 1 nút chính; nút còn lại vào menu ⋮.
+ * Áp cho: nhóm nút đầu trang (.page-head), thanh nút báo giá (nút Lưu nằm ở thanh dưới cố định) và nhóm có [data-mobile-one-inline]
+ * (vd. dòng khách hàng: giữ 1 thao tác nhanh). Trả null nếu nhóm không thuộc diện này.
+ */
+export function singlePrimaryGroup(parent){
+ if(!parent?.closest||parent.closest('dialog,.mobile-action-list'))return null;
+ if(parent.matches('[data-mobile-one-inline]'))return {primary:'[data-mobile-inline]'};
+ if(parent.closest('#view-editor')&&parent.matches('.quote-actions'))return {primary:null};
+ if(parent.closest('.page-head')&&!parent.closest('td,.row-actions,.toolbar,.chips'))return {primary:'.btn-add,[data-mobile-primary],.btn.primary'};
+ return null;
+}
+export function singlePrimaryKind(node,group){
+ if(node.matches('label')||node.querySelector?.('input,select,textarea'))return 'inline';
+ if(node.matches('.crm-filter-trigger,.mobile-action-trigger,.chip,[role="tab"],[data-mobile-navigation]'))return 'inline';
+ return group.primary&&node.matches(group.primary)?'inline':'secondary';
+}

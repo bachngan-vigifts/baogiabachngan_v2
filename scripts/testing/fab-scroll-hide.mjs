@@ -21,7 +21,7 @@ try{
   // Trước khi cuộn: nút nổi đè lên vùng của dòng cuối nhìn thấy (bằng chứng cho việc cần ẩn)
   if(width>850)console.log(width,'chưa cuộn: tâm nút nổi trúng nút nổi',await page.evaluate(()=>{const r=document.querySelector('#chat-launcher').getBoundingClientRect();return !!document.elementFromPoint(r.x+28,r.y+28)?.closest('#chat-launcher');}));
   const scroller=await page.evaluateHandle(()=>{const m=document.querySelector('.main');return m&&m.scrollHeight>m.clientHeight+80&&getComputedStyle(m).overflowY!=='visible'?m:document.scrollingElement;});
-  const state=()=>page.evaluate(()=>{const b=[...document.querySelectorAll('#chat-launcher,#quick-lookup')].filter(x=>!x.hidden);return{tucked:document.body.classList.contains('chat-fab-tucked'),shown:b.map(x=>getComputedStyle(x).pointerEvents!=='none'&&!x.inert),n:b.length};});
+  const state=()=>page.evaluate(()=>{const b=[...document.querySelectorAll('#chat-launcher,#quick-lookup,.crm-fab-trigger')].filter(x=>!x.hidden&&getComputedStyle(x).display!=='none');return{tucked:document.body.classList.contains('chat-fab-tucked'),shown:b.map(x=>getComputedStyle(x).pointerEvents!=='none'&&!x.inert),n:b.length};});
   const scrollTo=async y=>{await scroller.evaluate((el,y)=>el.scrollTo(0,y),y);await page.waitForTimeout(350);};
   const s0=await state();if(out&&tag)await page.screenshot({path:`${out}/${tag}-${width}-dau-trang.png`});
   const max=await scroller.evaluate(el=>el.scrollHeight-el.clientHeight);
@@ -30,14 +30,16 @@ try{
   await scrollTo(Math.min(400,max-40));
   const s1=await state();
   // Nút dòng cuối bảng Báo giá trong khung nhìn: elementFromPoint không trúng nút nổi
-  const hit=await page.evaluate(()=>{const fab=[...document.querySelectorAll('#chat-launcher,#quick-lookup')].filter(x=>!x.hidden);return fab.map(f=>{const r=f.getBoundingClientRect();const el=document.elementFromPoint(r.x+r.width/2,Math.min(innerHeight-2,r.y+r.height/2));return !!el?.closest('#chat-launcher,#quick-lookup');});});
+  const hit=await page.evaluate(()=>{const fab=[...document.querySelectorAll('#chat-launcher,#quick-lookup,.crm-fab-trigger')].filter(x=>!x.hidden&&getComputedStyle(x).display!=='none');return fab.map(f=>{const r=f.getBoundingClientRect();const el=document.elementFromPoint(r.x+r.width/2,Math.min(innerHeight-2,r.y+r.height/2));return !!el?.closest('#chat-launcher,#quick-lookup,.crm-fab-trigger');});});
   if(out&&tag)await page.screenshot({path:`${out}/${tag}-${width}-cuon-xuong.png`});
   console.log(width,'cuộn xuống',s1,'điểm nút nổi còn bắt chuột',hit);
   if(check&&max>120){assert.ok(s1.tucked&&s1.shown.every(x=>!x),width+': cuộn xuống thì nút ẩn, không bấm được');assert.ok(hit.every(x=>!x),width+': elementFromPoint không trúng nút nổi');}
   await scrollTo(Math.min(400,max-40)-200);const s2=await state();console.log(width,'cuộn lên',s2);
   if(check)assert.ok(!s2.tucked&&s2.shown.every(Boolean),width+': cuộn lên thì nút hiện lại');
   if(check){ // mở chat rồi cuộn: không ẩn
-   await page.click('#chat-launcher');await page.click('#quick-chat');await page.waitForSelector('#view-chat:not([hidden])');
+   // Điện thoại: 1 nút nổi mở menu nhỏ (mobile-shell.js); máy tính: nút chat như cũ.
+   if(width<=850){await page.click('.crm-fab-trigger');await page.click('#crm-fab-menu .crm-shell-item:has-text("Tin nhắn")');}else{await page.click('#chat-launcher');await page.click('#quick-chat');}
+   await page.waitForSelector('#view-chat:not([hidden])');
    await scrollTo(0);await scrollTo(Math.min(400,max-40));const s3=await state();console.log(width,'chat mở + cuộn',s3);
    assert.ok(!s3.tucked,width+': chat đang mở thì không ẩn');
   }

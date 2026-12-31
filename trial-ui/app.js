@@ -46,6 +46,7 @@ import {initProductDetail} from './product-detail.js';
 import { createPageBack } from './page-back.js';
 import { installQuickLookup } from './quick-lookup.js';
 import { installChatFab } from './mobile-chat-fab.js';
+import { navKeyForRoute } from './mobile-design.js';
 import { bindForgotPassword } from './forgot-password.js';
 import { mountTurnstile } from './turnstile.js';
 import { apiFetch, writeFailureMessage, UNKNOWN_OUTCOME, readApiJson, invalidResponseError } from './api-transport.js';
@@ -1101,7 +1102,8 @@ function route() {
   if (view === 'customers' && id) view = 'customer';
   if (view === 'products' && id) view = 'product';
   for (const v of Object.keys(VIEWS)) $('#view-' + v).hidden = v !== view;
-  const navKey = view === 'packing' ? (id ? 'tasks' : 'packing') : view === 'editor' ? 'quotes' : (view === 'order' || view === 'approve') ? (page === 'contracts' ? 'contracts' : 'orders') : view === 'customer' ? 'customers' : view === 'product' ? 'products' : view === 'member' ? 'staff' : view;
+  // Route → mục được tô sáng: bảng chung với menu chân trang điện thoại (mobile-design.js).
+  const navKey = view === 'home' ? 'home' : navKeyForRoute(page, id);
   $$('[data-nav]').forEach(a => {
     const active = a.dataset.nav === navKey;
     a.classList.toggle('active', active);
@@ -3791,19 +3793,19 @@ function renderCustomers() {
   tbody.innerHTML = list.map(c => `
     <tr class="clickable" data-href="#/customers/${esc(encodeURIComponent(c.id))}">
       <td class="first"><a class="strong" href="#/customers/${esc(encodeURIComponent(c.id))}">${esc(c.name)}</a>${c.approvalStatus === 'pending' ? ' <span class="pill warn">Chờ duyệt</span>' : c.approvalStatus === 'rejected' ? ' <span class="pill danger">Bị từ chối</span>' : ''}${c.address ? `<small>${esc(c.address)}</small>` : ''}</td>
-      <td data-label="Tỉnh/thành">${esc(c.province?.name)||'Chưa xác định'}</td>
-      <td data-label="Liên hệ">${esc(c.contact) || '—'}</td>
-      <td data-label="ĐT">${c.phone ? `<a href="tel:${esc(c.phone.replace(/[^\d+]/g, ''))}">${esc(c.phone)}</a>` : '—'}</td>
-      <td data-label="Email · MST">${esc(c.email) || '—'}${c.taxCode ? `<small>MST ${esc(c.taxCode)}</small>` : ''}</td>
-      <td data-label="Ngày thành lập">${c.establishedDate ? esc(c.establishedDate.split('-').reverse().join('/')) : '—'}</td>
-      <td data-label="Kỷ niệm thành lập">${c.anniversary ? `<span class="${c.anniversary.upcoming ? 'pill warn' : 'muted'}">${c.anniversary.years} năm · ${esc(c.anniversary.date.split('-').reverse().join('/'))}</span>${c.anniversary.upcoming ? `<small>${c.anniversary.daysUntil === 0 ? 'Hôm nay' : 'Còn ' + c.anniversary.daysUntil + ' ngày'} · Gợi ý liên hệ tư vấn quà tặng</small>` : ''}` : '—'}</td>
-      <td data-label="Phụ trách">${c.owner ? esc(c.owner.name) : '<span class="muted">—</span>'}${c.sharedCount ? `<small>+${c.sharedCount} được chia sẻ</small>` : ''}</td>
+      <td data-label="Tỉnh/thành"${c.province?.name ? '' : ' class="crm-cell-empty"'}>${esc(c.province?.name)||'Chưa xác định'}</td>
+      <td data-label="Liên hệ"${c.contact ? '' : ' class="crm-cell-empty"'}>${esc(c.contact) || '—'}</td>
+      <td data-label="ĐT"${c.phone ? '' : ' class="crm-cell-empty"'}>${c.phone ? `<a href="tel:${esc(c.phone.replace(/[^\d+]/g, ''))}">${esc(c.phone)}</a>` : '—'}</td>
+      <td data-label="Email · MST"${c.email || c.taxCode ? '' : ' class="crm-cell-empty"'}>${esc(c.email) || '—'}${c.taxCode ? `<small>MST ${esc(c.taxCode)}</small>` : ''}</td>
+      <td data-label="Ngày thành lập"${c.establishedDate ? '' : ' class="crm-cell-empty"'}>${c.establishedDate ? esc(c.establishedDate.split('-').reverse().join('/')) : '—'}</td>
+      <td data-label="Kỷ niệm thành lập"${c.anniversary ? '' : ' class="crm-cell-empty"'}>${c.anniversary ? `<span class="${c.anniversary.upcoming ? 'pill warn' : 'muted'}">${c.anniversary.years} năm · ${esc(c.anniversary.date.split('-').reverse().join('/'))}</span>${c.anniversary.upcoming ? `<small>${c.anniversary.daysUntil === 0 ? 'Hôm nay' : 'Còn ' + c.anniversary.daysUntil + ' ngày'} · Gợi ý liên hệ tư vấn quà tặng</small>` : ''}` : '—'}</td>
+      <td data-label="Phụ trách"${c.owner || c.sharedCount ? '' : ' class="crm-cell-empty"'}>${c.owner ? esc(c.owner.name) : '<span class="muted">—</span>'}${c.sharedCount ? `<small>+${c.sharedCount} được chia sẻ</small>` : ''}</td>
       <td class="right" data-label="Báo giá">${!can('page.quotes') ? '<span class="muted">—</span>' : quoteCountOf(c.name) ?? (state.customerQuoteCounts ? 0 : '…')}</td>
-      <td class="actions-cell"><div class="row-actions">
-        ${can('page.care') && c.approvalStatus === 'approved' ? `<button type="button" class="btn ghost small" data-mobile-inline data-care-for="${esc(c.id)}" title="Ghi giao dịch cho khách này">＋ Giao dịch</button>` : ''}
-        ${c.approvalStatus === 'rejected' ? `${canApprove() ? `<button class="btn primary small" data-approve-customer="${esc(c.id)}">Duyệt lại</button>` : ''}<span class="pill danger">Bị từ chối</span>`
-        : c.approvalStatus === 'pending' ? `${canApprove() ? `<button class="btn primary small" data-approve-customer="${esc(c.id)}">Duyệt</button>` : ''}
-        ${canApprove() || c.createdBy === state.user?.id ? `<button class="btn ghost small danger-text" data-reject-customer="${esc(c.id)}">${canApprove() ? 'Từ chối' : 'Xoá'}</button>` : '<span class="pill warn">Chờ duyệt</span>'}` : `<button class="btn ghost small" data-quote-for="${esc(c.id)}" title="Tạo báo giá cho khách này">＋ Báo giá</button>`}
+      <td class="actions-cell"><div class="row-actions" data-mobile-one-inline data-mobile-actions="Thao tác khách hàng">
+        ${can('page.care') && c.approvalStatus === 'approved' ? `<button type="button" class="btn ghost small" data-care-for="${esc(c.id)}" title="Ghi giao dịch cho khách này">＋ Giao dịch</button>` : ''}
+        ${c.approvalStatus === 'rejected' ? `${canApprove() ? `<button class="btn primary small" data-mobile-inline data-approve-customer="${esc(c.id)}">Duyệt lại</button>` : ''}<span class="pill danger">Bị từ chối</span>`
+        : c.approvalStatus === 'pending' ? `${canApprove() ? `<button class="btn primary small" data-mobile-inline data-approve-customer="${esc(c.id)}">Duyệt</button>` : ''}
+        ${canApprove() || c.createdBy === state.user?.id ? `<button class="btn ghost small danger-text" data-reject-customer="${esc(c.id)}">${canApprove() ? 'Từ chối' : 'Xoá'}</button>` : '<span class="pill warn">Chờ duyệt</span>'}` : `<button class="btn ghost small" data-mobile-inline data-quote-for="${esc(c.id)}" title="Tạo báo giá cho khách này">＋ Báo giá</button>`}
         <button class="btn ghost small" data-accounts-for="${esc(c.id)}" title="Tài khoản đăng nhập trang khách hàng">Tài khoản</button>
         <button class="icon-btn" data-edit-customer="${esc(c.id)}" ${isManager() || c.owner?.id === state.user?.id ? '' : 'hidden '}title="Sửa" aria-label="Sửa ${esc(c.name)}"><svg viewBox="0 0 24 24"><path d="M4 20h4L19 9l-4-4L4 16z M14 6l4 4"/></svg></button>
       </div></td>
