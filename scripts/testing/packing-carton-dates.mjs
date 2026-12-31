@@ -51,8 +51,8 @@ try {
   assert.equal(await loc('.kho-compact').count(),kho?1:0);
   assert.equal(await loc('[data-pick-full]').count(),kho?2:0);
   assert.equal(await loc('#carton-all-ok').count(),0);
-  for(const el of [dates.first(),dates.last(),countOK,dateOK,pack])assert.ok(await el.isVisible());
-  await pack.fill(day(26));
+  for(const el of [dates.first(),dates.last(),countOK,dateOK,total])assert.ok(await el.isVisible());
+  assert.equal(await pack.count(),0);
   assert.deepEqual(await dates.evaluateAll(els=>els.map(e=>e.value)),['','']);
   if(kho)for(const b of await loc('[data-pick-full]').all())await b.click();
   else {await counts.first().fill('2');await counts.last().fill('3')}
@@ -63,8 +63,6 @@ try {
   await countOK.check();await dateOK.check();
   await dates.last().fill(day(25));await check(true,false);
   await loc('[data-carton-same]').click();await values(24,25);
-  await dateOK.check();await pack.fill(day(23));await check(true,false);await values(24,25);
-  await pack.fill(day(26));await values(24,25);
   if(mode==='common'){await dates.last().fill('');await loc('[data-carton-same]').click();await values(24,24)}
   await dateOK.check();await total.fill('1');await check(false,true);await total.fill('2');await countOK.check();
   if(kho){
@@ -89,9 +87,7 @@ try {
   await dates.last().fill('');await check(true,false);
   await dateOK.check();await check(true,true);assert.ok(await confirm.isDisabled());
   await dates.last().fill(lastDate);await check(true,false);
-  await pack.fill('');await dateOK.check();assert.ok(await confirm.isDisabled());
   assert.equal(posts.length,0);
-  await pack.fill(day(26));await check(true,false);
   await dateOK.check();
   if(!kho){
    await counts.last().fill('1');await countOK.check();assert.ok(await confirm.isDisabled());
@@ -113,9 +109,9 @@ try {
   assert.equal(payload.shortConfirm,short?true:undefined);
   assert.equal(payload.warehouseId,'adjust-wh');
   assert.deepEqual(payload.pickedCounts,{s0:2,s1:short?1:3});
-  assert.deepEqual(payload.cartonCheck,{total:2,packingDate:day(26),printedDates:{s0:day(24),s1:day(mode==='common'?24:25)},countConfirmed:true,dateConfirmed:true});
+  assert.deepEqual(payload.cartonCheck,{total:2,packingDate:day(27),printedDates:{s0:day(24),s1:day(mode==='common'?24:25)},countConfirmed:true,dateConfirmed:true});
   await page.reload();await loc('.slip-checked').waitFor();
-  assert.match(await loc('.slip-checked').innerText(),/26\/12\/2026/);
+  assert.match(await loc('.slip-checked').innerText(),/27\/12\/2026/);
   const rows=loc('#packing-body tbody tr');
   assert.ok((await rows.first().innerText()).includes('24/12/2026'));
   assert.ok((await rows.last().innerText()).includes(mode==='common'?'24/12/2026':'25/12/2026'));

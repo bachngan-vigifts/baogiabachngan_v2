@@ -6216,8 +6216,7 @@ async function openPacking(id, previewDelivery = false, calendar = null) {
       ${o.stockMode === 'untracked' ? '<p class="muted small">Đơn Sale không quản lý tồn: xác nhận chỉ ghi đã đóng hàng, không trừ kho.</p>' : ''}
       ${needsWarehouse ? '<p class="muted small" id="slip-wh-hint">Hàng từ NCC, đại lý hoặc điều chuyển phải nhập đủ vào kho xuất trước khi giao.</p><label class="sr-only" for="slip-confirm-wh">Xuất từ kho</label><select id="slip-confirm-wh" class="big-select" required><option value="">— Chọn kho xuất —</option></select>' : ''}
       <fieldset class="carton-check"><legend>Kiểm tra thùng hàng</legend>
-        <div><label>Ngày đóng gói<input type="date" id="packing-date" required autocomplete="off" max="${packingToday()}"></label>
-        <label>Tổng số thùng<input id="carton-total" inputmode="numeric" pattern="[0-9]+" required autocomplete="off" placeholder="Nhập số thùng thực tế"></label></div>
+        <label>Tổng số thùng<input id="carton-total" inputmode="numeric" pattern="[0-9]+" required autocomplete="off" placeholder="Nhập số thùng thực tế"></label>
         <label><input type="checkbox" id="carton-count-ok" autocomplete="off" required> Tôi xác nhận đã kiểm đếm đủ số thùng đã nhập.</label>
         <label><input type="checkbox" id="carton-date-ok" autocomplete="off" required> Tôi xác nhận ngày đã nhập ở từng dòng đúng với ngày in trên thùng.</label>
       </fieldset>
@@ -6225,7 +6224,7 @@ async function openPacking(id, previewDelivery = false, calendar = null) {
     ${more}
     ${d.canConfirm ? `<div class="slip-bar"><p class="muted small" id="slip-confirm-hint"></p><button type="button" class="btn primary big-btn" id="slip-next" hidden></button>
       <button class="btn primary big-btn" id="slip-confirm" disabled>${needsWarehouse ? 'Xác nhận xuất kho' : 'Xác nhận đã đóng xong'}</button></div>` : ''}`;
-  // Kho chỉ cần: số phiếu, mã hàng (kèm tên 1 dòng), SL, ngày in, ngày đóng gói, số thùng, ảnh, ô xác nhận và ghi chú Sale (nếu có).
+  // Kho chỉ cần: số phiếu, mã hàng (kèm tên 1 dòng), SL, ngày in, số thùng, ảnh, ô xác nhận và ghi chú Sale (nếu có).
   body.classList.toggle('kho-compact', isWarehouse() && !!d.canConfirm);
   if (d.canConfirm) slipDraft = {
     calendar, view: d, session, target, run: mine, input: body.querySelector('#slip-photo-input'),
@@ -6286,17 +6285,15 @@ function packingToday() {
   return new Date(Date.now()+7*3600000).toISOString().slice(0,10);
 }
 function readCartons() {
-  const dates=$$('#packing-body .carton-date'), packed=$('#packing-body #packing-date'), total=$('#packing-body #carton-total');
+  const dates=$$('#packing-body .carton-date'), total=$('#packing-body #carton-total');
   const countOk=$('#packing-body #carton-count-ok'),dateOk=$('#packing-body #carton-date-ok');
   const validDate=f=>/^[1-9]\d{3}-\d{2}-\d{2}$/.test(f.value)&&f.validity.valid;
-  packed.max=packingToday();
   const missing=dates.find(f=>!validDate(f));
   if(missing)return {target:missing,hint:'nhập ngày in trên từng thùng'};
-  if(!validDate(packed))return {target:packed,hint:'chọn ngày đóng gói không sau hôm nay'};
   if(!/^\d+$/.test(total.value)||!Number.isSafeInteger(Number(total.value))||Number(total.value)<1)
     return {target:total,hint:'nhập tổng số thùng là số nguyên dương'};
   if(!countOk.checked||!dateOk.checked)return {target:!countOk.checked?countOk:dateOk,hint:'xác nhận kiểm đếm và ngày in'};
-  return {value:{total:Number(total.value),packingDate:packed.value,printedDates:Object.fromEntries(dates.map(f=>[f.dataset.line,f.value])),
+  return {value:{total:Number(total.value),packingDate:packingToday(),printedDates:Object.fromEntries(dates.map(f=>[f.dataset.line,f.value])),
     countConfirmed:countOk.checked,dateConfirmed:dateOk.checked}};
 }
 function drawSlipGate() {
@@ -6389,7 +6386,7 @@ document.addEventListener('click', e => {
 for (const type of ['input','change']) document.addEventListener(type, e => {
   if (!e.target.matches?.('#packing-body .pick-count, #packing-body .carton-date, .carton-check input') || !activeSlip(slipDraft)) return;
   if(e.target.matches('.pick-count,#carton-total')) $('#packing-body #carton-count-ok').checked=false;
-  if(e.target.matches('.carton-date,#packing-date')) $('#packing-body #carton-date-ok').checked=false;
+  if(e.target.matches('.carton-date')) $('#packing-body #carton-date-ok').checked=false;
   drawSlipGate();
 });
 // Quét mã ở bước Lấy hàng: mỗi mã khớp cộng 1 vào ô "SL thực lấy" (pick-scan.js); không gửi gì lên máy chủ.
