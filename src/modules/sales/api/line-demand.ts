@@ -1,6 +1,6 @@
-import {slipSources} from '../packing-links.ts';
 import { sha256Hex } from '../../staff/domain/session.ts';
 import { and, eq, gt, inArray, sql } from 'drizzle-orm';
+import { auditLogs } from '../../../core/db/schema.ts';
 import { orderStockHolds, packingSlips, packingSlipLines } from '../schema.ts';
 import { orderLineSources } from '../source-allocation-schema.ts';
 import { crmStockFulfilment } from './crm-stock-lifecycle.ts';
@@ -17,9 +17,9 @@ export async function lineDemand(db:PosDb,orderId:string,now=new Date().toISOStr
       .from(orderStockHolds).where(and(eq(orderStockHolds.orderId,orderId),
         eq(orderStockHolds.status,'active'),gt(orderStockHolds.expiresAt,now))).groupBy(orderStockHolds.orderLineId),
     db.select().from(orderLineSources).where(eq(orderLineSources.orderId,orderId)),
-    db.select({id:packingSlipLines.orderLineId,qty:packingSlipLines.qty,early:slipSources.slipId})
+    db.select({id:packingSlipLines.orderLineId,qty:packingSlipLines.qty,early:auditLogs.id})
       .from(packingSlips).innerJoin(packingSlipLines,eq(packingSlipLines.slipId,packingSlips.id))
-      .leftJoin(slipSources,eq(slipSources.slipId,packingSlips.id))
+      .leftJoin(auditLogs,and(eq(auditLogs.id,packingSlips.id),eq(auditLogs.action,'packing-early-plan')))
       .where(and(eq(packingSlips.orderId,orderId),inArray(packingSlips.status,['draft','sent']))),
   ]);
   const totals=new Map<string,{held:number;issued:number;open:number;early:number;regular:number}>();

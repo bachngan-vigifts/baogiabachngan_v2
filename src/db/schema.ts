@@ -70,4 +70,3 @@ export * from '../modules/sales/contract-source-schema.ts';
 export * from '../modules/inventory/stocktake-schema.ts';
 export * from '../modules/hr/store-manager-schema.ts';
 export * from '../modules/sales/sepay-refund-schema.ts';
-export * from '../modules/sales/packing-links.ts';

@@ -1,6 +1,6 @@
 import { checkQuickPickup, assertEarlyDestination } from './packing-early.ts';
 import { checkReceiptCapacity,assertPackingCapacity,lockPackingSources } from './packing-early-budget.ts';
-import { holdEarlyReceipt, allocateInTx, fulfilSourceReceipt, prepareSourceReceipt, releaseSourceLines, revertSourceReceipt } from './source-allocation.ts';
+import { allocateInTx, fulfilSourceReceipt, prepareSourceReceipt, releaseSourceLines, revertSourceReceipt } from './source-allocation.ts';
 import { mailState, reconcileMail, orderMailId } from './purchase-mail-review.ts';
 import { matchingOrders, sameReference, warnDuplicates } from './purchase-duplicates.ts';
 import {purchasePriceBases,recordPriceBases} from './purchase-price-basis.ts';
@@ -838,12 +838,11 @@ export function registerPurchaseRoutes(router: Router<StaffEnv>) {
       const whId = await stockWarehouseByName(tx as unknown as Db, whName);
       if (!whId) throw new AppError(400, 'Chọn kho nhận hàng là kho thật đang hoạt động trong danh sách kho.');
       await lockPackingSources(tx,v.lines.map(l=>l.lineId));
-      const owners=earlyRequestId?await assertEarlyDestination(tx,earlyRequestId,id,v.lines.map(l=>l.lineId),whId):undefined;
+      if(earlyRequestId)await assertEarlyDestination(tx,earlyRequestId,id,v.lines.map(l=>l.lineId),whId);
       if(body.quickPickup!==undefined)await checkQuickPickup(tx,m,body.quickPickup,earlyRequestId,id,whId,v.lines);
       const plans=await checkReceiptCapacity(tx,v.lines,p.raw.progress.lines,earlyRequestId,whId);
-      // A PXH receipt never settles a different order's PO allocation, even before packing.
-      const regular=earlyRequestId?[]:v.lines;
-      await prepareSourceReceipt(tx, 'purchase', v.lines.map(l => l.lineId));
+      const regular=v.lines.filter(l=>!plans.some(p=>p.poLine===l.lineId&&p.requestId===earlyRequestId));
+      await prepareSourceReceipt(tx, 'purchase', regular.map(l => l.lineId));
       await lockLedger(tx);
       await assertWarehousesOpened(tx, [whId]);
       await tx.insert(supplierReceipts).values({ id: receiptId, receiptNo: no, shipmentId: id, receivedDate: v.receivedDate, receivedBy: m.id, warehouse: whName,
@@ -853,16 +852,6 @@ export function registerPurchaseRoutes(router: Router<StaffEnv>) {
       // Sổ kho: hàng đạt cộng vào kho nhận (Sapo vẫn là nguồn chính – sổ kho chạy song song để đối chiếu).
       await postMoves(tx as unknown as Db, m.id, v.lines.map(l => ({ sku: l.sku, warehouseId: whId, qty: l.goodQty, kind: 'receipt' as const, refType: 'supplier_receipt' as const, refId: receiptId, refNo: no, note: `${p.raw.order.ticketNumber} · ${p.raw.order.supplierName ?? ''}` })));
       // Hàng về đúng kho bán: tự giữ cho dòng đơn đã phân bổ nguồn (anh Thái chốt 23/12/2026); phần còn lại bù cho đơn đã duyệt đang thiếu (25/12/2026).
-      if(owners)for(const line of v.lines){
-        const owner=owners.get(line.lineId);
-        if(!owner || !line.goodQty)continue;
-        const covered=plans.filter(p=>p.requestId===earlyRequestId&&p.poLine===line.lineId);
-        if(covered.some(p=>p.orderId!==owner.orderId||JSON.parse(p.data).orderLineId!==owner.lineId))
-          throw new AppError(409,'Dòng đơn không khớp phiếu đóng gói.','EARLY_RECEIPT_SCOPE');
-        // Active packing claims already reserve their share in lineDemand.
-        const unplanned=line.goodQty-covered.reduce((n,p)=>n+p.unreceived,0);
-        if(unplanned>0)await holdEarlyReceipt(tx,owner,line.sku,unplanned,whId,'receipt:'+receiptId,m.id);
-      }
       await fulfilSourceReceipt(tx, 'purchase', regular.map(l => ({ sourceLineId: l.lineId, qty: l.goodQty, sku: l.sku })), whId, 'receipt:' + receiptId, m.id);
 
       const after = p.raw.progress.missing - v.lines.reduce((s, l) => s + l.goodQty, 0);

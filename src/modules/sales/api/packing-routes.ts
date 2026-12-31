@@ -1,4 +1,3 @@
-import {slipSources,slipTrips} from '../packing-links.ts';
 import {guardLegacy} from './stock-mode-routes.ts';
 import {lineDemand, quickOffers, type QuickPickup} from './line-demand.ts';
 import { auditLogs } from '../../../core/db/schema.ts';
@@ -64,22 +63,17 @@ export const isWarehouse = (m: { role: string; positionId?: string | null }) => 
 const isPacker = (m: Member) => can(m, 'page.packing');
 const EPS = 1e-9;
 async function packingBindings(db: StaffEnv['db'] | Tx, orderId: string) {
-  const trips = await db.select({slip:slipTrips.slipId,deliveryId:slipTrips.deliveryId})
-    .from(slipTrips).innerJoin(packingSlips,eq(packingSlips.id,slipTrips.slipId))
-    .where(eq(packingSlips.orderId,orderId));
   const bindings = await db.select({slip:auditLogs.entityId,data:auditLogs.data})
     .from(auditLogs).innerJoin(packingSlips,eq(packingSlips.id,auditLogs.entityId))
     .where(and(eq(packingSlips.orderId,orderId),eq(auditLogs.entityType,'packing_slips'),eq(auditLogs.action,'packing-trip')));
   const bound = new Map<string,{deliveryId:string;version?:string;plannedDate?:string}>();
-  for (const trip of trips) bound.set(trip.slip,{deliveryId:trip.deliveryId});
   for (const row of bindings) {
     const link = JSON.parse(row.data);
     const previous = bound.get(row.slip);
-    // The relation owns trip identity. Only matching evidence can supply
-    // the version and date captured when the draft was bound.
-    if (!previous || previous.deliveryId !== link.deliveryId ||
+    // Older records only have deliveryId. Conflicting bindings are never inferred.
+    if (previous && (previous.deliveryId !== link.deliveryId ||
         (previous.version && link.version && previous.version !== link.version) ||
-        (previous.plannedDate && link.plannedDate && previous.plannedDate !== link.plannedDate)) {
+        (previous.plannedDate && link.plannedDate && previous.plannedDate !== link.plannedDate))) {
       bound.set(row.slip,{deliveryId:''});
     } else bound.set(row.slip,{...previous,...link});
   }
@@ -171,7 +165,6 @@ async function calendarTrip(db: StaffEnv['db'] | Tx, m: Member, id: string, lock
 }
 
 async function bindPackingTrip(tx:Tx, actorId:string, entityId:string, deliveryId:string, createdAt:string, snapshot?:{version:string;plannedDate:string}) {
-  await tx.insert(slipTrips).values({slipId:entityId,deliveryId,createdBy:actorId,createdAt});
   await tx.insert(auditLogs).values({id:crypto.randomUUID(),actorId,module:'sales',action:'packing-trip',
     entityType:'packing_slips',entityId,data:JSON.stringify({deliveryId,version:snapshot?.version,plannedDate:snapshot?.plannedDate}),createdAt});
 }
@@ -544,13 +537,6 @@ export function registerPackingRoutes(router: Router<StaffEnv>, options: {
           totalQty: rows.reduce((s, r) => s + r.qty, 0), totalWeight: weights.every(w => w !== null) ? Math.round(weights.reduce((s, w) => s + w!, 0) * 10) / 10 : null,
           createdBy: me.id, createdAt: now, updatedAt: now });
         await tx.insert(packingSlipLines).values(rows);
-        const first=group[0]!;
-        if(first.earlyId){
-          const snapshot={...first.binding,orderId:order.id,orderLineId:first.line.id,qty:first.qty,slipNo};
-          await tx.insert(slipSources).values({slipId:id,allocationId:first.earlyId,orderLineId:first.line.id,
-            poLineId:String(first.binding!.poLine),receivedBefore:Number(first.binding!.receivedBefore),
-            qty:first.qty,createdBy:me.id,createdAt:now,snapshot:JSON.stringify(snapshot)});
-        }
         if(group[0]!.earlyId) await tx.insert(auditLogs).values({id,actorId:me.id,module:'sales',action:'packing-early-plan',
           entityType:'purchase-early-allocations',entityId:group[0]!.earlyId,data:JSON.stringify({...group[0]!.binding,orderId:order.id,orderLineId:group[0]!.line.id,qty:group[0]!.qty,slipNo}),createdAt:now});
         const tripId = deliveryId ?? (group[0]!.source==='warehouse' && !group[0]!.earlyId ? existing?.id : null);

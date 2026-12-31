@@ -80,10 +80,9 @@ test('cancel receipt restores early remaining; an ordinary receipt also caps the
  const first=ok(await f.call('/purchase-orders/a1/receipts',f.cookies.kho,'POST',{clientKey:crypto.randomUUID(),earlyRequestId:f.id,createSapo:false,receivedDate:'2026-10-24',warehouse:'KHO NHẬN',lines:[{lineId:'line-a1',goodQty:3,damagedQty:0}]}),201);
  ok(await f.call('/supplier-receipts/'+first.receiptId+'/cancel',f.cookies.mgr,'POST',{reason:'Nhập nhầm, nhận lại đúng phiếu'}));
  assert.equal(ok(await f.context()).lines[0].remaining,10);assert.equal(await f.balance(),1);
- ok(await f.call('/purchase-orders/a1/receipts',f.cookies.kho,'POST',{clientKey:crypto.randomUUID(),warehouse:'KHO NHẬN',lines:[{lineId:'line-a1',goodQty:7995}]}),409);
- ok(await f.call('/purchase-orders/a1/receipts',f.cookies.kho,'POST',{clientKey:crypto.randomUUID(),warehouse:'KHO NHẬN',lines:[{lineId:'line-a1',goodQty:7990}]}),201);
- assert.equal(ok(await f.context()).lines[0].remaining,10);
- ok(await f.receive(11),400);ok(await f.receive(10),201);assert.equal(await f.balance(),8001);
+ ok(await f.call('/purchase-orders/a1/receipts',f.cookies.kho,'POST',{clientKey:crypto.randomUUID(),warehouse:'KHO NHẬN',lines:[{lineId:'line-a1',goodQty:7995}]}),201);
+ assert.equal(ok(await f.context()).lines[0].remaining,5);
+ ok(await f.receive(6),400);ok(await f.receive(5),201);assert.equal(await f.balance(),8001);
 });
 
 test('simultaneous retries of the same receipt key create exactly one receipt and one stock increment',async()=>{

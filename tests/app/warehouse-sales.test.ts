@@ -606,38 +606,3 @@ test('source planning rejects invalid dates atomically, groups only explicitly e
  assert.equal((await approveFixtureOrder(s,'/orders/'+same.data.id+'/status',s.mgr,'PUT',{status:'confirmed',verified:true,costWarningsReviewed:true})).status,200);
  const sameTrips=await s.db.select().from(deliveries).where(eq(deliveries.orderId,same.data.id));assert.equal(sameTrips.length,1);assert.equal((await s.db.select().from(deliveryLines).where(eq(deliveryLines.deliveryId,sameTrips[0]!.id)))[0]!.qty,10);
 });
-
-for (const scenario of ['race','ambiguous','short','cancel'] as const) {
-  test('quote incoming without PXH uses physical stock checks: '+scenario,async()=>{
-    const s=await setup(), qty=scenario==='short'?51:20, quoteId=await quote(s,'BG_GENERIC',qty);
-    const o=await s.call('/orders',s.emp,'POST',{quoteId,warehouseId:'vig',deliveryDate:'2026-11-16',
-      stockPlan:[{sku:'LY1',qty,type:'incoming',note:'Đặt NCC thông thường',plannedDate:'2026-11-16'}]});
-    assert.equal(o.status,201,JSON.stringify(o.data));
-    const a=await approveFixtureOrder(s,'/orders/'+o.data.id+'/status',s.mgr,'PUT',{status:'confirmed',verified:true,costWarningsReviewed:true});
-    assert.equal(a.status,200,JSON.stringify(a.data));
-    const [p]=await s.db.select().from(packingSlips).where(eq(packingSlips.orderId,o.data.id));
-    assert.ok(p && p.planSource==='incoming' && p.status==='draft');
-    const path='/packing/'+p.id;
-    assert.equal((await s.call(path+'/send',s.emp,'POST',{})).status,200);
-    const confirm=()=>confirmCartons(s.call,path+'/confirm',s.kho,'POST',{warehouseId:'vig',photos:['data:image/jpeg;base64,'+'A'.repeat(200)]});
-    if(scenario==='race'){
-      await postMoves(s.db as never,'mgr',[{sku:'LY1',warehouseId:'vig',qty:20,kind:'receipt',refType:'supplier_receipt',refId:'fake-001'}]);
-      assert.equal(await bal(s,'vig'),70);
-      const results=await Promise.all([confirm(),confirm()]);
-      assert.deepEqual(results.map(r=>r.status).sort(),[200,409],JSON.stringify(results));
-      assert.equal((await confirm()).status,409);
-    } else if(scenario==='cancel'){
-      assert.equal((await s.call(path+'/cancel',s.emp,'POST',{})).status,200);
-      assert.equal((await confirm()).status,409);
-    } else {
-      // Same quote text alone cannot turn a slip with no warehouse proof into stock.
-      if(scenario==='ambiguous')await s.db.update(packingSlips).set({stockWarehouseId:null}).where(eq(packingSlips.id,p.id));
-      const r=await confirm();
-      assert.equal(r.status,409,JSON.stringify(r.data));
-      assert.equal(r.data.code,scenario==='short'?'STOCK_SHORT':'EARLY_SOURCE_REQUIRED');
-    }
-    assert.equal(await bal(s,'vig'),50);
-    const issued=await s.db.select().from(stockMoves).where(eq(stockMoves.refId,p.id));
-    assert.deepEqual(issued.map(m=>m.qty),scenario==='race'?[-20]:[]);
-  });
-}

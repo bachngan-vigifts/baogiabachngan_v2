@@ -32,7 +32,6 @@ test('split mixed received/unreceived groups keeps original receipt ownership an
  const listed=await f.read(),allocation=listed.find((r:any)=>r.id===f.id).lines[0].allocations.find((a:any)=>a.orderId==='a1');assert.equal(allocation.receivedQty,4000);assert.equal(allocation.remainingToReceive,4000);
  const remaining=ok(await f.call('/purchase-early-requests/'+f.id+'/receiving?orderId=a1',c.kho));assert.equal(remaining.lines[0].remaining,4000);
  const childReceipt=ok(await f.call('/purchase-early-requests/'+child.id+'/receiving?orderId=b1',c.kho));assert.equal(childReceipt.lines[0].remaining,1000);
- await f.client.query("delete from audit_logs where action in ('early-request-split','early-request-split-child')");
  const retry=ok(await f.call('/purchase-early-requests/'+f.id+'/split',c.mgr,'POST',{}));assert.deepEqual(retry.requests.map((r:any)=>r.id).sort(),split.requests.map((r:any)=>r.id).sort());
  assert.equal((await f.call('/purchase-early-requests/'+f.id,c.mgr,'DELETE',{})).status,409);assert.deepEqual(await f.snapshot(),before);
 });
@@ -60,9 +59,8 @@ test('same SKU on different requests never shares own received quantity; shared 
  ok(await f.call('/purchase-orders/a1/receipts',c.kho,'POST',{clientKey:crypto.randomUUID(),earlyRequestId:a,createSapo:false,receivedDate:'2026-10-27',warehouse:'KHO NHẬN',lines:[{lineId:'line-a1',goodQty:5,damagedQty:0}]}),201);
  assert.equal((await part(a)).receivedQty,5);assert.equal((await part(b)).receivedQty,0);assert.equal((await part(b)).remainingToReceive,5);
  const secondA=await create('a');assert.equal((await part(secondA)).receivedQty,0);assert.equal((await part(secondA)).remainingToReceive,5);
- ok(await f.call('/purchase-orders/a1/receipts',c.kho,'POST',{clientKey:crypto.randomUUID(),createSapo:false,warehouse:'KHO NHẬN',lines:[{lineId:'line-a1',goodQty:3995,damagedQty:0}]}),409);
- ok(await f.call('/purchase-orders/a1/receipts',c.kho,'POST',{clientKey:crypto.randomUUID(),createSapo:false,warehouse:'KHO NHẬN',lines:[{lineId:'line-a1',goodQty:3990,damagedQty:0}]}),201);
- const blocked=await part(secondA);assert.equal(blocked.receivedQty,0);assert.equal(blocked.purchaseRemaining,5);assert.equal(blocked.remainingToReceive,5);assert.equal(blocked.receivedElsewhere,7995);
+ ok(await f.call('/purchase-orders/a1/receipts',c.kho,'POST',{clientKey:crypto.randomUUID(),createSapo:false,warehouse:'KHO NHẬN',lines:[{lineId:'line-a1',goodQty:3995,damagedQty:0}]}),201);
+ const blocked=await part(secondA);assert.equal(blocked.receivedQty,0);assert.equal(blocked.purchaseRemaining,0);assert.equal(blocked.remainingToReceive,0);assert.equal(blocked.receivedElsewhere,8000);
  assert.equal((await part(b)).remainingToReceive,5);
 });
 

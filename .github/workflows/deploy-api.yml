@@ -56,11 +56,6 @@ jobs:
         with:
           node-version: 22.22.0
           cache: npm
-      - name: Kiểm tra quyền và liên kết đóng gói trước thay đổi
-        env:
-          PACKING_PRIMARY_ROLE: ${{ vars.PACKING_PRIMARY_ROLE }}
-          PACKING_CANARY_ROLE: ${{ vars.PACKING_CANARY_ROLE }}
-        run: bash scripts/check-packing-handoff.sh
       # Fail before changing secrets/API when the reviewed manual migration is absent.
       - name: Kiểm tra schema AppSheet chỉ đọc trước khi triển khai
         if: env.SUPABASE_ACCESS_TOKEN != ''
@@ -459,11 +454,6 @@ jobs:
           payload=$(jq -n --arg query "$query" '{query:$query}')
           curl --fail-with-body --silent --show-error -X POST "https://api.supabase.com/v1/projects/$PROJECT_REF/database/query" \
             -H "Authorization: Bearer $SUPABASE_ACCESS_TOKEN" -H 'Content-Type: application/json' --data "$payload"
-      - name: Kiểm tra quyền và liên kết đóng gói trước đóng gói API
-        env:
-          PACKING_PRIMARY_ROLE: ${{ vars.PACKING_PRIMARY_ROLE }}
-          PACKING_CANARY_ROLE: ${{ vars.PACKING_CANARY_ROLE }}
-        run: bash scripts/check-packing-handoff.sh
       # Supabase giới hạn mã nguồn tải lên 5 MB: đóng gói thành một file JS (scripts/build-edge-bundle.mjs) thay vì tải hơn 500 file .ts.
       - name: Đóng gói Edge Function
         if: env.SUPABASE_ACCESS_TOKEN != ''
