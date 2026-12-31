@@ -28,7 +28,7 @@ const nowIso = () => new Date().toISOString();
 const r3 = (n: number) => Math.round(n * 1000) / 1000;
 const OPEN = ['active', 'fulfilled'] as const;
 
-interface SourceLine { id: string; kind: Kind; sku: string; capacity: number; exists: true; toWarehouseId: string | null; label: string;
+interface SourceLine { purchaseId?: string; id: string; kind: Kind; sku: string; capacity: number; exists: true; toWarehouseId: string | null; label: string;
   purchase?: { cancelled: boolean; approved: boolean; submitted: boolean; supplierConfirmed: boolean; arrivalDate: string | null }; transferStatus?: string }
 
 /** Dòng nguồn + sức chứa. Đơn mua: quantity − credited (0 nếu huỷ). Điều chuyển: qty, hoặc lượng thực nhận khi đã nhận; huỷ / từ chối = 0. */
@@ -38,9 +38,9 @@ async function sourceLines(db: AnyDb, kind: Kind, ids: readonly string[]): Promi
   if (kind === 'purchase') {
     const rows = await db.select({ id: incomingShipmentLines.id, sku: incomingShipmentLines.sku, quantity: incomingShipmentLines.quantity, credited: incomingShipmentLines.creditedQty,
       cancelledAt: incomingShipments.cancelledAt, approval: incomingShipments.approvalStatus, submittedAt: incomingShipments.submittedAt, supplierStatus: incomingShipments.supplierStatus,
-      arrivalDate: incomingShipments.arrivalDate, receivingWarehouseId: incomingShipments.receivingWarehouseId, ticket: incomingShipments.ticketNumber })
+      arrivalDate: incomingShipments.arrivalDate, receivingWarehouseId: incomingShipments.receivingWarehouseId, ticket: incomingShipments.ticketNumber, purchaseId: incomingShipments.id })
       .from(incomingShipmentLines).innerJoin(incomingShipments, eq(incomingShipments.id, incomingShipmentLines.shipmentId)).where(inArray(incomingShipmentLines.id, [...ids]));
-    for (const r of rows) out.set(r.id, { id: r.id, kind, sku: r.sku, exists: true, toWarehouseId: r.receivingWarehouseId, label: r.ticket || 'Đơn mua NCC',
+    for (const r of rows) out.set(r.id, { id: r.id, kind, sku: r.sku, exists: true, toWarehouseId: r.receivingWarehouseId, purchaseId: r.purchaseId, label: r.ticket || 'Đơn mua NCC',
       capacity: r.cancelledAt ? 0 : r3(Math.max(0, r.quantity - r.credited)),
       purchase: { cancelled: !!r.cancelledAt, approved: r.approval === 'approved', submitted: !!r.submittedAt || r.approval === 'approved', supplierConfirmed: r.supplierStatus === 'confirmed', arrivalDate: r.arrivalDate } });
   } else {
@@ -295,7 +295,7 @@ export function registerSourceAllocationRoutes(router: Router<StaffEnv>) {
     const [pInfo, tInfo, pUsed, tUsed] = await Promise.all([sourceLines(db, 'purchase', pc.map(x => x.id)), sourceLines(db, 'transfer', tc.map(x => x.id)),
       allocatedBySource(db, 'purchase', pc.map(x => x.id)), allocatedBySource(db, 'transfer', tc.map(x => x.id))]);
     const candidates = [...[...pInfo.values()].map(s => ({ s, used: pUsed.get(s.id) ?? 0 })), ...[...tInfo.values()].map(s => ({ s, used: tUsed.get(s.id) ?? 0 }))]
-      .map(({ s, used }) => ({ kind: s.kind, sourceLineId: s.id, sku: s.sku, label: s.label, free: r3(Math.max(0, s.capacity - used)), arrivalDate: s.purchase?.arrivalDate ?? null,
+      .map(({ s, used }) => ({ kind: s.kind, sourceLineId: s.id, purchaseId: canPurchaseProjection(who(c)) ? s.purchaseId : undefined, sku: s.sku, label: s.label, free: r3(Math.max(0, s.capacity - used)), arrivalDate: s.purchase?.arrivalDate ?? null,
         state: s.kind === 'purchase' ? purchaseState({ exists: true, cancelled: false, approved: !!s.purchase?.approved, submitted: !!s.purchase?.submitted, supplierConfirmed: !!s.purchase?.supplierConfirmed, arrivalDate: s.purchase?.arrivalDate ?? null, overAllocated: false }, o.expectedDeliveryDate) : transferState({ exists: true, status: s.transferStatus ?? '', overAllocated: false }) }))
       .filter(x => x.free > 0);
     // Kho khác còn hàng (xin điều chuyển về kho bán) và quyền lập nháp đơn mua – để giao diện chỉ hiện thao tác người xem làm được.

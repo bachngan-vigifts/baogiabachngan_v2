@@ -39,6 +39,8 @@ test('phân bổ theo từng dòng cùng SKU, chặn vượt sức chứa nguồ
  const view=ok(await f.call(`/orders/${f.order.id}/sourcing`,f.cookies.emp));
  const line0=view.lines.find((l:any)=>l.lineId===f.lines[0]!.id);
  assert.equal(line0.remaining,2);assert.equal(line0.pending,2,'NCC chưa xác nhận: đang chờ');assert.equal(line0.toAdd,0);assert.equal(line0.secured,0);
+ const managerView=ok(await f.call(`/orders/${f.order.id}/sourcing`,f.cookies.mgr));
+ assert.equal(managerView.candidates.find((x:any)=>x.sourceLineId==='line-a1').purchaseId,'a1');
  assert.equal(view.candidates.find((x:any)=>x.sourceLineId==='line-a1').free,1);
  await f.db.update(incomingShipmentLines).set({quantity:4}).where(eq(incomingShipmentLines.id,'line-a1'));
  const short=ok(await f.call(`/orders/${f.order.id}/sourcing`,f.cookies.emp));
