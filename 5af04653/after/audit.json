@@ -1,0 +1,6470 @@
+{
+ "phase": "after",
+ "rows": [
+  {
+   "name": "home",
+   "hash": "#/home",
+   "W": 360,
+   "H": 800,
+   "view": "view-home",
+   "scrollWidth": 360,
+   "horizontalScroll": false,
+   "outside": [],
+   "outsideClipped": 0,
+   "header": {
+    "h": 50,
+    "title": "Trang chủ",
+    "titleLines": 1,
+    "titleWidth": 67,
+    "items": [
+     "Thông báo · 5 mới",
+     "Thao tác khác"
+    ],
+    "fixedOverTop": [],
+    "overlaps": []
+   },
+   "bells": [
+    "Thông báo · 5 mới"
+   ],
+   "nav": {
+    "count": 5,
+    "labels": [
+     "Trang chủ",
+     "Bán hàng",
+     "Kho",
+     "Tiền",
+     "Thêm"
+    ],
+    "groups": [
+     "home",
+     "sell",
+     "stock",
+     "money",
+     "more"
+    ],
+    "current": [
+     "home"
+    ],
+    "shown": true
+   },
+   "sideActive": [
+    "home"
+   ],
+   "fabs": [
+    {
+     "label": "Tiện ích nhanh: tin nhắn, tra giá",
+     "x": 290,
+     "y": 675,
+     "w": 56,
+     "h": 56
+    }
+   ],
+   "fabCover": [],
+   "saveButtons": [],
+   "smallTargets": [],
+   "notFound": false,
+   "toLocale": false,
+   "fabOverLastRow": [],
+   "errors": []
+  },
+  {
+   "name": "quotes",
+   "hash": "#/quotes",
+   "W": 360,
+   "H": 800,
+   "view": "view-quotes",
+   "scrollWidth": 360,
+   "horizontalScroll": false,
+   "outside": [],
+   "outsideClipped": 0,
+   "header": {
+    "h": 50,
+    "title": "Báo giá",
+    "titleLines": 1,
+    "titleWidth": 51,
+    "items": [
+     "Trở lại Trang chủ",
+     "Thông báo · 5 mới",
+     "Thao tác khác"
+    ],
+    "fixedOverTop": [],
+    "overlaps": []
+   },
+   "bells": [
+    "Thông báo · 5 mới"
+   ],
+   "nav": {
+    "count": 5,
+    "labels": [
+     "Trang chủ",
+     "Bán hàng",
+     "Kho",
+     "Tiền",
+     "Thêm"
+    ],
+    "groups": [
+     "home",
+     "sell",
+     "stock",
+     "money",
+     "more"
+    ],
+    "current": [
+     "sell"
+    ],
+    "shown": true
+   },
+   "sideActive": [
+    "quotes"
+   ],
+   "fabs": [
+    {
+     "label": "Tiện ích nhanh: tin nhắn, tra giá",
+     "x": 290,
+     "y": 675,
+     "w": 56,
+     "h": 56
+    }
+   ],
+   "fabCover": [],
+   "saveButtons": [],
+   "smallTargets": [],
+   "notFound": false,
+   "toLocale": false,
+   "fabOverLastRow": [],
+   "errors": []
+  },
+  {
+   "name": "quote-new",
+   "hash": "#/quotes/new",
+   "W": 360,
+   "H": 800,
+   "view": "view-editor",
+   "scrollWidth": 360,
+   "horizontalScroll": false,
+   "outside": [],
+   "outsideClipped": 0,
+   "header": {
+    "h": 50,
+    "title": "Tạo báo giá",
+    "titleLines": 1,
+    "titleWidth": 79,
+    "items": [
+     "Trở lại Báo giá",
+     "Thông báo · 5 mới",
+     "Thao tác khác"
+    ],
+    "fixedOverTop": [],
+    "overlaps": []
+   },
+   "bells": [
+    "Thông báo · 5 mới"
+   ],
+   "nav": {
+    "count": 0,
+    "labels": [],
+    "groups": [],
+    "current": [],
+    "shown": false
+   },
+   "sideActive": [
+    "quotes"
+   ],
+   "fabs": [],
+   "fabCover": [],
+   "saveButtons": [
+    {
+     "label": "Lưu & gửi duyệt",
+     "x": 200,
+     "y": 748,
+     "w": 150,
+     "h": 44
+    }
+   ],
+   "smallTargets": [],
+   "notFound": false,
+   "toLocale": false,
+   "fabOverLastRow": [],
+   "errors": []
+  },
+  {
+   "name": "quote-edit",
+   "hash": "#/quotes/78b9d922-3575-4d67-89ae-481706954360",
+   "W": 360,
+   "H": 800,
+   "view": "view-editor",
+   "scrollWidth": 360,
+   "horizontalScroll": false,
+   "outside": [],
+   "outsideClipped": 0,
+   "header": {
+    "h": 50,
+    "title": "HRC_BG_DRAFT_30122026",
+    "titleLines": 1,
+    "titleWidth": 196,
+    "items": [
+     "Trở lại Báo giá",
+     "Thông báo · 5 mới",
+     "Thao tác khác"
+    ],
+    "fixedOverTop": [],
+    "overlaps": []
+   },
+   "bells": [
+    "Thông báo · 5 mới"
+   ],
+   "nav": {
+    "count": 0,
+    "labels": [],
+    "groups": [],
+    "current": [],
+    "shown": false
+   },
+   "sideActive": [
+    "quotes"
+   ],
+   "fabs": [],
+   "fabCover": [],
+   "saveButtons": [
+    {
+     "label": "Lưu & gửi duyệt",
+     "x": 200,
+     "y": 748,
+     "w": 150,
+     "h": 44
+    }
+   ],
+   "smallTargets": [],
+   "notFound": false,
+   "toLocale": false,
+   "fabOverLastRow": [],
+   "errors": []
+  },
+  {
+   "name": "orders",
+   "hash": "#/orders",
+   "W": 360,
+   "H": 800,
+   "view": "view-orders",
+   "scrollWidth": 360,
+   "horizontalScroll": false,
+   "outside": [],
+   "outsideClipped": 0,
+   "header": {
+    "h": 50,
+    "title": "Đơn đặt hàng",
+    "titleLines": 1,
+    "titleWidth": 92,
+    "items": [
+     "Trở lại Báo giá",
+     "Thông báo · 5 mới",
+     "Thao tác khác"
+    ],
+    "fixedOverTop": [],
+    "overlaps": []
+   },
+   "bells": [
+    "Thông báo · 5 mới"
+   ],
+   "nav": {
+    "count": 5,
+    "labels": [
+     "Trang chủ",
+     "Bán hàng",
+     "Kho",
+     "Tiền",
+     "Thêm"
+    ],
+    "groups": [
+     "home",
+     "sell",
+     "stock",
+     "money",
+     "more"
+    ],
+    "current": [
+     "sell"
+    ],
+    "shown": true
+   },
+   "sideActive": [
+    "orders"
+   ],
+   "fabs": [
+    {
+     "label": "Tiện ích nhanh: tin nhắn, tra giá",
+     "x": 290,
+     "y": 675,
+     "w": 56,
+     "h": 56
+    }
+   ],
+   "fabCover": [],
+   "saveButtons": [],
+   "smallTargets": [],
+   "notFound": false,
+   "toLocale": false,
+   "fabOverLastRow": [],
+   "errors": []
+  },
+  {
+   "name": "order-detail",
+   "hash": "#/orders/ec614d7f-e6f7-4426-a953-ca092d8d7e45",
+   "W": 360,
+   "H": 800,
+   "view": "view-order",
+   "scrollWidth": 360,
+   "horizontalScroll": false,
+   "outside": [],
+   "outsideClipped": 0,
+   "header": {
+    "h": 50,
+    "title": "DH_002_01012027",
+    "titleLines": 1,
+    "titleWidth": 130,
+    "items": [
+     "Trở lại Đơn đặt hàng",
+     "Thông báo · 5 mới",
+     "Thao tác khác"
+    ],
+    "fixedOverTop": [],
+    "overlaps": []
+   },
+   "bells": [
+    "Thông báo · 5 mới"
+   ],
+   "nav": {
+    "count": 5,
+    "labels": [
+     "Trang chủ",
+     "Bán hàng",
+     "Kho",
+     "Tiền",
+     "Thêm"
+    ],
+    "groups": [
+     "home",
+     "sell",
+     "stock",
+     "money",
+     "more"
+    ],
+    "current": [
+     "sell"
+    ],
+    "shown": true
+   },
+   "sideActive": [
+    "orders"
+   ],
+   "fabs": [
+    {
+     "label": "Tiện ích nhanh: tin nhắn, tra giá",
+     "x": 290,
+     "y": 675,
+     "w": 56,
+     "h": 56
+    }
+   ],
+   "fabCover": [],
+   "saveButtons": [],
+   "smallTargets": [],
+   "notFound": false,
+   "toLocale": false,
+   "fabOverLastRow": [],
+   "errors": []
+  },
+  {
+   "name": "contracts",
+   "hash": "#/contracts",
+   "W": 360,
+   "H": 800,
+   "view": "view-contracts",
+   "scrollWidth": 360,
+   "horizontalScroll": false,
+   "outside": [],
+   "outsideClipped": 0,
+   "header": {
+    "h": 50,
+    "title": "HĐKT",
+    "titleLines": 1,
+    "titleWidth": 41,
+    "items": [
+     "Trở lại Đơn đặt hàng",
+     "Thông báo · 5 mới",
+     "Thao tác khác"
+    ],
+    "fixedOverTop": [],
+    "overlaps": []
+   },
+   "bells": [
+    "Thông báo · 5 mới"
+   ],
+   "nav": {
+    "count": 5,
+    "labels": [
+     "Trang chủ",
+     "Bán hàng",
+     "Kho",
+     "Tiền",
+     "Thêm"
+    ],
+    "groups": [
+     "home",
+     "sell",
+     "stock",
+     "money",
+     "more"
+    ],
+    "current": [
+     "sell"
+    ],
+    "shown": true
+   },
+   "sideActive": [
+    "contracts"
+   ],
+   "fabs": [
+    {
+     "label": "Tiện ích nhanh: tin nhắn, tra giá",
+     "x": 290,
+     "y": 675,
+     "w": 56,
+     "h": 56
+    }
+   ],
+   "fabCover": [],
+   "saveButtons": [],
+   "smallTargets": [],
+   "notFound": false,
+   "toLocale": false,
+   "fabOverLastRow": [],
+   "errors": []
+  },
+  {
+   "name": "customers",
+   "hash": "#/customers",
+   "W": 360,
+   "H": 800,
+   "view": "view-customers",
+   "scrollWidth": 360,
+   "horizontalScroll": false,
+   "outside": [],
+   "outsideClipped": 0,
+   "header": {
+    "h": 50,
+    "title": "Khách hàng",
+    "titleLines": 1,
+    "titleWidth": 80,
+    "items": [
+     "Trở lại HĐKT",
+     "Thông báo · 5 mới",
+     "Thao tác khác"
+    ],
+    "fixedOverTop": [],
+    "overlaps": []
+   },
+   "bells": [
+    "Thông báo · 5 mới"
+   ],
+   "nav": {
+    "count": 5,
+    "labels": [
+     "Trang chủ",
+     "Bán hàng",
+     "Kho",
+     "Tiền",
+     "Thêm"
+    ],
+    "groups": [
+     "home",
+     "sell",
+     "stock",
+     "money",
+     "more"
+    ],
+    "current": [
+     "more"
+    ],
+    "shown": true
+   },
+   "sideActive": [
+    "customers"
+   ],
+   "fabs": [
+    {
+     "label": "Tiện ích nhanh: tin nhắn, tra giá",
+     "x": 290,
+     "y": 675,
+     "w": 56,
+     "h": 56
+    }
+   ],
+   "fabCover": [],
+   "saveButtons": [],
+   "smallTargets": [],
+   "notFound": false,
+   "toLocale": false,
+   "fabOverLastRow": [],
+   "errors": []
+  },
+  {
+   "name": "customer-detail",
+   "hash": "#/customers/shell-customer",
+   "W": 360,
+   "H": 800,
+   "view": "view-customer",
+   "scrollWidth": 360,
+   "horizontalScroll": false,
+   "outside": [],
+   "outsideClipped": 9,
+   "header": {
+    "h": 50,
+    "title": "CÔNG TY TNHH THƯƠNG MẠI DỊCH VỤ QUÀ TẶNG PHƯỚC ĐỨC MIỀN NAM",
+    "titleLines": 1,
+    "titleWidth": 208,
+    "items": [
+     "Trở lại Khách hàng",
+     "Thông báo · 5 mới",
+     "Thao tác khác"
+    ],
+    "fixedOverTop": [],
+    "overlaps": []
+   },
+   "bells": [
+    "Thông báo · 5 mới"
+   ],
+   "nav": {
+    "count": 5,
+    "labels": [
+     "Trang chủ",
+     "Bán hàng",
+     "Kho",
+     "Tiền",
+     "Thêm"
+    ],
+    "groups": [
+     "home",
+     "sell",
+     "stock",
+     "money",
+     "more"
+    ],
+    "current": [
+     "more"
+    ],
+    "shown": true
+   },
+   "sideActive": [
+    "customers"
+   ],
+   "fabs": [
+    {
+     "label": "Tiện ích nhanh: tin nhắn, tra giá",
+     "x": 290,
+     "y": 675,
+     "w": 56,
+     "h": 56
+    }
+   ],
+   "fabCover": [],
+   "saveButtons": [],
+   "smallTargets": [],
+   "notFound": false,
+   "toLocale": false,
+   "fabOverLastRow": [],
+   "errors": []
+  },
+  {
+   "name": "receivables",
+   "hash": "#/receivables",
+   "W": 360,
+   "H": 800,
+   "view": "view-receivables",
+   "scrollWidth": 360,
+   "horizontalScroll": false,
+   "outside": [],
+   "outsideClipped": 0,
+   "header": {
+    "h": 50,
+    "title": "Công nợ",
+    "titleLines": 1,
+    "titleWidth": 58,
+    "items": [
+     "Trở lại Khách hàng",
+     "Thông báo · 5 mới",
+     "Thao tác khác"
+    ],
+    "fixedOverTop": [],
+    "overlaps": []
+   },
+   "bells": [
+    "Thông báo · 5 mới"
+   ],
+   "nav": {
+    "count": 5,
+    "labels": [
+     "Trang chủ",
+     "Bán hàng",
+     "Kho",
+     "Tiền",
+     "Thêm"
+    ],
+    "groups": [
+     "home",
+     "sell",
+     "stock",
+     "money",
+     "more"
+    ],
+    "current": [
+     "money"
+    ],
+    "shown": true
+   },
+   "sideActive": [
+    "receivables"
+   ],
+   "fabs": [
+    {
+     "label": "Tiện ích nhanh: tin nhắn, tra giá",
+     "x": 290,
+     "y": 675,
+     "w": 56,
+     "h": 56
+    }
+   ],
+   "fabCover": [],
+   "saveButtons": [],
+   "smallTargets": [],
+   "notFound": false,
+   "toLocale": false,
+   "fabOverLastRow": [],
+   "errors": []
+  },
+  {
+   "name": "deliveries",
+   "hash": "#/deliveries",
+   "W": 360,
+   "H": 800,
+   "view": "view-deliveries",
+   "scrollWidth": 360,
+   "horizontalScroll": false,
+   "outside": [],
+   "outsideClipped": 0,
+   "header": {
+    "h": 50,
+    "title": "Lịch giao hàng",
+    "titleLines": 1,
+    "titleWidth": 98,
+    "items": [
+     "Trở lại Công nợ",
+     "Thông báo · 5 mới",
+     "Thao tác khác"
+    ],
+    "fixedOverTop": [],
+    "overlaps": []
+   },
+   "bells": [
+    "Thông báo · 5 mới"
+   ],
+   "nav": {
+    "count": 5,
+    "labels": [
+     "Trang chủ",
+     "Bán hàng",
+     "Kho",
+     "Tiền",
+     "Thêm"
+    ],
+    "groups": [
+     "home",
+     "sell",
+     "stock",
+     "money",
+     "more"
+    ],
+    "current": [
+     "stock"
+    ],
+    "shown": true
+   },
+   "sideActive": [
+    "deliveries"
+   ],
+   "fabs": [
+    {
+     "label": "Tiện ích nhanh: tin nhắn, tra giá",
+     "x": 290,
+     "y": 675,
+     "w": 56,
+     "h": 56
+    }
+   ],
+   "fabCover": [],
+   "saveButtons": [],
+   "smallTargets": [],
+   "notFound": false,
+   "toLocale": false,
+   "fabOverLastRow": [],
+   "errors": []
+  },
+  {
+   "name": "stock-moves",
+   "hash": "#/stock-moves",
+   "W": 360,
+   "H": 800,
+   "view": "view-stock-moves",
+   "scrollWidth": 360,
+   "horizontalScroll": false,
+   "outside": [],
+   "outsideClipped": 0,
+   "header": {
+    "h": 50,
+    "title": "Sổ kho",
+    "titleLines": 1,
+    "titleWidth": 47,
+    "items": [
+     "Trở lại Lịch giao hàng",
+     "Thông báo · 5 mới",
+     "Thao tác khác"
+    ],
+    "fixedOverTop": [],
+    "overlaps": []
+   },
+   "bells": [
+    "Thông báo · 5 mới"
+   ],
+   "nav": {
+    "count": 5,
+    "labels": [
+     "Trang chủ",
+     "Bán hàng",
+     "Kho",
+     "Tiền",
+     "Thêm"
+    ],
+    "groups": [
+     "home",
+     "sell",
+     "stock",
+     "money",
+     "more"
+    ],
+    "current": [
+     "stock"
+    ],
+    "shown": true
+   },
+   "sideActive": [
+    "stock-moves"
+   ],
+   "fabs": [
+    {
+     "label": "Tiện ích nhanh: tin nhắn, tra giá",
+     "x": 290,
+     "y": 675,
+     "w": 56,
+     "h": 56
+    }
+   ],
+   "fabCover": [],
+   "saveButtons": [],
+   "smallTargets": [],
+   "notFound": false,
+   "toLocale": false,
+   "fabOverLastRow": [],
+   "errors": []
+  },
+  {
+   "name": "stocktake",
+   "hash": "#/stocktake",
+   "W": 360,
+   "H": 800,
+   "view": "view-stocktake",
+   "scrollWidth": 360,
+   "horizontalScroll": false,
+   "outside": [],
+   "outsideClipped": 2,
+   "header": {
+    "h": 50,
+    "title": "Kiểm kê hàng",
+    "titleLines": 1,
+    "titleWidth": 92,
+    "items": [
+     "Trở lại Sổ kho",
+     "Thông báo · 5 mới",
+     "Thao tác khác"
+    ],
+    "fixedOverTop": [],
+    "overlaps": []
+   },
+   "bells": [
+    "Thông báo · 5 mới"
+   ],
+   "nav": {
+    "count": 5,
+    "labels": [
+     "Trang chủ",
+     "Bán hàng",
+     "Kho",
+     "Tiền",
+     "Thêm"
+    ],
+    "groups": [
+     "home",
+     "sell",
+     "stock",
+     "money",
+     "more"
+    ],
+    "current": [
+     "stock"
+    ],
+    "shown": true
+   },
+   "sideActive": [
+    "stocktake"
+   ],
+   "fabs": [
+    {
+     "label": "Tiện ích nhanh: tin nhắn, tra giá",
+     "x": 290,
+     "y": 675,
+     "w": 56,
+     "h": 56
+    }
+   ],
+   "fabCover": [],
+   "saveButtons": [],
+   "smallTargets": [],
+   "notFound": true,
+   "toLocale": false,
+   "fabOverLastRow": [],
+   "errors": []
+  },
+  {
+   "name": "cash",
+   "hash": "#/cash",
+   "W": 360,
+   "H": 800,
+   "view": "view-cash",
+   "scrollWidth": 360,
+   "horizontalScroll": false,
+   "outside": [],
+   "outsideClipped": 0,
+   "header": {
+    "h": 50,
+    "title": "Sổ quỹ",
+    "titleLines": 1,
+    "titleWidth": 47,
+    "items": [
+     "Trở lại Kiểm kê hàng",
+     "Thông báo · 5 mới",
+     "Thao tác khác"
+    ],
+    "fixedOverTop": [],
+    "overlaps": []
+   },
+   "bells": [
+    "Thông báo · 5 mới"
+   ],
+   "nav": {
+    "count": 5,
+    "labels": [
+     "Trang chủ",
+     "Bán hàng",
+     "Kho",
+     "Tiền",
+     "Thêm"
+    ],
+    "groups": [
+     "home",
+     "sell",
+     "stock",
+     "money",
+     "more"
+    ],
+    "current": [
+     "money"
+    ],
+    "shown": true
+   },
+   "sideActive": [
+    "cash"
+   ],
+   "fabs": [
+    {
+     "label": "Tiện ích nhanh: tin nhắn, tra giá",
+     "x": 290,
+     "y": 675,
+     "w": 56,
+     "h": 56
+    }
+   ],
+   "fabCover": [],
+   "saveButtons": [],
+   "smallTargets": [],
+   "notFound": false,
+   "toLocale": false,
+   "fabOverLastRow": [],
+   "errors": []
+  },
+  {
+   "name": "cashbook",
+   "hash": "#/cashbook",
+   "W": 360,
+   "H": 800,
+   "view": "view-cashbook",
+   "scrollWidth": 360,
+   "horizontalScroll": false,
+   "outside": [],
+   "outsideClipped": 0,
+   "header": {
+    "h": 50,
+    "title": "Sổ thu / chi",
+    "titleLines": 1,
+    "titleWidth": 75,
+    "items": [
+     "Trở lại Sổ quỹ",
+     "Thông báo · 5 mới",
+     "Thao tác khác"
+    ],
+    "fixedOverTop": [],
+    "overlaps": []
+   },
+   "bells": [
+    "Thông báo · 5 mới"
+   ],
+   "nav": {
+    "count": 5,
+    "labels": [
+     "Trang chủ",
+     "Bán hàng",
+     "Kho",
+     "Tiền",
+     "Thêm"
+    ],
+    "groups": [
+     "home",
+     "sell",
+     "stock",
+     "money",
+     "more"
+    ],
+    "current": [
+     "money"
+    ],
+    "shown": true
+   },
+   "sideActive": [
+    "cashbook"
+   ],
+   "fabs": [
+    {
+     "label": "Tiện ích nhanh: tin nhắn, tra giá",
+     "x": 290,
+     "y": 675,
+     "w": 56,
+     "h": 56
+    }
+   ],
+   "fabCover": [],
+   "saveButtons": [],
+   "smallTargets": [],
+   "notFound": false,
+   "toLocale": false,
+   "fabOverLastRow": [],
+   "errors": []
+  },
+  {
+   "name": "tasks",
+   "hash": "#/tasks",
+   "W": 360,
+   "H": 800,
+   "view": "view-tasks",
+   "scrollWidth": 360,
+   "horizontalScroll": false,
+   "outside": [],
+   "outsideClipped": 2,
+   "header": {
+    "h": 50,
+    "title": "Công việc",
+    "titleLines": 1,
+    "titleWidth": 67,
+    "items": [
+     "Trở lại Sổ thu / chi",
+     "Thông báo · 5 mới",
+     "Thao tác khác"
+    ],
+    "fixedOverTop": [],
+    "overlaps": []
+   },
+   "bells": [
+    "Thông báo · 5 mới"
+   ],
+   "nav": {
+    "count": 5,
+    "labels": [
+     "Trang chủ",
+     "Bán hàng",
+     "Kho",
+     "Tiền",
+     "Thêm · 1 việc mới"
+    ],
+    "groups": [
+     "home",
+     "sell",
+     "stock",
+     "money",
+     "more"
+    ],
+    "current": [
+     "more"
+    ],
+    "shown": true
+   },
+   "sideActive": [
+    "tasks"
+   ],
+   "fabs": [
+    {
+     "label": "Tiện ích nhanh: tin nhắn, tra giá",
+     "x": 290,
+     "y": 675,
+     "w": 56,
+     "h": 56
+    }
+   ],
+   "fabCover": [],
+   "saveButtons": [],
+   "smallTargets": [],
+   "notFound": false,
+   "toLocale": false,
+   "fabOverLastRow": [],
+   "errors": []
+  },
+  {
+   "name": "pos",
+   "hash": "#/pos",
+   "W": 360,
+   "H": 800,
+   "view": "view-pos",
+   "scrollWidth": 360,
+   "horizontalScroll": false,
+   "outside": [],
+   "outsideClipped": 0,
+   "header": null,
+   "bells": [],
+   "nav": {
+    "count": 0,
+    "labels": [],
+    "groups": [],
+    "current": [],
+    "shown": false
+   },
+   "sideActive": [
+    "pos"
+   ],
+   "fabs": [],
+   "fabCover": [],
+   "saveButtons": [],
+   "smallTargets": [],
+   "notFound": false,
+   "toLocale": false,
+   "fabOverLastRow": [],
+   "errors": []
+  },
+  {
+   "name": "payroll",
+   "hash": "#/payroll",
+   "W": 360,
+   "H": 800,
+   "view": "view-payroll",
+   "scrollWidth": 360,
+   "horizontalScroll": false,
+   "outside": [],
+   "outsideClipped": 99,
+   "header": {
+    "h": 50,
+    "title": "Bảng lương",
+    "titleLines": 1,
+    "titleWidth": 79,
+    "items": [
+     "Trở lại Bán hàng nhanh",
+     "Thông báo · 5 mới",
+     "Thao tác khác"
+    ],
+    "fixedOverTop": [],
+    "overlaps": []
+   },
+   "bells": [
+    "Thông báo · 5 mới"
+   ],
+   "nav": {
+    "count": 5,
+    "labels": [
+     "Trang chủ",
+     "Bán hàng",
+     "Kho",
+     "Tiền",
+     "Thêm · 1 việc mới"
+    ],
+    "groups": [
+     "home",
+     "sell",
+     "stock",
+     "money",
+     "more"
+    ],
+    "current": [
+     "more"
+    ],
+    "shown": true
+   },
+   "sideActive": [
+    "payroll"
+   ],
+   "fabs": [
+    {
+     "label": "Tiện ích nhanh: tin nhắn, tra giá",
+     "x": 290,
+     "y": 675,
+     "w": 56,
+     "h": 56
+    }
+   ],
+   "fabCover": [],
+   "saveButtons": [],
+   "smallTargets": [],
+   "notFound": false,
+   "toLocale": false,
+   "fabOverLastRow": [],
+   "errors": []
+  },
+  {
+   "name": "care",
+   "hash": "#/care",
+   "W": 360,
+   "H": 800,
+   "view": "view-care",
+   "scrollWidth": 360,
+   "horizontalScroll": false,
+   "outside": [],
+   "outsideClipped": 0,
+   "header": {
+    "h": 50,
+    "title": "Giao dịch & chăm sóc",
+    "titleLines": 1,
+    "titleWidth": 146,
+    "items": [
+     "Trở lại Bảng lương",
+     "Thông báo · 5 mới",
+     "Thao tác khác"
+    ],
+    "fixedOverTop": [],
+    "overlaps": []
+   },
+   "bells": [
+    "Thông báo · 5 mới"
+   ],
+   "nav": {
+    "count": 5,
+    "labels": [
+     "Trang chủ",
+     "Bán hàng",
+     "Kho",
+     "Tiền",
+     "Thêm · 1 việc mới"
+    ],
+    "groups": [
+     "home",
+     "sell",
+     "stock",
+     "money",
+     "more"
+    ],
+    "current": [
+     "more"
+    ],
+    "shown": true
+   },
+   "sideActive": [
+    "care"
+   ],
+   "fabs": [
+    {
+     "label": "Tiện ích nhanh: tin nhắn, tra giá",
+     "x": 290,
+     "y": 675,
+     "w": 56,
+     "h": 56
+    }
+   ],
+   "fabCover": [],
+   "saveButtons": [],
+   "smallTargets": [],
+   "notFound": false,
+   "toLocale": false,
+   "fabOverLastRow": [],
+   "errors": []
+  },
+  {
+   "name": "home",
+   "hash": "#/home",
+   "W": 390,
+   "H": 844,
+   "view": "view-home",
+   "scrollWidth": 390,
+   "horizontalScroll": false,
+   "outside": [],
+   "outsideClipped": 0,
+   "header": {
+    "h": 50,
+    "title": "Trang chủ",
+    "titleLines": 1,
+    "titleWidth": 67,
+    "items": [
+     "Thông báo · 5 mới",
+     "Thao tác khác"
+    ],
+    "fixedOverTop": [],
+    "overlaps": []
+   },
+   "bells": [
+    "Thông báo · 5 mới"
+   ],
+   "nav": {
+    "count": 5,
+    "labels": [
+     "Trang chủ",
+     "Bán hàng",
+     "Kho",
+     "Tiền",
+     "Thêm"
+    ],
+    "groups": [
+     "home",
+     "sell",
+     "stock",
+     "money",
+     "more"
+    ],
+    "current": [
+     "home"
+    ],
+    "shown": true
+   },
+   "sideActive": [
+    "home"
+   ],
+   "fabs": [
+    {
+     "label": "Tiện ích nhanh: tin nhắn, tra giá",
+     "x": 320,
+     "y": 719,
+     "w": 56,
+     "h": 56
+    }
+   ],
+   "fabCover": [],
+   "saveButtons": [],
+   "smallTargets": [],
+   "notFound": false,
+   "toLocale": false,
+   "fabOverLastRow": [],
+   "errors": []
+  },
+  {
+   "name": "quotes",
+   "hash": "#/quotes",
+   "W": 390,
+   "H": 844,
+   "view": "view-quotes",
+   "scrollWidth": 390,
+   "horizontalScroll": false,
+   "outside": [],
+   "outsideClipped": 0,
+   "header": {
+    "h": 50,
+    "title": "Báo giá",
+    "titleLines": 1,
+    "titleWidth": 51,
+    "items": [
+     "Trở lại Trang chủ",
+     "Thông báo · 5 mới",
+     "Thao tác khác"
+    ],
+    "fixedOverTop": [],
+    "overlaps": []
+   },
+   "bells": [
+    "Thông báo · 5 mới"
+   ],
+   "nav": {
+    "count": 5,
+    "labels": [
+     "Trang chủ",
+     "Bán hàng",
+     "Kho",
+     "Tiền",
+     "Thêm"
+    ],
+    "groups": [
+     "home",
+     "sell",
+     "stock",
+     "money",
+     "more"
+    ],
+    "current": [
+     "sell"
+    ],
+    "shown": true
+   },
+   "sideActive": [
+    "quotes"
+   ],
+   "fabs": [
+    {
+     "label": "Tiện ích nhanh: tin nhắn, tra giá",
+     "x": 320,
+     "y": 719,
+     "w": 56,
+     "h": 56
+    }
+   ],
+   "fabCover": [],
+   "saveButtons": [],
+   "smallTargets": [],
+   "notFound": false,
+   "toLocale": false,
+   "fabOverLastRow": [],
+   "errors": []
+  },
+  {
+   "name": "quote-new",
+   "hash": "#/quotes/new",
+   "W": 390,
+   "H": 844,
+   "view": "view-editor",
+   "scrollWidth": 390,
+   "horizontalScroll": false,
+   "outside": [],
+   "outsideClipped": 0,
+   "header": {
+    "h": 50,
+    "title": "Tạo báo giá",
+    "titleLines": 1,
+    "titleWidth": 79,
+    "items": [
+     "Trở lại Báo giá",
+     "Thông báo · 5 mới",
+     "Thao tác khác"
+    ],
+    "fixedOverTop": [],
+    "overlaps": []
+   },
+   "bells": [
+    "Thông báo · 5 mới"
+   ],
+   "nav": {
+    "count": 0,
+    "labels": [],
+    "groups": [],
+    "current": [],
+    "shown": false
+   },
+   "sideActive": [
+    "quotes"
+   ],
+   "fabs": [],
+   "fabCover": [],
+   "saveButtons": [
+    {
+     "label": "Lưu & gửi duyệt",
+     "x": 230,
+     "y": 792,
+     "w": 150,
+     "h": 44
+    }
+   ],
+   "smallTargets": [],
+   "notFound": false,
+   "toLocale": false,
+   "fabOverLastRow": [],
+   "errors": []
+  },
+  {
+   "name": "quote-edit",
+   "hash": "#/quotes/78b9d922-3575-4d67-89ae-481706954360",
+   "W": 390,
+   "H": 844,
+   "view": "view-editor",
+   "scrollWidth": 390,
+   "horizontalScroll": false,
+   "outside": [],
+   "outsideClipped": 0,
+   "header": {
+    "h": 50,
+    "title": "HRC_BG_DRAFT_30122026",
+    "titleLines": 1,
+    "titleWidth": 196,
+    "items": [
+     "Trở lại Báo giá",
+     "Thông báo · 5 mới",
+     "Thao tác khác"
+    ],
+    "fixedOverTop": [],
+    "overlaps": []
+   },
+   "bells": [
+    "Thông báo · 5 mới"
+   ],
+   "nav": {
+    "count": 0,
+    "labels": [],
+    "groups": [],
+    "current": [],
+    "shown": false
+   },
+   "sideActive": [
+    "quotes"
+   ],
+   "fabs": [],
+   "fabCover": [],
+   "saveButtons": [
+    {
+     "label": "Lưu & gửi duyệt",
+     "x": 230,
+     "y": 792,
+     "w": 150,
+     "h": 44
+    }
+   ],
+   "smallTargets": [],
+   "notFound": false,
+   "toLocale": false,
+   "fabOverLastRow": [],
+   "errors": []
+  },
+  {
+   "name": "orders",
+   "hash": "#/orders",
+   "W": 390,
+   "H": 844,
+   "view": "view-orders",
+   "scrollWidth": 390,
+   "horizontalScroll": false,
+   "outside": [],
+   "outsideClipped": 0,
+   "header": {
+    "h": 50,
+    "title": "Đơn đặt hàng",
+    "titleLines": 1,
+    "titleWidth": 92,
+    "items": [
+     "Trở lại Báo giá",
+     "Thông báo · 5 mới",
+     "Thao tác khác"
+    ],
+    "fixedOverTop": [],
+    "overlaps": []
+   },
+   "bells": [
+    "Thông báo · 5 mới"
+   ],
+   "nav": {
+    "count": 5,
+    "labels": [
+     "Trang chủ",
+     "Bán hàng",
+     "Kho",
+     "Tiền",
+     "Thêm"
+    ],
+    "groups": [
+     "home",
+     "sell",
+     "stock",
+     "money",
+     "more"
+    ],
+    "current": [
+     "sell"
+    ],
+    "shown": true
+   },
+   "sideActive": [
+    "orders"
+   ],
+   "fabs": [
+    {
+     "label": "Tiện ích nhanh: tin nhắn, tra giá",
+     "x": 320,
+     "y": 719,
+     "w": 56,
+     "h": 56
+    }
+   ],
+   "fabCover": [],
+   "saveButtons": [],
+   "smallTargets": [],
+   "notFound": false,
+   "toLocale": false,
+   "fabOverLastRow": [],
+   "errors": []
+  },
+  {
+   "name": "order-detail",
+   "hash": "#/orders/ec614d7f-e6f7-4426-a953-ca092d8d7e45",
+   "W": 390,
+   "H": 844,
+   "view": "view-order",
+   "scrollWidth": 390,
+   "horizontalScroll": false,
+   "outside": [],
+   "outsideClipped": 0,
+   "header": {
+    "h": 50,
+    "title": "DH_002_01012027",
+    "titleLines": 1,
+    "titleWidth": 130,
+    "items": [
+     "Trở lại Đơn đặt hàng",
+     "Thông báo · 5 mới",
+     "Thao tác khác"
+    ],
+    "fixedOverTop": [],
+    "overlaps": []
+   },
+   "bells": [
+    "Thông báo · 5 mới"
+   ],
+   "nav": {
+    "count": 5,
+    "labels": [
+     "Trang chủ",
+     "Bán hàng",
+     "Kho",
+     "Tiền",
+     "Thêm"
+    ],
+    "groups": [
+     "home",
+     "sell",
+     "stock",
+     "money",
+     "more"
+    ],
+    "current": [
+     "sell"
+    ],
+    "shown": true
+   },
+   "sideActive": [
+    "orders"
+   ],
+   "fabs": [
+    {
+     "label": "Tiện ích nhanh: tin nhắn, tra giá",
+     "x": 320,
+     "y": 719,
+     "w": 56,
+     "h": 56
+    }
+   ],
+   "fabCover": [],
+   "saveButtons": [],
+   "smallTargets": [],
+   "notFound": false,
+   "toLocale": false,
+   "fabOverLastRow": [],
+   "errors": []
+  },
+  {
+   "name": "contracts",
+   "hash": "#/contracts",
+   "W": 390,
+   "H": 844,
+   "view": "view-contracts",
+   "scrollWidth": 390,
+   "horizontalScroll": false,
+   "outside": [],
+   "outsideClipped": 0,
+   "header": {
+    "h": 50,
+    "title": "HĐKT",
+    "titleLines": 1,
+    "titleWidth": 41,
+    "items": [
+     "Trở lại Đơn đặt hàng",
+     "Thông báo · 5 mới",
+     "Thao tác khác"
+    ],
+    "fixedOverTop": [],
+    "overlaps": []
+   },
+   "bells": [
+    "Thông báo · 5 mới"
+   ],
+   "nav": {
+    "count": 5,
+    "labels": [
+     "Trang chủ",
+     "Bán hàng",
+     "Kho",
+     "Tiền",
+     "Thêm"
+    ],
+    "groups": [
+     "home",
+     "sell",
+     "stock",
+     "money",
+     "more"
+    ],
+    "current": [
+     "sell"
+    ],
+    "shown": true
+   },
+   "sideActive": [
+    "contracts"
+   ],
+   "fabs": [
+    {
+     "label": "Tiện ích nhanh: tin nhắn, tra giá",
+     "x": 320,
+     "y": 719,
+     "w": 56,
+     "h": 56
+    }
+   ],
+   "fabCover": [],
+   "saveButtons": [],
+   "smallTargets": [],
+   "notFound": false,
+   "toLocale": false,
+   "fabOverLastRow": [],
+   "errors": []
+  },
+  {
+   "name": "customers",
+   "hash": "#/customers",
+   "W": 390,
+   "H": 844,
+   "view": "view-customers",
+   "scrollWidth": 390,
+   "horizontalScroll": false,
+   "outside": [],
+   "outsideClipped": 0,
+   "header": {
+    "h": 50,
+    "title": "Khách hàng",
+    "titleLines": 1,
+    "titleWidth": 80,
+    "items": [
+     "Trở lại HĐKT",
+     "Thông báo · 5 mới",
+     "Thao tác khác"
+    ],
+    "fixedOverTop": [],
+    "overlaps": []
+   },
+   "bells": [
+    "Thông báo · 5 mới"
+   ],
+   "nav": {
+    "count": 5,
+    "labels": [
+     "Trang chủ",
+     "Bán hàng",
+     "Kho",
+     "Tiền",
+     "Thêm"
+    ],
+    "groups": [
+     "home",
+     "sell",
+     "stock",
+     "money",
+     "more"
+    ],
+    "current": [
+     "more"
+    ],
+    "shown": true
+   },
+   "sideActive": [
+    "customers"
+   ],
+   "fabs": [
+    {
+     "label": "Tiện ích nhanh: tin nhắn, tra giá",
+     "x": 320,
+     "y": 719,
+     "w": 56,
+     "h": 56
+    }
+   ],
+   "fabCover": [],
+   "saveButtons": [],
+   "smallTargets": [],
+   "notFound": false,
+   "toLocale": false,
+   "fabOverLastRow": [],
+   "errors": []
+  },
+  {
+   "name": "customer-detail",
+   "hash": "#/customers/shell-customer",
+   "W": 390,
+   "H": 844,
+   "view": "view-customer",
+   "scrollWidth": 390,
+   "horizontalScroll": false,
+   "outside": [],
+   "outsideClipped": 9,
+   "header": {
+    "h": 50,
+    "title": "CÔNG TY TNHH THƯƠNG MẠI DỊCH VỤ QUÀ TẶNG PHƯỚC ĐỨC MIỀN NAM",
+    "titleLines": 1,
+    "titleWidth": 238,
+    "items": [
+     "Trở lại Khách hàng",
+     "Thông báo · 5 mới",
+     "Thao tác khác"
+    ],
+    "fixedOverTop": [],
+    "overlaps": []
+   },
+   "bells": [
+    "Thông báo · 5 mới"
+   ],
+   "nav": {
+    "count": 5,
+    "labels": [
+     "Trang chủ",
+     "Bán hàng",
+     "Kho",
+     "Tiền",
+     "Thêm"
+    ],
+    "groups": [
+     "home",
+     "sell",
+     "stock",
+     "money",
+     "more"
+    ],
+    "current": [
+     "more"
+    ],
+    "shown": true
+   },
+   "sideActive": [
+    "customers"
+   ],
+   "fabs": [
+    {
+     "label": "Tiện ích nhanh: tin nhắn, tra giá",
+     "x": 320,
+     "y": 719,
+     "w": 56,
+     "h": 56
+    }
+   ],
+   "fabCover": [],
+   "saveButtons": [],
+   "smallTargets": [],
+   "notFound": false,
+   "toLocale": false,
+   "fabOverLastRow": [],
+   "errors": []
+  },
+  {
+   "name": "receivables",
+   "hash": "#/receivables",
+   "W": 390,
+   "H": 844,
+   "view": "view-receivables",
+   "scrollWidth": 390,
+   "horizontalScroll": false,
+   "outside": [],
+   "outsideClipped": 0,
+   "header": {
+    "h": 50,
+    "title": "Công nợ",
+    "titleLines": 1,
+    "titleWidth": 58,
+    "items": [
+     "Trở lại Khách hàng",
+     "Thông báo · 5 mới",
+     "Thao tác khác"
+    ],
+    "fixedOverTop": [],
+    "overlaps": []
+   },
+   "bells": [
+    "Thông báo · 5 mới"
+   ],
+   "nav": {
+    "count": 5,
+    "labels": [
+     "Trang chủ",
+     "Bán hàng",
+     "Kho",
+     "Tiền",
+     "Thêm"
+    ],
+    "groups": [
+     "home",
+     "sell",
+     "stock",
+     "money",
+     "more"
+    ],
+    "current": [
+     "money"
+    ],
+    "shown": true
+   },
+   "sideActive": [
+    "receivables"
+   ],
+   "fabs": [
+    {
+     "label": "Tiện ích nhanh: tin nhắn, tra giá",
+     "x": 320,
+     "y": 719,
+     "w": 56,
+     "h": 56
+    }
+   ],
+   "fabCover": [],
+   "saveButtons": [],
+   "smallTargets": [],
+   "notFound": false,
+   "toLocale": false,
+   "fabOverLastRow": [],
+   "errors": []
+  },
+  {
+   "name": "deliveries",
+   "hash": "#/deliveries",
+   "W": 390,
+   "H": 844,
+   "view": "view-deliveries",
+   "scrollWidth": 390,
+   "horizontalScroll": false,
+   "outside": [],
+   "outsideClipped": 0,
+   "header": {
+    "h": 50,
+    "title": "Lịch giao hàng",
+    "titleLines": 1,
+    "titleWidth": 98,
+    "items": [
+     "Trở lại Công nợ",
+     "Thông báo · 5 mới",
+     "Thao tác khác"
+    ],
+    "fixedOverTop": [],
+    "overlaps": []
+   },
+   "bells": [
+    "Thông báo · 5 mới"
+   ],
+   "nav": {
+    "count": 5,
+    "labels": [
+     "Trang chủ",
+     "Bán hàng",
+     "Kho",
+     "Tiền",
+     "Thêm"
+    ],
+    "groups": [
+     "home",
+     "sell",
+     "stock",
+     "money",
+     "more"
+    ],
+    "current": [
+     "stock"
+    ],
+    "shown": true
+   },
+   "sideActive": [
+    "deliveries"
+   ],
+   "fabs": [
+    {
+     "label": "Tiện ích nhanh: tin nhắn, tra giá",
+     "x": 320,
+     "y": 719,
+     "w": 56,
+     "h": 56
+    }
+   ],
+   "fabCover": [],
+   "saveButtons": [],
+   "smallTargets": [],
+   "notFound": false,
+   "toLocale": false,
+   "fabOverLastRow": [],
+   "errors": []
+  },
+  {
+   "name": "stock-moves",
+   "hash": "#/stock-moves",
+   "W": 390,
+   "H": 844,
+   "view": "view-stock-moves",
+   "scrollWidth": 390,
+   "horizontalScroll": false,
+   "outside": [],
+   "outsideClipped": 0,
+   "header": {
+    "h": 50,
+    "title": "Sổ kho",
+    "titleLines": 1,
+    "titleWidth": 47,
+    "items": [
+     "Trở lại Lịch giao hàng",
+     "Thông báo · 5 mới",
+     "Thao tác khác"
+    ],
+    "fixedOverTop": [],
+    "overlaps": []
+   },
+   "bells": [
+    "Thông báo · 5 mới"
+   ],
+   "nav": {
+    "count": 5,
+    "labels": [
+     "Trang chủ",
+     "Bán hàng",
+     "Kho",
+     "Tiền",
+     "Thêm"
+    ],
+    "groups": [
+     "home",
+     "sell",
+     "stock",
+     "money",
+     "more"
+    ],
+    "current": [
+     "stock"
+    ],
+    "shown": true
+   },
+   "sideActive": [
+    "stock-moves"
+   ],
+   "fabs": [
+    {
+     "label": "Tiện ích nhanh: tin nhắn, tra giá",
+     "x": 320,
+     "y": 719,
+     "w": 56,
+     "h": 56
+    }
+   ],
+   "fabCover": [],
+   "saveButtons": [],
+   "smallTargets": [],
+   "notFound": false,
+   "toLocale": false,
+   "fabOverLastRow": [],
+   "errors": []
+  },
+  {
+   "name": "stocktake",
+   "hash": "#/stocktake",
+   "W": 390,
+   "H": 844,
+   "view": "view-stocktake",
+   "scrollWidth": 390,
+   "horizontalScroll": false,
+   "outside": [],
+   "outsideClipped": 0,
+   "header": {
+    "h": 50,
+    "title": "Kiểm kê hàng",
+    "titleLines": 1,
+    "titleWidth": 92,
+    "items": [
+     "Trở lại Sổ kho",
+     "Thông báo · 5 mới",
+     "Thao tác khác"
+    ],
+    "fixedOverTop": [],
+    "overlaps": []
+   },
+   "bells": [
+    "Thông báo · 5 mới"
+   ],
+   "nav": {
+    "count": 5,
+    "labels": [
+     "Trang chủ",
+     "Bán hàng",
+     "Kho",
+     "Tiền",
+     "Thêm"
+    ],
+    "groups": [
+     "home",
+     "sell",
+     "stock",
+     "money",
+     "more"
+    ],
+    "current": [
+     "stock"
+    ],
+    "shown": true
+   },
+   "sideActive": [
+    "stocktake"
+   ],
+   "fabs": [
+    {
+     "label": "Tiện ích nhanh: tin nhắn, tra giá",
+     "x": 320,
+     "y": 719,
+     "w": 56,
+     "h": 56
+    }
+   ],
+   "fabCover": [],
+   "saveButtons": [],
+   "smallTargets": [],
+   "notFound": true,
+   "toLocale": false,
+   "fabOverLastRow": [],
+   "errors": []
+  },
+  {
+   "name": "cash",
+   "hash": "#/cash",
+   "W": 390,
+   "H": 844,
+   "view": "view-cash",
+   "scrollWidth": 390,
+   "horizontalScroll": false,
+   "outside": [],
+   "outsideClipped": 0,
+   "header": {
+    "h": 50,
+    "title": "Sổ quỹ",
+    "titleLines": 1,
+    "titleWidth": 47,
+    "items": [
+     "Trở lại Kiểm kê hàng",
+     "Thông báo · 5 mới",
+     "Thao tác khác"
+    ],
+    "fixedOverTop": [],
+    "overlaps": []
+   },
+   "bells": [
+    "Thông báo · 5 mới"
+   ],
+   "nav": {
+    "count": 5,
+    "labels": [
+     "Trang chủ",
+     "Bán hàng",
+     "Kho",
+     "Tiền",
+     "Thêm"
+    ],
+    "groups": [
+     "home",
+     "sell",
+     "stock",
+     "money",
+     "more"
+    ],
+    "current": [
+     "money"
+    ],
+    "shown": true
+   },
+   "sideActive": [
+    "cash"
+   ],
+   "fabs": [
+    {
+     "label": "Tiện ích nhanh: tin nhắn, tra giá",
+     "x": 320,
+     "y": 719,
+     "w": 56,
+     "h": 56
+    }
+   ],
+   "fabCover": [],
+   "saveButtons": [],
+   "smallTargets": [],
+   "notFound": false,
+   "toLocale": false,
+   "fabOverLastRow": [],
+   "errors": []
+  },
+  {
+   "name": "cashbook",
+   "hash": "#/cashbook",
+   "W": 390,
+   "H": 844,
+   "view": "view-cashbook",
+   "scrollWidth": 390,
+   "horizontalScroll": false,
+   "outside": [],
+   "outsideClipped": 0,
+   "header": {
+    "h": 50,
+    "title": "Sổ thu / chi",
+    "titleLines": 1,
+    "titleWidth": 75,
+    "items": [
+     "Trở lại Sổ quỹ",
+     "Thông báo · 5 mới",
+     "Thao tác khác"
+    ],
+    "fixedOverTop": [],
+    "overlaps": []
+   },
+   "bells": [
+    "Thông báo · 5 mới"
+   ],
+   "nav": {
+    "count": 5,
+    "labels": [
+     "Trang chủ",
+     "Bán hàng",
+     "Kho",
+     "Tiền",
+     "Thêm"
+    ],
+    "groups": [
+     "home",
+     "sell",
+     "stock",
+     "money",
+     "more"
+    ],
+    "current": [
+     "money"
+    ],
+    "shown": true
+   },
+   "sideActive": [
+    "cashbook"
+   ],
+   "fabs": [
+    {
+     "label": "Tiện ích nhanh: tin nhắn, tra giá",
+     "x": 320,
+     "y": 719,
+     "w": 56,
+     "h": 56
+    }
+   ],
+   "fabCover": [],
+   "saveButtons": [],
+   "smallTargets": [],
+   "notFound": false,
+   "toLocale": false,
+   "fabOverLastRow": [],
+   "errors": []
+  },
+  {
+   "name": "tasks",
+   "hash": "#/tasks",
+   "W": 390,
+   "H": 844,
+   "view": "view-tasks",
+   "scrollWidth": 390,
+   "horizontalScroll": false,
+   "outside": [],
+   "outsideClipped": 2,
+   "header": {
+    "h": 50,
+    "title": "Công việc",
+    "titleLines": 1,
+    "titleWidth": 67,
+    "items": [
+     "Trở lại Sổ thu / chi",
+     "Thông báo · 5 mới",
+     "Thao tác khác"
+    ],
+    "fixedOverTop": [],
+    "overlaps": []
+   },
+   "bells": [
+    "Thông báo · 5 mới"
+   ],
+   "nav": {
+    "count": 5,
+    "labels": [
+     "Trang chủ",
+     "Bán hàng",
+     "Kho",
+     "Tiền",
+     "Thêm · 1 việc mới"
+    ],
+    "groups": [
+     "home",
+     "sell",
+     "stock",
+     "money",
+     "more"
+    ],
+    "current": [
+     "more"
+    ],
+    "shown": true
+   },
+   "sideActive": [
+    "tasks"
+   ],
+   "fabs": [
+    {
+     "label": "Tiện ích nhanh: tin nhắn, tra giá",
+     "x": 320,
+     "y": 719,
+     "w": 56,
+     "h": 56
+    }
+   ],
+   "fabCover": [],
+   "saveButtons": [],
+   "smallTargets": [],
+   "notFound": false,
+   "toLocale": false,
+   "fabOverLastRow": [],
+   "errors": []
+  },
+  {
+   "name": "pos",
+   "hash": "#/pos",
+   "W": 390,
+   "H": 844,
+   "view": "view-pos",
+   "scrollWidth": 390,
+   "horizontalScroll": false,
+   "outside": [],
+   "outsideClipped": 0,
+   "header": null,
+   "bells": [],
+   "nav": {
+    "count": 0,
+    "labels": [],
+    "groups": [],
+    "current": [],
+    "shown": false
+   },
+   "sideActive": [
+    "pos"
+   ],
+   "fabs": [],
+   "fabCover": [],
+   "saveButtons": [],
+   "smallTargets": [],
+   "notFound": false,
+   "toLocale": false,
+   "fabOverLastRow": [],
+   "errors": []
+  },
+  {
+   "name": "payroll",
+   "hash": "#/payroll",
+   "W": 390,
+   "H": 844,
+   "view": "view-payroll",
+   "scrollWidth": 390,
+   "horizontalScroll": false,
+   "outside": [],
+   "outsideClipped": 94,
+   "header": {
+    "h": 50,
+    "title": "Bảng lương",
+    "titleLines": 1,
+    "titleWidth": 79,
+    "items": [
+     "Trở lại Bán hàng nhanh",
+     "Thông báo · 5 mới",
+     "Thao tác khác"
+    ],
+    "fixedOverTop": [],
+    "overlaps": []
+   },
+   "bells": [
+    "Thông báo · 5 mới"
+   ],
+   "nav": {
+    "count": 5,
+    "labels": [
+     "Trang chủ",
+     "Bán hàng",
+     "Kho",
+     "Tiền",
+     "Thêm · 1 việc mới"
+    ],
+    "groups": [
+     "home",
+     "sell",
+     "stock",
+     "money",
+     "more"
+    ],
+    "current": [
+     "more"
+    ],
+    "shown": true
+   },
+   "sideActive": [
+    "payroll"
+   ],
+   "fabs": [
+    {
+     "label": "Tiện ích nhanh: tin nhắn, tra giá",
+     "x": 320,
+     "y": 719,
+     "w": 56,
+     "h": 56
+    }
+   ],
+   "fabCover": [],
+   "saveButtons": [],
+   "smallTargets": [],
+   "notFound": false,
+   "toLocale": false,
+   "fabOverLastRow": [],
+   "errors": []
+  },
+  {
+   "name": "care",
+   "hash": "#/care",
+   "W": 390,
+   "H": 844,
+   "view": "view-care",
+   "scrollWidth": 390,
+   "horizontalScroll": false,
+   "outside": [],
+   "outsideClipped": 0,
+   "header": {
+    "h": 50,
+    "title": "Giao dịch & chăm sóc",
+    "titleLines": 1,
+    "titleWidth": 146,
+    "items": [
+     "Trở lại Bảng lương",
+     "Thông báo · 5 mới",
+     "Thao tác khác"
+    ],
+    "fixedOverTop": [],
+    "overlaps": []
+   },
+   "bells": [
+    "Thông báo · 5 mới"
+   ],
+   "nav": {
+    "count": 5,
+    "labels": [
+     "Trang chủ",
+     "Bán hàng",
+     "Kho",
+     "Tiền",
+     "Thêm · 1 việc mới"
+    ],
+    "groups": [
+     "home",
+     "sell",
+     "stock",
+     "money",
+     "more"
+    ],
+    "current": [
+     "more"
+    ],
+    "shown": true
+   },
+   "sideActive": [
+    "care"
+   ],
+   "fabs": [
+    {
+     "label": "Tiện ích nhanh: tin nhắn, tra giá",
+     "x": 320,
+     "y": 719,
+     "w": 56,
+     "h": 56
+    }
+   ],
+   "fabCover": [],
+   "saveButtons": [],
+   "smallTargets": [],
+   "notFound": false,
+   "toLocale": false,
+   "fabOverLastRow": [],
+   "errors": []
+  },
+  {
+   "name": "home",
+   "hash": "#/home",
+   "W": 430,
+   "H": 932,
+   "view": "view-home",
+   "scrollWidth": 430,
+   "horizontalScroll": false,
+   "outside": [],
+   "outsideClipped": 0,
+   "header": {
+    "h": 50,
+    "title": "Trang chủ",
+    "titleLines": 1,
+    "titleWidth": 67,
+    "items": [
+     "Thông báo · 5 mới",
+     "Thao tác khác"
+    ],
+    "fixedOverTop": [],
+    "overlaps": []
+   },
+   "bells": [
+    "Thông báo · 5 mới"
+   ],
+   "nav": {
+    "count": 5,
+    "labels": [
+     "Trang chủ",
+     "Bán hàng",
+     "Kho",
+     "Tiền",
+     "Thêm"
+    ],
+    "groups": [
+     "home",
+     "sell",
+     "stock",
+     "money",
+     "more"
+    ],
+    "current": [
+     "home"
+    ],
+    "shown": true
+   },
+   "sideActive": [
+    "home"
+   ],
+   "fabs": [
+    {
+     "label": "Tiện ích nhanh: tin nhắn, tra giá",
+     "x": 360,
+     "y": 807,
+     "w": 56,
+     "h": 56
+    }
+   ],
+   "fabCover": [],
+   "saveButtons": [],
+   "smallTargets": [],
+   "notFound": false,
+   "toLocale": false,
+   "fabOverLastRow": [],
+   "errors": []
+  },
+  {
+   "name": "quotes",
+   "hash": "#/quotes",
+   "W": 430,
+   "H": 932,
+   "view": "view-quotes",
+   "scrollWidth": 430,
+   "horizontalScroll": false,
+   "outside": [],
+   "outsideClipped": 0,
+   "header": {
+    "h": 50,
+    "title": "Báo giá",
+    "titleLines": 1,
+    "titleWidth": 51,
+    "items": [
+     "Trở lại Trang chủ",
+     "Thông báo · 5 mới",
+     "Thao tác khác"
+    ],
+    "fixedOverTop": [],
+    "overlaps": []
+   },
+   "bells": [
+    "Thông báo · 5 mới"
+   ],
+   "nav": {
+    "count": 5,
+    "labels": [
+     "Trang chủ",
+     "Bán hàng",
+     "Kho",
+     "Tiền",
+     "Thêm"
+    ],
+    "groups": [
+     "home",
+     "sell",
+     "stock",
+     "money",
+     "more"
+    ],
+    "current": [
+     "sell"
+    ],
+    "shown": true
+   },
+   "sideActive": [
+    "quotes"
+   ],
+   "fabs": [
+    {
+     "label": "Tiện ích nhanh: tin nhắn, tra giá",
+     "x": 360,
+     "y": 807,
+     "w": 56,
+     "h": 56
+    }
+   ],
+   "fabCover": [],
+   "saveButtons": [],
+   "smallTargets": [],
+   "notFound": false,
+   "toLocale": false,
+   "fabOverLastRow": [],
+   "errors": []
+  },
+  {
+   "name": "quote-new",
+   "hash": "#/quotes/new",
+   "W": 430,
+   "H": 932,
+   "view": "view-editor",
+   "scrollWidth": 430,
+   "horizontalScroll": false,
+   "outside": [],
+   "outsideClipped": 0,
+   "header": {
+    "h": 50,
+    "title": "Tạo báo giá",
+    "titleLines": 1,
+    "titleWidth": 79,
+    "items": [
+     "Trở lại Báo giá",
+     "Thông báo · 5 mới",
+     "Thao tác khác"
+    ],
+    "fixedOverTop": [],
+    "overlaps": []
+   },
+   "bells": [
+    "Thông báo · 5 mới"
+   ],
+   "nav": {
+    "count": 0,
+    "labels": [],
+    "groups": [],
+    "current": [],
+    "shown": false
+   },
+   "sideActive": [
+    "quotes"
+   ],
+   "fabs": [],
+   "fabCover": [],
+   "saveButtons": [
+    {
+     "label": "Lưu & gửi duyệt",
+     "x": 270,
+     "y": 880,
+     "w": 150,
+     "h": 44
+    }
+   ],
+   "smallTargets": [],
+   "notFound": false,
+   "toLocale": false,
+   "fabOverLastRow": [],
+   "errors": []
+  },
+  {
+   "name": "quote-edit",
+   "hash": "#/quotes/78b9d922-3575-4d67-89ae-481706954360",
+   "W": 430,
+   "H": 932,
+   "view": "view-editor",
+   "scrollWidth": 430,
+   "horizontalScroll": false,
+   "outside": [],
+   "outsideClipped": 0,
+   "header": {
+    "h": 50,
+    "title": "HRC_BG_DRAFT_30122026",
+    "titleLines": 1,
+    "titleWidth": 196,
+    "items": [
+     "Trở lại Báo giá",
+     "Thông báo · 5 mới",
+     "Thao tác khác"
+    ],
+    "fixedOverTop": [],
+    "overlaps": []
+   },
+   "bells": [
+    "Thông báo · 5 mới"
+   ],
+   "nav": {
+    "count": 0,
+    "labels": [],
+    "groups": [],
+    "current": [],
+    "shown": false
+   },
+   "sideActive": [
+    "quotes"
+   ],
+   "fabs": [],
+   "fabCover": [],
+   "saveButtons": [
+    {
+     "label": "Lưu & gửi duyệt",
+     "x": 270,
+     "y": 880,
+     "w": 150,
+     "h": 44
+    }
+   ],
+   "smallTargets": [],
+   "notFound": false,
+   "toLocale": false,
+   "fabOverLastRow": [],
+   "errors": []
+  },
+  {
+   "name": "orders",
+   "hash": "#/orders",
+   "W": 430,
+   "H": 932,
+   "view": "view-orders",
+   "scrollWidth": 430,
+   "horizontalScroll": false,
+   "outside": [],
+   "outsideClipped": 0,
+   "header": {
+    "h": 50,
+    "title": "Đơn đặt hàng",
+    "titleLines": 1,
+    "titleWidth": 92,
+    "items": [
+     "Trở lại Báo giá",
+     "Thông báo · 5 mới",
+     "Thao tác khác"
+    ],
+    "fixedOverTop": [],
+    "overlaps": []
+   },
+   "bells": [
+    "Thông báo · 5 mới"
+   ],
+   "nav": {
+    "count": 5,
+    "labels": [
+     "Trang chủ",
+     "Bán hàng",
+     "Kho",
+     "Tiền",
+     "Thêm"
+    ],
+    "groups": [
+     "home",
+     "sell",
+     "stock",
+     "money",
+     "more"
+    ],
+    "current": [
+     "sell"
+    ],
+    "shown": true
+   },
+   "sideActive": [
+    "orders"
+   ],
+   "fabs": [
+    {
+     "label": "Tiện ích nhanh: tin nhắn, tra giá",
+     "x": 360,
+     "y": 807,
+     "w": 56,
+     "h": 56
+    }
+   ],
+   "fabCover": [],
+   "saveButtons": [],
+   "smallTargets": [],
+   "notFound": false,
+   "toLocale": false,
+   "fabOverLastRow": [],
+   "errors": []
+  },
+  {
+   "name": "order-detail",
+   "hash": "#/orders/ec614d7f-e6f7-4426-a953-ca092d8d7e45",
+   "W": 430,
+   "H": 932,
+   "view": "view-order",
+   "scrollWidth": 430,
+   "horizontalScroll": false,
+   "outside": [],
+   "outsideClipped": 0,
+   "header": {
+    "h": 50,
+    "title": "DH_002_01012027",
+    "titleLines": 1,
+    "titleWidth": 130,
+    "items": [
+     "Trở lại Đơn đặt hàng",
+     "Thông báo · 5 mới",
+     "Thao tác khác"
+    ],
+    "fixedOverTop": [],
+    "overlaps": []
+   },
+   "bells": [
+    "Thông báo · 5 mới"
+   ],
+   "nav": {
+    "count": 5,
+    "labels": [
+     "Trang chủ",
+     "Bán hàng",
+     "Kho",
+     "Tiền",
+     "Thêm"
+    ],
+    "groups": [
+     "home",
+     "sell",
+     "stock",
+     "money",
+     "more"
+    ],
+    "current": [
+     "sell"
+    ],
+    "shown": true
+   },
+   "sideActive": [
+    "orders"
+   ],
+   "fabs": [
+    {
+     "label": "Tiện ích nhanh: tin nhắn, tra giá",
+     "x": 360,
+     "y": 807,
+     "w": 56,
+     "h": 56
+    }
+   ],
+   "fabCover": [],
+   "saveButtons": [],
+   "smallTargets": [],
+   "notFound": false,
+   "toLocale": false,
+   "fabOverLastRow": [],
+   "errors": []
+  },
+  {
+   "name": "contracts",
+   "hash": "#/contracts",
+   "W": 430,
+   "H": 932,
+   "view": "view-contracts",
+   "scrollWidth": 430,
+   "horizontalScroll": false,
+   "outside": [],
+   "outsideClipped": 0,
+   "header": {
+    "h": 50,
+    "title": "HĐKT",
+    "titleLines": 1,
+    "titleWidth": 41,
+    "items": [
+     "Trở lại Đơn đặt hàng",
+     "Thông báo · 5 mới",
+     "Thao tác khác"
+    ],
+    "fixedOverTop": [],
+    "overlaps": []
+   },
+   "bells": [
+    "Thông báo · 5 mới"
+   ],
+   "nav": {
+    "count": 5,
+    "labels": [
+     "Trang chủ",
+     "Bán hàng",
+     "Kho",
+     "Tiền",
+     "Thêm"
+    ],
+    "groups": [
+     "home",
+     "sell",
+     "stock",
+     "money",
+     "more"
+    ],
+    "current": [
+     "sell"
+    ],
+    "shown": true
+   },
+   "sideActive": [
+    "contracts"
+   ],
+   "fabs": [
+    {
+     "label": "Tiện ích nhanh: tin nhắn, tra giá",
+     "x": 360,
+     "y": 807,
+     "w": 56,
+     "h": 56
+    }
+   ],
+   "fabCover": [],
+   "saveButtons": [],
+   "smallTargets": [],
+   "notFound": false,
+   "toLocale": false,
+   "fabOverLastRow": [],
+   "errors": []
+  },
+  {
+   "name": "customers",
+   "hash": "#/customers",
+   "W": 430,
+   "H": 932,
+   "view": "view-customers",
+   "scrollWidth": 430,
+   "horizontalScroll": false,
+   "outside": [],
+   "outsideClipped": 0,
+   "header": {
+    "h": 50,
+    "title": "Khách hàng",
+    "titleLines": 1,
+    "titleWidth": 80,
+    "items": [
+     "Trở lại HĐKT",
+     "Thông báo · 5 mới",
+     "Thao tác khác"
+    ],
+    "fixedOverTop": [],
+    "overlaps": []
+   },
+   "bells": [
+    "Thông báo · 5 mới"
+   ],
+   "nav": {
+    "count": 5,
+    "labels": [
+     "Trang chủ",
+     "Bán hàng",
+     "Kho",
+     "Tiền",
+     "Thêm"
+    ],
+    "groups": [
+     "home",
+     "sell",
+     "stock",
+     "money",
+     "more"
+    ],
+    "current": [
+     "more"
+    ],
+    "shown": true
+   },
+   "sideActive": [
+    "customers"
+   ],
+   "fabs": [
+    {
+     "label": "Tiện ích nhanh: tin nhắn, tra giá",
+     "x": 360,
+     "y": 807,
+     "w": 56,
+     "h": 56
+    }
+   ],
+   "fabCover": [],
+   "saveButtons": [],
+   "smallTargets": [],
+   "notFound": false,
+   "toLocale": false,
+   "fabOverLastRow": [],
+   "errors": []
+  },
+  {
+   "name": "customer-detail",
+   "hash": "#/customers/shell-customer",
+   "W": 430,
+   "H": 932,
+   "view": "view-customer",
+   "scrollWidth": 430,
+   "horizontalScroll": false,
+   "outside": [],
+   "outsideClipped": 9,
+   "header": {
+    "h": 50,
+    "title": "CÔNG TY TNHH THƯƠNG MẠI DỊCH VỤ QUÀ TẶNG PHƯỚC ĐỨC MIỀN NAM",
+    "titleLines": 1,
+    "titleWidth": 278,
+    "items": [
+     "Trở lại Khách hàng",
+     "Thông báo · 5 mới",
+     "Thao tác khác"
+    ],
+    "fixedOverTop": [],
+    "overlaps": []
+   },
+   "bells": [
+    "Thông báo · 5 mới"
+   ],
+   "nav": {
+    "count": 5,
+    "labels": [
+     "Trang chủ",
+     "Bán hàng",
+     "Kho",
+     "Tiền",
+     "Thêm"
+    ],
+    "groups": [
+     "home",
+     "sell",
+     "stock",
+     "money",
+     "more"
+    ],
+    "current": [
+     "more"
+    ],
+    "shown": true
+   },
+   "sideActive": [
+    "customers"
+   ],
+   "fabs": [
+    {
+     "label": "Tiện ích nhanh: tin nhắn, tra giá",
+     "x": 360,
+     "y": 807,
+     "w": 56,
+     "h": 56
+    }
+   ],
+   "fabCover": [],
+   "saveButtons": [],
+   "smallTargets": [],
+   "notFound": false,
+   "toLocale": false,
+   "fabOverLastRow": [],
+   "errors": []
+  },
+  {
+   "name": "receivables",
+   "hash": "#/receivables",
+   "W": 430,
+   "H": 932,
+   "view": "view-receivables",
+   "scrollWidth": 430,
+   "horizontalScroll": false,
+   "outside": [],
+   "outsideClipped": 0,
+   "header": {
+    "h": 50,
+    "title": "Công nợ",
+    "titleLines": 1,
+    "titleWidth": 58,
+    "items": [
+     "Trở lại Khách hàng",
+     "Thông báo · 5 mới",
+     "Thao tác khác"
+    ],
+    "fixedOverTop": [],
+    "overlaps": []
+   },
+   "bells": [
+    "Thông báo · 5 mới"
+   ],
+   "nav": {
+    "count": 5,
+    "labels": [
+     "Trang chủ",
+     "Bán hàng",
+     "Kho",
+     "Tiền",
+     "Thêm"
+    ],
+    "groups": [
+     "home",
+     "sell",
+     "stock",
+     "money",
+     "more"
+    ],
+    "current": [
+     "money"
+    ],
+    "shown": true
+   },
+   "sideActive": [
+    "receivables"
+   ],
+   "fabs": [
+    {
+     "label": "Tiện ích nhanh: tin nhắn, tra giá",
+     "x": 360,
+     "y": 807,
+     "w": 56,
+     "h": 56
+    }
+   ],
+   "fabCover": [],
+   "saveButtons": [],
+   "smallTargets": [],
+   "notFound": false,
+   "toLocale": false,
+   "fabOverLastRow": [],
+   "errors": []
+  },
+  {
+   "name": "deliveries",
+   "hash": "#/deliveries",
+   "W": 430,
+   "H": 932,
+   "view": "view-deliveries",
+   "scrollWidth": 430,
+   "horizontalScroll": false,
+   "outside": [],
+   "outsideClipped": 0,
+   "header": {
+    "h": 50,
+    "title": "Lịch giao hàng",
+    "titleLines": 1,
+    "titleWidth": 98,
+    "items": [
+     "Trở lại Công nợ",
+     "Thông báo · 5 mới",
+     "Thao tác khác"
+    ],
+    "fixedOverTop": [],
+    "overlaps": []
+   },
+   "bells": [
+    "Thông báo · 5 mới"
+   ],
+   "nav": {
+    "count": 5,
+    "labels": [
+     "Trang chủ",
+     "Bán hàng",
+     "Kho",
+     "Tiền",
+     "Thêm"
+    ],
+    "groups": [
+     "home",
+     "sell",
+     "stock",
+     "money",
+     "more"
+    ],
+    "current": [
+     "stock"
+    ],
+    "shown": true
+   },
+   "sideActive": [
+    "deliveries"
+   ],
+   "fabs": [
+    {
+     "label": "Tiện ích nhanh: tin nhắn, tra giá",
+     "x": 360,
+     "y": 807,
+     "w": 56,
+     "h": 56
+    }
+   ],
+   "fabCover": [],
+   "saveButtons": [],
+   "smallTargets": [],
+   "notFound": false,
+   "toLocale": false,
+   "fabOverLastRow": [],
+   "errors": []
+  },
+  {
+   "name": "stock-moves",
+   "hash": "#/stock-moves",
+   "W": 430,
+   "H": 932,
+   "view": "view-stock-moves",
+   "scrollWidth": 430,
+   "horizontalScroll": false,
+   "outside": [],
+   "outsideClipped": 0,
+   "header": {
+    "h": 50,
+    "title": "Sổ kho",
+    "titleLines": 1,
+    "titleWidth": 47,
+    "items": [
+     "Trở lại Lịch giao hàng",
+     "Thông báo · 5 mới",
+     "Thao tác khác"
+    ],
+    "fixedOverTop": [],
+    "overlaps": []
+   },
+   "bells": [
+    "Thông báo · 5 mới"
+   ],
+   "nav": {
+    "count": 5,
+    "labels": [
+     "Trang chủ",
+     "Bán hàng",
+     "Kho",
+     "Tiền",
+     "Thêm"
+    ],
+    "groups": [
+     "home",
+     "sell",
+     "stock",
+     "money",
+     "more"
+    ],
+    "current": [
+     "stock"
+    ],
+    "shown": true
+   },
+   "sideActive": [
+    "stock-moves"
+   ],
+   "fabs": [
+    {
+     "label": "Tiện ích nhanh: tin nhắn, tra giá",
+     "x": 360,
+     "y": 807,
+     "w": 56,
+     "h": 56
+    }
+   ],
+   "fabCover": [],
+   "saveButtons": [],
+   "smallTargets": [],
+   "notFound": false,
+   "toLocale": false,
+   "fabOverLastRow": [],
+   "errors": []
+  },
+  {
+   "name": "stocktake",
+   "hash": "#/stocktake",
+   "W": 430,
+   "H": 932,
+   "view": "view-stocktake",
+   "scrollWidth": 430,
+   "horizontalScroll": false,
+   "outside": [],
+   "outsideClipped": 0,
+   "header": {
+    "h": 50,
+    "title": "Kiểm kê hàng",
+    "titleLines": 1,
+    "titleWidth": 92,
+    "items": [
+     "Trở lại Sổ kho",
+     "Thông báo · 5 mới",
+     "Thao tác khác"
+    ],
+    "fixedOverTop": [],
+    "overlaps": []
+   },
+   "bells": [
+    "Thông báo · 5 mới"
+   ],
+   "nav": {
+    "count": 5,
+    "labels": [
+     "Trang chủ",
+     "Bán hàng",
+     "Kho",
+     "Tiền",
+     "Thêm"
+    ],
+    "groups": [
+     "home",
+     "sell",
+     "stock",
+     "money",
+     "more"
+    ],
+    "current": [
+     "stock"
+    ],
+    "shown": true
+   },
+   "sideActive": [
+    "stocktake"
+   ],
+   "fabs": [
+    {
+     "label": "Tiện ích nhanh: tin nhắn, tra giá",
+     "x": 360,
+     "y": 807,
+     "w": 56,
+     "h": 56
+    }
+   ],
+   "fabCover": [],
+   "saveButtons": [],
+   "smallTargets": [],
+   "notFound": true,
+   "toLocale": false,
+   "fabOverLastRow": [],
+   "errors": []
+  },
+  {
+   "name": "cash",
+   "hash": "#/cash",
+   "W": 430,
+   "H": 932,
+   "view": "view-cash",
+   "scrollWidth": 430,
+   "horizontalScroll": false,
+   "outside": [],
+   "outsideClipped": 0,
+   "header": {
+    "h": 50,
+    "title": "Sổ quỹ",
+    "titleLines": 1,
+    "titleWidth": 47,
+    "items": [
+     "Trở lại Kiểm kê hàng",
+     "Thông báo · 5 mới",
+     "Thao tác khác"
+    ],
+    "fixedOverTop": [],
+    "overlaps": []
+   },
+   "bells": [
+    "Thông báo · 5 mới"
+   ],
+   "nav": {
+    "count": 5,
+    "labels": [
+     "Trang chủ",
+     "Bán hàng",
+     "Kho",
+     "Tiền",
+     "Thêm"
+    ],
+    "groups": [
+     "home",
+     "sell",
+     "stock",
+     "money",
+     "more"
+    ],
+    "current": [
+     "money"
+    ],
+    "shown": true
+   },
+   "sideActive": [
+    "cash"
+   ],
+   "fabs": [
+    {
+     "label": "Tiện ích nhanh: tin nhắn, tra giá",
+     "x": 360,
+     "y": 807,
+     "w": 56,
+     "h": 56
+    }
+   ],
+   "fabCover": [],
+   "saveButtons": [],
+   "smallTargets": [],
+   "notFound": false,
+   "toLocale": false,
+   "fabOverLastRow": [],
+   "errors": []
+  },
+  {
+   "name": "cashbook",
+   "hash": "#/cashbook",
+   "W": 430,
+   "H": 932,
+   "view": "view-cashbook",
+   "scrollWidth": 430,
+   "horizontalScroll": false,
+   "outside": [],
+   "outsideClipped": 0,
+   "header": {
+    "h": 50,
+    "title": "Sổ thu / chi",
+    "titleLines": 1,
+    "titleWidth": 75,
+    "items": [
+     "Trở lại Sổ quỹ",
+     "Thông báo · 5 mới",
+     "Thao tác khác"
+    ],
+    "fixedOverTop": [],
+    "overlaps": []
+   },
+   "bells": [
+    "Thông báo · 5 mới"
+   ],
+   "nav": {
+    "count": 5,
+    "labels": [
+     "Trang chủ",
+     "Bán hàng",
+     "Kho",
+     "Tiền",
+     "Thêm"
+    ],
+    "groups": [
+     "home",
+     "sell",
+     "stock",
+     "money",
+     "more"
+    ],
+    "current": [
+     "money"
+    ],
+    "shown": true
+   },
+   "sideActive": [
+    "cashbook"
+   ],
+   "fabs": [
+    {
+     "label": "Tiện ích nhanh: tin nhắn, tra giá",
+     "x": 360,
+     "y": 807,
+     "w": 56,
+     "h": 56
+    }
+   ],
+   "fabCover": [],
+   "saveButtons": [],
+   "smallTargets": [],
+   "notFound": false,
+   "toLocale": false,
+   "fabOverLastRow": [],
+   "errors": []
+  },
+  {
+   "name": "tasks",
+   "hash": "#/tasks",
+   "W": 430,
+   "H": 932,
+   "view": "view-tasks",
+   "scrollWidth": 430,
+   "horizontalScroll": false,
+   "outside": [],
+   "outsideClipped": 2,
+   "header": {
+    "h": 50,
+    "title": "Công việc",
+    "titleLines": 1,
+    "titleWidth": 67,
+    "items": [
+     "Trở lại Sổ thu / chi",
+     "Thông báo · 5 mới",
+     "Thao tác khác"
+    ],
+    "fixedOverTop": [],
+    "overlaps": []
+   },
+   "bells": [
+    "Thông báo · 5 mới"
+   ],
+   "nav": {
+    "count": 5,
+    "labels": [
+     "Trang chủ",
+     "Bán hàng",
+     "Kho",
+     "Tiền",
+     "Thêm · 1 việc mới"
+    ],
+    "groups": [
+     "home",
+     "sell",
+     "stock",
+     "money",
+     "more"
+    ],
+    "current": [
+     "more"
+    ],
+    "shown": true
+   },
+   "sideActive": [
+    "tasks"
+   ],
+   "fabs": [
+    {
+     "label": "Tiện ích nhanh: tin nhắn, tra giá",
+     "x": 360,
+     "y": 807,
+     "w": 56,
+     "h": 56
+    }
+   ],
+   "fabCover": [],
+   "saveButtons": [],
+   "smallTargets": [],
+   "notFound": false,
+   "toLocale": false,
+   "fabOverLastRow": [],
+   "errors": []
+  },
+  {
+   "name": "pos",
+   "hash": "#/pos",
+   "W": 430,
+   "H": 932,
+   "view": "view-pos",
+   "scrollWidth": 430,
+   "horizontalScroll": false,
+   "outside": [],
+   "outsideClipped": 0,
+   "header": null,
+   "bells": [],
+   "nav": {
+    "count": 0,
+    "labels": [],
+    "groups": [],
+    "current": [],
+    "shown": false
+   },
+   "sideActive": [
+    "pos"
+   ],
+   "fabs": [],
+   "fabCover": [],
+   "saveButtons": [],
+   "smallTargets": [],
+   "notFound": false,
+   "toLocale": false,
+   "fabOverLastRow": [],
+   "errors": []
+  },
+  {
+   "name": "payroll",
+   "hash": "#/payroll",
+   "W": 430,
+   "H": 932,
+   "view": "view-payroll",
+   "scrollWidth": 430,
+   "horizontalScroll": false,
+   "outside": [],
+   "outsideClipped": 94,
+   "header": {
+    "h": 50,
+    "title": "Bảng lương",
+    "titleLines": 1,
+    "titleWidth": 79,
+    "items": [
+     "Trở lại Bán hàng nhanh",
+     "Thông báo · 5 mới",
+     "Thao tác khác"
+    ],
+    "fixedOverTop": [],
+    "overlaps": []
+   },
+   "bells": [
+    "Thông báo · 5 mới"
+   ],
+   "nav": {
+    "count": 5,
+    "labels": [
+     "Trang chủ",
+     "Bán hàng",
+     "Kho",
+     "Tiền",
+     "Thêm · 1 việc mới"
+    ],
+    "groups": [
+     "home",
+     "sell",
+     "stock",
+     "money",
+     "more"
+    ],
+    "current": [
+     "more"
+    ],
+    "shown": true
+   },
+   "sideActive": [
+    "payroll"
+   ],
+   "fabs": [
+    {
+     "label": "Tiện ích nhanh: tin nhắn, tra giá",
+     "x": 360,
+     "y": 807,
+     "w": 56,
+     "h": 56
+    }
+   ],
+   "fabCover": [],
+   "saveButtons": [],
+   "smallTargets": [],
+   "notFound": false,
+   "toLocale": false,
+   "fabOverLastRow": [],
+   "errors": []
+  },
+  {
+   "name": "care",
+   "hash": "#/care",
+   "W": 430,
+   "H": 932,
+   "view": "view-care",
+   "scrollWidth": 430,
+   "horizontalScroll": false,
+   "outside": [],
+   "outsideClipped": 0,
+   "header": {
+    "h": 50,
+    "title": "Giao dịch & chăm sóc",
+    "titleLines": 1,
+    "titleWidth": 146,
+    "items": [
+     "Trở lại Bảng lương",
+     "Thông báo · 5 mới",
+     "Thao tác khác"
+    ],
+    "fixedOverTop": [],
+    "overlaps": []
+   },
+   "bells": [
+    "Thông báo · 5 mới"
+   ],
+   "nav": {
+    "count": 5,
+    "labels": [
+     "Trang chủ",
+     "Bán hàng",
+     "Kho",
+     "Tiền",
+     "Thêm · 1 việc mới"
+    ],
+    "groups": [
+     "home",
+     "sell",
+     "stock",
+     "money",
+     "more"
+    ],
+    "current": [
+     "more"
+    ],
+    "shown": true
+   },
+   "sideActive": [
+    "care"
+   ],
+   "fabs": [
+    {
+     "label": "Tiện ích nhanh: tin nhắn, tra giá",
+     "x": 360,
+     "y": 807,
+     "w": 56,
+     "h": 56
+    }
+   ],
+   "fabCover": [],
+   "saveButtons": [],
+   "smallTargets": [],
+   "notFound": false,
+   "toLocale": false,
+   "fabOverLastRow": [],
+   "errors": []
+  },
+  {
+   "name": "home",
+   "hash": "#/home",
+   "W": 1280,
+   "H": 800,
+   "view": "view-home",
+   "scrollWidth": 1280,
+   "horizontalScroll": false,
+   "outside": [],
+   "outsideClipped": 0,
+   "header": {
+    "h": 56,
+    "title": "Trang chủ",
+    "titleLines": 1,
+    "titleWidth": 58,
+    "items": [
+     "Trang chủ",
+     "Bài tập thở · mở trang riêng trên điện t",
+     "Thông báo · 3 mới"
+    ],
+    "fixedOverTop": [],
+    "overlaps": []
+   },
+   "bells": [
+    "Thông báo · 3 mới"
+   ],
+   "nav": {
+    "count": 0,
+    "labels": [],
+    "groups": [],
+    "current": [],
+    "shown": false
+   },
+   "sideActive": [
+    "home"
+   ],
+   "fabs": [
+    {
+     "label": "Tin nhắn và nhắc việc",
+     "x": 1202,
+     "y": 722,
+     "w": 56,
+     "h": 56
+    },
+    {
+     "label": "Tra giá và tồn kho",
+     "x": 1134,
+     "y": 722,
+     "w": 56,
+     "h": 56
+    }
+   ],
+   "fabCover": [],
+   "saveButtons": [],
+   "smallTargets": [
+    {
+     "label": "Trang chủ",
+     "x": 879,
+     "y": 8,
+     "w": 40,
+     "h": 40
+    },
+    {
+     "label": "Thông báo · 3 mới",
+     "x": 1214,
+     "y": 9,
+     "w": 38,
+     "h": 38
+    }
+   ],
+   "notFound": false,
+   "toLocale": false,
+   "fabOverLastRow": [],
+   "errors": []
+  },
+  {
+   "name": "quotes",
+   "hash": "#/quotes",
+   "W": 1280,
+   "H": 800,
+   "view": "view-quotes",
+   "scrollWidth": 1280,
+   "horizontalScroll": false,
+   "outside": [],
+   "outsideClipped": 9,
+   "header": {
+    "h": 56,
+    "title": "Báo giá",
+    "titleLines": 1,
+    "titleWidth": 44,
+    "items": [
+     "Trở lại Trang chủ",
+     "Trang chủ",
+     "Bài tập thở · mở trang riêng trên điện t",
+     "Thông báo · 3 mới"
+    ],
+    "fixedOverTop": [
+     "Cần duyệt: 2 việc"
+    ],
+    "overlaps": []
+   },
+   "bells": [
+    "Thông báo · 3 mới",
+    "Cần duyệt: 2 việc"
+   ],
+   "nav": {
+    "count": 0,
+    "labels": [],
+    "groups": [],
+    "current": [],
+    "shown": false
+   },
+   "sideActive": [
+    "quotes"
+   ],
+   "fabs": [
+    {
+     "label": "Cần duyệt: 2 việc",
+     "x": 254,
+     "y": 8,
+     "w": 40,
+     "h": 40
+    },
+    {
+     "label": "Tin nhắn và nhắc việc",
+     "x": 1202,
+     "y": 722,
+     "w": 56,
+     "h": 56
+    },
+    {
+     "label": "Tra giá và tồn kho",
+     "x": 1134,
+     "y": 722,
+     "w": 56,
+     "h": 56
+    }
+   ],
+   "fabCover": [
+    "Cần duyệt: 2 việc × header"
+   ],
+   "saveButtons": [],
+   "smallTargets": [
+    {
+     "label": "Trở lại Trang chủ",
+     "x": 316,
+     "y": 11,
+     "w": 74,
+     "h": 34
+    },
+    {
+     "label": "Trang chủ",
+     "x": 879,
+     "y": 8,
+     "w": 40,
+     "h": 40
+    },
+    {
+     "label": "Thông báo · 3 mới",
+     "x": 1214,
+     "y": 9,
+     "w": 38,
+     "h": 38
+    },
+    {
+     "label": "Cần duyệt: 2 việc",
+     "x": 254,
+     "y": 8,
+     "w": 40,
+     "h": 40
+    }
+   ],
+   "notFound": false,
+   "toLocale": false,
+   "fabOverLastRow": [
+    "approval-launcher × Tất cả 3"
+   ],
+   "errors": []
+  },
+  {
+   "name": "quote-new",
+   "hash": "#/quotes/new",
+   "W": 1280,
+   "H": 800,
+   "view": "view-editor",
+   "scrollWidth": 1280,
+   "horizontalScroll": false,
+   "outside": [],
+   "outsideClipped": 0,
+   "header": {
+    "h": 56,
+    "title": "Tạo báo giá",
+    "titleLines": 1,
+    "titleWidth": 69,
+    "items": [
+     "Trở lại Báo giá",
+     "Trang chủ",
+     "Bài tập thở · mở trang riêng trên điện t",
+     "Thông báo · 3 mới"
+    ],
+    "fixedOverTop": [
+     "Cần duyệt: 2 việc"
+    ],
+    "overlaps": []
+   },
+   "bells": [
+    "Thông báo · 3 mới",
+    "Cần duyệt: 2 việc"
+   ],
+   "nav": {
+    "count": 0,
+    "labels": [],
+    "groups": [],
+    "current": [],
+    "shown": false
+   },
+   "sideActive": [
+    "quotes"
+   ],
+   "fabs": [
+    {
+     "label": "Cần duyệt: 2 việc",
+     "x": 254,
+     "y": 8,
+     "w": 40,
+     "h": 40
+    },
+    {
+     "label": "Tin nhắn và nhắc việc",
+     "x": 1202,
+     "y": 722,
+     "w": 56,
+     "h": 56
+    },
+    {
+     "label": "Tra giá và tồn kho",
+     "x": 1134,
+     "y": 722,
+     "w": 56,
+     "h": 56
+    }
+   ],
+   "fabCover": [
+    "Cần duyệt: 2 việc × header"
+   ],
+   "saveButtons": [
+    {
+     "label": "Lưu báo giá",
+     "x": 1143,
+     "y": 83,
+     "w": 109,
+     "h": 41
+    }
+   ],
+   "smallTargets": [
+    {
+     "label": "Trở lại Báo giá",
+     "x": 316,
+     "y": 11,
+     "w": 60,
+     "h": 34
+    },
+    {
+     "label": "Trang chủ",
+     "x": 879,
+     "y": 8,
+     "w": 40,
+     "h": 40
+    },
+    {
+     "label": "Thông báo · 3 mới",
+     "x": 1214,
+     "y": 9,
+     "w": 38,
+     "h": 38
+    },
+    {
+     "label": "Cần duyệt: 2 việc",
+     "x": 254,
+     "y": 8,
+     "w": 40,
+     "h": 40
+    }
+   ],
+   "notFound": false,
+   "toLocale": false,
+   "fabOverLastRow": [],
+   "errors": []
+  },
+  {
+   "name": "quote-edit",
+   "hash": "#/quotes/78b9d922-3575-4d67-89ae-481706954360",
+   "W": 1280,
+   "H": 800,
+   "view": "view-editor",
+   "scrollWidth": 1280,
+   "horizontalScroll": false,
+   "outside": [],
+   "outsideClipped": 2,
+   "header": {
+    "h": 56,
+    "title": "HRC_BG_DRAFT_30122026",
+    "titleLines": 1,
+    "titleWidth": 170,
+    "items": [
+     "Trở lại Báo giá",
+     "Trang chủ",
+     "Bài tập thở · mở trang riêng trên điện t",
+     "Thông báo · 3 mới"
+    ],
+    "fixedOverTop": [
+     "Cần duyệt: 2 việc"
+    ],
+    "overlaps": []
+   },
+   "bells": [
+    "Thông báo · 3 mới",
+    "Cần duyệt: 2 việc"
+   ],
+   "nav": {
+    "count": 0,
+    "labels": [],
+    "groups": [],
+    "current": [],
+    "shown": false
+   },
+   "sideActive": [
+    "quotes"
+   ],
+   "fabs": [
+    {
+     "label": "Cần duyệt: 2 việc",
+     "x": 254,
+     "y": 8,
+     "w": 40,
+     "h": 40
+    },
+    {
+     "label": "Tin nhắn và nhắc việc",
+     "x": 1202,
+     "y": 722,
+     "w": 56,
+     "h": 56
+    },
+    {
+     "label": "Tra giá và tồn kho",
+     "x": 1134,
+     "y": 722,
+     "w": 56,
+     "h": 56
+    }
+   ],
+   "fabCover": [
+    "Cần duyệt: 2 việc × header"
+   ],
+   "saveButtons": [
+    {
+     "label": "Lưu báo giá",
+     "x": 1065,
+     "y": 138,
+     "w": 109,
+     "h": 41
+    }
+   ],
+   "smallTargets": [
+    {
+     "label": "Trở lại Báo giá",
+     "x": 316,
+     "y": 11,
+     "w": 60,
+     "h": 34
+    },
+    {
+     "label": "Trang chủ",
+     "x": 879,
+     "y": 8,
+     "w": 40,
+     "h": 40
+    },
+    {
+     "label": "Thông báo · 3 mới",
+     "x": 1214,
+     "y": 9,
+     "w": 38,
+     "h": 38
+    },
+    {
+     "label": "Cần duyệt: 2 việc",
+     "x": 254,
+     "y": 8,
+     "w": 40,
+     "h": 40
+    }
+   ],
+   "notFound": false,
+   "toLocale": false,
+   "fabOverLastRow": [],
+   "errors": []
+  },
+  {
+   "name": "orders",
+   "hash": "#/orders",
+   "W": 1280,
+   "H": 800,
+   "view": "view-orders",
+   "scrollWidth": 1280,
+   "horizontalScroll": false,
+   "outside": [],
+   "outsideClipped": 0,
+   "header": {
+    "h": 56,
+    "title": "Đơn đặt hàng",
+    "titleLines": 1,
+    "titleWidth": 79,
+    "items": [
+     "Trở lại Báo giá",
+     "Trang chủ",
+     "Bài tập thở · mở trang riêng trên điện t",
+     "Thông báo · 3 mới"
+    ],
+    "fixedOverTop": [
+     "Cần duyệt: 2 việc"
+    ],
+    "overlaps": []
+   },
+   "bells": [
+    "Thông báo · 3 mới",
+    "Cần duyệt: 2 việc"
+   ],
+   "nav": {
+    "count": 0,
+    "labels": [],
+    "groups": [],
+    "current": [],
+    "shown": false
+   },
+   "sideActive": [
+    "orders"
+   ],
+   "fabs": [
+    {
+     "label": "Cần duyệt: 2 việc",
+     "x": 254,
+     "y": 8,
+     "w": 40,
+     "h": 40
+    },
+    {
+     "label": "Tin nhắn và nhắc việc",
+     "x": 1202,
+     "y": 722,
+     "w": 56,
+     "h": 56
+    },
+    {
+     "label": "Tra giá và tồn kho",
+     "x": 1134,
+     "y": 722,
+     "w": 56,
+     "h": 56
+    }
+   ],
+   "fabCover": [
+    "Cần duyệt: 2 việc × header"
+   ],
+   "saveButtons": [],
+   "smallTargets": [
+    {
+     "label": "Trở lại Báo giá",
+     "x": 316,
+     "y": 11,
+     "w": 60,
+     "h": 34
+    },
+    {
+     "label": "Trang chủ",
+     "x": 879,
+     "y": 8,
+     "w": 40,
+     "h": 40
+    },
+    {
+     "label": "Thông báo · 3 mới",
+     "x": 1214,
+     "y": 9,
+     "w": 38,
+     "h": 38
+    },
+    {
+     "label": "Cần duyệt: 2 việc",
+     "x": 254,
+     "y": 8,
+     "w": 40,
+     "h": 40
+    }
+   ],
+   "notFound": false,
+   "toLocale": false,
+   "fabOverLastRow": [],
+   "errors": []
+  },
+  {
+   "name": "order-detail",
+   "hash": "#/orders/ec614d7f-e6f7-4426-a953-ca092d8d7e45",
+   "W": 1280,
+   "H": 800,
+   "view": "view-order",
+   "scrollWidth": 1280,
+   "horizontalScroll": false,
+   "outside": [],
+   "outsideClipped": 0,
+   "header": {
+    "h": 56,
+    "title": "DH_002_01012027",
+    "titleLines": 1,
+    "titleWidth": 113,
+    "items": [
+     "Trở lại Đơn đặt hàng",
+     "Trang chủ",
+     "Bài tập thở · mở trang riêng trên điện t",
+     "Thông báo · 3 mới"
+    ],
+    "fixedOverTop": [
+     "Cần duyệt: 2 việc"
+    ],
+    "overlaps": []
+   },
+   "bells": [
+    "Thông báo · 3 mới",
+    "Cần duyệt: 2 việc"
+   ],
+   "nav": {
+    "count": 0,
+    "labels": [],
+    "groups": [],
+    "current": [],
+    "shown": false
+   },
+   "sideActive": [
+    "orders"
+   ],
+   "fabs": [
+    {
+     "label": "Cần duyệt: 2 việc",
+     "x": 254,
+     "y": 8,
+     "w": 40,
+     "h": 40
+    },
+    {
+     "label": "Tin nhắn và nhắc việc",
+     "x": 1202,
+     "y": 722,
+     "w": 56,
+     "h": 56
+    },
+    {
+     "label": "Tra giá và tồn kho",
+     "x": 1134,
+     "y": 722,
+     "w": 56,
+     "h": 56
+    }
+   ],
+   "fabCover": [
+    "Cần duyệt: 2 việc × header"
+   ],
+   "saveButtons": [],
+   "smallTargets": [
+    {
+     "label": "Trở lại Đơn đặt hàng",
+     "x": 316,
+     "y": 11,
+     "w": 95,
+     "h": 34
+    },
+    {
+     "label": "Trang chủ",
+     "x": 879,
+     "y": 8,
+     "w": 40,
+     "h": 40
+    },
+    {
+     "label": "Thông báo · 3 mới",
+     "x": 1214,
+     "y": 9,
+     "w": 38,
+     "h": 38
+    },
+    {
+     "label": "Cần duyệt: 2 việc",
+     "x": 254,
+     "y": 8,
+     "w": 40,
+     "h": 40
+    }
+   ],
+   "notFound": false,
+   "toLocale": false,
+   "fabOverLastRow": [],
+   "errors": []
+  },
+  {
+   "name": "contracts",
+   "hash": "#/contracts",
+   "W": 1280,
+   "H": 800,
+   "view": "view-contracts",
+   "scrollWidth": 1280,
+   "horizontalScroll": false,
+   "outside": [],
+   "outsideClipped": 0,
+   "header": {
+    "h": 56,
+    "title": "HĐKT",
+    "titleLines": 1,
+    "titleWidth": 35,
+    "items": [
+     "Trở lại Đơn đặt hàng",
+     "Trang chủ",
+     "Bài tập thở · mở trang riêng trên điện t",
+     "Thông báo · 3 mới"
+    ],
+    "fixedOverTop": [
+     "Cần duyệt: 2 việc"
+    ],
+    "overlaps": []
+   },
+   "bells": [
+    "Thông báo · 3 mới",
+    "Cần duyệt: 2 việc"
+   ],
+   "nav": {
+    "count": 0,
+    "labels": [],
+    "groups": [],
+    "current": [],
+    "shown": false
+   },
+   "sideActive": [
+    "contracts"
+   ],
+   "fabs": [
+    {
+     "label": "Cần duyệt: 2 việc",
+     "x": 254,
+     "y": 8,
+     "w": 40,
+     "h": 40
+    },
+    {
+     "label": "Tin nhắn và nhắc việc",
+     "x": 1202,
+     "y": 722,
+     "w": 56,
+     "h": 56
+    },
+    {
+     "label": "Tra giá và tồn kho",
+     "x": 1134,
+     "y": 722,
+     "w": 56,
+     "h": 56
+    }
+   ],
+   "fabCover": [
+    "Cần duyệt: 2 việc × header"
+   ],
+   "saveButtons": [],
+   "smallTargets": [
+    {
+     "label": "Trở lại Đơn đặt hàng",
+     "x": 316,
+     "y": 11,
+     "w": 95,
+     "h": 34
+    },
+    {
+     "label": "Trang chủ",
+     "x": 879,
+     "y": 8,
+     "w": 40,
+     "h": 40
+    },
+    {
+     "label": "Thông báo · 3 mới",
+     "x": 1214,
+     "y": 9,
+     "w": 38,
+     "h": 38
+    },
+    {
+     "label": "Cần duyệt: 2 việc",
+     "x": 254,
+     "y": 8,
+     "w": 40,
+     "h": 40
+    }
+   ],
+   "notFound": false,
+   "toLocale": false,
+   "fabOverLastRow": [],
+   "errors": []
+  },
+  {
+   "name": "customers",
+   "hash": "#/customers",
+   "W": 1280,
+   "H": 800,
+   "view": "view-customers",
+   "scrollWidth": 1280,
+   "horizontalScroll": false,
+   "outside": [],
+   "outsideClipped": 12,
+   "header": {
+    "h": 56,
+    "title": "Khách hàng",
+    "titleLines": 1,
+    "titleWidth": 69,
+    "items": [
+     "Trở lại HĐKT",
+     "Trang chủ",
+     "Bài tập thở · mở trang riêng trên điện t",
+     "Thông báo · 3 mới"
+    ],
+    "fixedOverTop": [
+     "Cần duyệt: 2 việc"
+    ],
+    "overlaps": []
+   },
+   "bells": [
+    "Thông báo · 3 mới",
+    "Cần duyệt: 2 việc"
+   ],
+   "nav": {
+    "count": 0,
+    "labels": [],
+    "groups": [],
+    "current": [],
+    "shown": false
+   },
+   "sideActive": [
+    "customers"
+   ],
+   "fabs": [
+    {
+     "label": "Cần duyệt: 2 việc",
+     "x": 254,
+     "y": 8,
+     "w": 40,
+     "h": 40
+    },
+    {
+     "label": "Tin nhắn và nhắc việc",
+     "x": 1202,
+     "y": 722,
+     "w": 56,
+     "h": 56
+    },
+    {
+     "label": "Tra giá và tồn kho",
+     "x": 1134,
+     "y": 722,
+     "w": 56,
+     "h": 56
+    }
+   ],
+   "fabCover": [
+    "Cần duyệt: 2 việc × header"
+   ],
+   "saveButtons": [],
+   "smallTargets": [
+    {
+     "label": "Trở lại HĐKT",
+     "x": 316,
+     "y": 11,
+     "w": 51,
+     "h": 34
+    },
+    {
+     "label": "Trang chủ",
+     "x": 879,
+     "y": 8,
+     "w": 40,
+     "h": 40
+    },
+    {
+     "label": "Thông báo · 3 mới",
+     "x": 1214,
+     "y": 9,
+     "w": 38,
+     "h": 38
+    },
+    {
+     "label": "Cần duyệt: 2 việc",
+     "x": 254,
+     "y": 8,
+     "w": 40,
+     "h": 40
+    }
+   ],
+   "notFound": false,
+   "toLocale": false,
+   "fabOverLastRow": [],
+   "errors": []
+  },
+  {
+   "name": "customer-detail",
+   "hash": "#/customers/shell-customer",
+   "W": 1280,
+   "H": 800,
+   "view": "view-customer",
+   "scrollWidth": 1280,
+   "horizontalScroll": false,
+   "outside": [],
+   "outsideClipped": 0,
+   "header": {
+    "h": 56,
+    "title": "CÔNG TY TNHH THƯƠNG MẠI DỊCH VỤ QUÀ TẶNG PHƯỚC ĐỨC MIỀN NAM",
+    "titleLines": 1,
+    "titleWidth": 396,
+    "items": [
+     "Trở lại Khách hàng",
+     "Trang chủ",
+     "Bài tập thở · mở trang riêng trên điện t",
+     "Thông báo · 3 mới"
+    ],
+    "fixedOverTop": [
+     "Cần duyệt: 2 việc"
+    ],
+    "overlaps": []
+   },
+   "bells": [
+    "Thông báo · 3 mới",
+    "Cần duyệt: 2 việc"
+   ],
+   "nav": {
+    "count": 0,
+    "labels": [],
+    "groups": [],
+    "current": [],
+    "shown": false
+   },
+   "sideActive": [
+    "customers"
+   ],
+   "fabs": [
+    {
+     "label": "Cần duyệt: 2 việc",
+     "x": 254,
+     "y": 8,
+     "w": 40,
+     "h": 40
+    },
+    {
+     "label": "Tin nhắn và nhắc việc",
+     "x": 1202,
+     "y": 722,
+     "w": 56,
+     "h": 56
+    },
+    {
+     "label": "Tra giá và tồn kho",
+     "x": 1134,
+     "y": 722,
+     "w": 56,
+     "h": 56
+    }
+   ],
+   "fabCover": [
+    "Cần duyệt: 2 việc × header"
+   ],
+   "saveButtons": [],
+   "smallTargets": [
+    {
+     "label": "Trở lại Khách hàng",
+     "x": 316,
+     "y": 11,
+     "w": 85,
+     "h": 34
+    },
+    {
+     "label": "Trang chủ",
+     "x": 879,
+     "y": 8,
+     "w": 40,
+     "h": 40
+    },
+    {
+     "label": "Thông báo · 3 mới",
+     "x": 1214,
+     "y": 9,
+     "w": 38,
+     "h": 38
+    },
+    {
+     "label": "Cần duyệt: 2 việc",
+     "x": 254,
+     "y": 8,
+     "w": 40,
+     "h": 40
+    }
+   ],
+   "notFound": false,
+   "toLocale": false,
+   "fabOverLastRow": [],
+   "errors": []
+  },
+  {
+   "name": "receivables",
+   "hash": "#/receivables",
+   "W": 1280,
+   "H": 800,
+   "view": "view-receivables",
+   "scrollWidth": 1280,
+   "horizontalScroll": false,
+   "outside": [],
+   "outsideClipped": 0,
+   "header": {
+    "h": 56,
+    "title": "Công nợ",
+    "titleLines": 1,
+    "titleWidth": 50,
+    "items": [
+     "Trở lại Khách hàng",
+     "Trang chủ",
+     "Bài tập thở · mở trang riêng trên điện t",
+     "Thông báo · 3 mới"
+    ],
+    "fixedOverTop": [
+     "Cần duyệt: 2 việc"
+    ],
+    "overlaps": []
+   },
+   "bells": [
+    "Thông báo · 3 mới",
+    "Cần duyệt: 2 việc"
+   ],
+   "nav": {
+    "count": 0,
+    "labels": [],
+    "groups": [],
+    "current": [],
+    "shown": false
+   },
+   "sideActive": [
+    "receivables"
+   ],
+   "fabs": [
+    {
+     "label": "Cần duyệt: 2 việc",
+     "x": 254,
+     "y": 8,
+     "w": 40,
+     "h": 40
+    },
+    {
+     "label": "Tin nhắn và nhắc việc",
+     "x": 1202,
+     "y": 722,
+     "w": 56,
+     "h": 56
+    },
+    {
+     "label": "Tra giá và tồn kho",
+     "x": 1134,
+     "y": 722,
+     "w": 56,
+     "h": 56
+    }
+   ],
+   "fabCover": [
+    "Cần duyệt: 2 việc × header"
+   ],
+   "saveButtons": [],
+   "smallTargets": [
+    {
+     "label": "Trở lại Khách hàng",
+     "x": 316,
+     "y": 11,
+     "w": 85,
+     "h": 34
+    },
+    {
+     "label": "Trang chủ",
+     "x": 879,
+     "y": 8,
+     "w": 40,
+     "h": 40
+    },
+    {
+     "label": "Thông báo · 3 mới",
+     "x": 1214,
+     "y": 9,
+     "w": 38,
+     "h": 38
+    },
+    {
+     "label": "Cần duyệt: 2 việc",
+     "x": 254,
+     "y": 8,
+     "w": 40,
+     "h": 40
+    }
+   ],
+   "notFound": false,
+   "toLocale": false,
+   "fabOverLastRow": [],
+   "errors": []
+  },
+  {
+   "name": "deliveries",
+   "hash": "#/deliveries",
+   "W": 1280,
+   "H": 800,
+   "view": "view-deliveries",
+   "scrollWidth": 1280,
+   "horizontalScroll": false,
+   "outside": [],
+   "outsideClipped": 0,
+   "header": {
+    "h": 56,
+    "title": "Lịch giao hàng",
+    "titleLines": 1,
+    "titleWidth": 85,
+    "items": [
+     "Trở lại Công nợ",
+     "Trang chủ",
+     "Bài tập thở · mở trang riêng trên điện t",
+     "Thông báo · 3 mới"
+    ],
+    "fixedOverTop": [
+     "Cần duyệt: 2 việc"
+    ],
+    "overlaps": []
+   },
+   "bells": [
+    "Thông báo · 3 mới",
+    "Cần duyệt: 2 việc"
+   ],
+   "nav": {
+    "count": 0,
+    "labels": [],
+    "groups": [],
+    "current": [],
+    "shown": false
+   },
+   "sideActive": [
+    "deliveries"
+   ],
+   "fabs": [
+    {
+     "label": "Cần duyệt: 2 việc",
+     "x": 254,
+     "y": 8,
+     "w": 40,
+     "h": 40
+    },
+    {
+     "label": "Tin nhắn và nhắc việc",
+     "x": 1202,
+     "y": 722,
+     "w": 56,
+     "h": 56
+    },
+    {
+     "label": "Tra giá và tồn kho",
+     "x": 1134,
+     "y": 722,
+     "w": 56,
+     "h": 56
+    }
+   ],
+   "fabCover": [
+    "Cần duyệt: 2 việc × header"
+   ],
+   "saveButtons": [],
+   "smallTargets": [
+    {
+     "label": "Trở lại Công nợ",
+     "x": 316,
+     "y": 11,
+     "w": 66,
+     "h": 34
+    },
+    {
+     "label": "Trang chủ",
+     "x": 879,
+     "y": 8,
+     "w": 40,
+     "h": 40
+    },
+    {
+     "label": "Thông báo · 3 mới",
+     "x": 1214,
+     "y": 9,
+     "w": 38,
+     "h": 38
+    },
+    {
+     "label": "Cần duyệt: 2 việc",
+     "x": 254,
+     "y": 8,
+     "w": 40,
+     "h": 40
+    }
+   ],
+   "notFound": false,
+   "toLocale": false,
+   "fabOverLastRow": [
+    "approval-launcher × 18/01/2027, 0 chuyến"
+   ],
+   "errors": []
+  },
+  {
+   "name": "stock-moves",
+   "hash": "#/stock-moves",
+   "W": 1280,
+   "H": 800,
+   "view": "view-stock-moves",
+   "scrollWidth": 1280,
+   "horizontalScroll": false,
+   "outside": [],
+   "outsideClipped": 0,
+   "header": {
+    "h": 56,
+    "title": "Sổ kho",
+    "titleLines": 1,
+    "titleWidth": 40,
+    "items": [
+     "Trở lại Lịch giao hàng",
+     "Trang chủ",
+     "Bài tập thở · mở trang riêng trên điện t",
+     "Thông báo · 3 mới"
+    ],
+    "fixedOverTop": [
+     "Cần duyệt: 2 việc"
+    ],
+    "overlaps": []
+   },
+   "bells": [
+    "Thông báo · 3 mới",
+    "Cần duyệt: 2 việc"
+   ],
+   "nav": {
+    "count": 0,
+    "labels": [],
+    "groups": [],
+    "current": [],
+    "shown": false
+   },
+   "sideActive": [
+    "stock-moves"
+   ],
+   "fabs": [
+    {
+     "label": "Cần duyệt: 2 việc",
+     "x": 254,
+     "y": 8,
+     "w": 40,
+     "h": 40
+    },
+    {
+     "label": "Tin nhắn và nhắc việc",
+     "x": 1202,
+     "y": 722,
+     "w": 56,
+     "h": 56
+    },
+    {
+     "label": "Tra giá và tồn kho",
+     "x": 1134,
+     "y": 722,
+     "w": 56,
+     "h": 56
+    }
+   ],
+   "fabCover": [
+    "Cần duyệt: 2 việc × header"
+   ],
+   "saveButtons": [],
+   "smallTargets": [
+    {
+     "label": "Trở lại Lịch giao hàng",
+     "x": 316,
+     "y": 11,
+     "w": 101,
+     "h": 34
+    },
+    {
+     "label": "Trang chủ",
+     "x": 879,
+     "y": 8,
+     "w": 40,
+     "h": 40
+    },
+    {
+     "label": "Thông báo · 3 mới",
+     "x": 1214,
+     "y": 9,
+     "w": 38,
+     "h": 38
+    },
+    {
+     "label": "Cần duyệt: 2 việc",
+     "x": 254,
+     "y": 8,
+     "w": 40,
+     "h": 40
+    }
+   ],
+   "notFound": false,
+   "toLocale": false,
+   "fabOverLastRow": [],
+   "errors": []
+  },
+  {
+   "name": "stocktake",
+   "hash": "#/stocktake",
+   "W": 1280,
+   "H": 800,
+   "view": "view-stocktake",
+   "scrollWidth": 1280,
+   "horizontalScroll": false,
+   "outside": [],
+   "outsideClipped": 0,
+   "header": {
+    "h": 56,
+    "title": "Kiểm kê hàng",
+    "titleLines": 1,
+    "titleWidth": 80,
+    "items": [
+     "Trở lại Sổ kho",
+     "Trang chủ",
+     "Bài tập thở · mở trang riêng trên điện t",
+     "Thông báo · 3 mới"
+    ],
+    "fixedOverTop": [
+     "Cần duyệt: 2 việc"
+    ],
+    "overlaps": []
+   },
+   "bells": [
+    "Thông báo · 3 mới",
+    "Cần duyệt: 2 việc"
+   ],
+   "nav": {
+    "count": 0,
+    "labels": [],
+    "groups": [],
+    "current": [],
+    "shown": false
+   },
+   "sideActive": [
+    "stocktake"
+   ],
+   "fabs": [
+    {
+     "label": "Cần duyệt: 2 việc",
+     "x": 254,
+     "y": 8,
+     "w": 40,
+     "h": 40
+    },
+    {
+     "label": "Tin nhắn và nhắc việc",
+     "x": 1202,
+     "y": 722,
+     "w": 56,
+     "h": 56
+    },
+    {
+     "label": "Tra giá và tồn kho",
+     "x": 1134,
+     "y": 722,
+     "w": 56,
+     "h": 56
+    }
+   ],
+   "fabCover": [
+    "Cần duyệt: 2 việc × header"
+   ],
+   "saveButtons": [],
+   "smallTargets": [
+    {
+     "label": "Trở lại Sổ kho",
+     "x": 316,
+     "y": 11,
+     "w": 56,
+     "h": 34
+    },
+    {
+     "label": "Trang chủ",
+     "x": 879,
+     "y": 8,
+     "w": 40,
+     "h": 40
+    },
+    {
+     "label": "Thông báo · 3 mới",
+     "x": 1214,
+     "y": 9,
+     "w": 38,
+     "h": 38
+    },
+    {
+     "label": "Cần duyệt: 2 việc",
+     "x": 254,
+     "y": 8,
+     "w": 40,
+     "h": 40
+    }
+   ],
+   "notFound": true,
+   "toLocale": false,
+   "fabOverLastRow": [
+    "approval-launcher × Ngày tạo theo khoảng có sẵn"
+   ],
+   "errors": []
+  },
+  {
+   "name": "cash",
+   "hash": "#/cash",
+   "W": 1280,
+   "H": 800,
+   "view": "view-cash",
+   "scrollWidth": 1280,
+   "horizontalScroll": false,
+   "outside": [],
+   "outsideClipped": 0,
+   "header": {
+    "h": 56,
+    "title": "Sổ quỹ",
+    "titleLines": 1,
+    "titleWidth": 40,
+    "items": [
+     "Trở lại Kiểm kê hàng",
+     "Trang chủ",
+     "Bài tập thở · mở trang riêng trên điện t",
+     "Thông báo · 3 mới"
+    ],
+    "fixedOverTop": [
+     "Cần duyệt: 2 việc"
+    ],
+    "overlaps": []
+   },
+   "bells": [
+    "Thông báo · 3 mới",
+    "Cần duyệt: 2 việc"
+   ],
+   "nav": {
+    "count": 0,
+    "labels": [],
+    "groups": [],
+    "current": [],
+    "shown": false
+   },
+   "sideActive": [
+    "cash"
+   ],
+   "fabs": [
+    {
+     "label": "Cần duyệt: 2 việc",
+     "x": 254,
+     "y": 8,
+     "w": 40,
+     "h": 40
+    },
+    {
+     "label": "Tin nhắn và nhắc việc",
+     "x": 1202,
+     "y": 722,
+     "w": 56,
+     "h": 56
+    },
+    {
+     "label": "Tra giá và tồn kho",
+     "x": 1134,
+     "y": 722,
+     "w": 56,
+     "h": 56
+    }
+   ],
+   "fabCover": [
+    "Cần duyệt: 2 việc × header"
+   ],
+   "saveButtons": [],
+   "smallTargets": [
+    {
+     "label": "Trở lại Kiểm kê hàng",
+     "x": 316,
+     "y": 11,
+     "w": 95,
+     "h": 34
+    },
+    {
+     "label": "Trang chủ",
+     "x": 879,
+     "y": 8,
+     "w": 40,
+     "h": 40
+    },
+    {
+     "label": "Thông báo · 3 mới",
+     "x": 1214,
+     "y": 9,
+     "w": 38,
+     "h": 38
+    },
+    {
+     "label": "Cần duyệt: 2 việc",
+     "x": 254,
+     "y": 8,
+     "w": 40,
+     "h": 40
+    }
+   ],
+   "notFound": false,
+   "toLocale": false,
+   "fabOverLastRow": [
+    "approval-launcher × Sổ quỹ"
+   ],
+   "errors": []
+  },
+  {
+   "name": "cashbook",
+   "hash": "#/cashbook",
+   "W": 1280,
+   "H": 800,
+   "view": "view-cashbook",
+   "scrollWidth": 1280,
+   "horizontalScroll": false,
+   "outside": [],
+   "outsideClipped": 0,
+   "header": {
+    "h": 56,
+    "title": "Sổ thu / chi",
+    "titleLines": 1,
+    "titleWidth": 65,
+    "items": [
+     "Trở lại Sổ quỹ",
+     "Trang chủ",
+     "Bài tập thở · mở trang riêng trên điện t",
+     "Thông báo · 3 mới"
+    ],
+    "fixedOverTop": [
+     "Cần duyệt: 2 việc"
+    ],
+    "overlaps": []
+   },
+   "bells": [
+    "Thông báo · 3 mới",
+    "Cần duyệt: 2 việc"
+   ],
+   "nav": {
+    "count": 0,
+    "labels": [],
+    "groups": [],
+    "current": [],
+    "shown": false
+   },
+   "sideActive": [
+    "cashbook"
+   ],
+   "fabs": [
+    {
+     "label": "Cần duyệt: 2 việc",
+     "x": 254,
+     "y": 8,
+     "w": 40,
+     "h": 40
+    },
+    {
+     "label": "Tin nhắn và nhắc việc",
+     "x": 1202,
+     "y": 722,
+     "w": 56,
+     "h": 56
+    },
+    {
+     "label": "Tra giá và tồn kho",
+     "x": 1134,
+     "y": 722,
+     "w": 56,
+     "h": 56
+    }
+   ],
+   "fabCover": [
+    "Cần duyệt: 2 việc × header"
+   ],
+   "saveButtons": [],
+   "smallTargets": [
+    {
+     "label": "Trở lại Sổ quỹ",
+     "x": 316,
+     "y": 11,
+     "w": 56,
+     "h": 34
+    },
+    {
+     "label": "Trang chủ",
+     "x": 879,
+     "y": 8,
+     "w": 40,
+     "h": 40
+    },
+    {
+     "label": "Thông báo · 3 mới",
+     "x": 1214,
+     "y": 9,
+     "w": 38,
+     "h": 38
+    },
+    {
+     "label": "Cần duyệt: 2 việc",
+     "x": 254,
+     "y": 8,
+     "w": 40,
+     "h": 40
+    }
+   ],
+   "notFound": false,
+   "toLocale": false,
+   "fabOverLastRow": [],
+   "errors": []
+  },
+  {
+   "name": "tasks",
+   "hash": "#/tasks",
+   "W": 1280,
+   "H": 800,
+   "view": "view-tasks",
+   "scrollWidth": 1280,
+   "horizontalScroll": false,
+   "outside": [],
+   "outsideClipped": 0,
+   "header": {
+    "h": 56,
+    "title": "Công việc",
+    "titleLines": 1,
+    "titleWidth": 58,
+    "items": [
+     "Trở lại Sổ thu / chi",
+     "Trang chủ",
+     "Bài tập thở · mở trang riêng trên điện t",
+     "Thông báo · 3 mới"
+    ],
+    "fixedOverTop": [
+     "Cần duyệt: 2 việc"
+    ],
+    "overlaps": []
+   },
+   "bells": [
+    "Thông báo · 3 mới",
+    "Cần duyệt: 2 việc"
+   ],
+   "nav": {
+    "count": 0,
+    "labels": [],
+    "groups": [],
+    "current": [],
+    "shown": false
+   },
+   "sideActive": [
+    "tasks"
+   ],
+   "fabs": [
+    {
+     "label": "Cần duyệt: 2 việc",
+     "x": 254,
+     "y": 8,
+     "w": 40,
+     "h": 40
+    },
+    {
+     "label": "Tin nhắn và nhắc việc",
+     "x": 1202,
+     "y": 722,
+     "w": 56,
+     "h": 56
+    },
+    {
+     "label": "Tra giá và tồn kho",
+     "x": 1134,
+     "y": 722,
+     "w": 56,
+     "h": 56
+    }
+   ],
+   "fabCover": [
+    "Cần duyệt: 2 việc × header"
+   ],
+   "saveButtons": [],
+   "smallTargets": [
+    {
+     "label": "Trở lại Sổ thu / chi",
+     "x": 316,
+     "y": 11,
+     "w": 81,
+     "h": 34
+    },
+    {
+     "label": "Trang chủ",
+     "x": 879,
+     "y": 8,
+     "w": 40,
+     "h": 40
+    },
+    {
+     "label": "Thông báo · 3 mới",
+     "x": 1214,
+     "y": 9,
+     "w": 38,
+     "h": 38
+    },
+    {
+     "label": "Cần duyệt: 2 việc",
+     "x": 254,
+     "y": 8,
+     "w": 40,
+     "h": 40
+    }
+   ],
+   "notFound": false,
+   "toLocale": false,
+   "fabOverLastRow": [
+    "approval-launcher × Quá hạn1cần xử lý ngay"
+   ],
+   "errors": []
+  },
+  {
+   "name": "pos",
+   "hash": "#/pos",
+   "W": 1280,
+   "H": 800,
+   "view": "view-pos",
+   "scrollWidth": 1280,
+   "horizontalScroll": false,
+   "outside": [],
+   "outsideClipped": 0,
+   "header": null,
+   "bells": [],
+   "nav": {
+    "count": 0,
+    "labels": [],
+    "groups": [],
+    "current": [],
+    "shown": false
+   },
+   "sideActive": [
+    "pos"
+   ],
+   "fabs": [],
+   "fabCover": [],
+   "saveButtons": [],
+   "smallTargets": [],
+   "notFound": false,
+   "toLocale": false,
+   "fabOverLastRow": [],
+   "errors": []
+  },
+  {
+   "name": "payroll",
+   "hash": "#/payroll",
+   "W": 1280,
+   "H": 800,
+   "view": "view-payroll",
+   "scrollWidth": 1280,
+   "horizontalScroll": false,
+   "outside": [],
+   "outsideClipped": 80,
+   "header": {
+    "h": 56,
+    "title": "Bảng lương",
+    "titleLines": 1,
+    "titleWidth": 69,
+    "items": [
+     "Trở lại Bán hàng nhanh",
+     "Trang chủ",
+     "Bài tập thở · mở trang riêng trên điện t",
+     "Thông báo · 3 mới"
+    ],
+    "fixedOverTop": [
+     "Cần duyệt: 2 việc"
+    ],
+    "overlaps": []
+   },
+   "bells": [
+    "Thông báo · 3 mới",
+    "Cần duyệt: 2 việc"
+   ],
+   "nav": {
+    "count": 0,
+    "labels": [],
+    "groups": [],
+    "current": [],
+    "shown": false
+   },
+   "sideActive": [
+    "payroll"
+   ],
+   "fabs": [
+    {
+     "label": "Cần duyệt: 2 việc",
+     "x": 254,
+     "y": 8,
+     "w": 40,
+     "h": 40
+    },
+    {
+     "label": "Tin nhắn và nhắc việc",
+     "x": 1202,
+     "y": 722,
+     "w": 56,
+     "h": 56
+    },
+    {
+     "label": "Tra giá và tồn kho",
+     "x": 1134,
+     "y": 722,
+     "w": 56,
+     "h": 56
+    }
+   ],
+   "fabCover": [
+    "Cần duyệt: 2 việc × header"
+   ],
+   "saveButtons": [],
+   "smallTargets": [
+    {
+     "label": "Trở lại Bán hàng nhanh",
+     "x": 316,
+     "y": 11,
+     "w": 111,
+     "h": 34
+    },
+    {
+     "label": "Trang chủ",
+     "x": 879,
+     "y": 8,
+     "w": 40,
+     "h": 40
+    },
+    {
+     "label": "Thông báo · 3 mới",
+     "x": 1214,
+     "y": 9,
+     "w": 38,
+     "h": 38
+    },
+    {
+     "label": "Cần duyệt: 2 việc",
+     "x": 254,
+     "y": 8,
+     "w": 40,
+     "h": 40
+    }
+   ],
+   "notFound": false,
+   "toLocale": false,
+   "fabOverLastRow": [
+    "approval-launcher × "
+   ],
+   "errors": []
+  },
+  {
+   "name": "care",
+   "hash": "#/care",
+   "W": 1280,
+   "H": 800,
+   "view": "view-care",
+   "scrollWidth": 1280,
+   "horizontalScroll": false,
+   "outside": [],
+   "outsideClipped": 3,
+   "header": {
+    "h": 56,
+    "title": "Giao dịch & chăm sóc",
+    "titleLines": 1,
+    "titleWidth": 126,
+    "items": [
+     "Trở lại Bảng lương",
+     "Trang chủ",
+     "Bài tập thở · mở trang riêng trên điện t",
+     "Thông báo · 3 mới"
+    ],
+    "fixedOverTop": [
+     "Cần duyệt: 2 việc"
+    ],
+    "overlaps": []
+   },
+   "bells": [
+    "Thông báo · 3 mới",
+    "Cần duyệt: 2 việc"
+   ],
+   "nav": {
+    "count": 0,
+    "labels": [],
+    "groups": [],
+    "current": [],
+    "shown": false
+   },
+   "sideActive": [
+    "care"
+   ],
+   "fabs": [
+    {
+     "label": "Cần duyệt: 2 việc",
+     "x": 254,
+     "y": 8,
+     "w": 40,
+     "h": 40
+    },
+    {
+     "label": "Tin nhắn và nhắc việc",
+     "x": 1202,
+     "y": 722,
+     "w": 56,
+     "h": 56
+    },
+    {
+     "label": "Tra giá và tồn kho",
+     "x": 1134,
+     "y": 722,
+     "w": 56,
+     "h": 56
+    }
+   ],
+   "fabCover": [
+    "Cần duyệt: 2 việc × header"
+   ],
+   "saveButtons": [],
+   "smallTargets": [
+    {
+     "label": "Trở lại Bảng lương",
+     "x": 316,
+     "y": 11,
+     "w": 85,
+     "h": 34
+    },
+    {
+     "label": "Trang chủ",
+     "x": 879,
+     "y": 8,
+     "w": 40,
+     "h": 40
+    },
+    {
+     "label": "Thông báo · 3 mới",
+     "x": 1214,
+     "y": 9,
+     "w": 38,
+     "h": 38
+    },
+    {
+     "label": "Cần duyệt: 2 việc",
+     "x": 254,
+     "y": 8,
+     "w": 40,
+     "h": 40
+    }
+   ],
+   "notFound": false,
+   "toLocale": false,
+   "fabOverLastRow": [],
+   "errors": []
+  }
+ ],
+ "navTable": [
+  {
+   "key": "tasks",
+   "label": "Công việc",
+   "group": "Công việc",
+   "inFooter": 3
+  },
+  {
+   "key": "dashboard",
+   "label": "Tổng quan",
+   "group": "Công việc",
+   "inFooter": 3
+  },
+  {
+   "key": "flow",
+   "label": "Sơ đồ quy trình",
+   "group": "Công việc",
+   "inFooter": 3
+  },
+  {
+   "key": "feedback",
+   "label": "Góp ý phần mềm",
+   "group": "Công việc",
+   "inFooter": 3
+  },
+  {
+   "key": "ai-chat",
+   "label": "Chat cùng AI",
+   "group": "Công việc",
+   "inFooter": 3
+  },
+  {
+   "key": "pos",
+   "label": "Bán hàng nhanh",
+   "group": "Bán hàng",
+   "inFooter": 0
+  },
+  {
+   "key": "quotes",
+   "label": "Báo giá",
+   "group": "Bán hàng",
+   "inFooter": 0
+  },
+  {
+   "key": "orders",
+   "label": "Đơn đặt hàng",
+   "group": "Bán hàng",
+   "inFooter": 0
+  },
+  {
+   "key": "contracts",
+   "label": "HĐKT",
+   "group": "Bán hàng",
+   "inFooter": 0
+  },
+  {
+   "key": "assigned",
+   "label": "Phân công Sale Admin",
+   "group": "Bán hàng",
+   "inFooter": 0
+  },
+  {
+   "key": "order-products",
+   "label": "Sản phẩm theo đơn",
+   "group": "Bán hàng",
+   "inFooter": 0
+  },
+  {
+   "key": "trips",
+   "label": "Xếp xe",
+   "group": "Bán hàng",
+   "inFooter": 0
+  },
+  {
+   "key": "customers",
+   "label": "Trung tâm khách hàng",
+   "group": "Khách hàng",
+   "inFooter": 2
+  },
+  {
+   "key": "care",
+   "label": "Giao dịch & chăm sóc",
+   "group": "Khách hàng",
+   "inFooter": 2
+  },
+  {
+   "key": "stock-requests",
+   "label": "Khách hỏi tồn",
+   "group": "Khách hàng",
+   "inFooter": 2
+  },
+  {
+   "key": "products",
+   "label": "Sản phẩm",
+   "group": "Bán hàng",
+   "inFooter": 0
+  },
+  {
+   "key": "product-custody",
+   "label": "Hàng bảo hành & mượn mẫu",
+   "group": "Bán hàng",
+   "inFooter": 0
+  },
+  {
+   "key": "kho",
+   "label": "Kho của tôi",
+   "group": "Kho",
+   "inFooter": 4
+  },
+  {
+   "key": "deliveries",
+   "label": "Lịch giao hàng",
+   "group": "Kho",
+   "inFooter": 4
+  },
+  {
+   "key": "transfers",
+   "label": "Điều chuyển kho",
+   "group": "Kho",
+   "inFooter": 4
+  },
+  {
+   "key": "stock-moves",
+   "label": "Sổ kho",
+   "group": "Kho",
+   "inFooter": 4
+  },
+  {
+   "key": "inventory",
+   "label": "Cân bằng kho",
+   "group": "Kho",
+   "inFooter": 4
+  },
+  {
+   "key": "stocktake",
+   "label": "Kiểm kê hàng",
+   "group": "Kho",
+   "inFooter": 4
+  },
+  {
+   "key": "stock-lookup",
+   "label": "Tra tồn",
+   "group": "Kho",
+   "inFooter": 4
+  },
+  {
+   "key": "packing",
+   "label": "Phiếu đóng gói",
+   "group": "Kho",
+   "inFooter": 4
+  },
+  {
+   "key": "receiving",
+   "label": "Nhận hàng NCC",
+   "group": "Kho",
+   "inFooter": 4
+  },
+  {
+   "key": "cash",
+   "label": "Sổ quỹ",
+   "group": "Tiền",
+   "inFooter": 1
+  },
+  {
+   "key": "accounting",
+   "label": "Không gian kế toán",
+   "group": "Tiền",
+   "inFooter": 1
+  },
+  {
+   "key": "sepay",
+   "label": "Thanh toán SePay",
+   "group": "Tiền",
+   "inFooter": 1
+  },
+  {
+   "key": "cashbook",
+   "label": "Sổ thu / chi",
+   "group": "Tiền",
+   "inFooter": 1
+  },
+  {
+   "key": "receivables",
+   "label": "Công nợ",
+   "group": "Tiền",
+   "inFooter": 1
+  },
+  {
+   "key": "early-requests",
+   "label": "Lấy hàng trước",
+   "group": "Mua hàng",
+   "inFooter": 5
+  },
+  {
+   "key": "purchases",
+   "label": "Đơn mua NCC",
+   "group": "Mua hàng",
+   "inFooter": 5
+  },
+  {
+   "key": "suppliers",
+   "label": "Nhà cung cấp",
+   "group": "Mua hàng",
+   "inFooter": 5
+  },
+  {
+   "key": "finance",
+   "label": "Tài chính & KPI",
+   "group": "Quản trị",
+   "inFooter": 6
+  },
+  {
+   "key": "profit",
+   "label": "Phân tích lợi nhuận",
+   "group": "Quản trị",
+   "inFooter": 6
+  },
+  {
+   "key": "shift-reports",
+   "label": "Báo cáo ca",
+   "group": "Quản trị",
+   "inFooter": 6
+  },
+  {
+   "key": "store-reports",
+   "label": "Báo cáo CHT",
+   "group": "Quản trị",
+   "inFooter": 6
+  },
+  {
+   "key": "weekly-reports",
+   "label": "Báo cáo tuần",
+   "group": "Quản trị",
+   "inFooter": 6
+  },
+  {
+   "key": "monthly-reports",
+   "label": "Báo cáo tháng",
+   "group": "Quản trị",
+   "inFooter": 6
+  },
+  {
+   "key": "staff",
+   "label": "Nhân viên",
+   "group": "Quản trị",
+   "inFooter": 6
+  },
+  {
+   "key": "payroll",
+   "label": "Bảng lương",
+   "group": "Quản trị",
+   "inFooter": 6
+  },
+  {
+   "key": "permissions",
+   "label": "Phân quyền",
+   "group": "Quản trị",
+   "inFooter": 6
+  }
+ ],
+ "actions": {
+  "home": [
+   "#account-button-m",
+   "#breathing-open",
+   "#home-tab-approvals",
+   "#home-tab-overdue",
+   "#home-tab-priority",
+   "#home-tab-today",
+   "#page-back",
+   "Bán hàng nhanh›",
+   "Báo cáo CHT›",
+   "Báo cáo ca›",
+   "Báo cáo tháng›",
+   "Báo cáo tuần›",
+   "Báo giá›",
+   "Bảng lương›",
+   "Chat cùng AI›",
+   "Chờ duyệt2Hộp Cần duyệt",
+   "Cân bằng kho›",
+   "Công nợ›",
+   "Công việc›",
+   "Ghi nhận chăm sóc›",
+   "Giao dịch & chăm sóc›",
+   "Góp ý phần mềm›",
+   "Hàng bảo hành & mượn mẫu›",
+   "HĐKT›",
+   "Kho của tôi›",
+   "Khách hỏi tồn›",
+   "Không gian kế toán›",
+   "Kiểm kê hàng›",
+   "Làm mới",
+   "Làm mới giá trị tồn",
+   "Lấy hàng trước›",
+   "Lập báo giá›",
+   "Lịch giao hàng›",
+   "Mở chuông",
+   "Nhà cung cấp›",
+   "Nhân viên›",
+   "Nhận hàng NCC›",
+   "Phiếu đóng gói›",
+   "Phân công Sale Admin›",
+   "Phân quyền›",
+   "Phân tích lợi nhuận›",
+   "Quá hạn1Ưu tiên xử lý trước",
+   "Quét nhanh QR",
+   "Sơ đồ quy trình›",
+   "Sản phẩm theo đơn›",
+   "Sản phẩm›",
+   "Sổ kho›",
+   "Sổ quỹ›",
+   "Sổ thu / chi›",
+   "Thanh toán SePay›",
+   "Thao tác khác",
+   "Thêm khách hàng›",
+   "Thông báo · 5 mới",
+   "Tra tồn›",
+   "Trang chủ",
+   "Trung tâm khách hàng›",
+   "Tài chính & KPI›",
+   "Tạo báo giá Catalogue – mở trong tab mới",
+   "Tạo công việc›",
+   "Tổng quan›",
+   "Việc đang mở4Trong phạm vi của bạn",
+   "Xem bộ sưu tập sản phẩm – mở trong tab mới",
+   "Xem tất cả →",
+   "Xoá bộ lọc chi tiết",
+   "Xếp xe›",
+   "Điều chuyển kho›",
+   "Đơn mua NCC›",
+   "Đơn đặt hàng›",
+   "Đến hạn hôm nay0Cần xử lý trong ngày"
+  ],
+  "quotes": [
+   "#account-button-m",
+   "#breathing-open",
+   "#page-back",
+   "#quote-clear-filters",
+   "1",
+   "B2B",
+   "Chờ duyệt",
+   "HRC",
+   "HRC_BG_001_30122026",
+   "HRC_BG_002_30122026",
+   "HRC_BG_DRAFT_30122026",
+   "Mở HRC_BG_001_30122026",
+   "Mở HRC_BG_002_30122026",
+   "Mở HRC_BG_DRAFT_30122026",
+   "Nháp",
+   "Nhân bản HRC_BG_001_30122026",
+   "Nhân bản HRC_BG_002_30122026",
+   "Nhân bản HRC_BG_DRAFT_30122026",
+   "Sale",
+   "Thao tác khác",
+   "Thông báo · 5 mới",
+   "Trang chủ",
+   "Trang sau",
+   "Trang trước",
+   "Tạo báo giá",
+   "Tất cả 3",
+   "VIGIFTS",
+   "Xem 3 kết quả",
+   "Xem HĐKT01-01/01012027/HĐKT/BN-BNCUZN04196",
+   "Xem đơn hàngDH_002_01012027",
+   "Xoá lọc",
+   "Đã duyệt",
+   "Đóng bộ lọc",
+   "Đóng menu thao tác",
+   "Đặt hàng NCC cho HRC_BG_001_30122026",
+   "Đặt hàng NCC cho HRC_BG_002_30122026",
+   "Đặt hàng NCC cho HRC_BG_DRAFT_30122026"
+  ],
+  "quote-new": [
+   "#account-button-m",
+   "#add-line",
+   "#breathing-open",
+   "#bulk-discount",
+   "#edit-terms",
+   "#fill-packing",
+   "#page-back",
+   "#paste-lines",
+   "#pick-products",
+   "#quote-capture",
+   "#quote-download",
+   "#quote-mobile-more",
+   "#quote-purchase",
+   "#quote-step-back",
+   "#quote-step-next",
+   "#quote-stock",
+   "#reset-notes",
+   "#save-quote",
+   "#save-quote-m",
+   "#toggle-profit",
+   "#toggle-subs",
+   "10%",
+   "1Thông tin",
+   "2Sản phẩm",
+   "3Kiểm tra",
+   "8%",
+   "B2BCó phí in",
+   "Báo giá",
+   "Báo giá SaleẢnh thiết kế riêng",
+   "HRCKhông phí in",
+   "Thao tác khác",
+   "Thông báo · 5 mới",
+   "Trang chủ",
+   "VIGIFTSQuà tặng",
+   "Đóng menu thao tác",
+   "＋ Thêm sản phẩm"
+  ],
+  "quote-edit": [
+   "#account-button-m",
+   "#add-line",
+   "#approve-quote",
+   "#breathing-open",
+   "#bulk-discount",
+   "#delete-quote",
+   "#duplicate-quote",
+   "#edit-terms",
+   "#fill-packing",
+   "#page-back",
+   "#paste-lines",
+   "#pick-products",
+   "#quote-capture",
+   "#quote-download",
+   "#quote-history",
+   "#quote-hold",
+   "#quote-make",
+   "#quote-mobile-more",
+   "#quote-purchase",
+   "#quote-step-back",
+   "#quote-step-next",
+   "#quote-stock",
+   "#reset-notes",
+   "#save-quote",
+   "#save-quote-m",
+   "#toggle-profit",
+   "10%",
+   "1Thông tin",
+   "2Sản phẩm",
+   "3Kiểm tra",
+   "8%",
+   "B2BCó phí in",
+   "Báo giá",
+   "Báo giá SaleẢnh thiết kế riêng",
+   "Chi tiết",
+   "Chi tiết sản phẩm (mở tab mới)",
+   "Chèn hình",
+   "HRCKhông phí in",
+   "Thao tác khác",
+   "Thông báo · 5 mới",
+   "Trang chủ",
+   "Tồn kho · Lịch sử",
+   "VIGIFTSQuà tặng",
+   "Xoá dòng 1",
+   "Xoá dòng 2",
+   "Đóng menu thao tác"
+  ],
+  "orders": [
+   "#account-button-m",
+   "#breathing-open",
+   "#orders-clear",
+   "#orders-export",
+   "#orders-new",
+   "#page-back",
+   "1",
+   "Chờ duyệt",
+   "DH_002_01012027",
+   "Hoàn thành",
+   "In / Tải",
+   "Nháp",
+   "Phân công Sale Admin",
+   "Thao tác khác",
+   "Thông báo · 5 mới",
+   "Trang chủ",
+   "Trang sau",
+   "Trang trước",
+   "Tạo đơn Sapo",
+   "Tất cả",
+   "Tất cả 1",
+   "Xem 1 kết quả",
+   "Xoá lọc",
+   "Đang giao",
+   "Đã duyệt",
+   "Đã huỷ",
+   "Đóng bộ lọc",
+   "Đóng menu thao tác",
+   "🧾 Chờ xuất hoá đơn"
+  ],
+  "order-detail": [
+   "#account-button-m",
+   "#breathing-open",
+   "#order-back",
+   "#order-cancel",
+   "#order-confirm",
+   "#order-history",
+   "#order-new-delivery",
+   "#order-new-payment",
+   "#order-print",
+   "#order-print-card",
+   "#page-back",
+   "#work-tab-delivery",
+   "#work-tab-packing",
+   "Báo giáHRC_BG_002_30122026",
+   "Bộ trà Hoàng Cung 0.65L men trắng chỉ vàng",
+   "CÔNG TY TNHH THƯƠNG MẠI DỊCH VỤ QUÀ TẶNG PHƯỚC ĐỨC MIỀN NAM",
+   "Công nợCòn 491.400 ₫",
+   "DH_002_01012027",
+   "Duyệt đơn",
+   "Giao hàng0/3 đã giao",
+   "HRC_BG_002_30122026",
+   "Khăn lụa Hoàng Cung",
+   "Sale Admin xử lý",
+   "Thao tác khác",
+   "Thông báo · 5 mới",
+   "Trang chủ",
+   "Tạo QR thanh toán",
+   "Tạo đơn Sapo",
+   "Đóng menu thao tác",
+   "Đặt hàng NCC",
+   "Đề nghị thanh lý",
+   "Đổi kho"
+  ],
+  "contracts": [
+   "#account-button-m",
+   "#breathing-open",
+   "#contracts-clear",
+   "#contracts-export",
+   "#contracts-new",
+   "#page-back",
+   "01-01/01012027/HĐKT/BN-BNCUZN04196",
+   "1",
+   "Chờ duyệt",
+   "Hoàn thành",
+   "Nháp",
+   "Phân công Sale Admin",
+   "Thao tác khác",
+   "Thông báo · 5 mới",
+   "Trang chủ",
+   "Trang sau",
+   "Trang trước",
+   "Tất cả",
+   "Tất cả 1",
+   "Xem / Tải hồ sơ",
+   "Xem 1 kết quả",
+   "Xoá lọc",
+   "Đang giao",
+   "Đã duyệt",
+   "Đã huỷ",
+   "Đóng bộ lọc",
+   "Đóng menu thao tác",
+   "🧾 Chờ xuất hoá đơn"
+  ],
+  "customers": [
+   "#account-button-m",
+   "#breathing-open",
+   "#customer-anniversaries",
+   "#customer-appsheet",
+   "#customer-clear",
+   "#customer-share-province",
+   "#new-customer",
+   "#page-back",
+   "0901234567",
+   "0903123218",
+   "1",
+   "Chị Lan",
+   "CÔNG TY TNHH THƯƠNG MẠI DỊCH VỤ QUÀ TẶNG PHƯỚC ĐỨC MIỀN NAM",
+   "Danh sách khách hàng",
+   "Nguyễn Khách kiểm thử",
+   "Sửa Chị Lan",
+   "Sửa Nguyễn Khách kiểm thử",
+   "Thao tác khác",
+   "Thông báo · 5 mới",
+   "Trang chủ",
+   "Trang sau",
+   "Trang trước",
+   "Trung tâm khách hàng",
+   "Tài khoản",
+   "Xem 3 kết quả",
+   "Xoá lọc",
+   "Đóng bộ lọc",
+   "Đóng menu thao tác",
+   "＋ Báo giá",
+   "＋ Giao dịch"
+  ],
+  "customer-detail": [
+   "#account-button-m",
+   "#breathing-open",
+   "#page-back",
+   "0903123218",
+   "Báo giá",
+   "Báo giá 3",
+   "Báo giá Catalogue 0",
+   "Chăm sóc",
+   "Công nợ 0",
+   "Giao dịch & chăm sóc 0",
+   "Giao hàng 0",
+   "Gọi",
+   "HĐKT 1",
+   "Hỏi tồn 0",
+   "Lịch sử mua 0",
+   "Phiếu thu 0",
+   "Phân công / chia sẻ",
+   "Sửa",
+   "Sửa thông tin",
+   "Thao tác khác",
+   "Thêm ghi chú",
+   "Thông báo · 5 mới",
+   "Trang chủ",
+   "Tài khoản 0",
+   "Tổng quan",
+   "minh@example.invalid",
+   "Đóng menu thao tác",
+   "Đơn hàng 1",
+   "‹ Khách hàng",
+   "＋ Báo giá",
+   "＋ Báo giá Catalogue",
+   "＋ Thêm"
+  ],
+  "receivables": [
+   "#account-button-m",
+   "#breathing-open",
+   "#due-repair-open",
+   "#page-back",
+   "#receivables-clear",
+   "#receivables-export",
+   "Còn phải thu",
+   "Quá hạn",
+   "Thao tác khác",
+   "Thông báo · 5 mới",
+   "Trang chủ",
+   "Xem kết quả",
+   "Xoá lọc",
+   "Đã thu đủ",
+   "Đóng bộ lọc",
+   "Đóng menu thao tác",
+   "Đối soát SePay"
+  ],
+  "deliveries": [
+   "#account-button-m",
+   "#breathing-open",
+   "#deliveries-clear",
+   "#page-back",
+   "01/01/2027, 0 chuyến",
+   "01/02/2027, 0 chuyến",
+   "02/01/2027, 0 chuyến",
+   "02/02/2027, 0 chuyến",
+   "03/01/2027, 0 chuyến",
+   "03/02/2027, 0 chuyến",
+   "04/01/2027, 0 chuyến",
+   "04/02/2027, 0 chuyến",
+   "05/01/2027, 0 chuyến",
+   "05/02/2027, 0 chuyến",
+   "06/01/2027, 0 chuyến",
+   "06/02/2027, 0 chuyến",
+   "07/01/2027, 0 chuyến",
+   "07/02/2027, 0 chuyến",
+   "08/01/2027, 0 chuyến",
+   "09/01/2027, 0 chuyến",
+   "10/01/2027, 0 chuyến",
+   "11/01/2027, 0 chuyến",
+   "12/01/2027, 0 chuyến",
+   "13/01/2027, 0 chuyến",
+   "14/01/2027, 0 chuyến",
+   "15/01/2027, 0 chuyến",
+   "16/01/2027, 0 chuyến",
+   "17/01/2027, 0 chuyến",
+   "18/01/2027, 0 chuyến",
+   "19/01/2027, 0 chuyến",
+   "20/01/2027, 0 chuyến",
+   "21/01/2027, 0 chuyến",
+   "22/01/2027, 0 chuyến",
+   "23/01/2027, 0 chuyến",
+   "24/01/2027, 0 chuyến",
+   "25/01/2027, 0 chuyến",
+   "26/01/2027, 0 chuyến",
+   "27/01/2027, 0 chuyến",
+   "28/01/2027, 0 chuyến",
+   "28/12/2026, 0 chuyến",
+   "29/01/2027, 0 chuyến",
+   "29/12/2026, 0 chuyến",
+   "30/01/2027, 0 chuyến",
+   "30/12/2026, 0 chuyến",
+   "31/01/2027, 0 chuyến",
+   "31/12/2026, 0 chuyến",
+   "Chưa giao",
+   "Danh sách chuyến giao",
+   "Giao lỗi",
+   "Hôm nay",
+   "Kỳ sau",
+   "Kỳ trước",
+   "Lịch ngày / tuần / tháng",
+   "Ngày",
+   "Sản phẩm theo chuyến",
+   "Thao tác khác",
+   "Tháng",
+   "Thông báo · 5 mới",
+   "Trang chủ",
+   "Tuần",
+   "Tất cả",
+   "Xem kết quả",
+   "Xoá lọc",
+   "Đang giao",
+   "Đã giao",
+   "Đã huỷ",
+   "Đóng bộ lọc"
+  ],
+  "stock-moves": [
+   "#account-button-m",
+   "#breathing-open",
+   "#page-back",
+   "Thao tác khác",
+   "Thông báo · 5 mới",
+   "Trang chủ",
+   "Xem kết quả",
+   "Xoá lọc",
+   "Đóng bộ lọc",
+   "Đóng menu thao tác",
+   "⬇ Xuất file"
+  ],
+  "stocktake": [
+   "#account-button-m",
+   "#breathing-open",
+   "#page-back",
+   "30 ngày qua",
+   "7 ngày qua",
+   "Danh sách các phím tắt",
+   "File chi tiết",
+   "File tổng quan",
+   "Hôm nay",
+   "Hôm qua",
+   "Hướng dẫn sử dụng",
+   "Kiểm kho",
+   "Lọc phiếu đánh dấu",
+   "Năm nay",
+   "Năm này (âm lịch)",
+   "Năm trước",
+   "Năm trước (âm lịch)",
+   "Quý này",
+   "Quý trước",
+   "Thao tác khác",
+   "Tháng này",
+   "Tháng này (âm lịch)",
+   "Tháng trước",
+   "Tháng trước (âm lịch)",
+   "Thông báo · 5 mới",
+   "Trang chủ",
+   "Tuần này",
+   "Tuần trước",
+   "Tùy chỉnh"
+  ],
+  "cash": [
+   "#account-button-m",
+   "#breathing-open",
+   "#page-back",
+   "+ Chi tiền",
+   "+ Két riêng cho quầy",
+   "+ Nộp quỹ",
+   "+ Thu tiền",
+   "Bán hàng nhanh",
+   "Ca",
+   "Ca đang mởChưa mở caĐầu ca kế tiếp: 500.000 đ",
+   "Cấu hình két",
+   "Duyệt đổi / trả hàng",
+   "Kết ca",
+   "Nộp quỹ",
+   "Phiếu chi",
+   "Phiếu thu",
+   "Sổ quỹ",
+   "Thao tác khác",
+   "Thông báo · 5 mới",
+   "Tra soát",
+   "Tra soát đang mở0Cần giải trình / Manager xử lý",
+   "Trang chủ",
+   "Tất cả",
+   "Tồn quỹ hiện tại500.000 đCập nhật 06:04:52 1/1/2027",
+   "Xuất Excel bảng đang xem",
+   "Điều chỉnh két",
+   "Đóng menu thao tác"
+  ],
+  "cashbook": [
+   "#account-button-m",
+   "#breathing-open",
+   "#cashbook-export",
+   "#page-back",
+   "Chi",
+   "Thao tác khác",
+   "Thu",
+   "Thông báo · 5 mới",
+   "Trang chủ",
+   "Tất cả",
+   "Xem kết quả",
+   "Xoá lọc",
+   "Đóng bộ lọc",
+   "Đóng menu thao tác"
+  ],
+  "tasks": [
+   "#account-button-m",
+   "#breathing-open",
+   "#page-back",
+   "#tasks-new",
+   "#tasks-refresh",
+   "Bảng hằng ngày",
+   "Chưa giao 2",
+   "Chưa đặt hạn0nên đặt hạn",
+   "Cần duyệt 2",
+   "Cần làm",
+   "Của tôi 2",
+   "Hạn",
+   "Nhóm việc",
+   "Quá hạn1cần xử lý ngay",
+   "Sắp tới17 ngày tới",
+   "Thao tác khác",
+   "Thông báo · 5 mới",
+   "Trang chủ",
+   "Tôi giao 1",
+   "Tất cả",
+   "Tất cả 4",
+   "Việc nhóm 0",
+   "Xem 2 kết quả",
+   "Xoá lọc",
+   "Đang mở",
+   "Đã xong",
+   "Đóng bộ lọc",
+   "Đến hạn hôm nay0trong ngày",
+   "▾Quá hạn1",
+   "▾Sắp tới1"
+  ],
+  "pos": [
+   "#account-button-m",
+   "#breathing-open",
+   "#page-back",
+   "+ Quầy",
+   "+ Thêm khoản phí",
+   "0Chờ xử lý",
+   "0Hoàn thành",
+   "0Tất cả đơn",
+   "0Đang đóng hàng",
+   "0Đã hủy",
+   "0Đơn web",
+   "0Đợi giao",
+   "Báo cáo ca",
+   "Bỏ giảm giá",
+   "Chọn bảng giá",
+   "Chọn khách hàng",
+   "Chọn sản phẩm",
+   "Cấu hình",
+   "Hủy đơn",
+   "In bill tạm",
+   "Mở ca",
+   "Quét mã",
+   "Ship COD",
+   "Thanh toán",
+   "Thao tác khác",
+   "Thông báo · 5 mới",
+   "Thông tin đơn",
+   "Trang chủ",
+   "Trả / Đổi / Hoàn",
+   "Về CRM",
+   "Xem tỷ lệ hoàn thành và lý do huỷ đơn",
+   "Xóa bộ lọc",
+   "Đơn cọc đang xử lý",
+   "☰ Menu CRM"
+  ],
+  "payroll": [
+   "#account-button-m",
+   "#breathing-open",
+   "#page-back",
+   "Cashier 2",
+   "Chuyển khoản",
+   "Chấm công từ máy",
+   "Cài đặt lương",
+   "Cài đặt lương nhân viên",
+   "Cài đặt thưởng HĐKT",
+   "Duyệt Sale-in / H_QL CHT",
+   "Duyệt đăng ký DS",
+   "Hướng dẫn cài đặt (PDF)",
+   "Lưu thay đổi",
+   "NVBH Lock 0 +2",
+   "NVBH ML 0",
+   "Nhập file Excel",
+   "Nhập nhanh",
+   "Sale & VP 0 +3",
+   "Tham số",
+   "Thao tác khác",
+   "Tháng sau",
+   "Tháng trước",
+   "Thông báo · 5 mới",
+   "Trang chủ",
+   "Tên emp",
+   "Tên mgr",
+   "Tên new",
+   "Tên old",
+   "Tải file mẫu",
+   "Tải lại / Bỏ thay đổi",
+   "Tổng hợp",
+   "Xuất Excel",
+   "Xuất file bảng lương",
+   "Đóng menu thao tác",
+   "Đăng ký doanh số năm",
+   "Đăng nhập SyncTime"
+  ],
+  "care": [
+   "#account-button-m",
+   "#breathing-open",
+   "#page-back",
+   "Cần chăm sóc",
+   "Ghi giao dịch",
+   "Hẹn hôm nay0",
+   "Nhật ký",
+   "Quá hạn chăm sóc0",
+   "Thao tác khác",
+   "Thông báo · 5 mới",
+   "Trang chủ",
+   "Trang sau ›",
+   "Xem kết quả",
+   "Xoá lọc",
+   "Đóng bộ lọc",
+   "‹ Trang trước"
+  ]
+ },
+ "flows": {
+  "nav": [
+   [
+    "receivables",
+    "money|nav:shown|side:receivables"
+   ],
+   [
+    "pos from receivables",
+    "sell|nav:hidden|side:pos"
+   ],
+   [
+    "back",
+    "#/receivables",
+    "money|nav:shown|side:receivables"
+   ],
+   [
+    "forward",
+    "#/pos",
+    "sell|nav:hidden|side:pos"
+   ],
+   [
+    "reload deliveries",
+    "stock|nav:shown|side:deliveries"
+   ],
+   [
+    "reload pos",
+    "sell|nav:hidden|side:pos"
+   ]
+  ],
+  "quoteSaveButton": {
+   "id": "save-quote-m",
+   "text": "Lưu & gửi duyệt",
+   "disabled": false,
+   "dirty": true
+  },
+  "quoteSave": {
+   "dialogs": [
+    "Xác nhận địa chỉ giao hàng\n\nCÔNG TY TNHH THƯƠNG MẠI DỊCH VỤ QUÀ TẶNG PHƯỚC ĐỨC M",
+    "BÁO GIÁ ĐÃ LƯU\nCó nhắc lịch chăm sóc khách hàng không?\n×\n\nĐặt lịch theo dõi nhu ",
+    "BÁO GIÁ ĐÃ LƯU\nĐặt lịch chăm sóc báo giá\n×\n\nĐặt lịch theo dõi nhu cầu và phản hồ"
+   ],
+   "error": "",
+   "toast": [
+    "Đã đặt lịch chăm sóc. Nhắc việc sẽ hiện tại Công việc khi đến mốc nhắc."
+   ],
+   "visible": 1,
+   "writes": [
+    "PUT /quotes/78b9d922-3575-4d67-89ae-481706954360",
+    "POST /care/quote-follow-up"
+   ]
+  }
+ },
+ "errors": []
+}

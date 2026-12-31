@@ -1,0 +1,452 @@
+{
+ "390 #/produOK 22 trang
+1..0
+# tests 0
+# suites 0
+# pass 0
+# fail 0
+# cancelled 0
+# skipped 0
+# todo 0
+# duration_ms 67213.339576
+ "1",
+   "Bộ lọc",
+   "Cập nhật",
+   "Cập nhật giá bằng Excel",
+   "Ly sứ00123",
+   "Tải mẫu giá Excel",
+   "Xoá",
+   "Đã xoá",
+   "‹",
+   "›",
+   "⋮Thao tác",
+   "＋ Báo giá"
+  ],
+  "overflow": false,
+  "dialog": {
+   "buttons": [
+    "×",
+    "Lấy thông tin",
+    "Tải ảnh lên",
+    "Huỷ",
+    "Lưu sản phẩm"
+   ],
+   "overflow": false,
+   "dialogOverflow": false
+  },
+  "errors": [],
+  "ms": 3077
+ },
+ "390 #/kho": {
+  "buttons": [
+   "Chờ xác nhận 0",
+   "Cài đặt ca & thưởng",
+   "Cần làm0",
+   "Làm mới",
+   "Phân công việc chờ",
+   "Phân công việc tự sinh",
+   "Trễ0",
+   "Việc thủ công",
+   "Xem hiệu suất",
+   "Xong0",
+   "Đang làm",
+   "Đang làm0",
+   "Đã xong",
+   "Ưu tiên"
+  ],
+  "overflow": false,
+  "dialog": null,
+  "errors": [],
+  "ms": 2427
+ },
+ "390 #/inventory": {
+  "buttons": [
+   "Bộ lọc",
+   "Chờ duyệt",
+   "Làm mới phiếu",
+   "Phiếu cân bằng kho",
+   "Trang tiếp ›",
+   "Tạo phiếu",
+   "Tất cả",
+   "Từ chối",
+   "Đã duyệt",
+   "Đối chiếu tồn Sapo",
+   "‹ Trang trước",
+   "⋮Thao tác"
+  ],
+  "overflow": false,
+  "dialog": null,
+  "errors": [],
+  "ms": 2490
+ },
+ "390 #/transfers": {
+  "buttons": [
+   "Bộ lọc",
+   "Tất cả",
+   "Đang mở",
+   "Đã nhận",
+   "＋ Xin điều chuyển"
+  ],
+  "overflow": false,
+  "dialog": null,
+  "errors": [],
+  "ms": 2393
+ },
+ "390 #/stock-moves": {
+  "buttons": [
+   "Bộ lọc · 2",
+   "⋮Thao tác"
+  ],
+  "overflow": false,
+  "dialog": null,
+  "errors": [],
+  "ms": 2406
+ },
+ "390 #/stock-lookup": {
+  "buttons": [
+   "Tìm"
+  ],
+  "overflow": false,
+  "dialog": null,
+  "errors": [],
+  "ms": 2394
+ },
+ "390 #/flow": {
+  "buttons": [
+   "Báo giáBáo giá chờ duyệt: 0",
+   "Chăm sóc kháchQuá hạn chăm sóc: 0",
+   "Giao hàng",
+   "Giao hàngTrễ lịch giao: 0",
+   "HĐKTChờ Manager duyệt: 0",
+   "Kho hàng",
+   "Khách hàng",
+   "Khách hàngKhách mới chờ duyệt: 0",
+   "Khách hỏi tồnKhách hỏi tồn chưa trả lời:",
+   "Kinh doanh",
+   "Kế toán",
+   "Làm mới",
+   "Mua hàng",
+   "Thu tiền & công nợĐơn quá hạn thu: 0",
+   "Xuất hoá đơnChờ xuất hoá đơn: 0",
+   "Đóng gói & xuất khoChờ kho đóng gói: 0",
+   "Đơn hàngChờ Manager duyệt: 0",
+   "Đơn mua NCCChờ duyệt: 0"
+  ],
+  "overflow": false,
+  "dialog": null,
+  "errors": [],
+  "ms": 2429
+ },
+ "390 #/customers": {
+  "buttons": [
+   "#new-customer Thêm khách hàng",
+   "1",
+   "Bộ lọc",
+   "‹",
+   "›",
+   "⋮",
+   "⋮Thao tác",
+   "＋ Báo giá"
+  ],
+  "overflow": false,
+  "dialog": null,
+  "errors": [],
+  "ms": 2390
+ },
+ "390 #/quotes": {
+  "buttons": [
+   "#quote-empty-action Tạo báo giá",
+   "Bộ lọc"
+  ],
+  "overflow": false,
+  "dialog": null,
+  "errors": [],
+  "ms": 2413
+ },
+ "390 #/orders": {
+  "buttons": [
+   "#orders-new ＋ Tạo đơn hàng",
+   "Bộ lọc",
+   "⋮Thao tác"
+  ],
+  "overflow": false,
+  "dialog": null,
+  "errors": [],
+  "ms": 2488
+ },
+ "390 #/pos": {
+  "buttons": [
+   "+ Quầy",
+   "+ Thêm khoản phí",
+   "0Chờ xử lý",
+   "0Hoàn thành",
+   "0Tất cả đơn",
+   "0Đang đóng hàng",
+   "0Đã hủy",
+   "0Đơn web",
+   "0Đợi giao",
+   "Báo cáo ca",
+   "Bộ lọc",
+   "Chọn bảng giá",
+   "Chọn khách hàng",
+   "Chọn sản phẩm",
+   "Cấu hình",
+   "Cấu hình",
+   "Hủy đơn",
+   "In bill tạm",
+   "Mở ca",
+   "Quét mã",
+   "Ship COD",
+   "Thanh toán",
+   "Thông tin đơn",
+   "Trả / Đổi / Hoàn",
+   "×",
+   "Đơn cọc đang xử lý",
+   "—Tỷ lệ hoàn thành",
+   "‹"
+  ],
+  "overflow": false,
+  "dialog": null,
+  "errors": [],
+  "ms": 2379
+ },
+ "1280 #/products": {
+  "buttons": [
+   "#barcode-import Barcode",
+   "#new-product ＋ Thêm sản phẩm",
+   "#product-brand-trigger Mọi thương hiệu",
+   "#product-export ↓ Xuất Excel",
+   "1",
+   "Cập nhật",
+   "Cập nhật giá bằng Excel",
+   "Cập nhật kho",
+   "Giá trị tồn kho",
+   "Kiểm tra dữ liệu",
+   "Ly sứ00123",
+   "Quy cách Lock",
+   "Tải mẫu giá Excel",
+   "Tồn từ file",
+   "Xoá",
+   "Đã xoá",
+   "‹",
+   "›",
+   "＋ Báo giá"
+  ],
+  "overflow": false,
+  "dialog": {
+   "buttons": [
+    "×",
+    "Lấy thông tin",
+    "Tải ảnh lên",
+    "Huỷ",
+    "Lưu sản phẩm"
+   ],
+   "overflow": false,
+   "dialogOverflow": false
+  },
+  "errors": [],
+  "ms": 2602
+ },
+ "1280 #/kho": {
+  "buttons": [
+   "Chờ xác nhận 0",
+   "Cài đặt ca & thưởng",
+   "Cần làm0",
+   "Làm mới",
+   "Phân công việc chờ",
+   "Phân công việc tự sinh",
+   "Trễ0",
+   "Việc thủ công",
+   "Xem hiệu suất",
+   "Xong0",
+   "Đang làm",
+   "Đang làm0",
+   "Đã xong",
+   "Ưu tiên"
+  ],
+  "overflow": false,
+  "dialog": null,
+  "errors": [],
+  "ms": 2312
+ },
+ "1280 #/inventory": {
+  "buttons": [
+   "Chờ duyệt",
+   "Làm mới phiếu",
+   "Lọc",
+   "Phiếu cân bằng kho",
+   "Trang tiếp ›",
+   "Tách kho",
+   "Tạo phiếu",
+   "Tất cả",
+   "Từ chối",
+   "Xoá bộ lọc",
+   "Đã duyệt",
+   "Đối chiếu tồn Sapo",
+   "‹ Trang trước"
+  ],
+  "overflow": false,
+  "dialog": null,
+  "errors": [],
+  "ms": 2356
+ },
+ "1280 #/transfers": {
+  "buttons": [
+   "Lọc",
+   "Tất cả",
+   "Xoá bộ lọc",
+   "Đang mở",
+   "Đã nhận",
+   "＋ Xin điều chuyển"
+  ],
+  "overflow": false,
+  "dialog": null,
+  "errors": [],
+  "ms": 2350
+ },
+ "1280 #/stock-moves": {
+  "buttons": [
+   "⬇ Xuất file"
+  ],
+  "overflow": false,
+  "dialog": null,
+  "errors": [],
+  "ms": 2300
+ },
+ "1280 #/stock-lookup": {
+  "buttons": [
+   "Tìm"
+  ],
+  "overflow": false,
+  "dialog": null,
+  "errors": [],
+  "ms": 2266
+ },
+ "1280 #/flow": {
+  "buttons": [
+   "Báo giáBáo giá chờ duyệt: 0",
+   "Chăm sóc kháchQuá hạn chăm sóc: 0",
+   "Giao hàng",
+   "Giao hàngTrễ lịch giao: 0",
+   "HĐKTChờ Manager duyệt: 0",
+   "Kho hàng",
+   "Khách hàng",
+   "Khách hàngKhách mới chờ duyệt: 0",
+   "Khách hỏi tồnKhách hỏi tồn chưa trả lời:",
+   "Kinh doanh",
+   "Kế toán",
+   "Làm mới",
+   "Mua hàng",
+   "Thu tiền & công nợĐơn quá hạn thu: 0",
+   "Xuất hoá đơnChờ xuất hoá đơn: 0",
+   "Đóng gói & xuất khoChờ kho đóng gói: 0",
+   "Đơn hàngChờ Manager duyệt: 0",
+   "Đơn mua NCCChờ duyệt: 0"
+  ],
+  "overflow": false,
+  "dialog": null,
+  "errors": [],
+  "ms": 2382
+ },
+ "1280 #/customers": {
+  "buttons": [
+   "#customer-anniversaries Kỷ niệm sắp tới",
+   "#customer-appsheet Nhập AppSheet",
+   "#customer-clear Xoá bộ lọc",
+   "#customer-share-province Chia sẻ theo tỉnh",
+   "#new-customer Thêm khách hàng",
+   "1",
+   "Sửa Nguyễn Khách kiểm thử",
+   "Tài khoản",
+   "‹",
+   "›",
+   "＋ Báo giá",
+   "＋ Giao dịch"
+  ],
+  "overflow": false,
+  "dialog": null,
+  "errors": [],
+  "ms": 2317
+ },
+ "1280 #/quotes": {
+  "buttons": [
+   "#quote-clear-filters Xoá bộ lọc",
+   "#quote-empty-action Tạo báo giá",
+   "B2B",
+   "Chờ duyệt",
+   "HRC",
+   "Nháp",
+   "Sale",
+   "Tất cả 0",
+   "Tất cả 0",
+   "VIGIFTS",
+   "Đã duyệt"
+  ],
+  "overflow": false,
+  "dialog": null,
+  "errors": [],
+  "ms": 2282
+ },
+ "1280 #/orders": {
+  "buttons": [
+   "#orders-clear Xoá bộ lọc",
+   "#orders-export ⬇ Xuất file",
+   "#orders-new ＋ Tạo đơn hàng",
+   "Chờ duyệt",
+   "Hoàn thành",
+   "Nháp",
+   "Phân công Sale Admin",
+   "Tất cả",
+   "Tất cả 0",
+   "Đang giao",
+   "Đã duyệt",
+   "Đã huỷ",
+   "🧾 Chờ xuất hoá đơn"
+  ],
+  "overflow": false,
+  "dialog": null,
+  "errors": [],
+  "ms": 2388
+ },
+ "1280 #/pos": {
+  "buttons": [
+   "+ Quầy",
+   "+ Thêm khoản phí",
+   "+1 mỗi lần quét (F11)",
+   "0",
+   "100.000",
+   "200.000",
+   "300.000",
+   "Bán giao hàng",
+   "Bán nhanh",
+   "Bán thường",
+   "Báo cáo ca",
+   "Chuyển khoảnTạo mã QR",
+   "Chọn bảng giá",
+   "Cấu hình",
+   "Cấu hình",
+   "In bill tạm",
+   "In bill tạm",
+   "Mở ca",
+   "Phí dịch vụ",
+   "Quét mã",
+   "Ship COD",
+   "THANH TOÁN",
+   "Tiền mặtThanh toán tại quầy",
+   "Trả / Đổi / Hoàn",
+   "Trả / Đổi / Hoàn",
+   "Trả hàng",
+   "Tìm khách hàng (F3)",
+   "×",
+   "Đơn cọc đang xử lý",
+   "Đơn hàng cửa hàng",
+   "Đơn mới (F12)",
+   "Đơn web · 0",
+   "← Về CRM"
+  ],
+  "overflow": false,
+  "dialog": null,
+  "errors": [],
+  "ms": 2404
+ }
+}

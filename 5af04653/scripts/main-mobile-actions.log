@@ -1,0 +1,16 @@
+TAP version 13
+web push skipped: Máy chủ chưa bật thông báo đẩy (thiếu secret SAPO_SYNC_TOKEN ≥ 32 ký tự).
+web push skipped: Máy chủ chưa bật thông báo đẩy (thiếu secret SAPO_SYNC_TOKEN ≥ 32 ký tự).
+web push skipped: Máy chủ chưa bật thông báo đẩy (thiếu secret SAPO_SYNC_TOKEN ≥ 32 ký tự).
+web push skipped: Máy chủ chưa bật thông báo đẩy (thiếu secret SAPO_SYNC_TOKEN ≥ 32 ký tự).
+{"width":360,"filtersDeferred":true,"focusStable":true,"contractRefresh5":true,"history":true,"posExcluded":true,"errors":[]}
+node:internal/test_runner/harness:99
+      throw err;
+      ^
+
+page.waitForFunction: Timeout 30000ms exceeded.
+    at <anonymous> (/tmp/before/scripts/testing/mobile-workflow-regression.mjs:109:167) {
+  name: 'TimeoutError'
+}
+
+Node.js v22.22.0

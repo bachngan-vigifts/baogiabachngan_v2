@@ -1,0 +1,91 @@
+TAP version 13
+web push skipped: Máy chủ chưa bật thông báo đẩy (thiếu secret SAPO_SYNC_TOKEN ≥ 32 ký tự).
+web push skipped: Máy chủ chưa bật thông báo đẩy (thiếu secret SAPO_SYNC_TOKEN ≥ 32 ký tự).
+web push skipped: Máy chủ chưa bật thông báo đẩy (thiếu secret SAPO_SYNC_TOKEN ≥ 32 ký tự).
+{"name":"home","W":360,"hs":false,"out":0,"bells":1,"nav":5,"cur":["home"],"fabs":1,"cover":0,"small":0}
+{"name":"quotes","W":360,"hs":false,"out":0,"bells":1,"nav":5,"cur":["sell"],"fabs":1,"cover":0,"small":0}
+{"name":"quote-new","W":360,"hs":false,"out":0,"bells":1,"nav":0,"cur":[],"fabs":0,"cover":0,"small":0}
+{"name":"quote-edit","W":360,"hs":false,"out":0,"bells":1,"nav":0,"cur":[],"fabs":0,"cover":0,"small":0}
+{"name":"orders","W":360,"hs":false,"out":0,"bells":1,"nav":5,"cur":["sell"],"fabs":1,"cover":0,"small":0}
+{"name":"order-detail","W":360,"hs":false,"out":0,"bells":1,"nav":5,"cur":["sell"],"fabs":1,"cover":0,"small":0}
+{"name":"contracts","W":360,"hs":false,"out":0,"bells":1,"nav":5,"cur":["sell"],"fabs":1,"cover":0,"small":0}
+{"name":"customers","W":360,"hs":false,"out":0,"bells":1,"nav":5,"cur":["more"],"fabs":1,"cover":0,"small":0}
+{"name":"customer-detail","W":360,"hs":false,"out":0,"bells":1,"nav":5,"cur":["more"],"fabs":1,"cover":0,"small":0}
+{"name":"receivables","W":360,"hs":false,"out":0,"bells":1,"nav":5,"cur":["money"],"fabs":1,"cover":0,"small":0}
+{"name":"deliveries","W":360,"hs":false,"out":0,"bells":1,"nav":5,"cur":["stock"],"fabs":1,"cover":0,"small":0}
+{"name":"stock-moves","W":360,"hs":false,"out":0,"bells":1,"nav":5,"cur":["stock"],"fabs":1,"cover":0,"small":0}
+{"name":"stocktake","W":360,"hs":false,"out":0,"bells":1,"nav":5,"cur":["stock"],"fabs":1,"cover":0,"small":0}
+{"name":"cash","W":360,"hs":false,"out":0,"bells":1,"nav":5,"cur":["money"],"fabs":1,"cover":0,"small":0}
+{"name":"cashbook","W":360,"hs":false,"out":0,"bells":1,"nav":5,"cur":["money"],"fabs":1,"cover":0,"small":0}
+{"name":"tasks","W":360,"hs":false,"out":0,"bells":1,"nav":5,"cur":["more"],"fabs":1,"cover":0,"small":0}
+{"name":"pos","W":360,"hs":false,"out":0,"bells":0,"nav":0,"cur":[],"fabs":0,"cover":0,"small":0}
+{"name":"payroll","W":360,"hs":false,"out":0,"bells":1,"nav":5,"cur":["more"],"fabs":1,"cover":0,"small":0}
+{"name":"care","W":360,"hs":false,"out":0,"bells":1,"nav":5,"cur":["more"],"fabs":1,"cover":0,"small":0}
+{"name":"home","W":390,"hs":false,"out":0,"bells":1,"nav":5,"cur":["home"],"fabs":1,"cover":0,"small":0}
+{"name":"quotes","W":390,"hs":false,"out":0,"bells":1,"nav":5,"cur":["sell"],"fabs":1,"cover":0,"small":0}
+{"name":"quote-new","W":390,"hs":false,"out":0,"bells":1,"nav":0,"cur":[],"fabs":0,"cover":0,"small":0}
+{"name":"quote-edit","W":390,"hs":false,"out":0,"bells":1,"nav":0,"cur":[],"fabs":0,"cover":0,"small":0}
+{"name":"orders","W":390,"hs":false,"out":0,"bells":1,"nav":5,"cur":["sell"],"fabs":1,"cover":0,"small":0}
+{"name":"order-detail","W":390,"hs":false,"out":0,"bells":1,"nav":5,"cur":["sell"],"fabs":1,"cover":0,"small":0}
+{"name":"contracts","W":390,"hs":false,"out":0,"bells":1,"nav":5,"cur":["sell"],"fabs":1,"cover":0,"small":0}
+{"name":"customers","W":390,"hs":false,"out":0,"bells":1,"nav":5,"cur":["more"],"fabs":1,"cover":0,"small":0}
+{"name":"customer-detail","W":390,"hs":false,"out":0,"bells":1,"nav":5,"cur":["more"],"fabs":1,"cover":0,"small":0}
+{"name":"receivables","W":390,"hs":false,"out":0,"bells":1,"nav":5,"cur":["money"],"fabs":1,"cover":0,"small":0}
+{"name":"deliveries","W":390,"hs":false,"out":0,"bells":1,"nav":5,"cur":["stock"],"fabs":1,"cover":0,"small":0}
+{"name":"stock-moves","W":390,"hs":false,"out":0,"bells":1,"nav":5,"cur":["stock"],"fabs":1,"cover":0,"small":0}
+{"name":"stocktake","W":390,"hs":false,"out":0,"bells":1,"nav":5,"cur":["stock"],"fabs":1,"cover":0,"small":0}
+{"name":"cash","W":390,"hs":false,"out":0,"bells":1,"nav":5,"cur":["money"],"fabs":1,"cover":0,"small":0}
+{"name":"cashbook","W":390,"hs":false,"out":0,"bells":1,"nav":5,"cur":["money"],"fabs":1,"cover":0,"small":0}
+{"name":"tasks","W":390,"hs":false,"out":0,"bells":1,"nav":5,"cur":["more"],"fabs":1,"cover":0,"small":0}
+{"name":"pos","W":390,"hs":false,"out":0,"bells":0,"nav":0,"cur":[],"fabs":0,"cover":0,"small":0}
+{"name":"payroll","W":390,"hs":false,"out":0,"bells":1,"nav":5,"cur":["more"],"fabs":1,"cover":0,"small":0}
+{"name":"care","W":390,"hs":false,"out":0,"bells":1,"nav":5,"cur":["more"],"fabs":1,"cover":0,"small":0}
+{"name":"home","W":430,"hs":false,"out":0,"bells":1,"nav":5,"cur":["home"],"fabs":1,"cover":0,"small":0}
+{"name":"quotes","W":430,"hs":false,"out":0,"bells":1,"nav":5,"cur":["sell"],"fabs":1,"cover":0,"small":0}
+{"name":"quote-new","W":430,"hs":false,"out":0,"bells":1,"nav":0,"cur":[],"fabs":0,"cover":0,"small":0}
+{"name":"quote-edit","W":430,"hs":false,"out":0,"bells":1,"nav":0,"cur":[],"fabs":0,"cover":0,"small":0}
+{"name":"orders","W":430,"hs":false,"out":0,"bells":1,"nav":5,"cur":["sell"],"fabs":1,"cover":0,"small":0}
+{"name":"order-detail","W":430,"hs":false,"out":0,"bells":1,"nav":5,"cur":["sell"],"fabs":1,"cover":0,"small":0}
+{"name":"contracts","W":430,"hs":false,"out":0,"bells":1,"nav":5,"cur":["sell"],"fabs":1,"cover":0,"small":0}
+{"name":"customers","W":430,"hs":false,"out":0,"bells":1,"nav":5,"cur":["more"],"fabs":1,"cover":0,"small":0}
+{"name":"customer-detail","W":430,"hs":false,"out":0,"bells":1,"nav":5,"cur":["more"],"fabs":1,"cover":0,"small":0}
+{"name":"receivables","W":430,"hs":false,"out":0,"bells":1,"nav":5,"cur":["money"],"fabs":1,"cover":0,"small":0}
+{"name":"deliveries","W":430,"hs":false,"out":0,"bells":1,"nav":5,"cur":["stock"],"fabs":1,"cover":0,"small":0}
+{"name":"stock-moves","W":430,"hs":false,"out":0,"bells":1,"nav":5,"cur":["stock"],"fabs":1,"cover":0,"small":0}
+{"name":"stocktake","W":430,"hs":false,"out":0,"bells":1,"nav":5,"cur":["stock"],"fabs":1,"cover":0,"small":0}
+{"name":"cash","W":430,"hs":false,"out":0,"bells":1,"nav":5,"cur":["money"],"fabs":1,"cover":0,"small":0}
+{"name":"cashbook","W":430,"hs":false,"out":0,"bells":1,"nav":5,"cur":["money"],"fabs":1,"cover":0,"small":0}
+{"name":"tasks","W":430,"hs":false,"out":0,"bells":1,"nav":5,"cur":["more"],"fabs":1,"cover":0,"small":0}
+{"name":"pos","W":430,"hs":false,"out":0,"bells":0,"nav":0,"cur":[],"fabs":0,"cover":0,"small":0}
+{"name":"payroll","W":430,"hs":false,"out":0,"bells":1,"nav":5,"cur":["more"],"fabs":1,"cover":0,"small":0}
+{"name":"care","W":430,"hs":false,"out":0,"bells":1,"nav":5,"cur":["more"],"fabs":1,"cover":0,"small":0}
+{"name":"home","W":1280,"hs":false,"out":0,"bells":1,"nav":0,"cur":[],"fabs":2,"cover":0,"small":2}
+{"name":"quotes","W":1280,"hs":false,"out":0,"bells":2,"nav":0,"cur":[],"fabs":3,"cover":2,"small":4}
+{"name":"quote-new","W":1280,"hs":false,"out":0,"bells":2,"nav":0,"cur":[],"fabs":3,"cover":1,"small":4}
+{"name":"quote-edit","W":1280,"hs":false,"out":0,"bells":2,"nav":0,"cur":[],"fabs":3,"cover":1,"small":4}
+{"name":"orders","W":1280,"hs":false,"out":0,"bells":2,"nav":0,"cur":[],"fabs":3,"cover":1,"small":4}
+{"name":"order-detail","W":1280,"hs":false,"out":0,"bells":2,"nav":0,"cur":[],"fabs":3,"cover":1,"small":4}
+{"name":"contracts","W":1280,"hs":false,"out":0,"bells":2,"nav":0,"cur":[],"fabs":3,"cover":1,"small":4}
+{"name":"customers","W":1280,"hs":false,"out":0,"bells":2,"nav":0,"cur":[],"fabs":3,"cover":1,"small":4}
+{"name":"customer-detail","W":1280,"hs":false,"out":0,"bells":2,"nav":0,"cur":[],"fabs":3,"cover":1,"small":4}
+{"name":"receivables","W":1280,"hs":false,"out":0,"bells":2,"nav":0,"cur":[],"fabs":3,"cover":1,"small":4}
+{"name":"deliveries","W":1280,"hs":false,"out":0,"bells":2,"nav":0,"cur":[],"fabs":3,"cover":2,"small":4}
+{"name":"stock-moves","W":1280,"hs":false,"out":0,"bells":2,"nav":0,"cur":[],"fabs":3,"cover":1,"small":4}
+{"name":"stocktake","W":1280,"hs":false,"out":0,"bells":2,"nav":0,"cur":[],"fabs":3,"cover":2,"small":4}
+{"name":"cash","W":1280,"hs":false,"out":0,"bells":2,"nav":0,"cur":[],"fabs":3,"cover":2,"small":4}
+{"name":"cashbook","W":1280,"hs":false,"out":0,"bells":2,"nav":0,"cur":[],"fabs":3,"cover":1,"small":4}
+web push skipped: Máy chủ chưa bật thông báo đẩy (thiếu secret SAPO_SYNC_TOKEN ≥ 32 ký tự).
+{"name":"tasks","W":1280,"hs":false,"out":0,"bells":2,"nav":0,"cur":[],"fabs":3,"cover":2,"small":4}
+{"name":"pos","W":1280,"hs":false,"out":0,"bells":0,"nav":0,"cur":[],"fabs":0,"cover":0,"small":0}
+{"name":"payroll","W":1280,"hs":false,"out":0,"bells":2,"nav":0,"cur":[],"fabs":3,"cover":2,"small":4}
+{"name":"care","W":1280,"hs":false,"out":0,"bells":2,"nav":0,"cur":[],"fabs":3,"cover":1,"small":4}
+mobile-shell-audit: đạt
+1..0
+# tests 0
+# suites 0
+# pass 0
+# fail 0
+# cancelled 0
+# skipped 0
+# todo 0
+# duration_ms 141875.24888
