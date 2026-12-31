@@ -249,7 +249,7 @@ table { width: 100%; border-collapse: collapse; }
 .data-table td small { display: block; color: var(--muted); font-size: var(--text-caption); }
 .data-table .num { font-variant-numeric: tabular-nums; font-weight: 700; white-space: nowrap; }
 .actions-col { width: 1%; white-space: nowrap; }
-.row-actions { display: flex; gap: 2px; justify-content: flex-end; }
+.row-actions { display: flex; gap: 8px; justify-content: flex-end; }
 .strong { font-weight: 700; }
 .pill { display: inline-flex; align-items: center; gap: 5px; padding: 2px 9px; border-radius: 20px; font-size: var(--text-caption); font-weight: 700; background: #edf1f6; color: #45536a; white-space: nowrap; }
 .pill.ok { background: var(--green-50); color: var(--green); }
@@ -1250,7 +1250,7 @@ kbd { border: 1px solid var(--line-strong); border-bottom-width: 2px; border-rad
 }
 .task-filters select { width: auto; min-width: 170px; }
 .task-due-quick .chip, .due-date { white-space: nowrap; }
-.row-actions { white-space: nowrap; } .row-actions .btn + .btn { margin-left: 6px; }
+.row-actions { white-space: nowrap; }
 .pill.src.packing { background: #fff4e0; color: #9a5b00; }
 .team-tag { display: inline-block; background: #fff4e0; color: #9a5b00; border-radius: 6px; padding: 0 6px; font-size: .86em; }
 .claim-btn { margin-top: 4px; padding: 3px 9px; }
@@ -2647,6 +2647,8 @@ body:has(.approval-launcher:not([hidden])) .pos-head { padding-left: 76px; }
 /* Shared page-header metrics; popup overlays position independently. */
 #workspace { --crm-page-header-height:56px; }
 #workspace>.main>.topbar { z-index:62; }
+/* Nút "Cần duyệt" nằm trên chỗ chừa của thanh đầu trang: phải cao hơn thanh đó, nếu không bị che mất. */
+#approval-launcher { z-index:63; }
 /* Popup overlays cover the page header; their own layout controls centering. */
 @media(max-width:850px){ #workspace { --crm-page-header-height:40px; } }
 
@@ -3780,4 +3782,18 @@ body.chat-fab-tucked .reminder-launcher { transform:translateY(calc(100% + 120px
   #packing-body.kho-compact .pick-row.short-open .pick-actual small { flex: 1 1 100%; color: var(--red-700); }
   #packing-body.kho-compact .slip-lines .pick-actual { grid-column: 1 / -1; display: flex; align-items: center; justify-content: flex-end; gap: 8px; }
   #packing-body.kho-compact .slip-lines .pick-full { flex: 1 1 auto; }
+}
+
+/* Đơn đặt hàng / HĐKT (máy tính): cột nút đứng yên bên phải, không phải kéo ngang bảng mới thấy nút. */
+@media screen and (min-width:851px) {
+  :is(#view-orders,#view-contracts) .table-wrap > .data-table :is(thead th:last-child,td.actions-cell) { position:sticky;right:0;z-index:1;box-shadow:-1px 0 0 var(--line); }
+  :is(#view-orders,#view-contracts) .table-wrap > .data-table td.actions-cell { background:var(--surface); }
+  :is(#view-orders,#view-contracts) .table-wrap > .data-table td.actions-cell > .row-actions { flex-wrap:wrap;width:204px;margin-left:auto; }
+}
+/* Bảng lương (điện thoại): thu hẹp cột tên đứng yên để còn chỗ cho ô nhập. */
+@media (max-width:768px) {
+  #pr-quick .pr-sheet col:nth-child(1) { width:32px!important; }
+  #pr-quick .pr-sheet col:nth-child(2) { width:112px!important; }
+  #pr-quick .pr-sheet .pr-sheet-index { width:32px;padding:4px; }
+  #pr-quick .pr-sheet .pr-quick-name,#pr-quick .pr-sheet .pr-sheet-name { left:32px;width:112px;min-width:112px;padding:6px;overflow-wrap:anywhere; }
 }

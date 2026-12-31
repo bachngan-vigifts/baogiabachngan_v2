@@ -90,3 +90,9 @@
 .store-plain { margin: 0; padding-left: 18px; font-size: 14px; }
 .store-dialog .modal-foot { position: sticky; bottom: 0; background: var(--surface, #fff); }
 .store-hint { flex: 1 1 100%; margin: 0; color: var(--muted); text-align: center; }
+
+/* Đầu trang: ô chọn cửa hàng dài thì hàng nút xuống dòng, không tràn mép phải và không bóp tiêu đề. */
+#view-store-reports .page-head { flex-wrap:wrap; }
+#view-store-reports .page-head > div:first-child { flex:1 1 280px; }
+#view-store-reports .page-head > .store-filters { flex:0 1 auto; max-width:100%; min-width:0; flex-wrap:wrap; }
+#view-store-reports .store-filters select { max-width:100%; }
