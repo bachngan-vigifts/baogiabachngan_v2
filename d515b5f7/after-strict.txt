@@ -1,0 +1,373 @@
+TAP version 13
+web push skipped: Máy chủ chưa bật thông báo đẩy (thiếu secret SAPO_SYNC_TOKEN ≥ 32 ký tự).
+web push skipped: Máy chủ chưa bật thông báo đẩy (thiếu secret SAPO_SYNC_TOKEN ≥ 32 ký tự).
+web push skipped: Máy chủ chưa bật thông báo đẩy (thiếu secret SAPO_SYNC_TOKEN ≥ 32 ký tự).
+{"name":"home","W":360,"hs":false,"out":0,"bells":1,"nav":7,"cur":[],"fabs":2,"cover":0,"small":3}
+{"name":"quotes","W":360,"hs":false,"out":0,"bells":2,"nav":7,"cur":["sell"],"fabs":3,"cover":2,"small":4}
+{"name":"quote-new","W":360,"hs":false,"out":0,"bells":2,"nav":0,"cur":[],"fabs":3,"cover":4,"small":4}
+{"name":"quote-edit","W":360,"hs":false,"out":0,"bells":2,"nav":0,"cur":[],"fabs":3,"cover":3,"small":4}
+{"name":"orders","W":360,"hs":false,"out":0,"bells":2,"nav":7,"cur":["sell"],"fabs":3,"cover":1,"small":4}
+{"name":"order-detail","W":360,"hs":false,"out":0,"bells":2,"nav":7,"cur":["sell"],"fabs":3,"cover":1,"small":4}
+{"name":"contracts","W":360,"hs":false,"out":0,"bells":2,"nav":7,"cur":["sell"],"fabs":3,"cover":1,"small":4}
+{"name":"customers","W":360,"hs":false,"out":0,"bells":2,"nav":7,"cur":["customers"],"fabs":3,"cover":2,"small":4}
+{"name":"customer-detail","W":360,"hs":false,"out":0,"bells":2,"nav":7,"cur":["customers"],"fabs":3,"cover":2,"small":4}
+{"name":"receivables","W":360,"hs":false,"out":0,"bells":2,"nav":7,"cur":["sell"],"fabs":3,"cover":1,"small":4}
+{"name":"deliveries","W":360,"hs":false,"out":0,"bells":2,"nav":7,"cur":["sell"],"fabs":3,"cover":2,"small":4}
+{"name":"stock-moves","W":360,"hs":false,"out":0,"bells":2,"nav":7,"cur":["stock"],"fabs":3,"cover":1,"small":4}
+{"name":"stocktake","W":360,"hs":false,"out":0,"bells":2,"nav":7,"cur":["stock"],"fabs":3,"cover":1,"small":4}
+{"name":"cash","W":360,"hs":false,"out":0,"bells":2,"nav":7,"cur":["money"],"fabs":3,"cover":1,"small":4}
+{"name":"cashbook","W":360,"hs":false,"out":0,"bells":2,"nav":7,"cur":["money"],"fabs":3,"cover":1,"small":4}
+{"name":"tasks","W":360,"hs":false,"out":0,"bells":2,"nav":7,"cur":["work"],"fabs":3,"cover":1,"small":4}
+{"name":"pos","W":360,"hs":false,"out":0,"bells":0,"nav":0,"cur":[],"fabs":0,"cover":0,"small":0}
+{"name":"payroll","W":360,"hs":false,"out":0,"bells":2,"nav":7,"cur":["admin"],"fabs":3,"cover":2,"small":4}
+{"name":"care","W":360,"hs":false,"out":0,"bells":2,"nav":7,"cur":["customers"],"fabs":3,"cover":1,"small":4}
+{"name":"home","W":390,"hs":false,"out":0,"bells":1,"nav":7,"cur":[],"fabs":2,"cover":0,"small":3}
+{"name":"quotes","W":390,"hs":false,"out":0,"bells":2,"nav":7,"cur":["sell"],"fabs":3,"cover":1,"small":4}
+{"name":"quote-new","W":390,"hs":false,"out":0,"bells":2,"nav":0,"cur":[],"fabs":3,"cover":4,"small":4}
+{"name":"quote-edit","W":390,"hs":false,"out":0,"bells":2,"nav":0,"cur":[],"fabs":3,"cover":3,"small":4}
+{"name":"orders","W":390,"hs":false,"out":0,"bells":2,"nav":7,"cur":["sell"],"fabs":3,"cover":1,"small":4}
+{"name":"order-detail","W":390,"hs":false,"out":0,"bells":2,"nav":7,"cur":["sell"],"fabs":3,"cover":1,"small":4}
+{"name":"contracts","W":390,"hs":false,"out":0,"bells":2,"nav":7,"cur":["sell"],"fabs":3,"cover":1,"small":4}
+{"name":"customers","W":390,"hs":false,"out":0,"bells":2,"nav":7,"cur":["customers"],"fabs":3,"cover":2,"small":4}
+{"name":"customer-detail","W":390,"hs":false,"out":0,"bells":2,"nav":7,"cur":["customers"],"fabs":3,"cover":1,"small":4}
+{"name":"receivables","W":390,"hs":false,"out":0,"bells":2,"nav":7,"cur":["sell"],"fabs":3,"cover":1,"small":4}
+{"name":"deliveries","W":390,"hs":false,"out":0,"bells":2,"nav":7,"cur":["sell"],"fabs":3,"cover":2,"small":4}
+{"name":"stock-moves","W":390,"hs":false,"out":0,"bells":2,"nav":7,"cur":["stock"],"fabs":3,"cover":1,"small":4}
+{"name":"stocktake","W":390,"hs":false,"out":0,"bells":2,"nav":7,"cur":["stock"],"fabs":3,"cover":1,"small":4}
+{"name":"cash","W":390,"hs":false,"out":0,"bells":2,"nav":7,"cur":["money"],"fabs":3,"cover":1,"small":4}
+{"name":"cashbook","W":390,"hs":false,"out":0,"bells":2,"nav":7,"cur":["money"],"fabs":3,"cover":1,"small":4}
+{"name":"tasks","W":390,"hs":false,"out":0,"bells":2,"nav":7,"cur":["work"],"fabs":3,"cover":1,"small":4}
+{"name":"pos","W":390,"hs":false,"out":0,"bells":0,"nav":0,"cur":[],"fabs":0,"cover":0,"small":0}
+{"name":"payroll","W":390,"hs":false,"out":0,"bells":2,"nav":7,"cur":["admin"],"fabs":3,"cover":3,"small":4}
+{"name":"care","W":390,"hs":false,"out":0,"bells":2,"nav":7,"cur":["customers"],"fabs":3,"cover":1,"small":4}
+{"name":"home","W":430,"hs":false,"out":0,"bells":1,"nav":7,"cur":[],"fabs":2,"cover":0,"small":3}
+{"name":"quotes","W":430,"hs":false,"out":0,"bells":2,"nav":7,"cur":["sell"],"fabs":3,"cover":1,"small":4}
+{"name":"quote-new","W":430,"hs":false,"out":0,"bells":2,"nav":0,"cur":[],"fabs":3,"cover":3,"small":4}
+{"name":"quote-edit","W":430,"hs":false,"out":0,"bells":2,"nav":0,"cur":[],"fabs":3,"cover":2,"small":4}
+{"name":"orders","W":430,"hs":false,"out":0,"bells":2,"nav":7,"cur":["sell"],"fabs":3,"cover":2,"small":4}
+{"name":"order-detail","W":430,"hs":false,"out":0,"bells":2,"nav":7,"cur":["sell"],"fabs":3,"cover":1,"small":4}
+{"name":"contracts","W":430,"hs":false,"out":0,"bells":2,"nav":7,"cur":["sell"],"fabs":3,"cover":3,"small":4}
+{"name":"customers","W":430,"hs":false,"out":0,"bells":2,"nav":7,"cur":["customers"],"fabs":3,"cover":2,"small":4}
+{"name":"customer-detail","W":430,"hs":false,"out":0,"bells":2,"nav":7,"cur":["customers"],"fabs":3,"cover":1,"small":4}
+{"name":"receivables","W":430,"hs":false,"out":0,"bells":2,"nav":7,"cur":["sell"],"fabs":3,"cover":1,"small":4}
+{"name":"deliveries","W":430,"hs":false,"out":0,"bells":2,"nav":7,"cur":["sell"],"fabs":3,"cover":2,"small":4}
+{"name":"stock-moves","W":430,"hs":false,"out":0,"bells":2,"nav":7,"cur":["stock"],"fabs":3,"cover":1,"small":4}
+{"name":"stocktake","W":430,"hs":false,"out":0,"bells":2,"nav":7,"cur":["stock"],"fabs":3,"cover":1,"small":4}
+{"name":"cash","W":430,"hs":false,"out":0,"bells":2,"nav":7,"cur":["money"],"fabs":3,"cover":1,"small":4}
+{"name":"cashbook","W":430,"hs":false,"out":0,"bells":2,"nav":7,"cur":["money"],"fabs":3,"cover":1,"small":4}
+{"name":"tasks","W":430,"hs":false,"out":0,"bells":2,"nav":7,"cur":["work"],"fabs":3,"cover":2,"small":4}
+{"name":"pos","W":430,"hs":false,"out":0,"bells":0,"nav":0,"cur":[],"fabs":0,"cover":0,"small":0}
+{"name":"payroll","W":430,"hs":false,"out":0,"bells":2,"nav":7,"cur":["admin"],"fabs":3,"cover":1,"small":4}
+{"name":"care","W":430,"hs":false,"out":0,"bells":2,"nav":7,"cur":["customers"],"fabs":3,"cover":1,"small":4}
+{"name":"home","W":1280,"hs":false,"out":0,"bells":1,"nav":0,"cur":[],"fabs":2,"cover":0,"small":2}
+{"name":"quotes","W":1280,"hs":false,"out":0,"bells":2,"nav":0,"cur":[],"fabs":3,"cover":2,"small":4}
+{"name":"quote-new","W":1280,"hs":false,"out":0,"bells":2,"nav":0,"cur":[],"fabs":3,"cover":1,"small":4}
+{"name":"quote-edit","W":1280,"hs":false,"out":0,"bells":2,"nav":0,"cur":[],"fabs":3,"cover":1,"small":4}
+{"name":"orders","W":1280,"hs":false,"out":0,"bells":2,"nav":0,"cur":[],"fabs":3,"cover":1,"small":4}
+{"name":"order-detail","W":1280,"hs":false,"out":0,"bells":2,"nav":0,"cur":[],"fabs":3,"cover":1,"small":4}
+{"name":"contracts","W":1280,"hs":false,"out":0,"bells":2,"nav":0,"cur":[],"fabs":3,"cover":1,"small":4}
+{"name":"customers","W":1280,"hs":false,"out":0,"bells":2,"nav":0,"cur":[],"fabs":3,"cover":1,"small":4}
+{"name":"customer-detail","W":1280,"hs":false,"out":0,"bells":2,"nav":0,"cur":[],"fabs":3,"cover":1,"small":4}
+{"name":"receivables","W":1280,"hs":false,"out":0,"bells":2,"nav":0,"cur":[],"fabs":3,"cover":1,"small":4}
+{"name":"deliveries","W":1280,"hs":false,"out":0,"bells":2,"nav":0,"cur":[],"fabs":3,"cover":2,"small":4}
+{"name":"stock-moves","W":1280,"hs":false,"out":0,"bells":2,"nav":0,"cur":[],"fabs":3,"cover":1,"small":4}
+{"name":"stocktake","W":1280,"hs":false,"out":0,"bells":2,"nav":0,"cur":[],"fabs":3,"cover":2,"small":4}
+{"name":"cash","W":1280,"hs":false,"out":0,"bells":2,"nav":0,"cur":[],"fabs":3,"cover":2,"small":4}
+{"name":"cashbook","W":1280,"hs":false,"out":0,"bells":2,"nav":0,"cur":[],"fabs":3,"cover":1,"small":4}
+{"name":"tasks","W":1280,"hs":false,"out":0,"bells":2,"nav":0,"cur":[],"fabs":3,"cover":2,"small":4}
+{"name":"pos","W":1280,"hs":false,"out":0,"bells":0,"nav":0,"cur":[],"fabs":0,"cover":0,"small":0}
+{"name":"payroll","W":1280,"hs":false,"out":0,"bells":2,"nav":0,"cur":[],"fabs":3,"cover":2,"small":4}
+{"name":"care","W":1280,"hs":false,"out":0,"bells":2,"nav":0,"cur":[],"fabs":3,"cover":1,"small":4}
+home@360 bottom nav 7 ô
+home@360 2 nút nổi
+home@360 vùng bấm <44: Trang chủ 40×40, 3 38×38, Tài khoản 32×32
+quotes@360 2 chuông
+quotes@360 bottom nav 7 ô
+quotes@360 3 nút nổi
+quotes@360 nút nổi che: Cần duyệt: 2 việc × header; approval-launcher × Xem HĐKT12-01/31122026/HĐKT/BN
+quotes@360 vùng bấm <44: Trang chủ 40×40, 3 38×38, Tài khoản 32×32, Cần duyệt: 2 việc 34×34
+quote-new@360 2 chuông
+quote-new@360 tiêu đề xuống dòng
+quote-new@360 3 nút nổi
+quote-new@360 nút nổi che: Cần duyệt: 2 việc × header; approval-launcher × Xem lợi nhuận tạm tính; chat-launcher × ; quick-lookup × 
+quote-new@360 vùng bấm <44: Trang chủ 40×40, 3 38×38, Tài khoản 32×32, Cần duyệt: 2 việc 34×34
+quote-edit@360 2 chuông
+quote-edit@360 tiêu đề xuống dòng
+quote-edit@360 3 nút nổi
+quote-edit@360 nút nổi che: Cần duyệt: 2 việc × header; approval-launcher × Xem lợi nhuận tạm tính; quick-lookup × 
+quote-edit@360 vùng bấm <44: Trang chủ 40×40, 3 38×38, Tài khoản 32×32, Cần duyệt: 2 việc 34×34
+orders@360 2 chuông
+orders@360 tiêu đề xuống dòng
+orders@360 bottom nav 7 ô
+orders@360 3 nút nổi
+orders@360 nút nổi che: Cần duyệt: 2 việc × header
+orders@360 vùng bấm <44: Trang chủ 40×40, 3 38×38, Tài khoản 32×32, Cần duyệt: 2 việc 34×34
+order-detail@360 2 chuông
+order-detail@360 tiêu đề xuống dòng
+order-detail@360 bottom nav 7 ô
+order-detail@360 3 nút nổi
+order-detail@360 nút nổi che: Cần duyệt: 2 việc × header
+order-detail@360 vùng bấm <44: Trang chủ 40×40, 3 38×38, Tài khoản 32×32, Cần duyệt: 2 việc 34×34
+contracts@360 2 chuông
+contracts@360 bottom nav 7 ô
+contracts@360 3 nút nổi
+contracts@360 nút nổi che: Cần duyệt: 2 việc × header
+contracts@360 vùng bấm <44: Trang chủ 40×40, 3 38×38, Tài khoản 32×32, Cần duyệt: 2 việc 34×34
+customers@360 2 chuông
+customers@360 tiêu đề xuống dòng
+customers@360 bottom nav 7 ô
+customers@360 3 nút nổi
+customers@360 nút nổi che: Cần duyệt: 2 việc × header; approval-launcher × Chị Lan
+customers@360 vùng bấm <44: Trang chủ 40×40, 3 38×38, Tài khoản 32×32, Cần duyệt: 2 việc 34×34
+customer-detail@360 2 chuông
+customer-detail@360 tiêu đề xuống dòng
+customer-detail@360 bottom nav 7 ô
+customer-detail@360 3 nút nổi
+customer-detail@360 nút nổi che: Cần duyệt: 2 việc × header; approval-launcher × Sửa
+customer-detail@360 vùng bấm <44: Trang chủ 40×40, 3 38×38, Tài khoản 32×32, Cần duyệt: 2 việc 34×34
+receivables@360 2 chuông
+receivables@360 tiêu đề xuống dòng
+receivables@360 bottom nav 7 ô
+receivables@360 3 nút nổi
+receivables@360 nút nổi che: Cần duyệt: 2 việc × header
+receivables@360 vùng bấm <44: Trang chủ 40×40, 3 38×38, Tài khoản 32×32, Cần duyệt: 2 việc 34×34
+deliveries@360 2 chuông
+deliveries@360 tiêu đề xuống dòng
+deliveries@360 bottom nav 7 ô
+deliveries@360 3 nút nổi
+deliveries@360 nút nổi che: Cần duyệt: 2 việc × header; approval-launcher × 14/12/2026, 0 chuyến
+deliveries@360 vùng bấm <44: Trang chủ 40×40, 3 38×38, Tài khoản 32×32, Cần duyệt: 2 việc 34×34
+stock-moves@360 2 chuông
+stock-moves@360 bottom nav 7 ô
+stock-moves@360 3 nút nổi
+stock-moves@360 nút nổi che: Cần duyệt: 2 việc × header
+stock-moves@360 vùng bấm <44: Trang chủ 40×40, 3 38×38, Tài khoản 32×32, Cần duyệt: 2 việc 34×34
+stocktake@360 2 chuông
+stocktake@360 tiêu đề xuống dòng
+stocktake@360 bottom nav 7 ô
+stocktake@360 3 nút nổi
+stocktake@360 nút nổi che: Cần duyệt: 2 việc × header
+stocktake@360 vùng bấm <44: Trang chủ 40×40, 3 38×38, Tài khoản 32×32, Cần duyệt: 2 việc 34×34
+cash@360 2 chuông
+cash@360 bottom nav 7 ô
+cash@360 3 nút nổi
+cash@360 nút nổi che: Cần duyệt: 2 việc × header
+cash@360 vùng bấm <44: Trang chủ 40×40, 3 38×38, Tài khoản 32×32, Cần duyệt: 2 việc 34×34
+cashbook@360 2 chuông
+cashbook@360 tiêu đề xuống dòng
+cashbook@360 bottom nav 7 ô
+cashbook@360 3 nút nổi
+cashbook@360 nút nổi che: Cần duyệt: 2 việc × header
+cashbook@360 vùng bấm <44: Trang chủ 40×40, 3 38×38, Tài khoản 32×32, Cần duyệt: 2 việc 34×34
+tasks@360 2 chuông
+tasks@360 tiêu đề xuống dòng
+tasks@360 bottom nav 7 ô
+tasks@360 3 nút nổi
+tasks@360 nút nổi che: Cần duyệt: 2 việc × header
+tasks@360 vùng bấm <44: Trang chủ 40×40, 3 38×38, Tài khoản 32×32, Cần duyệt: 2 việc 34×34
+payroll@360 2 chuông
+payroll@360 tiêu đề xuống dòng
+payroll@360 bottom nav 7 ô
+payroll@360 3 nút nổi
+payroll@360 nút nổi che: Cần duyệt: 2 việc × header; chat-launcher × Tên old — Vị trí
+payroll@360 vùng bấm <44: Trang chủ 40×40, 3 38×38, Tài khoản 32×32, Cần duyệt: 2 việc 34×34
+care@360 2 chuông
+care@360 tiêu đề xuống dòng
+care@360 bottom nav 7 ô
+care@360 3 nút nổi
+care@360 nút nổi che: Cần duyệt: 2 việc × header
+care@360 vùng bấm <44: Trang chủ 40×40, 3 38×38, Tài khoản 32×32, Cần duyệt: 2 việc 34×34
+home@390 bottom nav 7 ô
+home@390 2 nút nổi
+home@390 vùng bấm <44: Trang chủ 40×40, 3 38×38, Tài khoản 32×32
+quotes@390 2 chuông
+quotes@390 bottom nav 7 ô
+quotes@390 3 nút nổi
+quotes@390 nút nổi che: Cần duyệt: 2 việc × header
+quotes@390 vùng bấm <44: Trang chủ 40×40, 3 38×38, Tài khoản 32×32, Cần duyệt: 2 việc 34×34
+quote-new@390 2 chuông
+quote-new@390 3 nút nổi
+quote-new@390 nút nổi che: Cần duyệt: 2 việc × header; approval-launcher × Xem lợi nhuận tạm tính; chat-launcher × ; quick-lookup × 
+quote-new@390 vùng bấm <44: Trang chủ 40×40, 3 38×38, Tài khoản 32×32, Cần duyệt: 2 việc 34×34
+quote-edit@390 2 chuông
+quote-edit@390 tiêu đề xuống dòng
+quote-edit@390 3 nút nổi
+quote-edit@390 nút nổi che: Cần duyệt: 2 việc × header; approval-launcher × Xem lợi nhuận tạm tính; quick-lookup × 
+quote-edit@390 vùng bấm <44: Trang chủ 40×40, 3 38×38, Tài khoản 32×32, Cần duyệt: 2 việc 34×34
+orders@390 2 chuông
+orders@390 tiêu đề xuống dòng
+orders@390 bottom nav 7 ô
+orders@390 3 nút nổi
+orders@390 nút nổi che: Cần duyệt: 2 việc × header
+orders@390 vùng bấm <44: Trang chủ 40×40, 3 38×38, Tài khoản 32×32, Cần duyệt: 2 việc 34×34
+order-detail@390 2 chuông
+order-detail@390 tiêu đề xuống dòng
+order-detail@390 bottom nav 7 ô
+order-detail@390 3 nút nổi
+order-detail@390 nút nổi che: Cần duyệt: 2 việc × header
+order-detail@390 vùng bấm <44: Trang chủ 40×40, 3 38×38, Tài khoản 32×32, Cần duyệt: 2 việc 34×34
+contracts@390 2 chuông
+contracts@390 bottom nav 7 ô
+contracts@390 3 nút nổi
+contracts@390 nút nổi che: Cần duyệt: 2 việc × header
+contracts@390 vùng bấm <44: Trang chủ 40×40, 3 38×38, Tài khoản 32×32, Cần duyệt: 2 việc 34×34
+customers@390 2 chuông
+customers@390 bottom nav 7 ô
+customers@390 3 nút nổi
+customers@390 nút nổi che: Cần duyệt: 2 việc × header; approval-launcher × ＋ Giao dịch
+customers@390 vùng bấm <44: Trang chủ 40×40, 3 38×38, Tài khoản 32×32, Cần duyệt: 2 việc 34×34
+customer-detail@390 2 chuông
+customer-detail@390 tiêu đề xuống dòng
+customer-detail@390 bottom nav 7 ô
+customer-detail@390 3 nút nổi
+customer-detail@390 nút nổi che: Cần duyệt: 2 việc × header
+customer-detail@390 vùng bấm <44: Trang chủ 40×40, 3 38×38, Tài khoản 32×32, Cần duyệt: 2 việc 34×34
+receivables@390 2 chuông
+receivables@390 bottom nav 7 ô
+receivables@390 3 nút nổi
+receivables@390 nút nổi che: Cần duyệt: 2 việc × header
+receivables@390 vùng bấm <44: Trang chủ 40×40, 3 38×38, Tài khoản 32×32, Cần duyệt: 2 việc 34×34
+deliveries@390 2 chuông
+deliveries@390 tiêu đề xuống dòng
+deliveries@390 bottom nav 7 ô
+deliveries@390 3 nút nổi
+deliveries@390 nút nổi che: Cần duyệt: 2 việc × header; approval-launcher × 07/12/2026, 0 chuyến
+deliveries@390 vùng bấm <44: Trang chủ 40×40, 3 38×38, Tài khoản 32×32, Cần duyệt: 2 việc 34×34
+stock-moves@390 2 chuông
+stock-moves@390 bottom nav 7 ô
+stock-moves@390 3 nút nổi
+stock-moves@390 nút nổi che: Cần duyệt: 2 việc × header
+stock-moves@390 vùng bấm <44: Trang chủ 40×40, 3 38×38, Tài khoản 32×32, Cần duyệt: 2 việc 34×34
+stocktake@390 2 chuông
+stocktake@390 tiêu đề xuống dòng
+stocktake@390 bottom nav 7 ô
+stocktake@390 3 nút nổi
+stocktake@390 nút nổi che: Cần duyệt: 2 việc × header
+stocktake@390 vùng bấm <44: Trang chủ 40×40, 3 38×38, Tài khoản 32×32, Cần duyệt: 2 việc 34×34
+cash@390 2 chuông
+cash@390 bottom nav 7 ô
+cash@390 3 nút nổi
+cash@390 nút nổi che: Cần duyệt: 2 việc × header
+cash@390 vùng bấm <44: Trang chủ 40×40, 3 38×38, Tài khoản 32×32, Cần duyệt: 2 việc 34×34
+cashbook@390 2 chuông
+cashbook@390 bottom nav 7 ô
+cashbook@390 3 nút nổi
+cashbook@390 nút nổi che: Cần duyệt: 2 việc × header
+cashbook@390 vùng bấm <44: Trang chủ 40×40, 3 38×38, Tài khoản 32×32, Cần duyệt: 2 việc 34×34
+tasks@390 2 chuông
+tasks@390 bottom nav 7 ô
+tasks@390 3 nút nổi
+tasks@390 nút nổi che: Cần duyệt: 2 việc × header
+tasks@390 vùng bấm <44: Trang chủ 40×40, 3 38×38, Tài khoản 32×32, Cần duyệt: 2 việc 34×34
+payroll@390 2 chuông
+payroll@390 bottom nav 7 ô
+payroll@390 3 nút nổi
+payroll@390 nút nổi che: Cần duyệt: 2 việc × header; chat-launcher × Tên old — Vị trí; quick-lookup × Tên old — Vị trí
+payroll@390 vùng bấm <44: Trang chủ 40×40, 3 38×38, Tài khoản 32×32, Cần duyệt: 2 việc 34×34
+care@390 2 chuông
+care@390 tiêu đề xuống dòng
+care@390 bottom nav 7 ô
+care@390 3 nút nổi
+care@390 nút nổi che: Cần duyệt: 2 việc × header
+care@390 vùng bấm <44: Trang chủ 40×40, 3 38×38, Tài khoản 32×32, Cần duyệt: 2 việc 34×34
+home@430 bottom nav 7 ô
+home@430 2 nút nổi
+home@430 vùng bấm <44: Trang chủ 40×40, 3 38×38, Tài khoản 32×32
+quotes@430 2 chuông
+quotes@430 bottom nav 7 ô
+quotes@430 3 nút nổi
+quotes@430 nút nổi che: Cần duyệt: 2 việc × header
+quotes@430 vùng bấm <44: Trang chủ 40×40, 3 38×38, Tài khoản 32×32, Cần duyệt: 2 việc 34×34
+quote-new@430 2 chuông
+quote-new@430 3 nút nổi
+quote-new@430 nút nổi che: Cần duyệt: 2 việc × header; chat-launcher × ; quick-lookup × 
+quote-new@430 vùng bấm <44: Trang chủ 40×40, 3 38×38, Tài khoản 32×32, Cần duyệt: 2 việc 34×34
+quote-edit@430 2 chuông
+quote-edit@430 tiêu đề xuống dòng
+quote-edit@430 3 nút nổi
+quote-edit@430 nút nổi che: Cần duyệt: 2 việc × header; quick-lookup × 
+quote-edit@430 vùng bấm <44: Trang chủ 40×40, 3 38×38, Tài khoản 32×32, Cần duyệt: 2 việc 34×34
+orders@430 2 chuông
+orders@430 bottom nav 7 ô
+orders@430 3 nút nổi
+orders@430 nút nổi che: Cần duyệt: 2 việc × header; approval-launcher × Lọc đơn hàng
+orders@430 vùng bấm <44: Trang chủ 40×40, 3 38×38, Tài khoản 32×32, Cần duyệt: 2 việc 34×34
+order-detail@430 2 chuông
+order-detail@430 bottom nav 7 ô
+order-detail@430 3 nút nổi
+order-detail@430 nút nổi che: Cần duyệt: 2 việc × header
+order-detail@430 vùng bấm <44: Trang chủ 40×40, 3 38×38, Tài khoản 32×32, Cần duyệt: 2 việc 34×34
+contracts@430 2 chuông
+contracts@430 bottom nav 7 ô
+contracts@430 3 nút nổi
+contracts@430 nút nổi che: Cần duyệt: 2 việc × header; approval-launcher × Phân công Sale Admin; approval-launcher × Lọc HĐKT
+contracts@430 vùng bấm <44: Trang chủ 40×40, 3 38×38, Tài khoản 32×32, Cần duyệt: 2 việc 34×34
+customers@430 2 chuông
+customers@430 bottom nav 7 ô
+customers@430 3 nút nổi
+customers@430 nút nổi che: Cần duyệt: 2 việc × header; approval-launcher × Nguyễn Khách kiểm thử
+customers@430 vùng bấm <44: Trang chủ 40×40, 3 38×38, Tài khoản 32×32, Cần duyệt: 2 việc 34×34
+customer-detail@430 2 chuông
+customer-detail@430 tiêu đề xuống dòng
+customer-detail@430 bottom nav 7 ô
+customer-detail@430 3 nút nổi
+customer-detail@430 nút nổi che: Cần duyệt: 2 việc × header
+customer-detail@430 vùng bấm <44: Trang chủ 40×40, 3 38×38, Tài khoản 32×32, Cần duyệt: 2 việc 34×34
+receivables@430 2 chuông
+receivables@430 bottom nav 7 ô
+receivables@430 3 nút nổi
+receivables@430 nút nổi che: Cần duyệt: 2 việc × header
+receivables@430 vùng bấm <44: Trang chủ 40×40, 3 38×38, Tài khoản 32×32, Cần duyệt: 2 việc 34×34
+deliveries@430 2 chuông
+deliveries@430 bottom nav 7 ô
+deliveries@430 3 nút nổi
+deliveries@430 nút nổi che: Cần duyệt: 2 việc × header; approval-launcher × 30/11/2026, 0 chuyến
+deliveries@430 vùng bấm <44: Trang chủ 40×40, 3 38×38, Tài khoản 32×32, Cần duyệt: 2 việc 34×34
+stock-moves@430 2 chuông
+stock-moves@430 bottom nav 7 ô
+stock-moves@430 3 nút nổi
+stock-moves@430 nút nổi che: Cần duyệt: 2 việc × header
+stock-moves@430 vùng bấm <44: Trang chủ 40×40, 3 38×38, Tài khoản 32×32, Cần duyệt: 2 việc 34×34
+stocktake@430 2 chuông
+stocktake@430 bottom nav 7 ô
+stocktake@430 3 nút nổi
+stocktake@430 nút nổi che: Cần duyệt: 2 việc × header
+stocktake@430 vùng bấm <44: Trang chủ 40×40, 3 38×38, Tài khoản 32×32, Cần duyệt: 2 việc 34×34
+cash@430 2 chuông
+cash@430 bottom nav 7 ô
+cash@430 3 nút nổi
+cash@430 nút nổi che: Cần duyệt: 2 việc × header
+cash@430 vùng bấm <44: Trang chủ 40×40, 3 38×38, Tài khoản 32×32, Cần duyệt: 2 việc 34×34
+cashbook@430 2 chuông
+cashbook@430 bottom nav 7 ô
+cashbook@430 3 nút nổi
+cashbook@430 nút nổi che: Cần duyệt: 2 việc × header
+cashbook@430 vùng bấm <44: Trang chủ 40×40, 3 38×38, Tài khoản 32×32, Cần duyệt: 2 việc 34×34
+tasks@430 2 chuông
+tasks@430 bottom nav 7 ô
+tasks@430 3 nút nổi
+tasks@430 nút nổi che: Cần duyệt: 2 việc × header; approval-launcher × ▾Hôm nay1
+tasks@430 vùng bấm <44: Trang chủ 40×40, 3 38×38, Tài khoản 32×32, Cần duyệt: 2 việc 34×34
+payroll@430 2 chuông
+payroll@430 bottom nav 7 ô
+payroll@430 3 nút nổi
+payroll@430 nút nổi che: Cần duyệt: 2 việc × header
+payroll@430 vùng bấm <44: Trang chủ 40×40, 3 38×38, Tài khoản 32×32, Cần duyệt: 2 việc 34×34
+care@430 2 chuông
+care@430 tiêu đề xuống dòng
+care@430 bottom nav 7 ô
+care@430 3 nút nổi
+care@430 nút nổi che: Cần duyệt: 2 việc × header
+care@430 vùng bấm <44: Trang chủ 40×40, 3 38×38, Tài khoản 32×32, Cần duyệt: 2 việc 34×34
+Công nợ không tô nhóm Tiền: sell|nav:shown|side:receivables
+Lịch giao không tô nhóm Kho: sell|nav:shown|side:deliveries
+Form Báo giá có 2 nút Lưu
+1..0
+# tests 0
+# suites 0
+# pass 0
+# fail 0
+# cancelled 0
+# skipped 0
+# todo 0
+# duration_ms 127589.106524
