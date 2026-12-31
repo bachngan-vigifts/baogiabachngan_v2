@@ -223,14 +223,17 @@ function loadCookie() {
   return values.join('; ');
 }
 
-function origin() {
+// API CRM chạy trên Supabase Edge Function nên địa chỉ gốc có thêm đường dẫn này.
+const CRM_BASE_PATHS = ['', '/functions/v1/baogia-v2-api'];
+function crmBase(value) {
   let url;
-  try { url = new URL(process.env.CRM_API_ORIGIN || ''); }
+  try { url = new URL(value || ''); }
   catch { fail('Thiếu CRM_API_ORIGIN.'); }
-  if (url.username || url.password || url.search || url.hash || url.pathname !== '/' ||
+  const base = url.pathname.replace(/\/+$/, '');
+  if (url.username || url.password || url.search || url.hash || !CRM_BASE_PATHS.includes(base) ||
       (url.protocol !== 'https:' && !(url.protocol === 'http:' && ['127.0.0.1','[::1]'].includes(url.hostname))))
-    fail('CRM_API_ORIGIN phải là HTTPS hoặc HTTP loopback cho CRM giả lập.');
-  return url.origin;
+    fail('CRM_API_ORIGIN phải là HTTPS hoặc HTTP loopback cho CRM giả lập, không kèm /api/staff.');
+  return url.origin + base;
 }
 
 if (process.argv[1] && import.meta.url === pathToFileURL(process.argv[1]).href) {
@@ -242,7 +245,7 @@ if (process.argv[1] && import.meta.url === pathToFileURL(process.argv[1]).href) 
     }
     let input;
     try { input = JSON.parse(raw); } catch { fail('JSON stdin không hợp lệ.'); }
-    const result = await run(input, { crmOrigin: origin(), crmToken: process.env.SAPO_SYNC_TOKEN, readCookie: loadCookie });
+    const result = await run(input, { crmOrigin: crmBase(process.env.CRM_API_ORIGIN), crmToken: process.env.SAPO_SYNC_TOKEN, readCookie: loadCookie });
     console.log(JSON.stringify(result));
     if (result.status !== 'updated' || !result.result_reported) process.exitCode = 1;
   })().catch(e => {
@@ -251,4 +254,4 @@ if (process.argv[1] && import.meta.url === pathToFileURL(process.argv[1]).href) 
   });
 }
 
-export { run };
+export { run, crmBase };
