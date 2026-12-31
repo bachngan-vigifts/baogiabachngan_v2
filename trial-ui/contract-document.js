@@ -120,7 +120,9 @@ globalThis.ContractDocument = (() => {
     const price = Number(item.unit_price);
     return Number.isFinite(price) ? price : 0;
   };
-  const itemValues = (item, index) => ({'Start: [Related Chi tiết đơn hàngs]': '', End: '', '[STT]': index + 1, '[Sản phẩm].[Tên sản phẩm]': item.name || '', '[Mô tả sản phẩm]': productDescription(item), '[Số lượng]': money(item.quantity), '[đơn giá bán]': unitMoney(contractUnitPrice(item)), '[Đơn giá bán]': unitMoney(contractUnitPrice(item)), '[Thành tiền (-VAT)]': money(item.line_total), '[Thành tiền (+VAT)]': money(Number(item.line_total) * (1 + (Number(item.tax_percent) || 0) / 100)), '[Đóng gói]': packing(item)});
+  // Keep fractional đồng on product rows. Payment totals have their own rounding.
+  const lineMoney = value => Number.isInteger(Number(value)) ? money(value) : unitMoney(value);
+  const itemValues = (item, index) => ({'Start: [Related Chi tiết đơn hàngs]': '', End: '', '[STT]': index + 1, '[Sản phẩm].[Tên sản phẩm]': item.name || '', '[Mô tả sản phẩm]': productDescription(item), '[Số lượng]': money(item.quantity), '[đơn giá bán]': unitMoney(contractUnitPrice(item)), '[Đơn giá bán]': unitMoney(contractUnitPrice(item)), '[Thành tiền (-VAT)]': lineMoney(item.line_total), '[Thành tiền (+VAT)]': lineMoney(Number(item.line_total) * (1 + (Number(item.tax_percent) || 0) / 100)), '[Đóng gói]': packing(item)});
   const expandItems = (source, items, documentType) => {
     let found = false;
     const result = source.replace(/<w:tr\b[\s\S]*?<\/w:tr>/g, row => {
