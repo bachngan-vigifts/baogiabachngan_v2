@@ -6161,7 +6161,7 @@ async function openPacking(id, previewDelivery = false, calendar = null) {
   $('#packing-title').textContent = k.slipNo; $('#breadcrumb').textContent = k.slipNo; document.title = k.slipNo + ' · Bách Ngân';
   $('#packing-status').innerHTML = pill(PACK_STATUS, k.status);
   $('#packing-back').href = d.canOpenOrder ? docHref(o.id, o.contractNo) : isWarehouse() ? '#/packing' : '#/tasks'; $('#packing-back').textContent = d.canOpenOrder ? (o.contractNo ? '‹ HĐKT' : '‹ Đơn hàng') : isWarehouse() ? '‹ Phiếu đóng gói' : '‹ Công việc';
-  $('#packing-actions').innerHTML = (d.canAdjustQuantities ? '<button class="btn primary" data-packed-adjust data-mobile-confirmation-page data-mobile-inline>Điều chỉnh số lượng</button><button class="btn ghost" data-packed-history data-mobile-navigation>Lịch sử điều chỉnh</button>' : '') + '<button class="btn secondary slip-icon-btn" data-slip-print="packing" aria-label="In phiếu đóng gói" title="In phiếu đóng gói"><svg viewBox="0 0 24 24" width="20" height="20" fill="none" stroke="currentColor" stroke-width="1.8" aria-hidden="true"><path d="M7 9V3h10v6"/><rect x="3" y="9" width="18" height="8" rx="2"/><path d="M7 14h10v7H7z"/></svg><span>In phiếu đóng gói</span></button><button class="btn secondary slip-icon-btn" data-slip-print="delivery" aria-label="In phiếu giao hàng" title="In phiếu giao hàng"><svg viewBox="0 0 24 24" width="20" height="20" fill="none" stroke="currentColor" stroke-width="1.8" aria-hidden="true"><path d="M3 6h11v10H3z"/><path d="M14 10h4l3 3v3h-7"/><circle cx="7" cy="18" r="1.6"/><circle cx="17" cy="18" r="1.6"/></svg><span>In phiếu giao hàng</span></button>' + (d.canSend ? `<button class="btn primary" data-slip-send="${esc(k.id)}">Gửi kho</button>` : '') + (d.canCancel ? `<button class="btn ghost" data-slip-cancel="${esc(k.id)}">Huỷ phiếu</button>` : '');
+  $('#packing-actions').innerHTML = (d.canCancelPacked && isManager() ? '<button type="button" class="btn danger" data-packed-cancel data-mobile-confirmation-page data-mobile-inline>Huỷ phiếu đóng gói</button>' : '') + (d.canAdjustQuantities ? '<button class="btn primary" data-packed-adjust data-mobile-confirmation-page data-mobile-inline>Điều chỉnh số lượng</button><button class="btn ghost" data-packed-history data-mobile-navigation>Lịch sử điều chỉnh</button>' : '') + '<button class="btn secondary slip-icon-btn" data-slip-print="packing" aria-label="In phiếu đóng gói" title="In phiếu đóng gói"><svg viewBox="0 0 24 24" width="20" height="20" fill="none" stroke="currentColor" stroke-width="1.8" aria-hidden="true"><path d="M7 9V3h10v6"/><rect x="3" y="9" width="18" height="8" rx="2"/><path d="M7 14h10v7H7z"/></svg><span>In phiếu đóng gói</span></button><button class="btn secondary slip-icon-btn" data-slip-print="delivery" aria-label="In phiếu giao hàng" title="In phiếu giao hàng"><svg viewBox="0 0 24 24" width="20" height="20" fill="none" stroke="currentColor" stroke-width="1.8" aria-hidden="true"><path d="M3 6h11v10H3z"/><path d="M14 10h4l3 3v3h-7"/><circle cx="7" cy="18" r="1.6"/><circle cx="17" cy="18" r="1.6"/></svg><span>In phiếu giao hàng</span></button>' + (d.canSend ? `<button class="btn primary" data-slip-send="${esc(k.id)}">Gửi kho</button>` : '') + (d.canCancel ? `<button class="btn ghost" data-slip-cancel="${esc(k.id)}">Huỷ phiếu</button>` : '');
   }
   const at = v => v ? new Date(v).toLocaleString('vi-VN') : '';
   // "Từng bước" (bản mẫu Phieu.dc.html): đầu phiếu gọn → bước 1 lấy hàng (mỗi dòng một thẻ) → 2 chụp ảnh → 3 xuất kho; thông tin lập phiếu gập ở cuối.
@@ -6251,6 +6251,21 @@ async function openPacking(id, previewDelivery = false, calendar = null) {
   });
 }
 document.addEventListener('click',async e=>{
+  const cancelPacked=e.target.closest?.('[data-packed-cancel]');
+  if(cancelPacked&&packingView?.canCancelPacked&&isManager()){
+    const view=packingView, {slip}=view;
+    cancelPacked.disabled=true;
+    try{
+      const reason=await reasonBox({title:'Huỷ phiếu '+slip.slipNo,text:'Nhập lý do huỷ (ít nhất 5 ký tự). Phiếu vẫn được lưu trong lịch sử.',ok:'Tiếp tục'});
+      if(reason===null||view!==packingView)return;
+      if(reason.length<5)return toast('Lý do huỷ cần ít nhất 5 ký tự.','err');
+      if(!await confirmBox('Huỷ '+slip.slipNo+' và hoàn lại số hàng đã trừ kho? Đơn hàng và thanh toán được giữ nguyên.',{ok:'Huỷ phiếu',danger:true,mobileAllowed:true})||view!==packingView)return;
+      await api('/packing/'+encodeURIComponent(slip.id)+'/cancel-packed','POST',{revision:slip.revision,clientKey:crypto.randomUUID(),reason});
+      toast('Đã huỷ phiếu '+slip.slipNo);
+      if(view===packingView)await openPacking(slip.id);
+    }catch(ex){toast(ex.message,'err');}finally{cancelPacked.disabled=false;}
+    return;
+  }
   if(e.target.closest?.('[data-packed-adjust]')&&packingView?.canAdjustQuantities){
     try{const module=await import('./packing-adjustment.js');const data=packingView;module.showPackingAdjustment({data,api,toast,esc,onSaved:()=>{if(location.hash==='#/packing/'+data.slip.id)return openPacking(data.slip.id);}});}catch(ex){toast(ex.message,'err');}
   }
