@@ -1,0 +1,10 @@
+node:internal/modules/run_main:123
+    triggerUncaughtException(
+    ^
+
+browserType.launch: Failed to launch chromium because executable doesn't exist at /usr/bin/chromium
+    at <anonymous> (/tmp/before/scripts/testing/customer-list-filters.mjs:9:30) {
+  name: 'Error'
+}
+
+Node.js v22.22.0

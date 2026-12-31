@@ -1,0 +1,11 @@
+TAP version 13
+node:internal/test_runner/harness:99
+      throw err;
+      ^
+
+browserType.launch: Failed to launch chromium because executable doesn't exist at /usr/bin/chromium
+    at <anonymous> (/home/runner/work/baogiabachngan_v2/baogiabachngan_v2/scripts/testing/mobile-chrome-fixes.mjs:16:32) {
+  name: 'Error'
+}
+
+Node.js v22.22.0

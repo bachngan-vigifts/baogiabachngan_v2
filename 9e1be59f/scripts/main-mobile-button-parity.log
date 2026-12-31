@@ -1,0 +1,17 @@
+TAP version 13
+web push skipped: Máy chủ chưa bật thông báo đẩy (thiếu secret SAPO_SYNC_TOKEN ≥ 32 ký tự).
+web push skipped: Máy chủ chưa bật thông báo đẩy (thiếu secret SAPO_SYNC_TOKEN ≥ 32 ký tự).
+web push skipped: Máy chủ chưa bật thông báo đẩy (thiếu secret SAPO_SYNC_TOKEN ≥ 32 ký tự).
+web push skipped: Máy chủ chưa bật thông báo đẩy (thiếu secret SAPO_SYNC_TOKEN ≥ 32 ký tự).
+web push skipped: Máy chủ chưa bật thông báo đẩy (thiếu secret SAPO_SYNC_TOKEN ≥ 32 ký tự).
+web push skipped: Máy chủ chưa bật thông báo đẩy (thiếu secret SAPO_SYNC_TOKEN ≥ 32 ký tự).
+node:internal/test_runner/harness:99
+      throw err;
+      ^
+
+browserType.launch: Failed to launch chromium because executable doesn't exist at /usr/bin/chromium
+    at <anonymous> (/tmp/before/scripts/testing/mobile-button-parity.mjs:26:79) {
+  name: 'Error'
+}
+
+Node.js v22.22.0
