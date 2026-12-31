@@ -215,13 +215,14 @@ export async function claimSapoQuantity(env: StaffEnv, body: Body) {
   });
 }
 
+/** `ok` = CRM đã nhận báo cáo (bên gửi thôi gửi lại); đã khớp hay chưa nằm ở `status`. */
 export async function finishSapoQuantity(env: StaffEnv, body: Body) {
   return env.db.transaction(async tx => {
     const { row, meta } = await current(tx, body);
     if (row.status === 'updated') return { ok: true, status: 'updated' };
     const save = async (status: string, message: string) => {
       await tx.update(sapoOrderStatuses).set({ status, message: message.slice(0, 500), updatedAt: nowIso() }).where(eq(sapoOrderStatuses.quoteNumber, row.quoteNumber));
-      return { ok: status === 'updated', status, message };
+      return { ok: true, status, message };
     };
     if (body.status !== 'updated') return save('failed', str(body.message, 400) || 'Madam Sen báo chưa sửa được số lượng trên Sapo.');
     // "Đã sửa" chỉ tính khi đọc lại đúng đơn và đúng từng mã; thừa, thiếu hoặc lặp mã đều là chưa khớp.

@@ -57,7 +57,7 @@ test('đọc lại sai số lượng, sai đơn, thừa dòng đều là chưa k
   await save(d=>d.rows[0].qty=3);
   const old={request_id:sent[0]!.body.request_id,crm_order_id:id}, good={status:'updated',sapo_order_id:'4321',items:[{sku:'00123',quantity:3}]};
   for(const bad of [{items:[{sku:'00123',quantity:2}]},{sapo_order_id:'9'},{items:[...good.items,{sku:'X',quantity:1}]},{items:undefined}]){
-    assert.equal((await machine('result',{...old,...good,...bad})).data.status,'failed');
+    const r=(await machine('result',{...old,...good,...bad})).data;assert.deepEqual([r.ok,r.status],[true,'failed'],'đã nhận báo cáo nhưng chưa khớp');
   }
   const s=await state();assert.deepEqual([s.status,s.canRetry],['failed',true]);
   assert.equal((await f.call('/orders/'+id+'/sapo-quantity',f.emp,'POST',{})).status,403);

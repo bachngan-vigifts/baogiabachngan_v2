@@ -20,7 +20,7 @@ Luồng n8n: `sapo-quantity-n8n-v1.json`. Tách hẳn hai luồng tạo đơn, v
 2. Node **Giao Madam Sen**: `Authorization` = `Bearer <mã hook của OpenClaw>`.
 
 ## Việc giao Madam Sen: `scripts/sapo_order_quantity_from_crm_v1.js`
-Đọc từ stdin `{"request_id","crm_order_id"}`. Gọi CRM bằng `Authorization: Bearer SAPO_SYNC_TOKEN` (đọc từ kho secret, không in ra log), gốc `<API CRM>/api/staff/integrations/sapo/order-quantity`:
+Đọc từ stdin `{"request_id","crm_order_id"}`. Gọi CRM bằng `Authorization: Bearer SAPO_SYNC_TOKEN` (đọc từ kho secret, không in ra log), gốc `https://taceqfnsorewelsbdckg.supabase.co/functions/v1/baogia-v2-api/api/staff/integrations/sapo/order-quantity` (tên miền giao diện CRM không nhận các địa chỉ này):
 
 1. `POST /claim` với hai mã trên, **ngay trước khi sửa**. Không phải HTTP 200 và `ok: true` → dừng, không đụng Sapo.
 2. Mở đúng đơn theo `sapo_order_id` nhận từ claim. Không tìm theo tên hay mã khác. Không thấy đơn → báo `failed`. **Không bao giờ tạo đơn mới.**
@@ -33,6 +33,8 @@ Luồng n8n: `sapo-quantity-n8n-v1.json`. Tách hẳn hai luồng tạo đơn, v
 ```
 
 `items` là **số đọc lại từ Sapo** (kiểu số), không chép lại số đã nhận. Lỗi: `{"request_id":"…","crm_order_id":"…","status":"failed","message":"lý do ngắn"}`.
+
+CRM trả `{"ok":true,"status":"updated"|"failed"}`: `ok` = đã nhận báo cáo, không gửi lại nữa; `status` = kết luận của CRM.
 
 CRM chỉ ghi "Sapo đã khớp" khi đúng mã đơn và đúng từng SKU. HTTP 409 = yêu cầu đã cũ: dừng, không thử lại.
 
