@@ -625,6 +625,7 @@ export function registerPackingRoutes(router: Router<StaffEnv>, options: {
         taxCode: order.taxCode, customerCode: cust?.code ?? '', note: order.note, expectedDeliveryDate: order.expectedDeliveryDate, stockMode: order.stockMode },
       requiresWarehouseIssue,
       ...(fixedId ? { fixedIssueWarehouse: issueWarehouse ?? null } : {}),
+      canCancelPacked: m.role==='manager'&&slip.status==='packed'&&order.channel==='crm'&&!['draft','cancelled','delivered'].includes(order.status)&&order.invoiceStatus!=='issued'&&slip.planSource!=='incoming',
       canAdjustQuantities: m.role==='manager'&&slip.status==='packed'&&order.channel==='crm'&&!['draft','cancelled'].includes(order.status),
       canOpenOrder: manage, canSend: manage && slip.status === 'draft', canCancel: manage && (slip.status === 'draft' || slip.status === 'sent'), canConfirm: canConfirm(m, slip.status),
     });
@@ -710,6 +711,12 @@ export function registerPackingRoutes(router: Router<StaffEnv>, options: {
     });
     return json({ ok: true });
   }, 'business');
+
+  router.post('/packing/:id/cancel-packed',async c=>{
+    if(viewer(c).role!=='manager')throw new AppError(403,'Chỉ Manager được huỷ phiếu đã đóng.');
+    const {slip,order}=await loadSlip(c,c.params.id!);
+    return json(await adjustPackedQuantities(c,slip.id,order.id,await readJson(c.req,64000),true));
+  },'business');
 
   router.post('/packing/:id/adjust-quantities',async c=>{
     if(viewer(c).role!=='manager')throw new AppError(403,'Chỉ Manager được điều chỉnh phiếu đã đóng.');

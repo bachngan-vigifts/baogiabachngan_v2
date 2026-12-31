@@ -10,6 +10,7 @@ import {readWebAccounting,canEditWebAccounting} from '../domain/web-order-accoun
 import {products} from '../../catalog/schema.ts';
 import {webSourceHash,webEditBlocked,webEditFlags} from './web-order-edit-state.ts';
 import {readWebEdit,webEditorModel} from '../domain/web-order-edit.ts';
+import {readWebSourceInvoice,webEffectiveBilling} from '../domain/web-order-source-invoice.ts';
 import {and,asc,count,desc,eq,getTableColumns,gte,inArray,lte,ne,sql,type SQL} from 'drizzle-orm';
 import type {RouteContext} from '../../../core/http/router.ts';
 import type {StaffEnv,SessionState} from '../../staff/api/auth-routes.ts';
@@ -46,6 +47,7 @@ async function scope(c:Ctx){
 const invoiceState = () => invoiceTaskHooks.webStatus?.() ?? sql<string>`'unknown'`;
 function asDocument(o:typeof web.$inferSelect,branchName:string,invoiceStatus='unknown',bankPaidAt:WebBankEvidence|null=null){
  const accounting=readWebAccounting(o.crmEditSnapshot),invoice=accounting.invoice;
+ const sourceInvoice=readWebSourceInvoice(readWebEdit(o.crmEditSnapshot)),billingView=webEffectiveBilling(accounting.billing,sourceInvoice,{name:o.customerName,taxCode:'',address:o.address,email:o.email});
  const bucket=webOrderBucket(o.status,o.ghnStatus),status=bucket==='completed'?'delivered':bucket==='cancelled'?'cancelled':bucket==='waiting_delivery'?'delivering':bucket==='packing'?'confirmed':'draft';
  const financials=readWebOrderFinancials(o.financialSnapshot),payment=webOrderPayment(o,bankPaidAt),paid=payment.paid;
  return {id:'web:'+o.id,webOrderId:o.id,external:true,orderSource:'web',source:o.source,orderNo:o.crmOrderNo||`Web_${o.orderNo}_${o.customerName}`,sourceOrderNo:o.orderNo,customerName:o.customerName,phone:o.phone,address:o.address,
@@ -53,7 +55,7 @@ function asDocument(o:typeof web.$inferSelect,branchName:string,invoiceStatus='u
   status,statusLabel:bucket==='completed'?'Đã giao':bucket==='cancelled'?'Đã huỷ / hoàn':bucket==='waiting_delivery'?'Đang giao':bucket==='packing'?'Đang chuẩn bị hàng':'Chờ xác nhận GHN',sourceStatus:o.status,total:o.total,currency:o.currency,...payment,
   receivable:paid===null?null:{status:paid>=o.total?'paid':paid>0?'partial':'unpaid',payState:paid>=o.total?'paid':paid>0?'partial':'unpaid',paid,balance:o.total-paid},debtCounts:status!=='cancelled',
   invoiceStatus:invoice?.status==='issued'?'issued':invoiceStatus,invoiceNo:invoice?.invoiceNo||'',invoiceDate:invoice?.invoiceDate||'',invoiceIssuedBy:invoice?.issuedBy||null,invoiceIssuedByName:invoice?.issuedByName||'',invoiceIssuedAt:invoice?.issuedAt||null,
-  invoiceRequestedAt:invoice?.requestedAt||(invoiceStatus==='requested'?o.updatedAt:null),invoiceRequestedBy:invoice?.requestedBy||null,invoiceRequestedByName:invoice?.requestedByName||'',invoiceEmail:invoice?.email||accounting.billing?.email||o.email,invoiceMode:invoice?.mode||'issue',invoiceRequestNote:invoice?.note||'',accountingRevision:accounting.revision,billing:accounting.billing||{name:o.customerName,taxCode:'',address:o.address,email:o.email},
+  invoiceRequestedAt:invoice?.requestedAt||(invoiceStatus==='requested'?o.updatedAt:null),invoiceRequestedBy:invoice?.requestedBy||null,invoiceRequestedByName:invoice?.requestedByName||'',invoiceEmail:invoice?.email||billingView.billing.email,invoiceMode:invoice?.mode||'issue',invoiceRequestNote:invoice?.note||'',accountingRevision:accounting.revision,...billingView,sourceInvoiceNote:sourceInvoice?.note||'',
   contract:null,deliveryCarrier:'GHN',deliveryStatus:!o.ghnOrderCode?'':status==='cancelled'?'cancelled':status==='delivered'?'delivered':o.ghnStatus==='ready_to_pick'?'planned':'in_transit',
   ghnAddress:(()=>{try{return JSON.parse(o.ghnAddressSnapshot||'{}');}catch{return {};}})(),ghnOrderCode:o.ghnOrderCode,ghnStatus:o.ghnStatus,ghnSortCode:o.ghnSortCode,ghnFee:o.ghnFee,ghnShipments:[],stockStatus:o.stockStatus,stockNote:o.stockNote,financials,paymentMethod:o.paymentMethod};
 }

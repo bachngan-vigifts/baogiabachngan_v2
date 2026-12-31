@@ -6,6 +6,7 @@ import {quoteSellerNotes} from './quote-seller-notes.js';
 import {approvalDateFields,mountApprovalDate,validApprovalDate} from './approval-delivery-date.js';
 import {mountOrderPaymentQr} from './order-payment-qr.js';
 import {orderOpenHref} from './pos-saved-order.js';
+import {webInvoiceLine} from './web-order-invoice-line.js';
 import {contractsQuery,bindContractExport} from './contract-list-export.js';
 import {openPriceImport} from './product-price-import.js';
 import { initSapoBrowserConnect } from './sapo-browser-connect.js';
@@ -318,17 +319,24 @@ function confirmBox(text, { title = 'Xác nhận', ok = 'Đồng ý', danger = f
 }
 $$('[data-close]').forEach(b => b.addEventListener('click', () => b.closest('dialog').close()));
 /** Hộp nhập lý do (trả lại báo giá…): trả chuỗi đã nhập (≥ 3 ký tự), hoặc null khi bấm Huỷ. */
-function reasonBox({ title, text = '', placeholder = '', ok = 'Gửi' }) {
+function reasonBox({ title, text = '', placeholder = '', ok = 'Gửi', deliveryAddress }) {
   const dlg = document.createElement('dialog'); dlg.className = 'modal narrow';
   dlg.innerHTML = `<form method="dialog"><div class="modal-head"><h2></h2></div><div class="modal-body"><p class="muted"></p>
     <textarea name="reason" rows="3" required minlength="3" maxlength="500" style="width:100%"></textarea></div>
     <div class="modal-foot"><button type="button" class="btn secondary" data-act="no">Huỷ</button><button class="btn primary" data-act="ok"></button></div></form>`;
   dlg.querySelector('h2').textContent = title; dlg.querySelector('.modal-body > p').textContent = text;
   const input = dlg.querySelector('textarea'); input.placeholder = placeholder; input.setAttribute('aria-label', title); dlg.querySelector('[data-act=ok]').textContent = ok;
+  const isAddress = deliveryAddress !== undefined;
+  if (isAddress) {
+    input.required = false;
+    input.minLength = 0;
+    input.maxLength = 2000;
+    input.value = deliveryAddress;
+  }
   document.body.append(dlg);
   return new Promise(resolve => {
     const done = v => { dlg.close(); dlg.remove(); resolve(v); };
-    dlg.querySelector('form').onsubmit = e => { e.preventDefault(); const v = input.value.trim(); if (v.length >= 3) done(v); else input.reportValidity(); };
+    dlg.querySelector('form').onsubmit = e => { e.preventDefault(); const v = input.value.trim(); if (isAddress || v.length >= 3) done(v); else input.reportValidity(); };
     dlg.querySelector('[data-act=no]').onclick = () => done(null);
     dlg.oncancel = e => { e.preventDefault(); done(null); };
     dlg.showModal(); input.focus();
@@ -2720,14 +2728,23 @@ async function saveQuote({promptCare=false}={}) {
       if (!changingBuyer && confirmed && noteAddress && confirmed!==noteAddress)
         throw Error('Địa chỉ ghi chú khác địa chỉ hồ sơ. Kiểm tra lại trước khi lưu.');
       const initial = changingBuyer ? '' : confirmed || noteAddress;
-      let answer = window.prompt('Xác nhận địa chỉ giao hàng cho ' + (data.customer || 'khách hàng') + '. Để trống nếu chưa xác định. Bấm Huỷ để quay lại báo giá.', initial);
-      while (answer !== null && genericPlace(answer)) {
-        answer = window.prompt('Nhập địa chỉ giao hàng cụ thể, không ghi "Theo thỏa thuận". Để trống nếu chưa xác định.', '');
-      }
+      const addressVersion = quoteEditVersion, addressRevision = editor.revision;
+      let answer = initial, retry = false;
+      do {
+        answer = await reasonBox({
+          title: 'Xác nhận địa chỉ giao hàng',
+          text: (data.customer || 'Khách hàng') + ' · ' + (retry ? 'Nhập địa chỉ cụ thể, không ghi “Theo thỏa thuận”. ' : '') + 'Để trống nếu chưa xác định.',
+          deliveryAddress: retry ? '' : initial, ok: 'Xác nhận'
+        });
+        retry = answer !== null && genericPlace(answer);
+      } while (retry);
       if (answer === null) { saving = false; updateQuoteActions(); return; }
       const address = answer.trim();
       if (address.length>2000 || /[\r\n]/.test(address)) throw Error('Nhập địa chỉ trên một dòng, tối đa 2.000 ký tự.');
-      if (!changingBuyer && confirmed && address!==confirmed && !window.confirm('Thay địa chỉ đã lưu trong hồ sơ báo giá “'+confirmed+'” bằng “'+(address||'Chưa xác định')+'”?')) return;
+      if (!changingBuyer && confirmed && address!==confirmed && !await confirmBox('Thay địa chỉ đã lưu trong hồ sơ báo giá “'+confirmed+'” bằng “'+(address||'Chưa xác định')+'”?')) return;
+      if (saveSequence !== editorLoadSequence || location.hash !== saveHash) return;
+      if (addressVersion !== quoteEditVersion || addressRevision !== editor.revision)
+        throw Error('Báo giá vừa thay đổi. Vui lòng kiểm tra và lưu lại.');
       if (currentPlace!==address || !addressLabels) data.notes = setDeliveryAddressNote(data.notes, address);
       if (data.contractDocument?.details) data.contractDocument = { ...data.contractDocument, details: { ...data.contractDocument.details, deliveryAddress: address } };
       if (editor.id) deliveryConfirmation = {buyerId:data.customerId||'',address,fromQuotePrompt:true};
@@ -4354,7 +4371,7 @@ async function loadOrders() {
     salesListSummary('orders', d.summary);
     ordersPager.render(d.total ?? d.orders.length);
     fillList('orders', d.orders.map(o => `<tr class="clickable" data-href="${esc(orderOpenHref(o,can('pos.sell')))}">
-      <td><a href="${esc(orderOpenHref(o,can('pos.sell')))}">${esc(o.orderNo)}</a><small>${esc(o.external?'Web '+o.sourceOrderNo:(o.quoteNo || 'Không từ báo giá'))} · ${fmtDate(String(o.createdAt || o.orderDate).slice(0, 10))}</small></td>
+      <td><a href="${esc(orderOpenHref(o,can('pos.sell')))}">${esc(o.orderNo)}</a><small>${esc(o.external?'Web '+o.sourceOrderNo:(o.quoteNo || 'Không từ báo giá'))} · ${fmtDate(String(o.createdAt || o.orderDate).slice(0, 10))}</small>${webInvoiceLine(o,esc)}</td>
       <td>${esc(o.customerName)}<small>${esc([o.contact, o.phone].filter(Boolean).join(' · '))}</small></td>
       <td><span class="pill ${o.orderSource === 'ghn' ? 'warn' : o.orderSource === 'pos' ? 'ok' : 'blue'}">${esc(ORDER_SOURCE[o.orderSource] || o.orderSource)}</span><small>${esc(o.branchName || '—')}</small></td>
       <td>${esc(o.ownerName || '—')}${o.quoteId ? adminLabel(o.supportName) : ''}</td>
@@ -6144,7 +6161,7 @@ async function openPacking(id, previewDelivery = false, calendar = null) {
   $('#packing-title').textContent = k.slipNo; $('#breadcrumb').textContent = k.slipNo; document.title = k.slipNo + ' · Bách Ngân';
   $('#packing-status').innerHTML = pill(PACK_STATUS, k.status);
   $('#packing-back').href = d.canOpenOrder ? docHref(o.id, o.contractNo) : isWarehouse() ? '#/packing' : '#/tasks'; $('#packing-back').textContent = d.canOpenOrder ? (o.contractNo ? '‹ HĐKT' : '‹ Đơn hàng') : isWarehouse() ? '‹ Phiếu đóng gói' : '‹ Công việc';
-  $('#packing-actions').innerHTML = (d.canAdjustQuantities ? '<button class="btn primary" data-packed-adjust data-mobile-confirmation-page data-mobile-inline>Điều chỉnh số lượng</button><button class="btn ghost" data-packed-history data-mobile-navigation>Lịch sử điều chỉnh</button>' : '') + '<button class="btn secondary slip-icon-btn" data-slip-print="packing" aria-label="In phiếu đóng gói" title="In phiếu đóng gói"><svg viewBox="0 0 24 24" width="20" height="20" fill="none" stroke="currentColor" stroke-width="1.8" aria-hidden="true"><path d="M7 9V3h10v6"/><rect x="3" y="9" width="18" height="8" rx="2"/><path d="M7 14h10v7H7z"/></svg><span>In phiếu đóng gói</span></button><button class="btn secondary slip-icon-btn" data-slip-print="delivery" aria-label="In phiếu giao hàng" title="In phiếu giao hàng"><svg viewBox="0 0 24 24" width="20" height="20" fill="none" stroke="currentColor" stroke-width="1.8" aria-hidden="true"><path d="M3 6h11v10H3z"/><path d="M14 10h4l3 3v3h-7"/><circle cx="7" cy="18" r="1.6"/><circle cx="17" cy="18" r="1.6"/></svg><span>In phiếu giao hàng</span></button>' + (d.canSend ? `<button class="btn primary" data-slip-send="${esc(k.id)}">Gửi kho</button>` : '') + (d.canCancel ? `<button class="btn ghost" data-slip-cancel="${esc(k.id)}">Huỷ phiếu</button>` : '');
+  $('#packing-actions').innerHTML = (d.canCancelPacked && isManager() ? '<button type="button" class="btn danger" data-packed-cancel data-mobile-confirmation-page data-mobile-inline>Huỷ phiếu đóng gói</button>' : '') + (d.canAdjustQuantities ? '<button class="btn primary" data-packed-adjust data-mobile-confirmation-page data-mobile-inline>Điều chỉnh số lượng</button><button class="btn ghost" data-packed-history data-mobile-navigation>Lịch sử điều chỉnh</button>' : '') + '<button class="btn secondary slip-icon-btn" data-slip-print="packing" aria-label="In phiếu đóng gói" title="In phiếu đóng gói"><svg viewBox="0 0 24 24" width="20" height="20" fill="none" stroke="currentColor" stroke-width="1.8" aria-hidden="true"><path d="M7 9V3h10v6"/><rect x="3" y="9" width="18" height="8" rx="2"/><path d="M7 14h10v7H7z"/></svg><span>In phiếu đóng gói</span></button><button class="btn secondary slip-icon-btn" data-slip-print="delivery" aria-label="In phiếu giao hàng" title="In phiếu giao hàng"><svg viewBox="0 0 24 24" width="20" height="20" fill="none" stroke="currentColor" stroke-width="1.8" aria-hidden="true"><path d="M3 6h11v10H3z"/><path d="M14 10h4l3 3v3h-7"/><circle cx="7" cy="18" r="1.6"/><circle cx="17" cy="18" r="1.6"/></svg><span>In phiếu giao hàng</span></button>' + (d.canSend ? `<button class="btn primary" data-slip-send="${esc(k.id)}">Gửi kho</button>` : '') + (d.canCancel ? `<button class="btn ghost" data-slip-cancel="${esc(k.id)}">Huỷ phiếu</button>` : '');
   }
   const at = v => v ? new Date(v).toLocaleString('vi-VN') : '';
   // "Từng bước" (bản mẫu Phieu.dc.html): đầu phiếu gọn → bước 1 lấy hàng (mỗi dòng một thẻ) → 2 chụp ảnh → 3 xuất kho; thông tin lập phiếu gập ở cuối.
@@ -6234,6 +6251,21 @@ async function openPacking(id, previewDelivery = false, calendar = null) {
   });
 }
 document.addEventListener('click',async e=>{
+  const cancelPacked=e.target.closest?.('[data-packed-cancel]');
+  if(cancelPacked&&packingView?.canCancelPacked&&isManager()){
+    const view=packingView, {slip}=view;
+    cancelPacked.disabled=true;
+    try{
+      const reason=await reasonBox({title:'Huỷ phiếu '+slip.slipNo,text:'Nhập lý do huỷ (ít nhất 5 ký tự). Phiếu vẫn được lưu trong lịch sử.',ok:'Tiếp tục'});
+      if(reason===null||view!==packingView)return;
+      if(reason.length<5)return toast('Lý do huỷ cần ít nhất 5 ký tự.','err');
+      if(!await confirmBox('Huỷ '+slip.slipNo+' và hoàn lại số hàng đã trừ kho? Đơn hàng và thanh toán được giữ nguyên.',{ok:'Huỷ phiếu',danger:true,mobileAllowed:true})||view!==packingView)return;
+      await api('/packing/'+encodeURIComponent(slip.id)+'/cancel-packed','POST',{revision:slip.revision,clientKey:crypto.randomUUID(),reason});
+      toast('Đã huỷ phiếu '+slip.slipNo);
+      if(view===packingView)await openPacking(slip.id);
+    }catch(ex){toast(ex.message,'err');}finally{cancelPacked.disabled=false;}
+    return;
+  }
   if(e.target.closest?.('[data-packed-adjust]')&&packingView?.canAdjustQuantities){
     try{const module=await import('./packing-adjustment.js');const data=packingView;module.showPackingAdjustment({data,api,toast,esc,onSaved:()=>{if(location.hash==='#/packing/'+data.slip.id)return openPacking(data.slip.id);}});}catch(ex){toast(ex.message,'err');}
   }

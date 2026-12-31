@@ -6,5 +6,8 @@ export function quoteSaveSource(source: string) {
   const end = source.indexOf("qf.addEventListener('submit'", start);
   if (link < 0 || linkEnd <= link || start < 0 || end <= start)
     throw new Error('Cannot locate linkedManagerOrder or saveQuote in trial-ui/app.js');
-  return source.slice(link, linkEnd + 2) + '\n' + source.slice(start, end);
+  return `globalThis.quoteEditVersion ??= 0;
+    globalThis.reasonBox ??= ({text,deliveryAddress}) => window.prompt(text,deliveryAddress);
+    globalThis.confirmBox ??= message => window.confirm(message);
+  ` + source.slice(link, linkEnd + 2) + '\n' + source.slice(start, end);
 }
