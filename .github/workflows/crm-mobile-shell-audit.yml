@@ -1,0 +1,60 @@
+# Kiểm khung giao diện điện thoại CRM (header, nút nổi, bottom nav 5 ô, nhóm nav, form Báo giá) trước/sau sửa.
+# Chỉ chạy trên nhánh sửa giao diện; dữ liệu mẫu PGlite, không gọi production. Ảnh + audit.json đẩy lên nhánh ui-audit/mobile-6-fixes để xem lại.
+name: Kiểm giao diện điện thoại (khung CRM)
+on:
+  push:
+    branches: [ui/mobile-6-fixes]
+    paths: ['trial-ui/**', 'scripts/testing/mobile-shell-audit.mjs', '.github/workflows/crm-mobile-shell-audit.yml']
+  workflow_dispatch:
+concurrency:
+  group: crm-mobile-shell-audit-${{ github.ref }}
+  cancel-in-progress: true
+permissions:
+  contents: write
+jobs:
+  audit:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22.22.0
+          cache: npm
+      - run: npm ci
+      - name: Playwright + Chromium
+        run: |
+          npm install --prefix /tmp/pw --no-audit --no-fund playwright@1.56.1
+          /tmp/pw/node_modules/.bin/playwright install --with-deps chromium --only-shell
+      - name: Trước sửa (main)
+        run: |
+          git worktree add /tmp/before origin/main
+          UI_SOURCE=/tmp/before/trial-ui/ AUDIT_PHASE=before MOBILE_SCREENSHOT_DIR=/tmp/audit/before \
+            PLAYWRIGHT_MODULE=/tmp/pw/node_modules/playwright/index.mjs node --import tsx scripts/testing/mobile-shell-audit.mjs
+      - name: Sau sửa (nhánh này)
+        id: after
+        continue-on-error: true
+        run: |
+          AUDIT_PHASE=after AUDIT_STRICT=1 MOBILE_SCREENSHOT_DIR=/tmp/audit/after \
+            PLAYWRIGHT_MODULE=/tmp/pw/node_modules/playwright/index.mjs node --import tsx scripts/testing/mobile-shell-audit.mjs 2>&1 | tee /tmp/audit/after-strict.txt
+          exit ${PIPESTATUS[0]}
+      - name: Lưu ảnh và số liệu lên nhánh ui-audit/mobile-6-fixes
+        if: always()
+        run: |
+          SHA=$(git rev-parse --short HEAD)
+          git config user.name "github-actions[bot]"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          git worktree add --detach /tmp/out
+          cd /tmp/out
+          if git ls-remote --exit-code origin refs/heads/ui-audit/mobile-6-fixes >/dev/null; then
+            git fetch origin ui-audit/mobile-6-fixes && git checkout -B ui-audit/mobile-6-fixes FETCH_HEAD
+          else
+            git checkout --orphan ui-audit/mobile-6-fixes && git rm -rqf .
+          fi
+          rm -rf "$SHA" && mkdir -p "$SHA" && cp -r /tmp/audit/* "$SHA"/
+          git add "$SHA" && git commit -qm "Ảnh kiểm giao diện điện thoại $SHA" && git push origin HEAD:refs/heads/ui-audit/mobile-6-fixes
+      - name: Kết quả sau sửa
+        if: steps.after.outcome != 'success'
+        run: exit 1
