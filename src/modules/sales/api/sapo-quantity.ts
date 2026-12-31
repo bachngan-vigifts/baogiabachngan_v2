@@ -2,12 +2,14 @@ import { asc, eq } from 'drizzle-orm';
 import { AppError } from '../../../core/errors.ts';
 import type { StaffEnv } from '../../staff/api/auth-routes.ts';
 import { sapoOrderStatuses } from '../../integrations/schema.ts';
+import { withSapoSession } from '../../integrations/api/sapo-pull.ts';
 import { salesContracts, salesOrderLines, salesOrders } from '../schema.ts';
 import type { OrderLineDraft } from '../domain/sales.ts';
 
 /**
  * SỬA SỐ LƯỢNG ĐƠN SAPO ĐÃ LIÊN KẾT khi Manager đổi số lượng trên báo giá (docs/integrations/SAPO-QUANTITY-N8N-V1.md).
  *  - Mặc định TẮT: chỉ chạy khi có đủ SAPO_ORDER_UPDATE_WEBHOOK_URL + SAPO_ORDER_UPDATE_WEBHOOK_TOKEN. Tắt → báo giá vẫn bị chặn như cũ.
+ *  - Chỉ lưu khi đơn Sapo CÒN NHÁP (hỏi Sapo ngay trước khi lưu, ngoài giao dịch). Hết nháp / không đọc được → chặn, CRM không lệch Sapo.
  *  - Luồng n8n RIÊNG, không dùng chung webhook tạo / huỷ đơn: hai webhook đó luôn giao việc "tạo đơn nháp".
  *  - Yêu cầu được ghi cùng giao dịch lưu báo giá, gửi sau commit; gửi lỗi vẫn thấy trên đơn và gửi lại được.
  *  - Trước khi sửa Sapo, bên nhận phải "claim": yêu cầu cũ bị từ chối, số lượng lấy từ CRM chứ không từ webhook.
@@ -60,8 +62,32 @@ async function problem(tx: Db | Tx, order: Order, lines: readonly { sku: string;
   return '';
 }
 
+/** Kết quả hỏi Sapo cho đúng một mã đơn; `reason` rỗng = đơn còn nháp. */
+export interface SapoDraftCheck { sapoOrderId: string; reason: string }
+const SAPO_CHECK_MS = 12_000;
+/**
+ * Đọc trạng thái đơn trên Sapo bằng phiên đã lưu (CHỈ ĐỌC). Gọi NGOÀI giao dịch để không giữ khoá khi chờ Sapo.
+ * Chỉ `draft` là được sửa; trạng thái khác, thiếu, sai đơn hoặc lỗi đọc đều thành lý do chặn.
+ */
+export async function checkSapoDraft(env: StaffEnv, order: Order): Promise<SapoDraftCheck | undefined> {
+  const id = order.sapoOrderId ?? '';
+  if (!target(env) || !/^\d{1,20}$/.test(id)) return undefined;
+  const result = (reason: string) => ({ sapoOrderId: id, reason });
+  try {
+    const { order: found } = await withSapoSession({ env }, api => api.get(`/orders/${id}.json`), SAPO_CHECK_MS);
+    if (!found || String(found.id) !== id || typeof found.status !== 'string') return result('Không đọc được trạng thái đơn trên Sapo.');
+    return result(found.status.trim().toLowerCase() === 'draft' ? '' : 'Đơn trên Sapo không còn là đơn nháp.');
+  } catch (e) {
+    if (e instanceof AppError && e.code === 'SAPO_HTTP_404') return result('Không tìm thấy đơn trên Sapo.');
+    return result(`Chưa kiểm tra được đơn trên Sapo: ${e instanceof AppError ? e.message : 'lỗi kết nối.'}`);
+  }
+}
+/** Lý do chặn theo kết quả hỏi Sapo; chưa hỏi hoặc hỏi nhầm đơn cũng là chặn. */
+const draftProblem = (order: Order, check: SapoDraftCheck | undefined) =>
+  !check || check.sapoOrderId !== order.sapoOrderId ? 'Chưa kiểm tra được trạng thái đơn trên Sapo. Tải lại rồi thử lại.' : check.reason;
+
 /** Gọi trong giao dịch lưu báo giá, sau khi khoá đơn. Không ném lỗi = được lưu. */
-export async function assertSapoQuantityEdit(tx: Tx, env: StaffEnv | undefined, order: Order, role: string, prior: readonly OrderLineDraft[], next: readonly OrderLineDraft[], vatChanged: boolean) {
+export async function assertSapoQuantityEdit(tx: Tx, env: StaffEnv | undefined, order: Order, role: string, prior: readonly OrderLineDraft[], next: readonly OrderLineDraft[], vatChanged: boolean, draft: SapoDraftCheck | undefined) {
   const deny = (message: string) => { throw new AppError(409, message, 'QUOTE_SAPO_LINKED'); };
   if (!env || !target(env)) deny('Đơn đã liên kết Sapo. Chưa hỗ trợ đồng bộ thay đổi sản phẩm, số lượng, giá, chiết khấu hoặc VAT từ báo giá.');
   if (vatChanged || !onlyQuantityChanged(prior, next)) deny('Đơn đã liên kết Sapo. Chỉ đồng bộ được số lượng; chưa hỗ trợ đổi sản phẩm, giá, chiết khấu hoặc VAT từ báo giá.');
@@ -70,6 +96,8 @@ export async function assertSapoQuantityEdit(tx: Tx, env: StaffEnv | undefined, 
   if (reason) deny(`${reason} Không tự sửa được số lượng trên Sapo.`);
   const [row] = await tx.select().from(sapoOrderStatuses).where(eq(sapoOrderStatuses.quoteNumber, keyOf(order.id))).for('update');
   if (row && waiting(row)) deny('Sapo đang cập nhật lần sửa số lượng trước. Chờ xong rồi sửa tiếp.');
+  const blocked = draftProblem(order, draft);
+  if (blocked) deny(`${blocked} Báo giá chưa được lưu.`);
 }
 
 /** Ghi yêu cầu mới theo số lượng hiện tại của đơn; ghi đè yêu cầu cũ nên bên nhận không claim được bản cũ. */
@@ -84,10 +112,14 @@ async function queue(tx: Tx, order: Order, by: string) {
   await tx.insert(sapoOrderStatuses).values(state).onConflictDoUpdate({ target: sapoOrderStatuses.quoteNumber, set: state });
 }
 
+export function quantitiesChanged(prior: readonly OrderLineDraft[], next: readonly OrderLineDraft[]) {
+  const key = (lines: readonly OrderLineDraft[]) => JSON.stringify(lines.map(l => JSON.stringify([l.sku, l.qty])).sort());
+  return key(prior) !== key(next);
+}
+
 /** Sau khi đơn đã nhận số lượng mới từ báo giá, vẫn trong giao dịch lưu. */
 export async function queueSapoQuantity(tx: Tx, quoteId: string, by: string, prior: readonly OrderLineDraft[], next: readonly OrderLineDraft[]) {
-  const quantities = (lines: readonly OrderLineDraft[]) => JSON.stringify(lines.map(l => JSON.stringify([l.sku, l.qty])).sort());
-  if (quantities(prior) === quantities(next)) return;
+  if (!quantitiesChanged(prior, next)) return;
   const [order] = await tx.select().from(salesOrders).where(eq(salesOrders.quoteId, quoteId)).limit(1);
   if (!order || !(order.sapoOrderId || order.sapoOrderCode || order.sapoPushedAt)) return;
   await queue(tx, order, by);
@@ -139,12 +171,16 @@ export async function sapoQuantityState(env: StaffEnv, orderId: string) {
 
 export async function retrySapoQuantity(env: StaffEnv, orderId: string, by: string) {
   if (!target(env)) throw new AppError(503, 'Chưa cấu hình luồng n8n sửa số lượng Sapo.', 'SAPO_WEBHOOK_MISSING');
+  const [before] = await env.db.select().from(salesOrders).where(eq(salesOrders.id, orderId)).limit(1);
+  const draft = before && await checkSapoDraft(env, before);
   await env.db.transaction(async tx => {
     const [order] = await tx.select().from(salesOrders).where(eq(salesOrders.id, orderId)).for('update');
     const [row] = await tx.select().from(sapoOrderStatuses).where(eq(sapoOrderStatuses.quoteNumber, keyOf(orderId))).for('update');
     if (!order || !row || !metaOf(row)) throw new AppError(404, 'Đơn chưa có yêu cầu sửa số lượng Sapo.');
     if (row.status === 'updated') throw new AppError(409, 'Số lượng trên Sapo đã khớp.', 'SAPO_QUANTITY_DONE');
     if (waiting(row)) throw new AppError(409, 'Sapo đang cập nhật. Chờ kết quả trước khi gửi lại.', 'SAPO_QUANTITY_PENDING');
+    const blocked = draftProblem(order, draft);
+    if (blocked) throw new AppError(409, `${blocked} Chưa gửi lại.`, 'QUOTE_SAPO_LINKED');
     await queue(tx, order, by);
   });
   return dispatchSapoQuantity(env, orderId);

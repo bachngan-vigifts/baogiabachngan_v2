@@ -7,6 +7,7 @@ Manager đổi số lượng trên báo giá → CRM lưu báo giá + đơn / H�
 ## Phạm vi
 - Chỉ số lượng. Đổi sản phẩm, giá, chiết khấu, VAT vẫn bị chặn (`QUOTE_SAPO_LINKED`).
 - Chỉ Manager; đơn CRM có `sapo_order_id`; chưa giao, chưa yêu cầu hoá đơn, HĐKT chưa ký; mỗi SKU nằm trên một dòng.
+- **Đơn Sapo phải còn nháp.** Ngay trước khi lưu (và khi gửi lại), CRM đọc `GET /orders/<id>.json` bằng phiên Sapo đã lưu, chỉ nhận `order.status = "draft"`. Trạng thái khác, sai đơn, hết phiên hoặc Sapo không trả lời → chặn, báo giá không được lưu. Cần đối chiếu giá trị `draft` với đơn thật trước khi bật.
 - Đang chờ kết quả (tối đa 30 phút) thì chưa đổi số lượng tiếp được.
 
 ## Bật / tắt

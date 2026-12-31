@@ -100,7 +100,7 @@ import { parsePhotos, photoUrls, savePhotos, WH_PHOTO_MAX, WH_PHOTO_MAX_CHARS } 
 import { DEFAULT_SAPO_BASE } from '../../integrations/api/sapo-client.ts';
 import { assertSapoClawReady, sapoPreview, sapoPushRequired, sendOrderToClaw, sendSapoCancellationToClaw, wantsSapoPush, SALE_NO_SAPO, type SapoPushOutcome } from './sapo-push.ts';
 import { recordOrderPushResult } from './sapo-push-tracking.ts';
-import { assertSapoQuantityEdit, claimSapoQuantity, dispatchSapoQuantityOfQuote, finishSapoQuantity, queueSapoQuantity, retrySapoQuantity, sapoQuantityState } from './sapo-quantity.ts';
+import { assertSapoQuantityEdit, checkSapoDraft, claimSapoQuantity, dispatchSapoQuantityOfQuote, finishSapoQuantity, queueSapoQuantity, quantitiesChanged, retrySapoQuantity, sapoQuantityState, type SapoDraftCheck } from './sapo-quantity.ts';
 import type { AnyDb } from '../../../core/db/client.ts';
 import { amendmentLines, amendmentSchedules, vatLineKey, bindLinkedVatRows } from '../domain/amendments.ts';
 import { CONTRACT_STATUSES, DELIVERY_STATUSES, LEGAL_ENTITIES, ORDER_STATUSES, PAYMENT_METHODS, TRANSFER_SEPAY_ONLY } from '../domain/statuses.ts';
@@ -749,7 +749,7 @@ quoteSaveHooks.prepareUpdate = async (tx,quoteId) => {
       throw new AppError(409,'Báo giá vừa sinh đơn hàng / HĐKT. Tải lại trước khi sửa.','QUOTE_LINK_CHANGED');
   };
 };
-quoteSaveHooks.beforeSave.push(async (tx, old, member, incoming, deliveryConfirmation, sourceRowIds, linkedOrderId, env) => {
+quoteSaveHooks.beforeSave.push(async (tx, old, member, incoming, deliveryConfirmation, sourceRowIds, linkedOrderId, env, linkedCheck) => {
   const order = await linkedOrder(tx, old.id);
   if (linkedOrderId !== undefined && (!order || linkedOrderId !== order.id || member.role !== 'manager'))
     throw new AppError(409,'Kiểm tra lại quyền Manager và tải lại đơn hàng / HĐKT liên kết.','QUOTE_LINK_CHANGED');
@@ -772,7 +772,7 @@ quoteSaveHooks.beforeSave.push(async (tx, old, member, incoming, deliveryConfirm
           vatLineKey(l),l.listUnitPrice,l.discountType,l.discountValue
         ])).sort().join('\n');
         if (financial(prior)!==financial(next) || (previous.vat??8)!==incoming.vat)
-          await assertSapoQuantityEdit(tx,env,order,member.role,prior,next,(previous.vat??8)!==incoming.vat);
+          await assertSapoQuantityEdit(tx,env,order,member.role,prior,next,(previous.vat??8)!==incoming.vat,linkedCheck as SapoDraftCheck | undefined);
       }
       const rates = new Set(prior.map(l=>l.taxRate));
       const strict = rates.size!==1 || previous.vatChoice!=null || !order || order.invoiceStatus!=='none';
@@ -851,6 +851,14 @@ quoteSaveHooks.afterSave.push(async (tx, saved, member, previous) => {
   if (previous) await queueSapoQuantity(tx, saved.id, member.id, orderLinesFromQuote(JSON.parse(previous.data)), orderLinesFromQuote(JSON.parse(saved.data)));
 });
 quoteSaveHooks.dispatchLinked = dispatchSapoQuantityOfQuote;
+// Chỉ hỏi Sapo khi Manager thật sự đổi số lượng của đơn đã liên kết; giao dịch lưu kiểm tra lại mọi điều kiện.
+quoteSaveHooks.checkLinked = async (env, quoteId, member, incoming) => {
+  if (member.role !== 'manager') return undefined;
+  const [row] = await env.db.select({ data: quotations.data, order: salesOrders }).from(quotations)
+    .innerJoin(salesOrders, eq(salesOrders.quoteId, quotations.id)).where(eq(quotations.id, quoteId)).limit(1);
+  if (!row || !quantitiesChanged(orderLinesFromQuote(JSON.parse(row.data)), orderLinesFromQuote({type:incoming.type, vat:incoming.vat, rows:incoming.rows}))) return undefined;
+  return checkSapoDraft(env, row.order);
+};
 
 /** Hạn thanh toán: đã quá hạn → kỳ quá hạn sớm nhất; chưa → kỳ có hạn gần nhất. Không có hạn thì null. */
 function nextDue(schedules: readonly { dueDate: string | null }[], overdue: boolean, today: string) {

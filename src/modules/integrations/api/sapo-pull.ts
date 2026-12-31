@@ -15,7 +15,7 @@ import { mapSapoProduct, sapoModifiedAt } from '../domain/sapo-mapping.ts';
 import { sapoClient } from './sapo-client.ts';
 import { syncCustomers, syncProducts, syncStaff } from './sapo-sync-routes.ts';
 
-type Ctx = RouteContext<StaffEnv>;
+type Ctx = Pick<RouteContext<StaffEnv>, 'env'>;
 const SESSION_ID = 'active', STATE_ID = 'pull', LOCK_ID = 'pull-lock', CHECK_ID = 'session-check';
 /** Mỗi lần chạy đọc tối đa ngần này trang (250 bản ghi/trang) cho mỗi loại để nằm trong giới hạn thời gian của Edge Function; lần sau đọc tiếp. */
 const MAX_PAGES = 12;
@@ -73,14 +73,14 @@ async function saveRefreshed(c: Ctx, api: Api | undefined, savedAt: string) {
  * Chạy `fn` với phiên Sapo đã lưu của Manager (cho luồng đẩy đơn sang Sapo); lưu lại cookie nếu Sapo gia hạn phiên.
  * Không có phiên / phiên hỏng → 409 SAPO_SESSION_MISSING để giao diện nhắc Manager kết nối Sapo.
  */
-export async function withSapoSession<T>(c: Ctx, fn: (api: Api) => Promise<T>): Promise<T> {
-  const s = await openSapoSession(c);
+export async function withSapoSession<T>(c: Ctx, fn: (api: Api) => Promise<T>, deadlineMs?: number): Promise<T> {
+  const s = await openSapoSession(c, deadlineMs);
   try { return await fn(s.api); } finally { await s.save(); }
 }
 /** Mở phiên Sapo đã lưu (đọc DB ngay) để dùng trong giao dịch khác; gọi `save()` sau khi xong để lưu cookie Sapo gia hạn. */
-export async function openSapoSession(c: Ctx) {
+export async function openSapoSession(c: Ctx, deadlineMs?: number) {
   requireKey(c);
-  const s = await readCookie(c), api = client(c, s.cookie);
+  const s = await readCookie(c), api = client(c, s.cookie, deadlineMs);
   return { api, save: () => saveRefreshed(c, api, s.savedAt).catch(() => false) };
 }
 export type SapoApi = Api;

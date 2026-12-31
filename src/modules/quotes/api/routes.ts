@@ -44,9 +44,11 @@ type QuoteRow = typeof quotations.$inferSelect;
 export const quoteSaveHooks: {
   /** PUT only. Acquire cross-module locks before the quote, then recheck under its row lock. */
   prepareUpdate?: (tx: Tx, quoteId: string) => Promise<(() => Promise<void>) | undefined>;
-  beforeSave: ((tx: Tx, old: QuoteRow, viewer: { id: string; role: string }, incoming?: ReturnType<typeof cleanQuotation>, deliveryConfirmation?: unknown, sourceRowIds?: readonly unknown[], linkedOrderId?: unknown, env?: StaffEnv) => Promise<void | {keepBuyer: boolean}>)[]; afterSave: ((tx: Tx, saved: QuoteRow, viewer: { id: string; role: string }, previous?: QuoteRow, deliveryConfirmation?: unknown) => Promise<void>)[];
+  beforeSave: ((tx: Tx, old: QuoteRow, viewer: { id: string; role: string }, incoming?: ReturnType<typeof cleanQuotation>, deliveryConfirmation?: unknown, sourceRowIds?: readonly unknown[], linkedOrderId?: unknown, env?: StaffEnv, linkedCheck?: unknown) => Promise<void | {keepBuyer: boolean}>)[]; afterSave: ((tx: Tx, saved: QuoteRow, viewer: { id: string; role: string }, previous?: QuoteRow, deliveryConfirmation?: unknown) => Promise<void>)[];
   /** Sau khi tạo / lưu báo giá xong (ngoài giao dịch): vd. tasks tạo ngay việc "Duyệt báo giá" + thông báo, không đợi ai mở trang Công việc. */
   afterCommit: ((env: StaffEnv) => Promise<void>)[];
+  /** PUT, trước giao dịch: hỏi hệ thống ngoài (đơn Sapo còn nháp không) khi chưa khoá dòng nào. Kết quả đưa vào `beforeSave`. */
+  checkLinked?: (env: StaffEnv, quoteId: string, viewer: { id: string; role: string }, incoming: ReturnType<typeof cleanQuotation>) => Promise<unknown>;
   /** Sau khi lưu xong báo giá đã sinh chứng từ: gửi yêu cầu sửa số lượng Sapo đang chờ, trả trạng thái cho giao diện. */
   dispatchLinked?: (env: StaffEnv, quoteId: string) => Promise<unknown>;
 } = { beforeSave: [], afterSave: [], afterCommit: [] };
@@ -325,6 +327,7 @@ export function registerQuoteRoutes(router: Router<StaffEnv>, options: { remembe
     let viewData: Record<string, any>;
     let customerMemory: Awaited<ReturnType<QuoteCustomerMemory>> | undefined;
     const now = new Date().toISOString();
+    const linkedCheck = await quoteSaveHooks.checkLinked?.(c.env, c.params.id!, viewer, data);
     const saved = await c.env.db.transaction(async tx => {
       const recheckLink = await quoteSaveHooks.prepareUpdate?.(tx,c.params.id!);
       const condition = and(eq(quotations.id, c.params.id!), eq(quotations.revision, Number(body.revision)), quotationPredicate(viewer, true));
@@ -343,7 +346,7 @@ export function registerQuoteRoutes(router: Router<StaffEnv>, options: { remembe
       const sourceRowIds = (body.data as {rows:{id?:unknown}[]}).rows.map(row=>row.id);
       let keepBuyer = false;
       for (const h of quoteSaveHooks.beforeSave) {
-        const result = await h(tx, old, viewer, data, body.deliveryConfirmation, sourceRowIds, body.linkedOrderId, c.env);
+        const result = await h(tx, old, viewer, data, body.deliveryConfirmation, sourceRowIds, body.linkedOrderId, c.env, linkedCheck);
         if (result?.keepBuyer) keepBuyer = true;
       }
       if (data.quoteNo !== old.quoteNo) data.quoteNo = await assignQuoteNo(tx, data.quoteNo, old.id);
