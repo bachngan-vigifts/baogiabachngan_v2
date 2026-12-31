@@ -42,7 +42,7 @@ globalThis.HrcPdf = (() => {
     }
     return result;
   }
-  function createPages({ layout, state, images, banner, createCanvas, width = 1240, height = 1754 }) {
+  function createPages({ layout, state, images, banner, createCanvas, onField, width = 1240, height = 1754 }) {
     globalThis.QuoteSellerIdentity.assertPaymentOwner(state);
     if (!banner) throw new Error('Chưa tải được ảnh tiêu đề HRC. Anh tải lại trang rồi xuất PDF.');
     // A4: top 15 mm; left, right and bottom 10 mm. All drawing uses this printable area.
@@ -64,23 +64,34 @@ globalThis.HrcPdf = (() => {
     const {subtotal,tax,total,label:taxLabel}=QuoteMath.totals(state);
     const words = amountInWords(total);
     let canvas, c, y;
+    // Manager's optional formatting for the four editable labels; absent = approved template.
+    const styleOf = (name, base) => ({ align: 'left', scale: 100, ...base, ...layout?.styles?.[name] });
+    // Reports where an editable label was drawn (fractions of the page) for the on-screen editor.
+    const mark = (name, x, top, w, h, size) => onField?.({ name, page: pages.length - 1, x: (leftMargin + x) / width, y: (topMargin + top) / height, w: w / width, h: h / height, size: size / height });
     function text(value, x, baseline, options = {}) {
       c.font = font(options.size, options.bold, options.italic); c.fillStyle = options.color || '#000';
       c.textAlign = options.align || 'left'; c.textBaseline = 'alphabetic'; c.fillText(String(value ?? ''), x, baseline);
     }
     function heading(label, baseline, size) {
-      const title=layout?.title||label;
-      c.font=font(size,true);
+      const title=layout?.title||label, style=styleOf('title',{bold:true,align:'center'});
+      size=size*style.scale/100;
+      c.font=font(size,style.bold,style.italic);
       const fit=Math.min(size,Math.floor((W-2*M)*size/c.measureText(title).width));
-      text(title,W/2,baseline,{size:fit,bold:true,align:'center',color:layout?.color});
+      text(title,style.align==='left'?M:style.align==='right'?right:W/2,baseline,{size:fit,bold:style.bold,italic:style.italic,align:style.align,color:layout?.color});
+      mark('title',M,baseline-size,W-2*M,size*1.3,fit);
     }
     function block(value, options = {}) {
       const size = options.size || 21, lineHeight = options.lineHeight || 28, x = options.x ?? M + 24, w = options.width || right - x;
       c.font = font(size, options.bold, options.italic);
       for (const line of lines(c, value, w)) {
         if (y + lineHeight > bottom) newPage(true);
-        text(line, x, y + size, options); y += lineHeight;
+        text(line, options.align === 'center' ? x + w / 2 : options.align === 'right' ? x + w : x, y + size, options); y += lineHeight;
       }
+    }
+    function field(name, value, size, lineHeight) {
+      const style = styleOf(name), scale = style.scale / 100, start = y;
+      block(value, { ...style, x: M, size: size * scale, lineHeight: lineHeight * scale });
+      mark(name, M, start, W - 2 * M, y - start, size * scale);
     }
     function fitImage(img, x, top, w, h) {
       if (!img) return;
@@ -111,23 +122,19 @@ globalThis.HrcPdf = (() => {
         y=216;
         customerSummary();
         block(`Kính gửi: ${state.customer||'Quý khách hàng'};`,{x:M,bold:true,size:20,lineHeight:26});
-        block(layout?.intro ?? 'Rất cám ơn sự quan tâm của Quý khách đến sản phẩm của Công ty chúng tôi.',{x:M,size:18,lineHeight:24});
-        block(layout?.lead ?? 'Theo yêu cầu của Quý khách, chúng tôi xin gửi bảng chào giá các sản phẩm theo chi tiết như sau:',{x:M,size:18,lineHeight:24});
+        field('intro',layout?.intro ?? 'Rất cám ơn sự quan tâm của Quý khách đến sản phẩm của Công ty chúng tôi.',18,24);
+        field('lead',layout?.lead ?? 'Theo yêu cầu của Quý khách, chúng tôi xin gửi bảng chào giá các sản phẩm theo chi tiết như sau:',18,24);
         return;
       }
       const bannerWidth = W - 2 * M - 120;
       c.drawImage(banner, M + 60, 0, bannerWidth, bannerWidth * banner.height / banner.width);
-      if (state.type === 'HRC') {
-        const seller = globalThis.QuoteSellerIdentity.sellerFor(state.type);
-        text(seller.name + ' · MST ' + seller.tax, W / 2, 175, { size: 16, align: 'center' });
-      }
       heading(isB2b ? 'BẢNG CHÀO GIÁ' : 'BẢNG BÁO GIÁ',216,35);
       y = 240;
       customerSummary();
       if(isB2b)y += 8;
       block(`Kính gửi: ${state.customer || 'Quý khách hàng'};`, { x: M, bold: true, size: 23, lineHeight: 29 });
-      block(layout?.intro ?? 'Rất cảm ơn sự quan tâm của Quý khách đến sản phẩm của Công ty chúng tôi.', { x: M, size: 23, lineHeight: 31 });
-      block(layout?.lead ?? 'Theo yêu cầu của Quý khách, chúng tôi xin gửi bảng chào giá các sản phẩm sứ theo chi tiết như sau:', { x: M, size: 22, lineHeight: 30 }); y += 8;
+      field('intro', layout?.intro ?? 'Rất cảm ơn sự quan tâm của Quý khách đến sản phẩm của Công ty chúng tôi.', 23, 31);
+      field('lead', layout?.lead ?? 'Theo yêu cầu của Quý khách, chúng tôi xin gửi bảng chào giá các sản phẩm sứ theo chi tiết như sau:', 22, 30); y += 8;
     }
     function customerSummary(){
       const staffShift=width*20/210;
@@ -198,14 +205,21 @@ globalThis.HrcPdf = (() => {
     }
     if(isVigifts){
       if(y+105>bottom)newPage(true);
-      if(layout)text(layout.signer,W*.73,y+66,{size:16,bold:true,align:'center'});
+      if(layout){
+        const style=styleOf('signer',{bold:true}),size=16*style.scale/100;
+        text(layout.signer,W*.73,y+66,{size,bold:style.bold,italic:style.italic,align:'center'});
+        mark('signer',W*.73-160,y+66-size,320,size*1.35,size);
+      }
       text('CÔNG TY TNHH SXTM QUẢNG CÁO VIGIFTS',W*.73,y+38,{size:18,bold:true,align:'center'});
     }else{
     if (y + 100 > bottom) newPage(true);
     const signatureX = W * .72;
     const signer=layout?.signer||'Phụ trách kinh doanh';
-    c.font=font(23,true);
-    text(signer, signatureX, y + 28, { bold: true, size: Math.min(23,Math.floor((right-signatureX)*46/c.measureText(signer).width)), align: 'center' });
+    const style=styleOf('signer',{bold:true}),wanted=23*style.scale/100;
+    c.font=font(wanted,style.bold,style.italic);
+    const size=Math.min(wanted,Math.floor((right-signatureX)*2*wanted/c.measureText(signer).width));
+    text(signer, signatureX, y + 28, { bold: style.bold, italic: style.italic, size, align: 'center' });
+    mark('signer',signatureX-(right-signatureX),y+28-size,(right-signatureX)*2,size*1.35,size);
     }
     pages.forEach((page, index) => {
       const ctx = page.getContext('2d'); ctx.font = font(17); ctx.fillStyle = '#666'; ctx.textAlign = 'center';

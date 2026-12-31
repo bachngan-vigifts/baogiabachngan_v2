@@ -336,3 +336,13 @@ Trong **Xem, chỉnh sửa và tải hồ sơ HĐKT**, chọn tab Hợp đồng 
 - **Đặt lại theo mẫu** chỉ bỏ chỉnh sửa chữ/định dạng của tab đang xem, có xác nhận; không đổi hai hồ sơ còn lại.
 
 Quyền sửa giữ nguyên: nhân viên chỉ sửa hồ sơ còn được phép sửa, HĐKT đã duyệt chỉ Manager sửa; quyền chỉ xem không có thanh định dạng. Định dạng chữ không tự tính lại số lượng, giá hay thuế. Dán từ nguồn khác chỉ nhận văn bản thuần. Bản xem/ngắt trang có thể khác Microsoft Word. Không cần migration vì lưu trong dữ liệu văn bản JSON hiện có.
+
+## Mẫu in báo giá (Manager)
+
+**Tải báo giá ▾ → Chỉnh sửa mẫu in báo giá** (báo giá đã duyệt). Khung giống hồ sơ HĐKT: cột trái là nội dung, bên phải là trang A4 của chính báo giá đang mở.
+
+- Sửa được: tiêu đề, lời cảm ơn, lời giới thiệu, chức danh người ký (chữ, đậm / nghiêng, căn lề, cỡ 80–120%) và màu tiêu đề. Bấm khung nét đứt để sửa ngay trên trang; màn hẹp thì chuyển về ô ở cột nội dung. Công ty, sản phẩm, giá, thuế, ghi chú luôn lấy từ báo giá.
+- Ba kiểu in (PDF A4, In nhanh, PDF cho Sale) có mẫu riêng; đổi tab không mất phần đang sửa, dấu • là chưa lưu.
+- Bản xem PDF chạy chính `editable-pdf.js` / `hrc-pdf.js` với tài liệu canvas (`quote-print-preview.js`), không có bố cục thứ hai phải giữ đồng bộ. Trang nằm trong shadow DOM để `ui-font.css` không đổi phông.
+- Mẫu lưu ở trình duyệt theo tài khoản + loại báo giá + kiểu in; chỉ lưu nhãn và định dạng, không lưu dữ liệu báo giá. Đổi máy hoặc xoá dữ liệu trình duyệt thì về mẫu gốc.
+- Kiểm thử: `tests/app/quote-print-editor.test.ts`; trình duyệt: `PLAYWRIGHT_MODULE=… CHROMIUM_PATH=… node --import tsx scripts/testing/quote-print-editor.mjs` (cần `pdftotext`; `WIDTHS=390` hoặc `1280` để chạy riêng, `SHOTS=thư-mục` để chụp màn hình).
