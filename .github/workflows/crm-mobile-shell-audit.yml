@@ -14,7 +14,7 @@ permissions:
 jobs:
   audit:
     runs-on: ubuntu-24.04
-    timeout-minutes: 30
+    timeout-minutes: 75
     steps:
       - uses: actions/checkout@v4
         with:
@@ -40,6 +40,25 @@ jobs:
           AUDIT_PHASE=after AUDIT_STRICT=1 MOBILE_SCREENSHOT_DIR=/tmp/audit/after \
             PLAYWRIGHT_MODULE=/tmp/pw/node_modules/playwright/index.mjs node --import tsx scripts/testing/mobile-shell-audit.mjs 2>&1 | tee /tmp/audit/after-strict.txt
           exit ${PIPESTATUS[0]}
+      - name: Script Playwright giao diện điện thoại đã có (chạy trên main và trên nhánh để so)
+        if: always()
+        continue-on-error: true
+        run: |
+          sudo ln -sf "$(node --input-type=module -e "const m=await import('/tmp/pw/node_modules/playwright/index.mjs');console.log(m.chromium.executablePath())")" /usr/bin/chromium
+          sudo mkdir -p /workspace && sudo chmod 777 /workspace
+          ln -sfn "$PWD/node_modules" /tmp/before/node_modules
+          mkdir -p /tmp/audit/scripts
+          for dir in /tmp/before "$PWD"; do
+            tag=branch; [ "$dir" = /tmp/before ] && tag=main
+            (cd "$dir" && nohup npm run -s ui:dev > /tmp/audit/scripts/uidev-$tag.log 2>&1 &)
+            for i in $(seq 1 60); do curl -sf http://localhost:8787/ >/dev/null && break; sleep 2; done
+            for s in mobile-actions mobile-design-system mobile-button-parity mobile-visible-buttons mobile-chrome-fixes page-back customer-list-filters orders-mobile-layout fab-scroll-hide; do
+              [ -f "$dir/scripts/testing/$s.mjs" ] || continue
+              if (cd "$dir" && timeout 420 env PLAYWRIGHT_MODULE=/tmp/pw/node_modules/playwright/index.mjs CHROMIUM_PATH=/usr/bin/chromium CHROMIUM=/usr/bin/chromium node --import tsx "scripts/testing/$s.mjs" > "/tmp/audit/scripts/$tag-$s.log" 2>&1); then r=pass; else r=fail; fi
+              echo "$s $tag $r" | tee -a /tmp/audit/scripts.txt
+            done
+            pkill -f dev-trial-ui || true; sleep 2
+          done
       - name: Lưu ảnh và số liệu lên nhánh ui-audit/mobile-6-fixes
         if: always()
         run: |

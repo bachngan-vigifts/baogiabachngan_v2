@@ -126,7 +126,7 @@ export function installMobileDesign(profiles){
   }else for(const k of g.items)sheetList.append(navLink(k,key));
   if(!sheet.open)sheet.showModal();
  }
- const navBadge=(slot,sources)=>slot.key==='home'?0:slot.items.reduce((n,k)=>{const b=sources.get(k)?.querySelector('.badge');const v=b&&!b.hidden&&/^\d+$/.test(b.textContent.trim())?Number(b.textContent.trim()):0;return n+v;},0);
+ const navBadge=(slot,sources)=>slot.key==='home'?0:slot.items.reduce((n,k)=>{const b=sources.get(k)?.querySelector('.badge:not(#nav-quote-count)'); /* số tổng báo giá không phải việc mới */const v=b&&!b.hidden&&/^\d+$/.test(b.textContent.trim())?Number(b.textContent.trim()):0;return n+v;},0);
  function syncNav(){
   const sources=new Map();
   for(const a of document.querySelectorAll('.sidebar [data-nav]'))if(visible(a)&&!sources.has(a.dataset.nav))sources.set(a.dataset.nav,a);

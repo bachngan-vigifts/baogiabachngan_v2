@@ -14,7 +14,7 @@ const ICONS={
  approve:'<path d="M18 8a6 6 0 0 0-12 0c0 7-3 7-3 9h18c0-2-3-2-3-9M10 21h4"/>',
  breath:'<path d="M5 21c.5-4.5 2.5-8 7-10 M9 18c6.218-.38 9.5-3.5 11-13-6 0-10.5 2.5-11.5 8"/>',
  account:'<circle cx="12" cy="8" r="4"/><path d="M4 21a8 8 0 0 1 16 0"/>',
- fab:'<path d="M12 5v14 M5 12h14"/>',
+ fab:'<path d="M3 4h18v13H9l-6 4z M7 10h.5 M12 10h.5 M17 10h.5"/>',
 };
 const svg=name=>{const n=document.createElementNS('http://www.w3.org/2000/svg','svg');n.setAttribute('viewBox','0 0 24 24');n.setAttribute('aria-hidden','true');n.innerHTML=ICONS[name];return n;};
 const count=n=>{if(!n||n.hidden||n.closest('[hidden]'))return 0;const v=Number(String(n.textContent).replace(/\D/g,''));return Number.isFinite(v)?v:0;};

@@ -19,8 +19,8 @@ await f.db.insert(customers).values([
  {id:customerId,name:'CÔNG TY TNHH THƯƠNG MẠI DỊCH VỤ QUÀ TẶNG PHƯỚC ĐỨC MIỀN NAM',contact:'Anh Minh',phone:'0903123218',email:'minh@example.invalid',address:'12 Nguyễn Huệ, Cần Thơ',taxCode:'0101234567',customerCode:'BN-CUZN04196',search:'phuoc duc anh minh',sourceVersion:0,syncedAt:''},
  {id:emptyCustomerId,name:'Chị Lan',contact:'',phone:'',email:'',address:'',taxCode:'',customerCode:'',search:'chi lan',sourceVersion:0,syncedAt:''},
 ]);
-async function quote(no){return ok(await f.call('/quotes',f.mgr,'POST',{type:'HRC',quoteNo:no,date:'2026-12-30',customer:'CÔNG TY TNHH THƯƠNG MẠI DỊCH VỤ QUÀ TẶNG PHƯỚC ĐỨC MIỀN NAM',customerId,contact:'Anh Minh',phone:'0903123218',vat:8,rows:[{sku:'00123',name:'Bộ trà Hoàng Cung 0.65L men trắng chỉ vàng',unit:'Bộ',qty:2,price:185000,taxRate:8},{sku:'LY-X',name:'Khăn lụa Hoàng Cung',unit:'Cái',qty:1,price:85000,taxRate:8}]}),201);}
-const draftQuote=await quote('HRC_BG_DRAFT_30122026');
+async function quote(no,who=f.mgr){return ok(await f.call('/quotes',who,'POST',{type:'HRC',quoteNo:no,date:'2026-12-30',customer:'CÔNG TY TNHH THƯƠNG MẠI DỊCH VỤ QUÀ TẶNG PHƯỚC ĐỨC MIỀN NAM',customerId,contact:'Anh Minh',phone:'0903123218',vat:8,rows:[{sku:'00123',name:'Bộ trà Hoàng Cung 0.65L men trắng chỉ vàng',unit:'Bộ',qty:2,price:185000,taxRate:8},{sku:'LY-X',name:'Khăn lụa Hoàng Cung',unit:'Cái',qty:1,price:85000,taxRate:8}]}),201);}
+const draftQuote=await quote('HRC_BG_DRAFT_30122026',f.emp);
 const q=await quote('HRC_BG_001_30122026');ok(await f.call('/quotes/'+q.id+'/approve',f.mgr,'POST',{revision:1}));
 const contract=ok(await f.call('/contracts',f.mgr,'POST',{quoteId:q.id,legalEntity:'BN',depositRate:30}),201);
 const oq=await quote('HRC_BG_002_30122026');ok(await f.call('/quotes/'+oq.id+'/approve',f.mgr,'POST',{revision:1}));
@@ -107,7 +107,8 @@ try{
     const shown=n=>n.getClientRects().length&&!n.closest('[hidden]');const fabs=[...document.querySelectorAll('#chat-launcher,#quick-lookup,#approval-launcher,.crm-fab-trigger')].filter(n=>shown(n)&&getComputedStyle(n).position==='fixed'&&getComputedStyle(n).opacity!=='0');
     const view=[...document.querySelectorAll('main>.view')].find(n=>!n.hidden);const items=[...(view?.querySelectorAll('a[href],button,input,select')||[])].filter(n=>shown(n)&&getComputedStyle(n).position!=='fixed'&&!n.closest('.mobile-savebar,.crm-savebar'));
     const hit=(a,b)=>a.left<b.right-1&&b.left<a.right-1&&a.top<b.bottom-1&&b.top<a.bottom-1;const out=[];
-    for(const fab of fabs){const fr=fab.getBoundingClientRect();for(const n of items)if(hit(fr,n.getBoundingClientRect()))out.push((fab.id||fab.className)+' × '+(n.getAttribute('aria-label')||n.textContent).replace(/\s+/g,' ').trim().slice(0,30));}
+    const painted=(n,fr)=>{const r=n.getBoundingClientRect(),x=(Math.max(r.left,fr.left)+Math.min(r.right,fr.right))/2,y=(Math.max(r.top,fr.top)+Math.min(r.bottom,fr.bottom))/2;const prev=fab=>fab.style.pointerEvents;return document.elementsFromPoint(x,y).some(e=>e===n||n.contains(e));};
+    for(const fab of fabs){const fr=fab.getBoundingClientRect();for(const n of items)if(hit(fr,n.getBoundingClientRect())&&painted(n,fr))out.push((fab.id||fab.className)+' × '+(n.getAttribute('aria-label')||n.textContent).replace(/\s+/g,' ').trim().slice(0,30));}
     r(out);},350));});
    if(W===390)report.actions[name]=await page.evaluate(inventory);
    report.rows.push({name,hash,W,H,...m,fabOverLastRow:last,errors:[...errors]});
@@ -134,9 +135,16 @@ try{
    if(await note.count()){await note.fill('Ghi chú kiểm thử '+Date.now());await note.blur();}
    const before=writes.length;
    const save=page.locator('#view-editor button:visible').filter({hasText:/^Lưu/}).last();
-   if(await save.count()){await save.evaluate(b=>{b.click();b.click();});await page.waitForTimeout(1500);}
+   const dialogs=[];
+   if(await save.count()){
+    report.flows.quoteSaveButton=await save.evaluate(b=>({id:b.id,text:b.textContent.trim(),disabled:b.disabled,dirty:!document.querySelector('#editor-dirty')?.hidden}));
+    await save.evaluate(b=>{b.click();b.click();});await page.waitForTimeout(800);
+    // Hộp xác nhận nghiệp vụ (nếu có) chỉ bấm Đồng ý một lần.
+    for(let i=0;i<3;i++){const ok=page.locator('dialog[open] #confirm-ok:visible,dialog[open] .modal-foot .btn.primary:visible').first();if(!await ok.count())break;dialogs.push(await page.locator('dialog[open]').first().innerText().then(t=>t.slice(0,80)));await ok.click();await page.waitForTimeout(900);}
+    await page.waitForTimeout(800);
+   }
    const toastText=await page.evaluate(()=>[...document.querySelectorAll('.toast,.toasts > *')].map(n=>n.textContent.trim()).filter(Boolean).slice(-2));
-   report.flows.quoteSave={toast:toastText,visible:await page.locator('#view-editor button:visible').filter({hasText:/^Lưu/}).count(),writes:writes.slice(before).map(w=>w.method+' '+w.path.split('?')[0])};
+   report.flows.quoteSave={dialogs,error:await page.locator('#quote-error').innerText().catch(()=>''),toast:toastText,visible:await page.locator('#view-editor button:visible').filter({hasText:/^Lưu/}).count(),writes:writes.slice(before).map(w=>w.method+' '+w.path.split('?')[0])};
    await page.keyboard.press('Escape');
   }
   await context.close();

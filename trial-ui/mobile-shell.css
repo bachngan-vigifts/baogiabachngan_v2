@@ -3,7 +3,7 @@
 .crm-head-more,.crm-fab-trigger,.crm-bell-total,.crm-bell-approvals { display:none; }
 .crm-shell-menu[popover]:not(:popover-open) { display:none; }
 .crm-shell-menu[popover]:popover-open { display:grid;gap:2px;position:fixed;inset:auto;margin:0;padding:6px;min-width:220px;max-width:calc(100vw - 24px);border:1px solid var(--line);border-radius:14px;background:var(--surface,#fff);color:var(--ink);box-shadow:0 12px 32px #10182833; }
-#crm-head-menu:popover-open { top:calc(env(safe-area-inset-top) + 52px);right:8px; }
+#crm-head-menu:popover-open { top:calc(env(safe-area-inset-top) + 54px);right:8px; }
 #crm-fab-menu:popover-open { right:max(14px,env(safe-area-inset-right));bottom:calc(var(--nav-h,calc(62px + env(safe-area-inset-bottom))) + 80px); }
 .crm-shell-item { display:flex;align-items:center;gap:10px;min-height:44px;padding:8px 12px;border:0;border-radius:10px;background:transparent;color:inherit;font:inherit;font-size:14px;text-align:left;text-decoration:none;cursor:pointer; }
 .crm-shell-item[hidden] { display:none; }
@@ -31,7 +31,7 @@
  /* 1 chuông: badge tổng (thông báo + cần duyệt), mục "Cần duyệt" ở đầu bảng thông báo. */
  #staff-bell .bell-badge { display:none!important; }
  #staff-bell .bell { width:44px;height:44px; }
- .crm-bell-total:not([hidden]) { display:block;position:absolute;top:-4px;right:-4px; }
+ .crm-bell-total:not([hidden]) { display:block;position:absolute;top:-2px;right:-2px; }
  .bell-panel .crm-bell-approvals:not([hidden]) { display:flex;margin:4px 8px;border:1px solid var(--line);background:var(--amber-50,#fff6e5); }
  .crm-bell-approvals svg { color:var(--amber,#a86400); }
 
@@ -56,7 +56,7 @@
 
 @media screen and (max-width:480px){
  /* Header: nút quay lại · tiêu đề 1 dòng · 1 chuông · nút ⋯ (Trang chủ, Tra giá, Tin nhắn, Bài tập thở, Tài khoản…). */
- .topbar { gap:4px;padding:0 6px 0 4px!important; }
+ .topbar { height:50px;min-height:50px;gap:4px;padding:0 6px 0 4px!important; }
  .topbar .crumbs { flex:1 1 auto;min-width:0;gap:2px; }
  .topbar #breadcrumb { display:block;min-width:0;font-size:15px;line-height:1.3;white-space:nowrap!important;overflow:hidden;text-overflow:ellipsis;-webkit-line-clamp:unset; }
  .topbar .topbar-right { flex:none;gap:4px; }
