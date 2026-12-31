@@ -17,7 +17,7 @@ globalThis.EditableQuotePdf=(()=>{
   if(Number(row.cartonWeight)>0)parts.push(`nặng ${Number(row.cartonWeight).toLocaleString('vi-VN')} kg/thùng`);
   return {...row,name:[row.name,parts.length?`Đóng gói: ${parts.join('; ')}`:''].filter(Boolean).join('\n')};
  });
- function createHrcVector({pdf,regular,bold,state,images,banner,imageAssets,bannerAsset,layout}) {
+ function createHrcVector({pdf,regular,bold,state,images,banner,imageAssets,bannerAsset,layout,onField}) {
   const sourceWidth=1240, sourceHeight=1754, scale=W/sourceWidth;
   const assets=new Map(images.map((image,index)=>[image,imageAssets[index]]));
   assets.set(banner,bannerAsset);
@@ -40,10 +40,11 @@ globalThis.EditableQuotePdf=(()=>{
    return {width:sourceWidth,height:sourceHeight,getContext:()=>context};
   }
   const rows=hrcRows(state);
-  HrcPdf.createPages({layout,state:{...state,rows},images,banner,createCanvas,width:sourceWidth,height:sourceHeight});
+  HrcPdf.createPages({layout,onField,state:{...state,rows},images,banner,createCanvas,width:sourceWidth,height:sourceHeight});
   return pdf.save();
  }
- async function create({state,images,banner,saleRows=null,saleColumns=[],resources,layout}){
+ // `preview` replaces only the output document, so the screen shows the same layout code as the file.
+ async function create({state,images,banner,saleRows=null,saleColumns=[],resources,layout,preview,onField}){
   globalThis.QuoteSellerIdentity.assertPaymentOwner(state);
   const isSale=Array.isArray(saleRows);
   if(isSale&&(saleRows.length!==state.rows.length||saleColumns.length!==8))throw Error('Bảng PDF Sale không khớp dữ liệu báo giá.');
@@ -52,37 +53,47 @@ globalThis.EditableQuotePdf=(()=>{
   const M=isB2b?W*10/210:12;
   const topInset=isB2b?H*15/297-8:0,staffShift=isSale?W*20/210:state.type==='B2B'?W*10/210:state.type==='VIGIFTS'?W*20/210:0;
   if(!globalThis.fontkit)throw new Error('Chưa tải được bộ font cho PDF. Vui lòng tải lại trang.');
-  const pdf=await PDFLib.PDFDocument.create();pdf.registerFontkit(resources?.fontkit||globalThis.fontkit);
+  const pdf=preview?.pdf||await PDFLib.PDFDocument.create();pdf.registerFontkit(resources?.fontkit||globalThis.fontkit);
   const regular=await pdf.embedFont(resources?.fonts?.[0]||await fetchBytes('fonts/TimesNewRoman.ttf'),{subset:true}),bold=await pdf.embedFont(resources?.fonts?.[1]||await fetchBytes('fonts/TimesNewRomanBold.ttf'),{subset:true});
   const encodedAssets=new Map();
-  const embed=async image=>{if(image?.dataUrl){if(!encodedAssets.has(image.dataUrl))encodedAssets.set(image.dataUrl,image.dataUrl.startsWith('data:image/png')?pdf.embedPng(image.dataUrl):pdf.embedJpg(image.dataUrl));return encodedAssets.get(image.dataUrl);}const bytes=await imageBytes(image);return bytes?pdf.embedJpg(bytes):null;};
+  const embed=preview?.embed||(async image=>{if(image?.dataUrl){if(!encodedAssets.has(image.dataUrl))encodedAssets.set(image.dataUrl,image.dataUrl.startsWith('data:image/png')?pdf.embedPng(image.dataUrl):pdf.embedJpg(image.dataUrl));return encodedAssets.get(image.dataUrl);}const bytes=await imageBytes(image);return bytes?pdf.embedJpg(bytes):null;});
   const imageAssets=await Promise.all(images.map(embed)),bannerAsset=await embed(banner);
-  if(state.type==='HRC'&&!isSale)return createHrcVector({pdf,regular,bold,state,images,banner,imageAssets,bannerAsset,layout});
+  if(state.type==='HRC'&&!isSale)return createHrcVector({pdf,regular,bold,state,images,banner,imageAssets,bannerAsset,layout,onField});
   const isVigifts=isSale||state.type==='VIGIFTS';
   // Vigifts keeps its own compact table so discount is visible beside the price.
   const columns=isSale?[20,68,158,30,86,66,55,88]:isVigifts?[22,58,130,27,22,45,27,36,36,45]:isB2b?(showB2bDiscountColumn?[18,122,24,22,62,39,26,34,43,45]:[22,142,30,30,78,48,37,50,51]):[20,60,140,35,40,63,70,68];
   const scale=(W-M*2)/columns.reduce((sum,width)=>sum+width,0),widths=columns.map(width=>width*scale);
-  let page,y;
+  let page,y,pageIndex=-1;
+  const styleOf=(name,base)=>({align:'left',scale:100,...base,...layout?.styles?.[name]});
+  const mark=(name,x,top,width,height,size)=>onField?.({name,page:pageIndex,x:x/W,y:top/H,w:width/W,h:height/H,size:size/H});
+  const alignX=(align,width)=>align==='right'?W-M-width:align==='center'?(W-width)/2:M;
   const rect=(x,top,width,height,fill=PDFLib.rgb(1,1,1))=>page.drawRectangle({x,y:H-top-height,width,height,color:fill,borderColor:line,borderWidth:.45});
-  const write=(value,x,top,options={})=>page.drawText(String(value??''),{x,y:H-top-(options.size||8),font:options.bold?bold:regular,size:options.size||8,color:options.color||PDFLib.rgb(0,0,0)});
+  const write=(value,x,top,options={})=>page.drawText(String(value??''),{x,y:H-top-(options.size||8),font:options.bold?bold:regular,size:options.size||8,color:options.color||PDFLib.rgb(0,0,0),...(options.italic?{ySkew:PDFLib.degrees(10)}:{})});
   const cell=(value,x,top,width,height,options={})=>{rect(x,top,width,height,options.fill);const size=options.size||7.2,lines=wrap(options.bold?bold:regular,value,size,width-7),lh=size+2,block=lines.length*lh,start=top+(height-block)/2+1;lines.forEach((text,index)=>{const textWidth=(options.bold?bold:regular).widthOfTextAtSize(text,size);const left=options.align==='right'?x+width-4-textWidth:options.align==='left'?x+4:x+(width-textWidth)/2;write(text,left,start+index*lh,{size,bold:options.bold});});};
   const drawImage=(asset,x,top,width,height)=>{if(!asset)return;const ratio=Math.min(width/asset.width,height/asset.height),w=asset.width*ratio,h=asset.height*ratio;page.drawImage(asset,{x:x+(width-w)/2,y:H-top-height+(height-h)/2,width:w,height:h});};
-  const title=continued=>{page=pdf.addPage([W,H]);y=12;if(continued&&isB2b)return;if(bannerAsset)drawImage(bannerAsset,M,8+topInset,W-M*2,57);
-  const seller=globalThis.QuoteSellerIdentity.sellerFor(state.type);
-  const identity=seller.name+' · MST '+seller.tax;
-  write(identity,(W-regular.widthOfTextAtSize(identity,8))/2,(bannerAsset?67:8)+topInset,{size:8,color:blue});
+  const title=continued=>{page=pdf.addPage([W,H]);pageIndex++;y=12;if(continued&&isB2b)return;if(bannerAsset)drawImage(bannerAsset,M,8+topInset,W-M*2,57);
+  // Ảnh tiêu đề đã có tên công ty; chỉ in dòng tên · MST khi không có ảnh.
+  if(!bannerAsset){
+    const seller=globalThis.QuoteSellerIdentity.sellerFor(state.type),identity=seller.name+' · MST '+seller.tax;
+    write(identity,(W-regular.widthOfTextAtSize(identity,8))/2,8+topInset,{size:8,color:blue});
+  }
   const titleTop=(bannerAsset?79:20)+topInset;if(layout){
-    const size=Math.min(14,14*(W-2*M)/bold.widthOfTextAtSize(layout.title,14));
+    const style=styleOf('title',{bold:true,align:'center'}),face=style.bold?bold:regular,wanted=14*style.scale/100;
+    const size=Math.min(wanted,wanted*(W-2*M)/face.widthOfTextAtSize(layout.title,wanted));
     const color=layout.color?PDFLib.rgb(...[1,3,5].map(i=>parseInt(layout.color.slice(i,i+2),16)/255)):blue;
-    write(layout.title,(W-bold.widthOfTextAtSize(layout.title,size))/2,titleTop,{size,bold:true,color});
-  }else write(isVigifts?'BẢNG CHÀO GIÁ':isB2b?'BẢNG CHÀO GIÁ':'BẢNG BÁO GIÁ',W/2-(isB2b?48:45),titleTop,{size:14,bold:true,color:blue});write(`Ngày ${(state.date||'').split('-').reverse().join('/')}`,W/2-35,titleTop+19,{size:8});if(continued){write('Tiếp theo',M,titleTop+36,{size:8,italic:true});y=titleTop+48;return;}const customer=[`Số BG: ${state.quoteNo||''}`,`Tên khách hàng: ${state.customer||''}`,`Người liên hệ: ${state.contact||''}${state.phone?' · '+state.phone:''}`];const staff=[`Phụ trách: ${state.owner||''}`,`SĐT: ${state.ownerPhone||''}`];customer.forEach((text,index)=>write(text,M,titleTop+38+index*12,{size:7.4,bold:true}));staff.forEach((text,index)=>{const w=bold.widthOfTextAtSize(text,7.4);write(text,W-M-staffShift-w,titleTop+38+index*12,{size:7.4,bold:true});});write(`Kính gửi: ${state.customer||'Quý khách hàng'};`,M,titleTop+79,{size:8.5,bold:true});if(layout){
+    // Same baseline at every size, clear of the date line below.
+    write(layout.title,alignX(style.align,face.widthOfTextAtSize(layout.title,size)),titleTop+Math.min(0,14-wanted),{size,bold:style.bold,italic:style.italic,color});
+  }else write(isVigifts?'BẢNG CHÀO GIÁ':isB2b?'BẢNG CHÀO GIÁ':'BẢNG BÁO GIÁ',W/2-(isB2b?48:45),titleTop,{size:14,bold:true,color:blue});if(!continued)mark('title',M,titleTop-1,W-2*M,18,14);write(`Ngày ${(state.date||'').split('-').reverse().join('/')}`,W/2-35,titleTop+19,{size:8});if(continued){write('Tiếp theo',M,titleTop+36,{size:8,italic:true});y=titleTop+48;return;}const customer=[`Số BG: ${state.quoteNo||''}`,`Tên khách hàng: ${state.customer||''}`,`Người liên hệ: ${state.contact||''}${state.phone?' · '+state.phone:''}`];const staff=[`Phụ trách: ${state.owner||''}`,`SĐT: ${state.ownerPhone||''}`];customer.forEach((text,index)=>write(text,M,titleTop+38+index*12,{size:7.4,bold:true}));staff.forEach((text,index)=>{const w=bold.widthOfTextAtSize(text,7.4);write(text,W-M-staffShift-w,titleTop+38+index*12,{size:7.4,bold:true});});write(`Kính gửi: ${state.customer||'Quý khách hàng'};`,M,titleTop+79,{size:8.5,bold:true});if(layout){
     y=titleTop+94;
-    for(const paragraph of [layout.intro,layout.lead].filter(Boolean)){
-      for(const text of wrap(regular,paragraph,7.5,W-2*M)){write(text,M,y,{size:7.5});y+=13;}
+    for(const name of ['intro','lead']){
+      if(!layout[name])continue;
+      const style=styleOf(name),face=style.bold?bold:regular,size=7.5*style.scale/100,start=y;
+      for(const text of wrap(face,layout[name],size,W-2*M)){write(text,alignX(style.align,face.widthOfTextAtSize(text,size)),y,{size,bold:style.bold,italic:style.italic});y+=13*style.scale/100;}
+      mark(name,M,start-2,W-2*M,y-start,size);
     }
     y+=1;return;
   }
-  write('Rất cảm ơn sự quan tâm của Quý khách đến sản phẩm của Công ty chúng tôi.',M,titleTop+94,{size:7.5});write('Theo yêu cầu của Quý khách, chúng tôi xin gửi bảng chào giá các sản phẩm theo chi tiết như sau:',M,titleTop+107,{size:7.5});y=titleTop+121;};
+  write('Rất cảm ơn sự quan tâm của Quý khách đến sản phẩm của Công ty chúng tôi.',M,titleTop+94,{size:7.5});write('Theo yêu cầu của Quý khách, chúng tôi xin gửi bảng chào giá các sản phẩm theo chi tiết như sau:',M,titleTop+107,{size:7.5});mark('intro',M,titleTop+92,W-2*M,13,7.5);mark('lead',M,titleTop+105,W-2*M,13,7.5);y=titleTop+121;};
   const tableHeader=()=>{let x=M;const labels=isSale?saleColumns:isVigifts?['STT','HÌNH ẢNH','TÊN HÀNG','ĐVT','SL','ĐƠN GIÁ','CK','PHÍ IN','GIÁ SAU CK','THÀNH TIỀN']:isB2b?(showB2bDiscountColumn?['STT','TÊN HÀNG','ĐVT','SL','HÌNH ẢNH','ĐƠN GIÁ','CK','PHÍ IN','GIÁ SAU CK','THÀNH TIỀN']:['STT','TÊN HÀNG','ĐVT','SL','HÌNH ẢNH','ĐƠN GIÁ','PHÍ IN','GIÁ SAU GIẢM','THÀNH TIỀN']):['STT','MÃ HÀNG','TÊN HÀNG','ĐVT','SL','ĐƠN GIÁ','THÀNH TIỀN','HÌNH ẢNH'];labels.forEach((label,index)=>{cell(label,x,y,widths[index],isSale?36:27,{fill:header,size:6.5,bold:true});x+=widths[index];});y+=isSale?36:27;};
   const b2bDescription=row=>[row.name,`- Thương hiệu: ${row.brand||'Gốm sứ Minh Long I'}`,`- Mã hàng: ${row.sku}`,row.bundleContents?`- Bộ gồm: ${row.bundleContents}`:'',`- In ấn logo: ${row.printFee>0?(row.printDescription||'Có tính phí in ấn logo'):'Chưa bao gồm chi phí in ấn logo'}`,`- Đóng gói: ${row.packagingDescription||'theo tiêu chuẩn nhà sản xuất'}`].filter(Boolean).join('\n');
   const hrcDescription=row=>{const number=value=>new Intl.NumberFormat('vi-VN',{maximumFractionDigits:3}).format(Number(value));const parts=[];if(Number(row.perCarton)>0)parts.push(`${number(row.perCarton)} ${row.unit||'cái'}/thùng`);if(Number(row.cartonWeight)>0)parts.push(`nặng ${number(row.cartonWeight)} kg/thùng`);return [row.name,parts.length?`Đóng gói: ${parts.join('; ')}`:''].filter(Boolean).join('\n');};
@@ -117,10 +128,11 @@ globalThis.EditableQuotePdf=(()=>{
    write('Đơn giá và phí in hiển thị 2 số thập phân. Thành tiền tính theo giá gốc sau chiết khấu và phí in trước khi làm tròn.',M,y+3,{size:8});
    y+=16;
   }
-  const totals=QuoteMath.totals(state),lastWidth=widths[widths.length-1],labelWidth=widths.slice(0,-1).reduce((sum,width)=>sum+width,0),totalRowHeight=isB2b?15:24;if(y+totalRowHeight*3+10>H-80){title(true);}for(const [label,value] of [['Tổng thành tiền',totals.subtotal],[totals.label,totals.tax],['Tổng thanh toán',totals.total]]){cell(label,M,y,labelWidth,totalRowHeight,{size:8,bold:true,align:'right'});cell(number(value),M+labelWidth,y,lastWidth,totalRowHeight,{size:8,bold:true,align:'right'});y+=totalRowHeight;}y+=10;const amountWords=globalThis.HrcPdf.amountInWords(totals.total),noteWidth=W-M*2,noteSize=9.8,noteLineHeight=13;for(const text of wrap(isSale?bold:regular,'Số tiền bằng chữ: '+amountWords+'.',9,noteWidth)){write(text,M,y,{size:9,bold:true});y+=12;}y+=7;const vigNotes=true,keyNote=/^(giá trên chỉ có hiệu lực|thanh toán|tạm ứng|số tài khoản)/i;for(const note of String(state.notes||'').split('\n').filter(Boolean)){if(vigNotes){const important=keyNote.test(note.replace(/^\s*[-•]\s*/,'')),font=important?bold:regular,body=note.replace(/^\s*[-•]\s*/,'');for(const [index,text] of wrap(font,body,noteSize,noteWidth-12).entries()){if(y+14>H-45){title(true);}if(index===0)write('•',M,y,{size:noteSize});write(text,M+12,y,{size:noteSize,bold:important});y+=14;}y+=5;continue;}const noteBold=/hiệu lực|thời gian giao hàng|địa chỉ giao hàng|thanh toán|tạm ứng|số tài khoản/i;for(const text of wrap(noteBold.test(note)?bold:regular,note,noteSize,noteWidth)){if(y+noteLineHeight>H-45){title(true);}write(text,M,y,{size:noteSize,bold:noteBold.test(text)});y+=noteLineHeight;}}if(layout){
-    const width=bold.widthOfTextAtSize(layout.signer,8);
-    write(layout.signer,W-M-width,Math.min(y+32,H-(isVigifts?H*10/297+8:26)),{size:8,bold:true});
-  }else write('Phụ trách kinh doanh',W-145,Math.min(y+32,H-(isVigifts?H*10/297+8:26)),{size:8,bold:true});return await pdf.save();
+  const totals=QuoteMath.totals(state),lastWidth=widths[widths.length-1],labelWidth=widths.slice(0,-1).reduce((sum,width)=>sum+width,0),totalRowHeight=isB2b?15:24;if(y+totalRowHeight*3+10>H-80){title(true);}for(const [label,value] of [['Tổng thành tiền',totals.subtotal],[totals.label,totals.tax],['Tổng thanh toán',totals.total]]){cell(label,M,y,labelWidth,totalRowHeight,{size:8,bold:true,align:'right'});cell(number(value),M+labelWidth,y,lastWidth,totalRowHeight,{size:8,bold:true,align:'right'});y+=totalRowHeight;}y+=10;const amountWords=globalThis.HrcPdf.amountInWords(totals.total),noteWidth=W-M*2,noteSize=9.8,noteLineHeight=13;for(const text of wrap(isSale?bold:regular,'Số tiền bằng chữ: '+amountWords+'.',9,noteWidth)){write(text,M,y,{size:9,bold:true});y+=12;}y+=7;const vigNotes=true,keyNote=/^(giá trên chỉ có hiệu lực|thanh toán|tạm ứng|số tài khoản)/i;for(const note of String(state.notes||'').split('\n').filter(Boolean)){if(vigNotes){const important=keyNote.test(note.replace(/^\s*[-•]\s*/,'')),font=important?bold:regular,body=note.replace(/^\s*[-•]\s*/,'');for(const [index,text] of wrap(font,body,noteSize,noteWidth-12).entries()){if(y+14>H-45){title(true);}if(index===0)write('•',M,y,{size:noteSize});write(text,M+12,y,{size:noteSize,bold:important});y+=14;}y+=5;continue;}const noteBold=/hiệu lực|thời gian giao hàng|địa chỉ giao hàng|thanh toán|tạm ứng|số tài khoản/i;for(const text of wrap(noteBold.test(note)?bold:regular,note,noteSize,noteWidth)){if(y+noteLineHeight>H-45){title(true);}write(text,M,y,{size:noteSize,bold:noteBold.test(text)});y+=noteLineHeight;}}const signerTop=Math.min(y+32,H-(isVigifts?H*10/297+8:26));if(layout){
+    const style=styleOf('signer',{bold:true}),face=style.bold?bold:regular,size=8*style.scale/100;
+    write(layout.signer,W-M-face.widthOfTextAtSize(layout.signer,size),signerTop,{size,bold:style.bold,italic:style.italic});
+    mark('signer',W-M-190,signerTop-2,190,14,size);
+  }else{write('Phụ trách kinh doanh',W-145,signerTop,{size:8,bold:true});mark('signer',W-M-190,signerTop-2,190,14,8);}return await pdf.save();
  }
  return {create,hrcRows};
 })();

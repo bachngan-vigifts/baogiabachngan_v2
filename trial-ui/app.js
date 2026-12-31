@@ -1,6 +1,7 @@
 import {followsVat,setRowVat,vatHint,displayTotals,vatGroups} from './quote-vat.js';
 /* #1121 · Đồng bộ URL tra nhanh, báo giá và giao diện di động. */
-import {editTemplate,readTemplate} from './quote-print-editor.js';
+import {editTemplate,readTemplate,labelCss} from './quote-print-editor.js';
+import {createQuotePreview} from './quote-print-preview.js';
 import { sourceSummaryHtml } from './source-summary.js';
 import {quoteSellerNotes} from './quote-seller-notes.js';
 import {approvalDateFields,mountApprovalDate,validApprovalDate} from './approval-delivery-date.js';
@@ -2929,29 +2930,23 @@ $('#quote-price-labels').addEventListener('click', async e => {
 });
 
 // ----- in nhanh trên trình duyệt
-$('#print-quote').addEventListener('click', async () => {
-  const block = approvalBlock(); if (block) return toast(block, 'err');
-  const d = collectQuote();
-  if (!d.rows.length) { toast('Chưa có sản phẩm để in.', 'err'); return; }
-  if (!checkExportBank(d)) return;
-  const verify = quoteExportGuard();
-  try { await verify(); } catch (error) { return toast(error.message, 'err'); }
+/** HTML bản In nhanh; `layout` = mẫu riêng (null = mẫu gốc). Dùng chung cho in và xem trước. */
+function quickQuoteHtml(d, layout) {
   const doc = { type: d.type, vat: d.vat, vatChoice:d.vatChoice, rows: d.rows }, t = displayTotals(doc,totals);
-  const layout=printLayout(d,'quick');
   const showPrint = d.type !== 'HRC' && d.rows.some(r => Number(r.printFee) > 0);
   const showDisc = d.rows.some(r => Number(r.discount) > 0);
   const showTax = new Set(d.rows.map(r => Number.isFinite(r.taxRate) ? r.taxRate : d.vat)).size > 1;
   const showImg = d.rows.some(r => r.image);
   const cols = 6 + (showImg ? 1 : 0) + (showDisc ? 1 : 0) + (showPrint ? 1 : 0) + (showTax ? 1 : 0);
-  resetPrintSheet();
-  $('#print-sheet').innerHTML = `
+  const label = name => { const css = labelCss(layout, name); return ` data-qpe="${name}"${css ? ` style="${css}"` : ''}`; };
+  return `
     <div class="ps-head">
       <div class="ps-brand"><span class="ps-mark">${d.type === 'VIGIFTS' ? 'VG' : 'BN'}</span><div><b>${esc(bankPolicy.sellerFor(d.type).name)}</b><br><small>MST ${esc(bankPolicy.sellerFor(d.type).tax)}</small></div></div>
       <div class="ps-meta">Số: <b>${esc(d.quoteNo)}</b><br>Ngày: ${fmtDate(d.date)}${d.deliveryDate ? `<br>Giao dự kiến: ${fmtDate(d.deliveryDate)}` : ''}</div>
     </div>
-    <h1${layout?.color?' style="color:'+layout.color+'"':''}>${esc(layout?.title||'BẢNG BÁO GIÁ')}</h1>
+    <h1${label('title')}>${esc(layout?.title||'BẢNG BÁO GIÁ')}</h1>
     <p class="ps-sub">Kính gửi: ${esc(d.customer)}</p>
-    ${[layout?.intro,layout?.lead].filter(Boolean).map(v=>'<p>'+esc(v)+'</p>').join('')}
+    ${['intro','lead'].filter(name=>layout?.[name]).map(name=>`<p${label(name)}>${esc(layout[name])}</p>`).join('')}
     <div class="ps-info">
       ${d.contact ? `<p>Người liên hệ: <b>${esc(d.contact)}</b></p>` : ''}${d.phone ? `<p>Điện thoại: ${esc(d.phone)}</p>` : ''}
       ${d.email ? `<p>Email: ${esc(d.email)}</p>` : ''}${d.customerTaxCode ? `<p>MST: ${esc(d.customerTaxCode)}</p>` : ''}
@@ -2974,7 +2969,18 @@ $('#print-quote').addEventListener('click', async () => {
     <p class="ps-words">Bằng chữ: ${esc(moneyWords(t.total))}.</p>
     ${d.notes.trim() ? `<div class="ps-notes"><b>Ghi chú:</b>\n${esc(d.notes.trim())}</div>` : ''}
     <div class="ps-sign"><div><p><b>XÁC NHẬN CỦA KHÁCH HÀNG</b></p><p><i>(Ký, ghi rõ họ tên)</i></p><div class="space"></div></div>
-      <div><p><b>${esc(layout?.signer||'NGƯỜI LẬP BÁO GIÁ')}</b></p><p><i>(Ký, ghi rõ họ tên)</i></p><div class="space"></div><p><b>${esc(d.owner)}</b>${d.ownerPhone ? `<br>${esc(d.ownerPhone)}` : ''}</p></div></div>`;
+      <div><p><b${label('signer')}>${esc(layout?.signer||'NGƯỜI LẬP BÁO GIÁ')}</b></p><p><i>(Ký, ghi rõ họ tên)</i></p><div class="space"></div><p><b>${esc(d.owner)}</b>${d.ownerPhone ? `<br>${esc(d.ownerPhone)}` : ''}</p></div></div>`;
+}
+$('#print-quote').addEventListener('click', async () => {
+  const block = approvalBlock(); if (block) return toast(block, 'err');
+  const d = collectQuote();
+  if (!d.rows.length) { toast('Chưa có sản phẩm để in.', 'err'); return; }
+  if (!checkExportBank(d)) return;
+  const verify = quoteExportGuard();
+  try { await verify(); } catch (error) { return toast(error.message, 'err'); }
+  const html = quickQuoteHtml(d, printLayout(d,'quick'));
+  resetPrintSheet();
+  $('#print-sheet').innerHTML = html;
   // Bản demo chạy trong khung không cho mở hộp thoại in → xem trước bản in trên màn hình.
   if (window.BN_DEMO) { $('#print-preview-body').replaceChildren(...$('#print-sheet').childNodes); $('#print-preview').addEventListener('close', () => $('#print-preview-body').replaceChildren(), {once:true}); $('#print-preview').showModal(); return; }
   printSheet({ quote: true, title: `Bao-gia-${d.quoteNo}`.replace(/[^\w.-]+/g, '-') });
@@ -7183,8 +7189,13 @@ function printLayout({type,template},format) {
 }
 $('#edit-quote-print').addEventListener('click',()=>{
   if(!isManager() || approvalBlock())return;
-  const {type,id:quoteId}=editor, template=editor.base?.template, id=state.user.id, session=token;
-  editTemplate({id,type,template,toast,current:()=>isManager() && token===session && state.user.id===id &&
+  const {type,id:quoteId}=editor, template=editor.base?.template, id=state.user.id, session=token, data=collectQuote();
+  if(!data.rows.length)return toast('Chưa có sản phẩm để xem mẫu in.','err');
+  if(!checkExportBank(data))return;
+  const render=createQuotePreview({data,quickHtml:quickQuoteHtml,saleData:withSaleSuggestions,loadTools:loadPdfTools,loadFonts:loadTemplateFonts,
+    loadImages:loadQuoteImages,loadDisplayImage,loadBanner:()=>loadCanvasImage(data.type === 'VIGIFTS' ? 'vigifts-letterhead.png' : 'hrc-letterhead.jpg')});
+  const onExport=(format,hide)=>format==='quick'?$('#print-quote').click():format==='sale'?downloadSaleQuote('pdf'):downloadQuotePdf(hide);
+  editTemplate({id,type,template,toast,render,onExport,current:()=>isManager() && token===session && state.user.id===id &&
     editor.id===quoteId && editor.type===type && editor.base?.template===template && !approvalBlock()});
 });
 $('#quote-download').addEventListener('click', e => {
@@ -7542,6 +7553,13 @@ $('#excel-quote').addEventListener('click', async () => {
   } catch (ex) { console.error(ex); toast(ex?.message || 'Không thể tạo file Excel. Vui lòng thử lại.', 'err'); }
   finally { excelBusy = false; }
 });
+/** Thêm "Giá bán trung bình" cho bản Sale (xuất file và xem trước dùng chung). */
+async function withSaleSuggestions(data) {
+  const skus=[...new Set(data.rows.map(r=>r.sku).filter(Boolean))];
+  const suggestions=await fetchSaleSuggestions(api,skus);
+  const prices=new Map(suggestions.map(p=>[p.sku,p.average]));
+  return {...data,rows:data.rows.map(r=>({...r,suggestedAverage:prices.get(r.sku)??null}))};
+}
 async function downloadSaleQuote(format) {
   const block=approvalBlock();if(block)return toast(block,'err');
   if(format==='pdf'?pdfBusy:excelBusy)return;
@@ -7555,9 +7573,7 @@ async function downloadSaleQuote(format) {
     const verify = quoteExportGuard();
     data = await verify();
     const problem=saleDesignProblem(data);if(problem)throw Error(problem);
-    const skus=[...new Set(data.rows.map(r=>r.sku).filter(Boolean))];
-    const suggestions=await fetchSaleSuggestions(api,skus);
-    const prices=new Map(suggestions.map(p=>[p.sku,p.average]));data={...data,rows:data.rows.map(r=>({...r,suggestedAverage:prices.get(r.sku)??null}))};
+    data=await withSaleSuggestions(data);
     if(format==='pdf')await loadPdfTools();
     const module=await import('./sale-quote-export.js'),options={images:module.canvasExportImages(await loadQuoteImages(data.rows))};
     if(format==='pdf'){const banner=await loadCanvasImage(data.type === 'VIGIFTS' ? 'vigifts-letterhead.png' : 'hrc-letterhead.jpg');if(!banner)throw Error('Chưa tải được tiêu đề báo giá. Tải lại trang rồi xuất PDF Sale.');options.layout=printLayout(data,'sale');options.banner=module.canvasExportImages([banner])[0];}
