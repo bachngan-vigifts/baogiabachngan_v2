@@ -1,4 +1,3 @@
-import {earlyChildren} from '../early-request-schema.ts';
 import {packingClaims} from './packing-early-budget.ts';
 import {sql,and,asc,desc,eq,inArray,isNull} from 'drizzle-orm';
 import {AppError} from '../../../core/errors.ts';
@@ -31,7 +30,7 @@ async function snapshot(tx:Tx,id:string){
 }
 async function record(tx:Tx,id:string,actorId:string,action:string,data:unknown){await tx.insert(auditLogs).values({id:crypto.randomUUID(),actorId,module:'suppliers',action,entityType:'purchase-early-requests',entityId:id,data:JSON.stringify(data,(_,value)=>value instanceof Set?[...value]:value),createdAt:new Date().toISOString()});}
 export async function splitResult(tx:Tx|Db,id:string){
- const [entry]=await tx.select({data:earlyChildren.proof}).from(earlyChildren).where(eq(earlyChildren.parentId,id)).limit(1);
+ const [entry]=await tx.select({data:auditLogs.data}).from(auditLogs).where(and(eq(auditLogs.entityType,'purchase-early-requests'),eq(auditLogs.entityId,id),eq(auditLogs.action,'early-request-split'))).orderBy(desc(auditLogs.createdAt)).limit(1);
  return entry?JSON.parse(entry.data).childIds as string[]:null;
 }
 async function assertReplaceable(tx:Tx, details:Awaited<ReturnType<typeof snapshot>>['details']){
@@ -55,7 +54,6 @@ export async function splitEarlyRequest(tx:Tx,id:string,actorId:string){
  const retained=[...groups.values()].flatMap(group=>group.some(d=>s.receivedOrders.has(d.order.id))?group:[]);
  if(retained.length===s.details.length)throw new AppError(409,'Các phiếu NCC đều đã phát sinh nhận hàng; giữ nguyên để đối soát.');
  await assertReplaceable(tx,s.details.filter(d=>!retained.includes(d)));
- const children:{childId:string;groupKey:string}[]=[];
  const childIds:string[]=retained.length?[id]:[],now=new Date().toISOString();
  for(const [key,group] of groups){
   if(group.some(d=>s.receivedOrders.has(d.order.id)))continue;
@@ -70,7 +68,7 @@ export async function splitEarlyRequest(tx:Tx,id:string,actorId:string){
    if(retained.length)await tx.update(allocations).set({requestLineId:newLineId}).where(inArray(allocations.id,own.map(d=>d.a.id)));
    else await tx.insert(allocations).values(own.map(d=>({...d.a,id:crypto.randomUUID(),requestLineId:newLineId})));
   }
-  children.push({childId,groupKey:key});childIds.push(childId);await record(tx,childId,actorId,'early-request-split-child',{parentId:id,key});
+  childIds.push(childId);await record(tx,childId,actorId,'early-request-split-child',{parentId:id,key});
  }
  if(retained.length){
   // Received allocations, original line IDs and receipt provenance stay on the original ID.
@@ -83,8 +81,6 @@ export async function splitEarlyRequest(tx:Tx,id:string,actorId:string){
   scope.orderSources=JSON.stringify(orderSources);
   await tx.update(requests).set({scope:JSON.stringify(scope),updatedAt:now,revision:s.request.revision+1}).where(eq(requests.id,id));
  }else await tx.update(requests).set({deletedAt:now,deletedBy:actorId}).where(eq(requests.id,id));
- const proof=JSON.stringify({childIds,snapshot:s},(_,v)=>v instanceof Set?[...v]:v);
- await tx.insert(earlyChildren).values(children.map(child=>({...child,parentId:id,proof})));
  await record(tx,id,actorId,'early-request-split',{childIds,snapshot:s});return childIds;
 }
 

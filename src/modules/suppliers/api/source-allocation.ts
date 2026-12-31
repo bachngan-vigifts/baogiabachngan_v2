@@ -10,7 +10,7 @@ import { orderScopeFor } from '../../sales/api/routes.ts';
 import { lineDemand } from '../../sales/api/line-demand.ts';
 import { arrivalHoldKey, lockHolds, OPEN_ENDED_HOLD, topUpWaitingOrders } from '../../sales/api/order-hold-store.ts';
 import { stockTransfers, stockTransferLines } from '../../inventory/schema.ts';
-import { supplierOrderSources, supplierReceipts, supplierReceiptLines, incomingShipments, incomingShipmentLines } from '../schema.ts';
+import { incomingShipments, incomingShipmentLines } from '../schema.ts';
 import { warehouses } from '../../catalog/schema.ts';
 import { readCatalogStock } from '../../catalog/api/stock-source.ts';
 import { hiddenWarehouseIds } from '../../inventory/api/warehouse-access.ts';
@@ -113,7 +113,6 @@ export async function fulfilSourceReceipt(tx: Tx, kind: Kind, received: readonly
   const at = nowIso();
   let held = 0;
   const unassigned = new Map<string, number>();
-  const priority:{orderId:string;sku:string;qty:number;rank:number}[]=[];
   for (const { sourceLineId, qty, sku } of received) {
     let left = r3(qty);
     if (!(left > 0)) continue;
@@ -136,64 +135,19 @@ export async function fulfilSourceReceipt(tx: Tx, kind: Kind, received: readonly
       await tx.update(orderLineSources).set({ fulfilledQty: filled, ...(filled >= a.qty - 0.0005 ? { status: 'fulfilled' as const, fulfilledAt: at } : {}) }).where(eq(orderLineSources.id, a.id));
       left = r3(left - take); held = r3(held + take);
     }
-    // Older purchases may name a document but not an immutable sales line.
-    // Only prioritize a unique match, never choose among duplicate lines.
-    if(kind==='purchase' && sku && left>0.0005){
-      const links=await tx.select().from(supplierOrderSources).where(and(
-        eq(supplierOrderSources.lineId,sourceLineId),eq(supplierOrderSources.sku,sku),
-        inArray(supplierOrderSources.sourceType,['order','quote'])))
-        .orderBy(asc(supplierOrderSources.sourceType),asc(supplierOrderSources.createdAt),asc(supplierOrderSources.id));
-      if(links.length){
-        const [net]=await tx.select({qty:sql<number>`sum(${supplierReceiptLines.goodQty}-${supplierReceiptLines.returnedGoodQty})`.mapWith(Number)})
-          .from(supplierReceiptLines).innerJoin(supplierReceipts,eq(supplierReceipts.id,supplierReceiptLines.receiptId))
-          .where(and(eq(supplierReceiptLines.lineId,sourceLineId),isNull(supplierReceipts.cancelledAt)));
-        let skip=Math.max(0,r3((net?.qty??0)-left)),room=left;
-        for(const link of links){
-          const requested=r3(link.quantity-link.cancelledQuantity);
-          const amount=Math.min(room,Math.max(0,r3(requested-skip)));
-          skip=Math.max(0,r3(skip-requested));
-          if(!link.sourceId||amount<=0)continue;
-          const owners=await tx.select({id:salesOrders.id}).from(salesOrders)
-            .innerJoin(salesOrderLines,eq(salesOrderLines.orderId,salesOrders.id))
-            .where(and(eq(link.sourceType==='order'?salesOrders.id:salesOrders.quoteId,link.sourceId),
-              eq(salesOrders.channel,'crm'),ne(salesOrders.status,'cancelled'),eq(salesOrderLines.sku,sku))).limit(2);
-          if(owners.length>1)throw new AppError(409,'Nguồn có nhiều dòng cùng mã. Gắn đúng dòng đơn trước khi nhận.','ARRIVAL_AMBIGUOUS');
-          if(owners.length)priority.push({orderId:owners[0]!.id,sku,qty:amount,rank:link.sourceType==='order'?0:1});
-          room=r3(room-amount);
-        }
-      }
-    }
     if (sku && left > 0.0005) unassigned.set(sku, r3((unassigned.get(sku) ?? 0) + left));
   }
   if (held > 0) await audit(tx, by, 'source-fulfil', ref, { kind, warehouseId, held });
   // Phần về không gắn dòng đơn nào: giữ bù cho đơn / HĐKT đã duyệt đang thiếu hàng ở kho này.
-  const toppedUp = await topUpWaitingOrders(tx, warehouseId, unassigned, by, ref, priority);
+  const toppedUp = await topUpWaitingOrders(tx, warehouseId, unassigned, by, ref);
   return r3(held + toppedUp.reduce((n, o) => n + o.lines.reduce((m, l) => m + l.qty, 0), 0));
-}
-
-// Destination and order are locked by assertEarlyDestination before lockHolds/lockLedger.
-// Never offer the excess to FIFO. The original line may already hold stock or have a slip.
-export async function holdEarlyReceipt(tx:Tx,owner:{orderId:string;lineId:string},sku:string,good:number,warehouseId:string,ref:string,by:string){
-  const [row]=await tx.select({line:salesOrderLines,order:salesOrders}).from(salesOrderLines)
-    .innerJoin(salesOrders,eq(salesOrders.id,salesOrderLines.orderId))
-    .where(and(eq(salesOrderLines.id,owner.lineId),eq(salesOrders.id,owner.orderId),eq(salesOrderLines.sku,sku)));
-  if(!row || (row.order.warehouseId && row.order.warehouseId!==warehouseId))
-    throw new AppError(409,'Kiểm tra lại dòng đơn và kho nhận.','EARLY_RECEIPT_SCOPE');
-  if(row.order.holdMode!=='capped'||!row.order.warehouseId)return;
-  if(row.order.lineInventory)await lockSaleCatalog(tx,row.order);
-  const at=nowIso();
-  const qty=r3(Math.min(good,(await lineDemand(tx,owner.orderId,at)).forLine(row.line).toHold));
-  if(qty<=0)return;
-  await tx.insert(orderStockHolds).values({id:crypto.randomUUID(),orderId:owner.orderId,orderLineId:owner.lineId,
-    sku,warehouseId,qty,source:'auto',status:'active',expiresAt:OPEN_ENDED_HOLD,
-    clientKey:arrivalHoldKey(ref,true),createdBy:by,createdAt:at});
 }
 
 /** Huỷ phiếu nhận: huỷ phần giữ hàng còn hiệu lực đã tạo từ phiếu, đưa lại phân bổ về đang mở đúng lượng đó. */
 export async function revertSourceReceipt(tx: Tx, ref: string, by: string) {
   // Phần giữ bù cho đơn đang thiếu từ chính chứng từ này: nhả theo (hàng không còn về).
   const arrival = await tx.update(orderStockHolds).set({ status: 'released', closedAt: nowIso(), closedBy: by })
-    .where(and(inArray(orderStockHolds.clientKey, [arrivalHoldKey(ref),arrivalHoldKey(ref,true)]), eq(orderStockHolds.status, 'active'))).returning({ id: orderStockHolds.id });
+    .where(and(eq(orderStockHolds.clientKey, arrivalHoldKey(ref)), eq(orderStockHolds.status, 'active'))).returning({ id: orderStockHolds.id });
   if (arrival.length) await audit(tx, by, 'source-revert-arrival-holds', ref, { holds: arrival.map(h => h.id) });
   const holds = await tx.select().from(orderStockHolds).where(and(sql`${orderStockHolds.clientKey} like ${'src:%:' + ref}`, eq(orderStockHolds.status, 'active'))).for('update');
   // Receipt cancellation already holds the supplier and stock gates. Never wait

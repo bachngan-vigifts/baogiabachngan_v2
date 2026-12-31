@@ -1,5 +1,5 @@
-import {slipSources} from '../packing-links.ts';
 import { and,eq,inArray,ne,sql,type SQLWrapper } from 'drizzle-orm';
+import { auditLogs } from '../../../core/db/schema.ts';
 import { warehouses } from '../../catalog/schema.ts';
 import { stockMoves } from '../../inventory/schema.ts';
 import { packingSlips,packingSlipLines,salesOrders,salesOrderLines } from '../schema.ts';
@@ -21,11 +21,11 @@ export function packingPlanInputs(db:PosDb,skus?:string[]):SQLWrapper & PromiseL
   return db.select({entry:sql<ReservationInput>`jsonb_build_object('kind','plan',
     'id',${packingSlips.id},'orderId',${salesOrders.id},'warehouseId',${warehouses.id},
     'lineId',${packingSlipLines.orderLineId},'sku',${packingSlipLines.sku},'qty',${packingSlipLines.qty},
-    'plan',${packingSlips.planSource},'data',${slipSources.snapshot})`.as('entry')})
+    'plan',${packingSlips.planSource},'data',${auditLogs.data})`.as('entry')})
     .from(packingSlips).innerJoin(salesOrders,eq(salesOrders.id,packingSlips.orderId))
     .innerJoin(warehouses,eq(warehouses.id,salesOrders.warehouseId))
     .innerJoin(packingSlipLines,eq(packingSlipLines.slipId,packingSlips.id))
-    .leftJoin(slipSources,eq(slipSources.slipId,packingSlips.id))
+    .leftJoin(auditLogs,and(eq(auditLogs.id,packingSlips.id),eq(auditLogs.action,'packing-early-plan')))
     .where(and(eq(warehouses.active,true),eq(warehouses.kind,'stock'),eq(salesOrders.channel,'crm'),
       sql`(not ${salesOrders.lineInventory} or not exists(select 1 from ${salesOrderLines} where ${salesOrderLines.id}=${packingSlipLines.orderLineId}
         and ${salesOrderLines.orderId}=${salesOrders.id} and ${salesOrderLines.inventoryPolicy}='untracked'))`,
