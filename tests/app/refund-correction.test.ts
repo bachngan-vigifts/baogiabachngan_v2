@@ -8,6 +8,8 @@ import { createTestDb } from '../helpers/postgres.ts';
 import { cashEntries } from '../../src/modules/sales/cash-schema.ts';
 import { posRefunds, posRefundCorrections } from '../../src/modules/sales/return-schema.ts';
 import { auditLogs } from '../../src/core/db/schema.ts';
+// Khoảng ngày sổ thu/chi quanh hôm nay (tối đa ~13 tháng), không ghi cứng năm: phiếu tạo trong test mang ngày chạy test.
+const cashbookDay=(days:number)=>new Date(Date.now()+days*864e5).toISOString().slice(0,10);
 
 async function refunded(method: 'cash' | 'transfer', paidBy: 'cash' | 'transfer' = method) {
   const f = await setupCrmReturns();
@@ -46,7 +48,7 @@ test('wrong cash refund corrected to transfer: drawer entry voided, one transfer
   const [log] = await f.db.select().from(posRefundCorrections);
   assert.equal(JSON.parse(log!.beforeSnapshot).method, 'cash');
   assert.ok((await f.db.select().from(auditLogs)).some((a) => a.action === 'correct-refund'));
-  const book = JSON.stringify(f.ok(await f.call('/cashbook?from=2026-01-01&to=2026-12-31', f.mgr)));
+  const book = JSON.stringify(f.ok(await f.call(`/cashbook?from=${cashbookDay(-180)}&to=${cashbookDay(180)}`, f.mgr)));
   assert.ok(book.includes(repl.refundNo)); assert.ok(!book.includes(`"${old.refundNo}"`), 'voided refund leaves the cashbook');
 });
 

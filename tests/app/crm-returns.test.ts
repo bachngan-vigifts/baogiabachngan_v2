@@ -10,6 +10,8 @@ import {auditLogs} from '../../src/core/db/schema.ts';
 import {warehouses} from '../../src/modules/catalog/schema.ts';
 import {postMoves} from '../../src/modules/inventory/api/ledger.ts';
 import {employees} from '../../src/modules/staff/schema.ts';
+// Khoảng ngày sổ thu/chi quanh hôm nay (tối đa ~13 tháng), không ghi cứng năm: phiếu tạo trong test mang ngày chạy test.
+const cashbookDay=(days:number)=>new Date(Date.now()+days*864e5).toISOString().slice(0,10);
 test('CRM partial return: credit reduces debt, receive/request/refund retries never duplicate inventory or money, original invoice and payments remain immutable',async()=>{
  const f=await setupCrmReturns();await f.seed('half');
  const {body,data:r}=await f.create('half',[{orderLineId:'half-b',qty:2,disposition:'restock'}]);assert.equal(r.source,'crm');assert.equal(r.registerId,null);assert.equal(r.createdShiftId,null);assert.equal(r.total,2771366);
@@ -30,7 +32,7 @@ test('CRM partial return: credit reduces debt, receive/request/refund retries ne
  assert.equal((await f.call('/payments/paid-half/void',f.mgr,'POST',{reason:'wrong'})).status,409);
  assert.equal((await f.db.select().from(posRefunds).where(eq(posRefunds.returnId,r.id))).length,1);assert.equal((await f.db.select().from(cashEntries)).length,0);
  const audits=await f.db.select().from(auditLogs).where(eq(auditLogs.entityId,r.id));assert.ok(audits.some(a=>a.action==='crm-receive-return'&&a.actorId==='emp'));assert.ok(audits.some(a=>a.action==='crm-refund'&&a.actorId==='mgr'));
- const book=f.ok(await f.call('/cashbook?from=2026-01-01&to=2026-12-31',f.mgr));assert.ok(JSON.stringify(book).includes(p.refundNo));
+ const book=f.ok(await f.call(`/cashbook?from=${cashbookDay(-180)}&to=${cashbookDay(180)}`,f.mgr));assert.ok(JSON.stringify(book).includes(p.refundNo));
 });
 test('CRM returns respect order scope, delivered caps, active claims, cancellation and original snapshot; one-per-SKU selection never defaults whole order',async()=>{
  const f=await setupCrmReturns();await f.seed('caps');await f.seed('private',0,'mgr');
