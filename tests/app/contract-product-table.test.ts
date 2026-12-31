@@ -35,7 +35,7 @@ for(const brand of ['bach-ngan','vigifts'])for(const file of ['hdkt','bien-ban',
   const quantityColumn=[...header.matchAll(/<w:tc\b[\s\S]*?<\/w:tc>/g)].findIndex(c=>/Số\s*lượng/i.test(text(c[0])));
   assert.deepEqual(cells.map(c=>c[quantityColumn]),['2 Cái','3 Bộ','4','5 Thùng &amp; &lt;Khay&gt;']);
   assert.match(source,/1\.000,25/);
-  assert.ok(text(rows[1]!).includes(file==='hdkt'?'2.001':'2.161'),'thành tiền giữ cơ sở VAT của mẫu');
+  assert.ok(text(rows[1]!).includes(file==='hdkt'?'2.000,50':'2.160,54'),'thành tiền giữ cơ sở VAT của mẫu');
   // The legacy standalone handover templates have no order-total rows;
   // production BBNT gets those by copying the complete HĐKT table.
   if(file==='hdkt')assert.match(source,/18\.361/);
