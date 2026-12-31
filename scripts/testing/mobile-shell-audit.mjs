@@ -129,12 +129,14 @@ try{
    report.flows.nav=flow;
    // Form Báo giá: số nút Lưu, bấm Lưu 2 lần nhanh.
    await open(page,'#/quotes/'+draftQuote.id);
-   const note=page.locator('#view-editor textarea:visible,#view-editor input[type=text]:visible').first();
-   if(await note.count()){await note.fill('Ghi chú kiểm thử '+Date.now());}
+   // Sửa 1 ô ghi chú (không đụng số báo giá/tiền) để có thay đổi cần lưu.
+   const note=page.locator('#view-editor textarea:visible').first();
+   if(await note.count()){await note.fill('Ghi chú kiểm thử '+Date.now());await note.blur();}
    const before=writes.length;
    const save=page.locator('#view-editor button:visible').filter({hasText:/^Lưu/}).last();
    if(await save.count()){await save.evaluate(b=>{b.click();b.click();});await page.waitForTimeout(1500);}
-   report.flows.quoteSave={visible:await page.locator('#view-editor button:visible').filter({hasText:/^Lưu/}).count(),writes:writes.slice(before).map(w=>w.method+' '+w.path.split('?')[0])};
+   const toastText=await page.evaluate(()=>[...document.querySelectorAll('.toast,.toasts > *')].map(n=>n.textContent.trim()).filter(Boolean).slice(-2));
+   report.flows.quoteSave={toast:toastText,visible:await page.locator('#view-editor button:visible').filter({hasText:/^Lưu/}).count(),writes:writes.slice(before).map(w=>w.method+' '+w.path.split('?')[0])};
    await page.keyboard.press('Escape');
   }
   await context.close();

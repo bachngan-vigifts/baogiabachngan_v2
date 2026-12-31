@@ -14,15 +14,15 @@ export function orderedMobileNavKeys(keys) {
  const visible=[...new Set(keys)];
  const order=[
   // Bán hàng: Sản phẩm nằm ngay sau HĐKT.
-  'pos','quotes','orders','contracts','products','product-custody','receivables','order-products','deliveries','trips','assigned',
-  // Tiền.
-  'cashbook','cash','sepay','accounting',
+  'pos','quotes','orders','contracts','products','product-custody','order-products','trips','assigned',
+  // Tiền (gồm Công nợ).
+  'cashbook','cash','sepay','accounting','receivables',
   // Khách hàng.
   'customers','care','stock-requests',
   // Công việc & tổng quan.
   'tasks','dashboard','flow','feedback','ai-chat',
-  // Kho & giao nhận, gồm trang công việc riêng của Kho nếu được cấp quyền.
-  'kho','stock-lookup','transfers','stock-moves','inventory','stocktake','packing','receiving',
+  // Kho & giao nhận (gồm Lịch giao), gồm trang công việc riêng của Kho nếu được cấp quyền.
+  'kho','deliveries','stock-lookup','transfers','stock-moves','inventory','stocktake','packing','receiving',
   // Mua hàng.
   'early-requests','purchases','suppliers',
   // Quản trị.
@@ -30,13 +30,17 @@ export function orderedMobileNavKeys(keys) {
  ];
  return [...order.filter(key=>visible.includes(key)),...visible.filter(key=>!order.includes(key))];
 }
-/** Menu chân trang gom theo chức năng: mỗi nút một nhóm, bấm mở bảng chọn các trang trong nhóm. */
+/**
+ * BẢNG CẤU HÌNH DUY NHẤT route → nhóm điều hướng (menu chân trang điện thoại, bảng "Thêm", tô sáng).
+ * primary: nhóm có ô riêng ở chân trang (tối đa 4 ô kể cả Trang chủ, ô thứ 5 là "Thêm"); nhóm còn lại nằm trong bảng "Thêm".
+ * Thêm trang mới: thêm khoá vào đúng nhóm ở đây (và màu nhóm trong mobile-design.css).
+ */
 export const MOBILE_NAV_GROUPS=[
- {key:'sell',label:'Bán hàng',keys:['pos','quotes','orders','contracts','products','product-custody','receivables','order-products','deliveries','trips','assigned'],icon:'<path d="M4 19a2 2 0 1 0 4 0a2 2 0 1 0 -4 0" /><path d="M15 19a2 2 0 1 0 4 0a2 2 0 1 0 -4 0" /><path d="M17 17h-11v-14h-2" /><path d="M6 5l14 1l-1 7h-13" />'},
- {key:'money',label:'Tiền',keys:['cashbook','cash','sepay','accounting'],icon:'<path d="M17 8v-3a1 1 0 0 0 -1 -1h-10a2 2 0 0 0 0 4h12a1 1 0 0 1 1 1v3m0 4v3a1 1 0 0 1 -1 1h-12a2 2 0 0 1 -2 -2v-12" /><path d="M20 12v4h-4a2 2 0 0 1 0 -4h4" />'},
+ {key:'sell',label:'Bán hàng',primary:true,keys:['pos','quotes','orders','contracts','products','product-custody','order-products','trips','assigned'],icon:'<path d="M4 19a2 2 0 1 0 4 0a2 2 0 1 0 -4 0" /><path d="M15 19a2 2 0 1 0 4 0a2 2 0 1 0 -4 0" /><path d="M17 17h-11v-14h-2" /><path d="M6 5l14 1l-1 7h-13" />'},
+ {key:'money',label:'Tiền',primary:true,keys:['cashbook','cash','sepay','accounting','receivables'],icon:'<path d="M17 8v-3a1 1 0 0 0 -1 -1h-10a2 2 0 0 0 0 4h12a1 1 0 0 1 1 1v3m0 4v3a1 1 0 0 1 -1 1h-12a2 2 0 0 1 -2 -2v-12" /><path d="M20 12v4h-4a2 2 0 0 1 0 -4h4" />'},
  {key:'customers',label:'Khách hàng',short:'Khách',keys:['customers','care','stock-requests'],icon:'<path d="M10 13a2 2 0 1 0 4 0a2 2 0 0 0 -4 0" /><path d="M8 21v-1a2 2 0 0 1 2 -2h4a2 2 0 0 1 2 2v1" /><path d="M15 5a2 2 0 1 0 4 0a2 2 0 0 0 -4 0" /><path d="M17 10h2a2 2 0 0 1 2 2v1" /><path d="M5 5a2 2 0 1 0 4 0a2 2 0 0 0 -4 0" /><path d="M3 13v-1a2 2 0 0 1 2 -2h2" />'},
  {key:'work',label:'Công việc',keys:['tasks','dashboard','flow','feedback','ai-chat'],icon:'<path d="M3.5 5.5l1.5 1.5l2.5 -2.5" /><path d="M3.5 11.5l1.5 1.5l2.5 -2.5" /><path d="M3.5 17.5l1.5 1.5l2.5 -2.5" /><path d="M11 6l9 0" /><path d="M11 12l9 0" /><path d="M11 18l9 0" />'},
- {key:'stock',label:'Kho',keys:['kho','stock-lookup','transfers','stock-moves','inventory','stocktake','packing','receiving'],icon:'<path d="M12 3l8 4.5l0 9l-8 4.5l-8 -4.5l0 -9l8 -4.5" /><path d="M12 12l8 -4.5" /><path d="M12 12l0 9" /><path d="M12 12l-8 -4.5" /><path d="M16 5.25l-8 4.5" />'},
+ {key:'stock',label:'Kho',primary:true,keys:['kho','deliveries','stock-lookup','transfers','stock-moves','inventory','stocktake','packing','receiving'],icon:'<path d="M12 3l8 4.5l0 9l-8 4.5l-8 -4.5l0 -9l8 -4.5" /><path d="M12 12l8 -4.5" /><path d="M12 12l0 9" /><path d="M12 12l-8 -4.5" /><path d="M16 5.25l-8 4.5" />'},
  {key:'buy',label:'Mua hàng',keys:['early-requests','purchases','suppliers'],icon:'<path d="M5 17a2 2 0 1 0 4 0a2 2 0 1 0 -4 0" /><path d="M15 17a2 2 0 1 0 4 0a2 2 0 1 0 -4 0" /><path d="M5 17h-2v-11a1 1 0 0 1 1 -1h9v12m-4 0h6m4 0h2v-6h-8m0 -5h5l3 5" />'},
  {key:'admin',label:'Quản trị',keys:['finance','profit','shift-reports','store-reports','weekly-reports','monthly-reports','staff','payroll','permissions'],icon:'<path d="M11.46 20.846a12 12 0 0 1 -7.96 -14.846a12 12 0 0 0 8.5 -3a12 12 0 0 0 8.5 3a12 12 0 0 1 -.09 7.06" /><path d="M15 19l2 2l4 -4" />'},
 ];
@@ -48,6 +52,32 @@ export function groupMobileNav(keys){
  if(other.length)groups.push({key:'other',label:'Khác',short:'Khác',icon:'<path d="M4 5a1 1 0 0 1 1 -1h4a1 1 0 0 1 1 1v4a1 1 0 0 1 -1 1h-4a1 1 0 0 1 -1 -1l0 -4" /><path d="M14 5a1 1 0 0 1 1 -1h4a1 1 0 0 1 1 1v4a1 1 0 0 1 -1 1h-4a1 1 0 0 1 -1 -1l0 -4" /><path d="M4 15a1 1 0 0 1 1 -1h4a1 1 0 0 1 1 1v4a1 1 0 0 1 -1 1h-4a1 1 0 0 1 -1 -1l0 -4" /><path d="M14 15a1 1 0 0 1 1 -1h4a1 1 0 0 1 1 1v4a1 1 0 0 1 -1 1h-4a1 1 0 0 1 -1 -1l0 -4" />',items:other});
  return groups.filter(g=>g.items.length);
 }
+/** Ô cố định của chân trang: Trang chủ → Bán hàng → Kho → Tiền (thứ tự không đổi theo quyền), ô cuối "Thêm". */
+export const MOBILE_FOOTER_ORDER=['home','sell','stock','money'];
+const HOME_ICON='<path d="M5 12l-2 0l9 -9l9 9l-2 0" /><path d="M5 12v7a2 2 0 0 0 2 2h10a2 2 0 0 0 2 -2v-7" /><path d="M9 21v-6a2 2 0 0 1 2 -2h2a2 2 0 0 1 2 2v6" />';
+const MORE_ICON='<path d="M4 6l16 0" /><path d="M4 12l16 0" /><path d="M4 18l16 0" />';
+/** Route (#/trang/mã…) → khoá trang dùng để tô sáng; dùng chung cho thanh bên và chân trang. */
+export function navKeyForRoute(page,id){
+ if(page==='packing'&&id)return 'tasks'; // phiếu đóng gói mở từ Công việc
+ if(page==='members')return 'staff';
+ return page||'home';
+}
+export function navKeyForHash(hash){const [path]=String(hash||'').replace(/^#\/?/,'').split('?');const [page,id]=path.split('/');return navKeyForRoute(page,id);}
+/** Chân trang đúng 5 ô khi đủ quyền: ô chính theo MOBILE_FOOTER_ORDER (nhóm không có quyền thì bỏ, không để trống) + "Thêm" chứa các nhóm còn lại. */
+export function mobileFooter(keys,{home=true}={}){
+ const groups=groupMobileNav(keys),byKey=new Map(groups.map(g=>[g.key,g]));
+ const primaryKeys=new Set(MOBILE_NAV_GROUPS.filter(g=>g.primary).map(g=>g.key));
+ const slots=[];
+ for(const key of MOBILE_FOOTER_ORDER){
+  if(key==='home'){if(home)slots.push({key:'home',label:'Trang chủ',short:'Trang chủ',icon:HOME_ICON,items:['home']});continue;}
+  const g=byKey.get(key);if(g)slots.push(g);
+ }
+ const more=groups.filter(g=>!primaryKeys.has(g.key));
+ if(more.length)slots.push({key:'more',label:'Thêm',short:'Thêm',icon:MORE_ICON,items:more.flatMap(g=>g.items),sections:more});
+ return slots;
+}
+/** Ô được tô sáng cho khoá trang hiện tại (luôn tính từ route, không giữ trạng thái trang trước). */
+export function footerSlotFor(slots,key){return slots.find(s=>s.items.includes(key))?.key||'';}
 export function installMobileDesign(profiles){
  const media=matchMedia('(max-width: 850px)');
  const filters=new Map(),cardRows=new WeakSet();let frame=0,navSignature='';
@@ -82,26 +112,42 @@ export function installMobileDesign(profiles){
   a.dataset.mobileNav=k;a.prepend(navIcon(source));a.href=source.getAttribute('href');
   return a;
  }
+ let footerSlots=[];
+ const navLink=(k,cur)=>{const a=navTarget(k,navSources.get(k));if(k===cur)a.setAttribute('aria-current','page');return a;};
  function openGroup(g){
-  const key=location.hash.replace(/^#\//,'').split(/[/?]/)[0];
+  const key=navKeyForHash(location.hash);
   setText(sheetTitle,g.label);sheet.dataset.group=g.key;sheetList.replaceChildren();
-  for(const k of g.items){const source=navSources.get(k),a=navTarget(k,source);if(k===key)a.setAttribute('aria-current','page');sheetList.append(a);}
-  sheet.showModal();
+  if(g.sections){
+   // "Thêm": các nhóm không có ô riêng, mỗi nhóm một mục có tiêu đề.
+   for(const section of g.sections){
+    const head=make('h3','crm-nav-sheet-section',section.label);head.dataset.mobileNavGroup=section.key;sheetList.append(head);
+    for(const k of section.items){const a=navLink(k,key);a.dataset.mobileNavGroup=section.key;sheetList.append(a);}
+   }
+  }else for(const k of g.items)sheetList.append(navLink(k,key));
+  if(!sheet.open)sheet.showModal();
  }
+ const navBadge=(slot,sources)=>slot.key==='home'?0:slot.items.reduce((n,k)=>{const b=sources.get(k)?.querySelector('.badge');const v=b&&!b.hidden&&/^\d+$/.test(b.textContent.trim())?Number(b.textContent.trim()):0;return n+v;},0);
  function syncNav(){
   const sources=new Map();
   for(const a of document.querySelectorAll('.sidebar [data-nav]'))if(visible(a)&&!sources.has(a.dataset.nav))sources.set(a.dataset.nav,a);
-  const groups=groupMobileNav(sources.keys());
-  const key=location.hash.replace(/^#\//,'').split(/[/?]/)[0];
-  const signature=JSON.stringify(groups.map(g=>[g.key,g.items.map(k=>{const a=sources.get(k);return [k,a.getAttribute('href'),navLabel(k,a)];})]))+key;
-  if(signature===navSignature)return;navSignature=signature;navSources=sources;nav.replaceChildren();
-  nav.style.setProperty('--crm-nav-count',String(Math.max(1,groups.length)));
-  for(const g of groups){
-   const one=g.items.length===1,source=one?sources.get(g.items[0]):null;
-   const b=one?navTarget(g.items[0],source,true):make('button');
-   if(!one){b.append(make('span','crm-nav-label',g.short));b.setAttribute('aria-label',g.label);b.type='button';b.setAttribute('aria-haspopup','dialog');b.prepend(groupIcon(g.icon));b.onclick=()=>openGroup(g);}
-   b.dataset.mobileNavGroup=g.key;if(g.items.includes(key))b.setAttribute('aria-current','page');nav.append(b);
+  const homeLink=document.querySelector('.sidebar [data-home-link]');
+  const slots=mobileFooter(sources.keys(),{home:visible(homeLink)});
+  // Tô sáng luôn tính lại từ route hiện tại (kể cả Back/Forward, đổi hash, tải lại trang, POS).
+  const key=navKeyForHash(location.hash),current=footerSlotFor(slots,key);
+  const signature=JSON.stringify(slots.map(g=>[g.key,navBadge(g,sources),g.items.map(k=>{const a=k==='home'?homeLink:sources.get(k);return [k,a.getAttribute('href'),navLabel(k,a)];})]))+'|'+current+'|'+key;
+  if(signature===navSignature)return;navSignature=signature;navSources=sources;footerSlots=slots;nav.replaceChildren();
+  nav.style.setProperty('--crm-nav-count',String(Math.max(1,slots.length)));
+  for(const g of slots){
+   const one=g.key!=='home'&&!g.sections&&g.items.length===1;
+   let b;
+   if(g.key==='home'){b=make('a');b.href=homeLink.getAttribute('href');b.append(make('span','crm-nav-label',g.short));b.prepend(groupIcon(g.icon));}
+   else if(one)b=navTarget(g.items[0],sources.get(g.items[0]),true);
+   else{b=make('button');b.append(make('span','crm-nav-label',g.short));b.setAttribute('aria-label',g.label);b.type='button';b.setAttribute('aria-haspopup','dialog');b.prepend(groupIcon(g.icon));b.onclick=()=>openGroup(g);}
+   const count=navBadge(g,sources);if(count){const badge=make('b','crm-nav-badge',count>99?'99+':String(count));badge.setAttribute('aria-hidden','true');b.append(badge);b.setAttribute('aria-label',g.label+' · '+count+' việc mới');}
+   b.dataset.mobileNavGroup=g.key;if(g.key===current)b.setAttribute('aria-current','page');nav.append(b);
   }
+  // Bảng nhóm đang mở: cập nhật mục được chọn theo route mới.
+  if(sheet.open){const g=slots.find(x=>x.key===sheet.dataset.group);if(g)openGroup(g);else sheet.close();}
  }
  function homeLinks(){for(const row of document.querySelectorAll('.crm-home-row'))row.remove();}
  function createFilter(root,profile){
@@ -255,7 +301,7 @@ export function installMobileDesign(profiles){
   frame=0;
   for(const view of document.querySelectorAll(".view:not([hidden])"))updateInlineBars(view);
   if(document.activeElement?.matches('input,select,textarea')){for(const p of profiles)for(const root of document.querySelectorAll(p.root))if(p.card)annotateCards(root,p);return;}
-  if(location.hash.startsWith('#/pos')){if(!nav.hidden)nav.hidden=true;document.body.classList.remove('crm-form-mode');return;}
+  if(location.hash.startsWith('#/pos')){syncNav();if(!nav.hidden)nav.hidden=true;document.body.classList.remove('crm-form-mode');return;}
   const ready=document.querySelector('#workspace')&&!document.querySelector('#workspace').hidden;
   nav.hidden=!ready;if(!ready){return;}
   for(const p of profiles)for(const root of document.querySelectorAll(p.root)){if(p.filters||p.card)root.classList.add('crm-designed-page');if(p.filters)createFilter(root,p);if(p.card)annotateCards(root,p);

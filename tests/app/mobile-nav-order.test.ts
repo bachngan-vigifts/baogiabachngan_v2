@@ -5,11 +5,11 @@ const {orderedMobileNavKeys}=await import(new URL('../../trial-ui/mobile-design.
 const sidebar=readFileSync(new URL('../../trial-ui/index.html',import.meta.url),'utf8').split('<aside')[1]!.split('</aside>')[0]!;
 const keys=[...sidebar.matchAll(/data-nav="([^"]+)"/g)].map(m=>m[1]!);
 const expected=[
- 'pos','quotes','orders','contracts','products','product-custody','receivables','order-products','deliveries','trips','assigned',
- 'cashbook','cash','sepay','accounting',
+ 'pos','quotes','orders','contracts','products','product-custody','order-products','trips','assigned',
+ 'cashbook','cash','sepay','accounting','receivables',
  'customers','care','stock-requests',
  'tasks','dashboard','flow','feedback','ai-chat',
- 'kho','stock-lookup','transfers','stock-moves','inventory','stocktake','packing','receiving',
+ 'kho','deliveries','stock-lookup','transfers','stock-moves','inventory','stocktake','packing','receiving',
  'early-requests','purchases','suppliers',
  'finance','profit','shift-reports','store-reports','weekly-reports','monthly-reports','staff','payroll','permissions',
 ];
@@ -20,8 +20,8 @@ test('mobile footer matches V0 functional order, retaining all sidebar destinati
 });
 test('sidebar order does not reorder mobile groups; products follows contracts',()=>{
  assert.deepEqual(orderedMobileNavKeys([...keys].reverse()),expected);
- assert.deepEqual(orderedMobileNavKeys(keys).slice(0,7),['pos','quotes','orders','contracts','products','product-custody','receivables']);
- assert.deepEqual(orderedMobileNavKeys(keys).filter((key:string)=>key!=='product-custody').slice(0,6),['pos','quotes','orders','contracts','products','receivables'],'existing destinations retain their relative order');
+ assert.deepEqual(orderedMobileNavKeys(keys).slice(0,7),['pos','quotes','orders','contracts','products','product-custody','order-products']);
+ assert.deepEqual(orderedMobileNavKeys(keys).filter((key:string)=>key!=='product-custody').slice(0,6),['pos','quotes','orders','contracts','products','order-products'],'existing destinations retain their relative order');
 });
 test('employees and accountants see only allowed links in the same V0 order',()=>{
  for(const visible of [[],['tasks','receivables','purchases','cashbook','cash','customers','suppliers'],['kho','receiving','stocktake','stock-lookup'],['orders','customers','care','quotes']]){
@@ -36,7 +36,7 @@ test('menu chân trang gom theo chức năng: đủ trang, đúng thứ tự, ch
  const groups=groupMobileNav(keys);
  assert.deepEqual(groups.map((g:any)=>g.label),['Bán hàng','Tiền','Khách hàng','Công việc','Kho','Mua hàng','Quản trị']);
  assert.deepEqual(groups.flatMap((g:any)=>g.items),expected,'gom lại vẫn đủ mọi trang, theo thứ tự cũ');
- assert.deepEqual(groups[0].items,['pos','quotes','orders','contracts','products','product-custody','receivables','order-products','deliveries','trips','assigned']);
+ assert.deepEqual(groups[0].items,['pos','quotes','orders','contracts','products','product-custody','order-products','trips','assigned']);
  const sale=groupMobileNav(['orders','customers','care','quotes','tasks']);
  assert.deepEqual(sale.map((g:any)=>[g.key,g.items]),[['sell',['quotes','orders']],['customers',['customers','care']],['work',['tasks']]]);
  assert.deepEqual(groupMobileNav(['future','orders']).map((g:any)=>[g.label,g.items]),[['Bán hàng',['orders']],['Khác',['future']]]);
@@ -99,4 +99,38 @@ test('Sale Admin worklist appears only in the permitted sales group and preserve
  assert.deepEqual(groupMobileNav(['assigned','contracts','orders']).map((g:any)=>[g.key,g.items]),
    [['sell',['orders','contracts','assigned']]]);
  assert.deepEqual(groupMobileNav(['contracts','orders']).map((g:any)=>g.items),[['orders','contracts']]);
+});
+
+const {mobileFooter,footerSlotFor,navKeyForHash,navKeyForRoute}=await import(new URL('../../trial-ui/mobile-design.js',import.meta.url).href);
+test('chân trang điện thoại đúng 5 ô: Trang chủ, Bán hàng, Kho, Tiền, Thêm; nhóm còn lại nằm trong "Thêm" theo thứ tự cũ',()=>{
+ const slots=mobileFooter(keys);
+ assert.deepEqual(slots.map((s:any)=>s.label),['Trang chủ','Bán hàng','Kho','Tiền','Thêm']);
+ const more=slots.at(-1);
+ assert.deepEqual(more.sections.map((g:any)=>g.label),['Khách hàng','Công việc','Mua hàng','Quản trị']);
+ assert.deepEqual(new Set(slots.flatMap((s:any)=>s.items).filter((k:string)=>k!=='home')),new Set(keys),'mọi trang vẫn truy cập được');
+});
+test('nhóm không có quyền thì ẩn (không để ô trống), thứ tự ô giữ ổn định',()=>{
+ assert.deepEqual(mobileFooter(['orders','customers','care','quotes','tasks']).map((s:any)=>s.key),['home','sell','more']);
+ assert.deepEqual(mobileFooter(['cash','kho','orders']).map((s:any)=>s.key),['home','sell','stock','money']);
+ assert.deepEqual(mobileFooter(['kho','receiving'],{home:false}).map((s:any)=>s.key),['stock']);
+});
+test('route → ô tô sáng: Công nợ thuộc Tiền, Lịch giao thuộc Kho, trang chi tiết theo trang danh sách, POS thuộc Bán hàng',()=>{
+ const slots=mobileFooter(keys),slot=(hash:string)=>footerSlotFor(slots,navKeyForHash(hash));
+ assert.equal(slot('#/receivables?q=1'),'money');
+ assert.equal(slot('#/deliveries'),'stock');
+ assert.equal(slot('#/pos'),'sell');
+ assert.equal(slot('#/quotes/abc'),'sell');
+ assert.equal(slot('#/contracts/x/approve'),'sell');
+ assert.equal(slot('#/home'),'home');
+ assert.equal(slot('#/care'),'more');
+ assert.equal(slot('#/members/emp?month=2026-12'),'more');
+ assert.equal(navKeyForRoute('packing','slip-1'),'tasks');
+ assert.equal(navKeyForRoute('packing',undefined),'packing');
+ assert.equal(navKeyForRoute('members','emp'),'staff');
+});
+test('thanh bên máy tính: Lịch giao nằm trong nhóm Kho, Công nợ trong nhóm Tiền',()=>{
+ const group=(id:string)=>sidebar.match(new RegExp(`<section class="nav-group" aria-labelledby="${id}">([\\s\\S]*?)</section>`))?.[1]||'';
+ assert.ok(group('nav-group-3').includes('data-nav="deliveries"'));
+ assert.ok(!group('nav-group-1').includes('data-nav="deliveries"'));
+ assert.ok(group('nav-group-4').includes('data-nav="receivables"'));
 });

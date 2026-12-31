@@ -1,0 +1,66 @@
+/* Khung điện thoại CRM (mobile-shell.js): header gọn, 1 chuông, 1 nút nổi, thanh hành động 1 nút chính, bottom nav 5 ô.
+   Chỉ áp ở khổ ≤850px (header ≤480px); máy tính giữ nguyên. Dùng biến màu/font có sẵn. */
+.crm-head-more,.crm-fab-trigger,.crm-bell-total,.crm-bell-approvals { display:none; }
+.crm-shell-menu[popover]:not(:popover-open) { display:none; }
+.crm-shell-menu[popover]:popover-open { display:grid;gap:2px;position:fixed;inset:auto;margin:0;padding:6px;min-width:220px;max-width:calc(100vw - 24px);border:1px solid var(--line);border-radius:14px;background:var(--surface,#fff);color:var(--ink);box-shadow:0 12px 32px #10182833; }
+#crm-head-menu:popover-open { top:calc(env(safe-area-inset-top) + 52px);right:8px; }
+#crm-fab-menu:popover-open { right:max(14px,env(safe-area-inset-right));bottom:calc(var(--nav-h,calc(62px + env(safe-area-inset-bottom))) + 80px); }
+.crm-shell-item { display:flex;align-items:center;gap:10px;min-height:44px;padding:8px 12px;border:0;border-radius:10px;background:transparent;color:inherit;font:inherit;font-size:14px;text-align:left;text-decoration:none;cursor:pointer; }
+.crm-shell-item[hidden] { display:none; }
+.crm-shell-item:is(:hover,:focus-visible) { background:var(--bg,#f3f5f8); }
+.crm-shell-item svg { width:22px;height:22px;flex:none;fill:none;stroke:currentColor;stroke-width:1.8;stroke-linecap:round;stroke-linejoin:round;color:var(--brand-navy); }
+.crm-shell-item > span { flex:1;min-width:0;white-space:nowrap;overflow:hidden;text-overflow:ellipsis; }
+.crm-shell-badge,.crm-bell-total,.crm-fab-badge,.crm-nav-badge { min-width:18px;height:18px;padding:0 5px;border-radius:9px;background:#c8102e;color:#fff;font-size:11px;font-weight:600;line-height:18px;text-align:center; }
+.crm-shell-badge[hidden],.crm-bell-total[hidden],.crm-fab-badge[hidden] { display:none!important; }
+
+@media screen and (max-width:850px){
+ /* Nút nổi: gom Tin nhắn / Tra giá / Nhắc chăm sóc vào 1 nút, cùng vị trí ở mọi trang, nằm trên bottom nav. */
+ #chat-launcher,#quick-lookup,#approval-launcher { display:none!important; }
+ body:has(.approval-launcher:not([hidden])) .topbar { padding-left:12px; }
+ .crm-fab-trigger:not([hidden]) { display:grid;place-items:center;position:fixed;z-index:60;right:max(14px,env(safe-area-inset-right));bottom:calc(var(--nav-h,calc(62px + env(safe-area-inset-bottom))) + 12px);width:56px;height:56px;padding:0;border:0;border-radius:50%;background:var(--brand-navy);color:#fff;box-shadow:0 10px 28px #102a5659;cursor:pointer;transition:transform .2s ease,opacity .2s ease;touch-action:manipulation; }
+ .crm-fab-trigger svg { width:26px;height:26px;fill:none;stroke:currentColor;stroke-width:2;stroke-linecap:round; }
+ .crm-fab-trigger .crm-fab-badge { position:absolute;top:-2px;right:-2px;border:2px solid #fff; }
+ body.chat-fab-tucked .crm-fab-trigger { transform:translateY(calc(100% + 120px));opacity:0;pointer-events:none; }
+ /* Ẩn nút nổi khi có thanh Lưu cố định, form, sheet/modal/menu đang mở, bàn phím mở, khung chat mở hoặc POS. */
+ body:is(.crm-form-mode,.crm-keyboard-open) .crm-fab-trigger,
+ body:has(dialog[open],.chat-panel:not([hidden]),.sup-drawer:not([hidden]),.crm-filter-sheet:popover-open,.mobile-action-list:popover-open,#crm-head-menu:popover-open) .crm-fab-trigger,
+ body:has(#view-editor:not([hidden]),#view-pos:not([hidden]),#view-packing:not([hidden]) .slip-bar,#view-stocktake:not([hidden]) .st-editor:not([hidden])) .crm-fab-trigger { display:none!important; }
+ /* Chừa chỗ cho nút nổi: dòng cuối danh sách không bị che. */
+ body:has(.crm-fab-trigger:not([hidden])) #workspace > .main::after { content:'';display:block;flex:none;height:96px; }
+
+ /* 1 chuông: badge tổng (thông báo + cần duyệt), mục "Cần duyệt" ở đầu bảng thông báo. */
+ #staff-bell .bell-badge { display:none!important; }
+ #staff-bell .bell { width:44px;height:44px; }
+ .crm-bell-total:not([hidden]) { display:block;position:absolute;top:-4px;right:-4px; }
+ .bell-panel .crm-bell-approvals:not([hidden]) { display:flex;margin:4px 8px;border:1px solid var(--line);background:var(--amber-50,#fff6e5); }
+ .crm-bell-approvals svg { color:var(--amber,#a86400); }
+
+ /* Thanh hành động đầu trang: chỉ 1 nút chính, nhãn dài cắt "…", không đẩy ra ngoài màn hình. */
+ .page-head .btn-add:not([hidden]),.page-head [data-mobile-primary]:not([hidden]),.page-head .btn.primary:not([hidden]) { max-width:min(180px,46vw);min-height:44px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap; }
+ .page-head .mobile-action-trigger:not([hidden]) { min-width:44px;min-height:44px;flex:none; }
+ .page-head :is(.head-actions,.row-gap) { min-width:0;max-width:100%; }
+
+ /* Form Báo giá: chỉ thanh Lưu cố định ở dưới (cùng hàm lưu như nút Lưu ở đầu form trên máy tính). */
+ #view-editor #save-quote { display:none!important; }
+ #view-editor .mobile-savebar { padding-bottom:calc(8px + env(safe-area-inset-bottom)); }
+
+ /* Trang Khách hàng: ẩn dòng thông tin trống trong thẻ khách. */
+ #customer-list td.crm-cell-empty { display:none!important; }
+
+ /* Bottom nav đúng 5 ô: Trang chủ, Bán hàng, Kho, Tiền, Thêm (nhãn 1 dòng, 11–12px, icon + nhãn + badge). */
+ .crm-mobile-nav:not([hidden]) :is(a,button) { position:relative;min-height:52px;font-size:11px; }
+ .crm-mobile-nav .crm-nav-badge { position:absolute;top:3px;left:calc(50% + 4px);font-size:10px;min-width:16px;height:16px;line-height:16px;padding:0 4px; }
+ .crm-nav-sheet-list .crm-nav-sheet-section { grid-column:1/-1;margin:10px 4px 2px;font-size:13px;font-weight:600;color:var(--g,var(--muted)); }
+ .crm-nav-sheet-list .crm-nav-sheet-section:first-child { margin-top:0; }
+}
+
+@media screen and (max-width:480px){
+ /* Header: nút quay lại · tiêu đề 1 dòng · 1 chuông · nút ⋯ (Trang chủ, Tra giá, Tin nhắn, Bài tập thở, Tài khoản…). */
+ .topbar { gap:4px;padding:0 6px 0 4px!important; }
+ .topbar .crumbs { flex:1 1 auto;min-width:0;gap:2px; }
+ .topbar #breadcrumb { display:block;min-width:0;font-size:15px;line-height:1.3;white-space:nowrap!important;overflow:hidden;text-overflow:ellipsis;-webkit-line-clamp:unset; }
+ .topbar .topbar-right { flex:none;gap:4px; }
+ .topbar :is(.home-entry,.breathing-entry,#today,#account-button-m) { display:none!important; }
+ .crm-head-more { display:grid;place-items:center;width:44px;height:44px;min-width:44px;padding:0;border:0;border-radius:10px;background:transparent;color:var(--ink); }
+ .crm-head-more svg { width:22px;height:22px;fill:currentColor; }
+}

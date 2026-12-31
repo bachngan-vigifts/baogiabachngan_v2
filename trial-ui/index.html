@@ -51,6 +51,7 @@
 <link rel="stylesheet" href="ui-font.css">
 <link rel="stylesheet" href="control-sizes.css">
 <link rel="stylesheet" href="visual-theme.css" media="screen">
+<link rel="stylesheet" href="mobile-shell.css" media="screen">
 </head>
 <body>
 <div id="toasts" class="toasts" role="status" aria-live="polite"></div>
@@ -107,7 +108,6 @@
         <a class="nav" href="#/contracts" data-nav="contracts"><svg viewBox="0 0 24 24"><path d="M14 3v4a1 1 0 0 0 1 1h4" /><path d="M5 8v-3a2 2 0 0 1 2 -2h7l5 5v11a2 2 0 0 1 -2 2h-5" /><path d="M3 14a3 3 0 1 0 6 0a3 3 0 1 0 -6 0" /><path d="M4.5 17l-1.5 5l3 -1.5l3 1.5l-1.5 -5" /></svg><span>HĐKT</span></a>
         <a class="nav" href="#/assigned" data-nav="assigned" hidden><svg viewBox="0 0 24 24"><path d="M9 6h12M9 12h12M9 18h12M2 5l2 2 3-4M2 11l2 2 3-4M2 17l2 2 3-4"/></svg><span>Đơn hàng / HĐKT của tôi</span></a>
         <a class="nav" href="#/order-products" data-nav="order-products"><svg viewBox="0 0 24 24"><path d="m12 3 9 5-9 5-9-5 9-5Z M3 8v9l9 5 9-5V8 M12 13v9"/></svg><span>Sản phẩm theo đơn</span></a>
-        <a class="nav" href="#/deliveries" data-nav="deliveries"><svg viewBox="0 0 24 24"><path d="M5 17a2 2 0 1 0 4 0a2 2 0 1 0 -4 0" /><path d="M15 17a2 2 0 1 0 4 0a2 2 0 1 0 -4 0" /><path d="M5 17h-2v-4m-1 -8h11v12m-4 0h6m4 0h2v-6h-8m0 -5h5l3 5" /><path d="M3 9l4 0" /></svg><span>Lịch giao hàng</span><b id="nav-deliveries-count" class="badge danger" hidden>0</b></a>
         <a class="nav" href="#/trips" data-nav="trips"><svg viewBox="0 0 24 24"><path d="M3 7h11v9H3z" /><path d="M14 10h4l3 3v3h-7" /><path d="M6 19a2 2 0 1 0 0 -4a2 2 0 0 0 0 4" /><path d="M17 19a2 2 0 1 0 0 -4a2 2 0 0 0 0 4" /></svg><span>Xếp xe</span></a>
       </section>
       <section class="nav-group" aria-labelledby="nav-group-2">
@@ -123,6 +123,7 @@
       <section class="nav-group" aria-labelledby="nav-group-3">
         <h2 class="nav-label" id="nav-group-3">Kho &amp; giao hàng</h2>
         <a class="nav ww-nav" href="#/kho" data-nav="kho" hidden><svg viewBox="0 0 24 24"><path d="M9 5h-2a2 2 0 0 0 -2 2v12a2 2 0 0 0 2 2h10a2 2 0 0 0 2 -2v-12a2 2 0 0 0 -2 -2h-2" /><path d="M9 5a2 2 0 0 1 2 -2h2a2 2 0 0 1 2 2a2 2 0 0 1 -2 2h-2a2 2 0 0 1 -2 -2" /><path d="M9 12l.01 0" /><path d="M13 12l2 0" /><path d="M9 16l.01 0" /><path d="M13 16l2 0" /></svg><span>Kho của tôi</span></a>
+        <a class="nav" href="#/deliveries" data-nav="deliveries"><svg viewBox="0 0 24 24"><path d="M5 17a2 2 0 1 0 4 0a2 2 0 1 0 -4 0" /><path d="M15 17a2 2 0 1 0 4 0a2 2 0 1 0 -4 0" /><path d="M5 17h-2v-4m-1 -8h11v12m-4 0h6m4 0h2v-6h-8m0 -5h5l3 5" /><path d="M3 9l4 0" /></svg><span>Lịch giao hàng</span><b id="nav-deliveries-count" class="badge danger" hidden>0</b></a>
         <a class="nav" href="#/transfers" data-nav="transfers"><svg viewBox="0 0 24 24"><path d="M7 10h14l-4 -4" /><path d="M17 14h-14l4 4" /></svg><span>Điều chuyển kho</span><b id="nav-transfer-count" class="badge danger" hidden>0</b></a>
         <a class="nav" href="#/stock-moves" data-nav="stock-moves"><svg viewBox="0 0 24 24"><path d="M3 19a9 9 0 0 1 9 0a9 9 0 0 1 9 0" /><path d="M3 6a9 9 0 0 1 9 0a9 9 0 0 1 9 0" /><path d="M3 6l0 13" /><path d="M12 6l0 13" /><path d="M21 6l0 13" /></svg><span>Sổ kho</span></a>
         <a class="nav" href="#/inventory" data-nav="inventory" hidden><svg viewBox="0 0 24 24"><path d="M7 20l10 0" /><path d="M6 6l6 -1l6 1" /><path d="M12 3l0 17" /><path d="M9 12l-3 -6l-3 6a3 3 0 0 0 6 0" /><path d="M21 12l-3 -6l-3 6a3 3 0 0 0 6 0" /></svg><span>Cân bằng kho</span></a>
