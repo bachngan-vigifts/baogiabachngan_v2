@@ -1,6 +1,7 @@
 import {openEarlyClaims,describeClaims} from './early-capacity.ts';
 import {lineDemand} from '../../sales/api/line-demand.ts';
 import { receipts, packingClaims, earlyCapacity, lockPackingSources, packingOwner } from './packing-early-budget.ts';
+import {earlyChildren} from '../early-request-schema.ts';
 import { orderScopeFor } from '../../sales/api/routes.ts';
 import { salesOrderLines, salesOrders } from '../../sales/schema.ts';
 import {receivingContext} from './purchase-receiving.ts';
@@ -233,7 +234,7 @@ async function replaceDraftLines(tx:Tx,id:string,input:ReturnType<typeof cleanIn
   const current=await incomingBySku(asDb(tx),q,vietnamDate().iso,false,member);
   const capacity=await earlyCapacity(tx,keys,id);
   // Rebuilding draft line IDs must not change a split child's supplier, PO line or share.
-  const [child]=await tx.select({id:auditLogs.id}).from(auditLogs).where(and(eq(auditLogs.entityId,id),eq(auditLogs.action,'early-request-split-child')));
+  const [child]=await tx.select({id:earlyChildren.childId}).from(earlyChildren).where(eq(earlyChildren.childId,id));
   const shares=async()=>JSON.stringify((await tx.select({sku:lines.sku,supplier:allocations.supplierId,poLine:allocations.purchaseLineId,qty:allocations.quantity})
     .from(lines).leftJoin(allocations,eq(lines.id,allocations.requestLineId)).where(eq(lines.requestId,id)))
     .map(r=>JSON.stringify(r)).sort());

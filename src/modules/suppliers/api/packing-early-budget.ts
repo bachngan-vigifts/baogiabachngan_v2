@@ -1,6 +1,6 @@
+import {slipSources} from '../../sales/packing-links.ts';
 import {stockMoves} from '../../inventory/schema.ts';
 import {and,eq,inArray,isNull,ne,sql} from 'drizzle-orm';
-import {auditLogs} from '../../../core/db/schema.ts';
 import {AppError} from '../../../core/errors.ts';
 import {packingSlips,packingSlipLines,salesContracts,salesOrders,salesOrderLines} from '../../sales/schema.ts';
 import {purchaseEarlyRequestAllocations as parts,purchaseEarlyRequestLines as lines,purchaseEarlyRequests as requests} from '../early-request-schema.ts';
@@ -27,11 +27,11 @@ export async function lockPackingSources(tx:Tx,ids:string[]){
 export async function packingClaims(db:Reader,ids:readonly string[]){
  if(!ids.length)return [];
  return db.select({poLine:parts.purchaseLineId,requestId:lines.requestId,qty:packingSlips.totalQty,
-    orderId:packingSlips.orderId,part:parts.id,slip:packingSlips.id,data:auditLogs.data})
-  .from(auditLogs).innerJoin(packingSlips,eq(packingSlips.id,auditLogs.id))
+    orderId:packingSlips.orderId,part:parts.id,slip:packingSlips.id,data:slipSources.snapshot})
+  .from(slipSources).innerJoin(packingSlips,eq(packingSlips.id,slipSources.slipId))
   .innerJoin(salesOrders,eq(salesOrders.id,packingSlips.orderId))
-  .innerJoin(parts,eq(parts.id,auditLogs.entityId)).innerJoin(lines,eq(lines.id,parts.requestLineId))
-  .where(and(eq(auditLogs.action,'packing-early-plan'),ne(packingSlips.status,'cancelled'),
+  .innerJoin(parts,eq(parts.id,slipSources.allocationId)).innerJoin(lines,eq(lines.id,parts.requestLineId))
+  .where(and(ne(packingSlips.status,'cancelled'),
     ne(salesOrders.status,'cancelled'),inArray(parts.purchaseLineId,[...ids])));
 }
 
@@ -98,14 +98,26 @@ export async function checkReceiptCapacity(tx:Tx,linesIn:readonly {lineId:string
   progress:readonly {lineId:string;missing:number;sku:string}[],request:string|undefined,warehouse:string){
  const ids=linesIn.map(l=>l.lineId);
  const plans=await packingClaims(tx,ids);
- if(!plans.length)return plans;
+ const accepted=ids.length?await tx.select({line:parts.purchaseLineId,request:lines.requestId,qty:parts.quantity})
+   .from(parts).innerJoin(lines,eq(parts.requestLineId,lines.id))
+   .innerJoin(requests,eq(requests.id,lines.requestId))
+   .where(and(inArray(parts.purchaseLineId,ids),eq(parts.status,'accepted'),
+     eq(requests.status,'submitted'),isNull(requests.deletedAt))):[];
+ if(!plans.length&&!accepted.length)return [];
  const goods=await receipts(tx,ids);
  for(const line of progress){
    const row=linesIn.find(l=>l.lineId===line.lineId);
    if(!row?.goodQty)continue;
-   let reserved=0;
+   const reservations=new Map<string,number>();
+   for(const a of accepted.filter(a=>a.line===line.lineId&&a.request!==request))
+     reservations.set(a.request,(reservations.get(a.request)??0)+a.qty);
+   for(const [key,qty] of reservations){
+     const got=goods.filter(g=>g.line===line.lineId&&g.request===key).reduce((n,g)=>n+g.qty,0);
+     reservations.set(key,Math.max(0,qty-got));
+   }
+   const planned=new Map<string,number>();
    for(const p of plans.filter(p=>p.poLine===line.lineId)){
-     if(p.requestId!==request){reserved+=outstanding(p,goods);continue;}
+     if(p.requestId!==request){planned.set(p.requestId,(planned.get(p.requestId)??0)+outstanding(p,goods));continue;}
      const saved=JSON.parse(p.data);
      const owner=await packingOwner(tx,p.orderId);
      const [po]=await tx.select({warehouse:incomingShipments.receivingWarehouseId,supplier:incomingShipments.supplierId})
@@ -115,12 +127,14 @@ export async function checkReceiptCapacity(tx:Tx,linesIn:readonly {lineId:string
         goods.some(g=>g.line===line.lineId && g.request===request && g.qty>0 && g.warehouse!==warehouse))
        throw new AppError(409,'Kho hoặc nguồn hàng khác phiếu đóng gói. Kiểm tra lại phiếu xin lấy trước.','EARLY_RECEIPT_SCOPE');
    }
+   for(const [key,qty] of planned)reservations.set(key,Math.max(qty,reservations.get(key)??0));
+   const reserved=[...reservations.values()].reduce((n,q)=>n+q,0);
    const room=Math.max(0,Math.round((line.missing-reserved)*1000)/1000);
    if(row.goodQty>room+0.0005)throw new AppError(409,
-     `${line.sku}: chỉ được nhận ${room} hàng đạt trên phiếu này. Còn ${Math.round(reserved*1000)/1000} dành cho phiếu đóng gói. Mở đúng phiếu xin lấy trước để nhận phần đã dành.`,
+     `${line.sku}: chỉ được nhận ${room} hàng đạt trên phiếu này. Còn ${Math.round(reserved*1000)/1000} dành cho phiếu xin trước hoặc đóng gói. Mở đúng phiếu xin lấy trước để nhận phần đã dành.`,
      'EARLY_RECEIPT_RESERVED');
  }
- return plans;
+ return plans.map(p=>({...p,unreceived:outstanding(p,goods)}));
 }
 
 // Recheck the resulting net quantities in the same transaction, including
@@ -192,15 +206,30 @@ export async function purchaseUsage(db:Reader,ids:readonly string[],includeReque
 }
 
 export async function checkEarlyIssue(tx:Tx,slipId:string,orderId:string,warehouse:string|null){
- const [proof]=await tx.select().from(auditLogs).where(and(eq(auditLogs.id,slipId),eq(auditLogs.action,'packing-early-plan')));
- if(!proof)return; // unrelated warehouse plans have no early pickup
- const saved=JSON.parse(proof.data), owner=await packingOwner(tx,orderId);
+ const [proof]=await tx.select().from(slipSources).where(eq(slipSources.slipId,slipId));
+ if(!proof){
+   // Only the quote planner stamps the selling warehouse before issue. PXH slips
+   // have no preselected stock warehouse. A note alone cannot establish origin.
+   const result=await tx.execute(sql`SELECT 1 FROM packing_slips s JOIN sales_orders o ON o.id=s.order_id
+     WHERE s.id=${slipId} AND o.id=${orderId} AND s.stock_warehouse_id=${warehouse}
+     AND s.source='warehouse' AND s.plan_source='incoming' AND s.status='sent'
+     AND o.channel='crm' AND o.quote_id IS NOT NULL AND s.created_by=o.created_by
+     AND s.stock_warehouse_id=o.warehouse_id
+     AND s.note='Kế hoạch từ báo giá: duyệt trước, xuất từng phần khi hàng thực có tại kho bán.'
+     AND (s.source_note='Hàng đang chờ về' OR s.source_note LIKE 'Hàng đang chờ về · %')
+     AND NOT EXISTS (SELECT FROM audit_logs WHERE id=s.id AND action='packing-early-plan')`);
+   // postgres.js returns a row array, PGlite wraps it in a QueryResult.
+   const [plan]=Array.isArray(result)?result:(result as {rows:unknown[]}).rows;
+   if(plan)return undefined; // normal stock, holds and issue checks in packing-routes
+   throw new AppError(409,'Phiếu hàng đang về chưa có liên kết. Đối chiếu dòng nguồn trước khi xuất.','EARLY_SOURCE_REQUIRED');
+ }
+ const saved=JSON.parse(proof.snapshot), owner=await packingOwner(tx,orderId);
  const [row]=await tx.select({sku:lines.sku,request:requests.id,po:incomingShipments.id,poLine:parts.purchaseLineId,
    supplier:parts.supplierId,warehouse:incomingShipments.receivingWarehouseId,qty:parts.quantity})
    .from(parts).innerJoin(lines,eq(lines.id,parts.requestLineId)).innerJoin(requests,eq(requests.id,lines.requestId))
    .innerJoin(incomingShipmentLines,eq(incomingShipmentLines.id,parts.purchaseLineId))
    .innerJoin(incomingShipments,eq(incomingShipments.id,incomingShipmentLines.shipmentId))
-   .where(and(eq(parts.id,proof.entityId),eq(parts.status,'accepted'),eq(requests.status,'submitted'),isNull(requests.deletedAt),
+   .where(and(eq(parts.id,proof.allocationId),eq(parts.status,'accepted'),eq(requests.status,'submitted'),isNull(requests.deletedAt),
      eq(incomingShipmentLines.sku,lines.sku),eq(incomingShipments.supplierId,parts.supplierId),eq(incomingShipments.approvalStatus,'approved'),isNull(incomingShipments.cancelledAt)));
  const packed=await tx.select({qty:packingSlipLines.qty,line:salesOrderLines.id,sku:salesOrderLines.sku})
    .from(packingSlipLines).innerJoin(salesOrderLines,eq(salesOrderLines.id,packingSlipLines.orderLineId))

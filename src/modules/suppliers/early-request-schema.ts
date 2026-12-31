@@ -29,3 +29,9 @@ export const purchaseEarlyRequestAllocations = pgTable('purchase_early_request_a
 }, t => [uniqueIndex('idx_purchase_early_alloc_line').on(t.requestLineId,t.purchaseLineId), index('idx_purchase_early_alloc_supplier').on(t.supplierId,t.status),
   index('idx_purchase_early_alloc_purchase').on(t.purchaseLineId), check('chk_purchase_early_alloc_qty',sql`${t.quantity}>0`),
   check('chk_purchase_early_alloc_status',sql`${t.status} in ('pending','accepted','rejected')`)]).enableRLS();
+
+export const earlyChildren=pgTable('early_request_children',{
+ childId:text('child_id').primaryKey().references(()=>purchaseEarlyRequests.id),
+ parentId:text('parent_id').notNull().references(()=>purchaseEarlyRequests.id),
+ groupKey:text('group_key').notNull(),proof:text('proof').notNull()
+}).enableRLS();

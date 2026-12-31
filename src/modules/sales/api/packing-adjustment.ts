@@ -1,3 +1,4 @@
+import {slipSources} from '../packing-links.ts';
 import {lockSaleCatalog,sameSaleUnit} from './sale-inventory.ts';
 import {lineDemand} from './line-demand.ts';
 import {and,eq,inArray,ne,sql} from 'drizzle-orm';
@@ -65,7 +66,7 @@ export async function adjustPackedQuantities(c:RouteContext<StaffEnv>,slipId:str
   const deltaByLine=new Map<string,number>(),beforeSku=new Map<string,number>(),deltaSku=new Map<string,number>();
   for(const l of lines){if(orderLines.find(ol=>ol.id===l.orderLineId)?.sku!==l.sku)fail('Sản phẩm trong đơn vừa thay đổi; cần đối soát phiếu cũ trước.');const delta=round(wanted.get(l.id)!-l.qty);deltaByLine.set(l.orderLineId,(deltaByLine.get(l.orderLineId)??0)+delta);if(l.sku.trim()){beforeSku.set(l.sku,(beforeSku.get(l.sku)??0)+l.qty);deltaSku.set(l.sku,(deltaSku.get(l.sku)??0)-delta);}}
   if(slip.planSource==='incoming' && [...deltaByLine.values()].some(q=>q>0)){
-   const [plan]=await tx.select({id:auditLogs.id}).from(auditLogs).where(and(eq(auditLogs.id,slip.id),eq(auditLogs.action,'packing-early-plan')));
+   const [plan]=await tx.select({id:slipSources.slipId}).from(slipSources).where(eq(slipSources.slipId,slip.id));
    if(plan)fail('Không tăng số lượng đã xuất từ phiếu xin giao trước. Lập phiếu riêng cho phần tăng.');
   }
   const demand=[...deltaByLine.values()].some(q=>q>0) ? await lineDemand(tx,orderId) : null;
