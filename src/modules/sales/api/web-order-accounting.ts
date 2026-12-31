@@ -16,6 +16,8 @@ import {
 } from '../domain/web-order-accounting.ts';
 import { webDocumentDetail } from './web-order-documents.ts';
 import { invoiceTasksChanged } from './invoice-task-hooks.ts';
+import { readWebSourceInvoice } from '../domain/web-order-source-invoice.ts';
+import { readWebEdit } from '../domain/web-order-edit.ts';
 
 type Ctx = RouteContext<StaffEnv>;
 type Action = 'invoice' | 'request' | 'billing';
@@ -94,7 +96,7 @@ export async function updateWebAccounting(
         ...current.invoice,
         ...parseWebInvoice(body, vietnamDate().iso),
         status: 'issued',
-        email: current.invoice?.email || current.billing?.email || order.email,
+        email: current.invoice?.email || current.billing?.email || readWebSourceInvoice(readWebEdit(order.crmEditSnapshot))?.email || order.email,
         mode: current.invoice?.mode || 'issue',
         note: current.invoice?.note || '',
         requestedAt: current.invoice?.requestedAt || now,
