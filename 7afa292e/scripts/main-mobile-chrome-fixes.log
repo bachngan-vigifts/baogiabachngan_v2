@@ -1,0 +1,89 @@
+TAP version 13
+{
+ "#/quotes topbar": {
+  "title": "Báo giá",
+  "titleVisible": 44,
+  "titleNeeds": 44,
+  "titleCut": false,
+  "topbarHeight": 40,
+  "back": 44,
+  "backLabel": "Trở lại Trang chủ",
+  "approvalBadgeShown": false,
+  "approvalBadgeText": "0"
+ },
+ "#/deliveries topbar": {
+  "title": "Lịch giao hàng",
+  "titleVisible": 76,
+  "titleNeeds": 76,
+  "titleCut": false,
+  "topbarHeight": 40,
+  "back": 44,
+  "backLabel": "Trở lại Trang chủ",
+  "approvalBadgeShown": false,
+  "approvalBadgeText": "0"
+ },
+ "#/pos topbar": {
+  "title": "Bán hàng nhanh",
+  "titleVisible": 0,
+  "titleNeeds": 0,
+  "titleCut": false,
+  "topbarHeight": 0,
+  "back": 0,
+  "backLabel": "Trở lại Trang chủ",
+  "approvalBadgeShown": false,
+  "approvalBadgeText": "0"
+ },
+ "#/profit topbar": {
+  "title": "Phân tích lợi nhuận",
+  "titleVisible": 76,
+  "titleNeeds": 76,
+  "titleCut": false,
+  "topbarHeight": 40,
+  "back": 44,
+  "backLabel": "Trở lại Trang chủ",
+  "approvalBadgeShown": false,
+  "approvalBadgeText": "0"
+ },
+ "#/deliveries chat while scrolling": [
+  "17"
+ ],
+ "#/deliveries chat after scrolling back up": [
+  "17"
+ ],
+ "#/home chat on load": [],
+ "#/home chat at page end": [],
+ "#/pos scan buttons": {
+  "gapX": 10,
+  "gapY": -44,
+  "widths": [
+   151,
+   151
+  ],
+  "heights": [
+   44,
+   44
+  ]
+ },
+ "#/profit selects": [
+  {
+   "id": "pf-branch",
+   "text": "Chi nhánh: Tất cả",
+   "cut": true,
+   "width": 0
+  },
+  {
+   "id": "pf-owner",
+   "text": "Nhân viên: Tất cả",
+   "cut": true,
+   "width": 0
+  },
+  {
+   "id": "pf-costs",
+   "text": "Giá vốn: gồm ước tính",
+   "cut": true,
+   "width": 0
+  }
+ ],
+ "horizontalOverflow": false,
+ "errors": []
+}

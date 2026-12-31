@@ -1,0 +1,33 @@
+TAP version 13
+web push skipped: Máy chủ chưa bật thông báo đẩy (thiếu secret SAPO_SYNC_TOKEN ≥ 32 ký tự).
+web push skipped: Máy chủ chưa bật thông báo đẩy (thiếu secret SAPO_SYNC_TOKEN ≥ 32 ký tự).
+web push skipped: Máy chủ chưa bật thông báo đẩy (thiếu secret SAPO_SYNC_TOKEN ≥ 32 ký tự).
+web push skipped: Máy chủ chưa bật thông báo đẩy (thiếu secret SAPO_SYNC_TOKEN ≥ 32 ký tự).
+{"width":360,"filtersDeferred":true,"focusStable":true,"contractRefresh5":true,"history":true,"posExcluded":true,"errors":[]}
+node:internal/test_runner/harness:99
+      throw err;
+      ^
+
+AssertionError [ERR_ASSERTION]: Expected values to be strictly deep-equal:
++ actual - expected
+
++ []
+- [
+-   'mine',
+-   'created',
+-   'team',
+-   'unassigned',
+-   'all',
+-   'approvals'
+- ]
+
+    at <anonymous> (/tmp/before/scripts/testing/mobile-workflow-regression.mjs:94:287) {
+  generatedMessage: true,
+  code: 'ERR_ASSERTION',
+  actual: [],
+  expected: [ 'mine', 'created', 'team', 'unassigned', 'all', 'approvals' ],
+  operator: 'deepStrictEqual',
+  diff: 'simple'
+}
+
+Node.js v22.22.0
