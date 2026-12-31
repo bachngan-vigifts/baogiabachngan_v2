@@ -173,6 +173,7 @@ if(strict){
  if(!/^money/.test(nav.receivables||''))bad.push('Công nợ không tô nhóm Tiền: '+nav.receivables);
  if(!/^stock/.test(nav['reload deliveries']||''))bad.push('Lịch giao không tô nhóm Kho: '+nav['reload deliveries']);
  if(report.flows.quoteSave?.visible!==1)bad.push('Form Báo giá có '+report.flows.quoteSave?.visible+' nút Lưu');
- if((report.flows.quoteSave?.writes||[]).length>1)bad.push('Bấm Lưu 2 lần tạo '+report.flows.quoteSave.writes.length+' request');
+ const quoteWrites=(report.flows.quoteSave?.writes||[]).filter(w=>/^(PUT \/quotes\/[^/?]+|POST \/quotes)$/.test(w));
+ if(quoteWrites.length!==1)bad.push('Bấm Lưu 2 lần tạo '+quoteWrites.length+' request lưu báo giá: '+quoteWrites.join(', '));
  if(bad.length){console.error(bad.join('\n'));process.exitCode=1;}else console.log('mobile-shell-audit: đạt');
 }

@@ -44,7 +44,8 @@ jobs:
         if: always()
         continue-on-error: true
         run: |
-          sudo ln -sf "$(node --input-type=module -e "const m=await import('/tmp/pw/node_modules/playwright/index.mjs');console.log(m.chromium.executablePath())")" /usr/bin/chromium
+          sudo ln -sf "$(ls -d "$HOME"/.cache/ms-playwright/chromium_headless_shell-*/chrome-*/headless_shell | head -1)" /usr/bin/chromium
+          /usr/bin/chromium --version
           sudo mkdir -p /workspace && sudo chmod 777 /workspace
           ln -sfn "$PWD/node_modules" /tmp/before/node_modules
           mkdir -p /tmp/audit/scripts
