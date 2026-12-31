@@ -600,3 +600,14 @@
  .crm-inline-bar:not(.crm-inline-expanded) .crm-inline-field { display:none!important; }
  .crm-inline-bar > .crm-inline-filter-toggle { display:inline-flex!important; justify-content:center; min-height:44px; }
 }
+/* Đơn đặt hàng / HĐKT: hàng nút tự xuống dòng, nút tạo không bị cắt ở mép phải. */
+@media screen and (max-width:850px){
+ :is(#view-orders,#view-contracts) .page-head > .row-gap { flex:1 1 100%;min-width:0;max-width:100%;flex-wrap:wrap;justify-content:flex-start; }
+}
+/* Chi tiết HĐKT: thanh nút vừa khít màn hình; nút tin nhắn nằm trên thanh, không đè nút. */
+@media screen and (max-width:850px){
+ #view-order.crm-mobile-contract #order-actions { width:auto; }
+ body:has(#view-order.crm-mobile-contract:not([hidden])) #chat-launcher { right:16px;bottom:calc(var(--nav-h,62px) + 128px); }
+ body:has(#view-order.crm-mobile-contract:not([hidden]) #order-actions>[data-sale-admin-handoff]:not([hidden])) #chat-launcher { bottom:calc(var(--nav-h,62px) + 180px); }
+ #view-order.crm-mobile-contract:has(#order-actions>[data-sale-admin-handoff]:not([hidden])) { padding-bottom:200px; }
+}

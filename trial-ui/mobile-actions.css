@@ -57,3 +57,9 @@
   body:has(#view-editor:not([hidden]) .quote-actions .mobile-action-trigger:not([hidden])) .chat-launcher {
     bottom: calc(var(--nav-h, calc(62px + env(safe-area-inset-bottom))) + var(--savebar-h, 68px) + 80px); }
 }
+/* Soạn báo giá (điện thoại): ba nút nổi mỗi nút một chỗ – "Thao tác" góc phải, tra giá bên trái nó, tin nhắn phía trên. */
+@media screen and (max-width: 850px) {
+  body:has(#view-editor:not([hidden]) .quote-actions .mobile-action-trigger:not([hidden])) #quick-lookup { right: 86px; }
+  body:has(#view-editor:not([hidden]) .quote-actions .mobile-action-trigger:not([hidden])) #chat-launcher { right: 16px;
+    bottom: calc(var(--nav-h, calc(62px + env(safe-area-inset-bottom))) + var(--savebar-h, 68px) + 80px); }
+}
