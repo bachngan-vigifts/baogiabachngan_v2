@@ -79,3 +79,22 @@ test('return/credit dossiers block edits without changing existing return or pac
  await f.db.insert(posReturns).values({id:'adjust-return',returnNo:'RET-ADJUST',source:'crm',orderId:'adjust-order',warehouseId:'adjust-wh',kind:'return',status:'pending',reason:'Đối soát hàng trả',sourceSnapshot:'{}',requestKey:'adjust-return-key',createdBy:'mgr',createdAt:now,updatedAt:now});
  const r=await f.adjust(f.payload(11));assert.equal(r.status,409);assert.match(r.data.error||r.data.message,/trả\/đổi/);assert.equal(await f.balance(),40);assert.equal((await f.read()).slip.revision,3);
 });
+
+test('Only Manager cancels packed slips once, preserving evidence and restoring adjusted stock',async()=>{
+ const f=await adjustmentFixture();
+ assert.equal((await f.adjust(f.payload(12))).status,200);
+ const post=(cookie:string,revision=4)=>f.call('/packing/adjust-slip/cancel-packed',cookie,'POST',{revision,reason:'Huỷ để đóng lại',clientKey:crypto.randomUUID()});
+ assert.equal((await post(f.kho)).status,403);
+ assert.equal((await post(f.mgr,3)).status,409);
+ assert.equal(await f.balance(),38);
+ const before=await f.read();
+ assert.equal(before.canCancelPacked,true);
+ const result=await post(f.mgr);
+ assert.equal(result.status,200,JSON.stringify(result.data));
+ const after=await f.read();
+ assert.equal(after.slip.status,'cancelled');
+ assert.equal(after.slip.totalQty,12);
+ assert.deepEqual(after.photos,before.photos);
+ assert.equal((await post(f.mgr)).status,409);
+ assert.equal(await f.balance(),50);
+});
