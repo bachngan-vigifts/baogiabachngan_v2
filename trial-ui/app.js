@@ -319,17 +319,24 @@ function confirmBox(text, { title = 'Xác nhận', ok = 'Đồng ý', danger = f
 }
 $$('[data-close]').forEach(b => b.addEventListener('click', () => b.closest('dialog').close()));
 /** Hộp nhập lý do (trả lại báo giá…): trả chuỗi đã nhập (≥ 3 ký tự), hoặc null khi bấm Huỷ. */
-function reasonBox({ title, text = '', placeholder = '', ok = 'Gửi' }) {
+function reasonBox({ title, text = '', placeholder = '', ok = 'Gửi', deliveryAddress }) {
   const dlg = document.createElement('dialog'); dlg.className = 'modal narrow';
   dlg.innerHTML = `<form method="dialog"><div class="modal-head"><h2></h2></div><div class="modal-body"><p class="muted"></p>
     <textarea name="reason" rows="3" required minlength="3" maxlength="500" style="width:100%"></textarea></div>
     <div class="modal-foot"><button type="button" class="btn secondary" data-act="no">Huỷ</button><button class="btn primary" data-act="ok"></button></div></form>`;
   dlg.querySelector('h2').textContent = title; dlg.querySelector('.modal-body > p').textContent = text;
   const input = dlg.querySelector('textarea'); input.placeholder = placeholder; input.setAttribute('aria-label', title); dlg.querySelector('[data-act=ok]').textContent = ok;
+  const isAddress = deliveryAddress !== undefined;
+  if (isAddress) {
+    input.required = false;
+    input.minLength = 0;
+    input.maxLength = 2000;
+    input.value = deliveryAddress;
+  }
   document.body.append(dlg);
   return new Promise(resolve => {
     const done = v => { dlg.close(); dlg.remove(); resolve(v); };
-    dlg.querySelector('form').onsubmit = e => { e.preventDefault(); const v = input.value.trim(); if (v.length >= 3) done(v); else input.reportValidity(); };
+    dlg.querySelector('form').onsubmit = e => { e.preventDefault(); const v = input.value.trim(); if (isAddress || v.length >= 3) done(v); else input.reportValidity(); };
     dlg.querySelector('[data-act=no]').onclick = () => done(null);
     dlg.oncancel = e => { e.preventDefault(); done(null); };
     dlg.showModal(); input.focus();
@@ -2721,14 +2728,23 @@ async function saveQuote({promptCare=false}={}) {
       if (!changingBuyer && confirmed && noteAddress && confirmed!==noteAddress)
         throw Error('Địa chỉ ghi chú khác địa chỉ hồ sơ. Kiểm tra lại trước khi lưu.');
       const initial = changingBuyer ? '' : confirmed || noteAddress;
-      let answer = window.prompt('Xác nhận địa chỉ giao hàng cho ' + (data.customer || 'khách hàng') + '. Để trống nếu chưa xác định. Bấm Huỷ để quay lại báo giá.', initial);
-      while (answer !== null && genericPlace(answer)) {
-        answer = window.prompt('Nhập địa chỉ giao hàng cụ thể, không ghi "Theo thỏa thuận". Để trống nếu chưa xác định.', '');
-      }
+      const addressVersion = quoteEditVersion, addressRevision = editor.revision;
+      let answer = initial, retry = false;
+      do {
+        answer = await reasonBox({
+          title: 'Xác nhận địa chỉ giao hàng',
+          text: (data.customer || 'Khách hàng') + ' · ' + (retry ? 'Nhập địa chỉ cụ thể, không ghi “Theo thỏa thuận”. ' : '') + 'Để trống nếu chưa xác định.',
+          deliveryAddress: retry ? '' : initial, ok: 'Xác nhận'
+        });
+        retry = answer !== null && genericPlace(answer);
+      } while (retry);
       if (answer === null) { saving = false; updateQuoteActions(); return; }
       const address = answer.trim();
       if (address.length>2000 || /[\r\n]/.test(address)) throw Error('Nhập địa chỉ trên một dòng, tối đa 2.000 ký tự.');
-      if (!changingBuyer && confirmed && address!==confirmed && !window.confirm('Thay địa chỉ đã lưu trong hồ sơ báo giá “'+confirmed+'” bằng “'+(address||'Chưa xác định')+'”?')) return;
+      if (!changingBuyer && confirmed && address!==confirmed && !await confirmBox('Thay địa chỉ đã lưu trong hồ sơ báo giá “'+confirmed+'” bằng “'+(address||'Chưa xác định')+'”?')) return;
+      if (saveSequence !== editorLoadSequence || location.hash !== saveHash) return;
+      if (addressVersion !== quoteEditVersion || addressRevision !== editor.revision)
+        throw Error('Báo giá vừa thay đổi. Vui lòng kiểm tra và lưu lại.');
       if (currentPlace!==address || !addressLabels) data.notes = setDeliveryAddressNote(data.notes, address);
       if (data.contractDocument?.details) data.contractDocument = { ...data.contractDocument, details: { ...data.contractDocument.details, deliveryAddress: address } };
       if (editor.id) deliveryConfirmation = {buyerId:data.customerId||'',address,fromQuotePrompt:true};

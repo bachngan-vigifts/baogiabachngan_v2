@@ -69,11 +69,11 @@ test('khách gõ khác lựa chọn cũ: không mang theo ID/MST/liên hệ TTC 
 
 test('phản hồi lưu TTC không ghi đè khi đã chuyển sang tạo báo giá cho khách khác', async () => {
   const pending=deferred(), applied:any[]=[], messages:any[]=[], nodes:Record<string,any>={};
-  const ctx:any={ window:{prompt:()=>''}, editor:{id:'ttc',revision:1,dirty:true,approval:{status:'pending'}}, location:{hash:'#/quotes/ttc'}, qf:{},
+  const ctx:any={ reasonBox:()=>'', window:{prompt:()=>{throw Error('prompt() is not supported.')}}, editor:{id:'ttc',revision:1,dirty:true,approval:{status:'pending'}}, location:{hash:'#/quotes/ttc'}, qf:{},
     isManager:()=>true,collectQuote:()=>({customer:'TTC'}),validateQuote:()=>'', api:()=>pending.promise,
     $:(id:string)=>nodes[id]||={checkValidity:()=>true}, fillEditor:(...args:any[])=>applied.push(args), toast:(s:string)=>messages.push(s),loadQuotes(){},updateQuoteActions(){} };
   runInNewContext('let editorLoadSequence=0;'+quoteSaveSource(source)+'\nglobalThis.save=saveQuote;globalThis.bump=()=>editorLoadSequence++;',ctx);
-  const save=ctx.save(); ctx.location.hash='#/quotes/new'; ctx.editor.id=null; ctx.bump();
+  const save=ctx.save(); await Promise.resolve(); ctx.location.hash='#/quotes/new'; ctx.editor.id=null; ctx.bump();
   pending.resolve({id:'ttc',revision:2,data:{quoteNo:'TTC-old',customer:'TTC'}}); await save;
   assert.equal(applied.length,0); assert.equal(ctx.editor.id,null); assert.match(messages[0],/Đã lưu/);
 });
