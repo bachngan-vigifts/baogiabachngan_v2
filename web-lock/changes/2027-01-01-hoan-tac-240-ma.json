@@ -1,0 +1,1925 @@
+{
+ "title": "Hoàn tác 240 mã đã đổi giá tối 31/12 (về giá trước 23:00)",
+ "ops": [
+  {
+   "method": "PUT",
+   "path": "/products/3002/variations/17695",
+   "body": {
+    "regular_price": "277037"
+   },
+   "note": "ABF664BLU: hoàn tác về giá trước lượt 31/12 23:00 (277037)"
+  },
+  {
+   "method": "PUT",
+   "path": "/products/3002/variations/17694",
+   "body": {
+    "regular_price": "277037"
+   },
+   "note": "ABF664GRY: hoàn tác về giá trước lượt 31/12 23:00 (277037)"
+  },
+  {
+   "method": "PUT",
+   "path": "/products/3002/variations/17693",
+   "body": {
+    "regular_price": "277037"
+   },
+   "note": "ABF664PIK: hoàn tác về giá trước lượt 31/12 23:00 (277037)"
+  },
+  {
+   "method": "PUT",
+   "path": "/products/2853",
+   "body": {
+    "regular_price": "212870"
+   },
+   "note": "ABF724BLU: hoàn tác về giá trước lượt 31/12 23:00 (212870)"
+  },
+  {
+   "method": "PUT",
+   "path": "/products/6854/variations/14964",
+   "body": {
+    "regular_price": "314722"
+   },
+   "note": "ABF784WHT: hoàn tác về giá trước lượt 31/12 23:00 (314722)"
+  },
+  {
+   "method": "PUT",
+   "path": "/products/6854/variations/14965",
+   "body": {
+    "regular_price": "314722"
+   },
+   "note": "ABF784YEL: hoàn tác về giá trước lượt 31/12 23:00 (314722)"
+  },
+  {
+   "method": "PUT",
+   "path": "/products/17271",
+   "body": {
+    "regular_price": "370741"
+   },
+   "note": "ABF789BLU: hoàn tác về giá trước lượt 31/12 23:00 (370741)"
+  },
+  {
+   "method": "PUT",
+   "path": "/products/19880",
+   "body": {
+    "regular_price": "346296"
+   },
+   "note": "ABF856MIT: hoàn tác về giá trước lượt 31/12 23:00 (346296)"
+  },
+  {
+   "method": "PUT",
+   "path": "/products/2936/variations/17779",
+   "body": {
+    "regular_price": "341204"
+   },
+   "note": "ABF916BLU: hoàn tác về giá trước lượt 31/12 23:00 (341204)"
+  },
+  {
+   "method": "PUT",
+   "path": "/products/2936/variations/17777",
+   "body": {
+    "regular_price": "341204"
+   },
+   "note": "ABF916PIK: hoàn tác về giá trước lượt 31/12 23:00 (341204)"
+  },
+  {
+   "method": "PUT",
+   "path": "/products/2936/variations/17780",
+   "body": {
+    "regular_price": "341204"
+   },
+   "note": "ABF916PUP: hoàn tác về giá trước lượt 31/12 23:00 (341204)"
+  },
+  {
+   "method": "PUT",
+   "path": "/products/2934/variations/17809",
+   "body": {
+    "regular_price": "378889"
+   },
+   "note": "ABF926BLK: hoàn tác về giá trước lượt 31/12 23:00 (378889)"
+  },
+  {
+   "method": "PUT",
+   "path": "/products/2934/variations/17811",
+   "body": {
+    "regular_price": "378889"
+   },
+   "note": "ABF926BLU: hoàn tác về giá trước lượt 31/12 23:00 (378889)"
+  },
+  {
+   "method": "PUT",
+   "path": "/products/2934/variations/17810",
+   "body": {
+    "regular_price": "378889"
+   },
+   "note": "ABF926WHT: hoàn tác về giá trước lượt 31/12 23:00 (378889)"
+  },
+  {
+   "method": "PUT",
+   "path": "/products/11763",
+   "body": {
+    "regular_price": "922778"
+   },
+   "note": "BYP010WHT: hoàn tác về giá trước lượt 31/12 23:00 (922778)"
+  },
+  {
+   "method": "PUT",
+   "path": "/products/12397",
+   "body": {
+    "regular_price": "1257870"
+   },
+   "note": "BYP011DGRY: hoàn tác về giá trước lượt 31/12 23:00 (1257870)"
+  },
+  {
+   "method": "PUT",
+   "path": "/products/11675",
+   "body": {
+    "regular_price": "2312037"
+   },
+   "note": "BYP012BLK: hoàn tác về giá trước lượt 31/12 23:00 (2312037)"
+  },
+  {
+   "method": "PUT",
+   "path": "/products/13547/variations/13550",
+   "body": {
+    "regular_price": "1277222"
+   },
+   "note": "CAC2074IH: hoàn tác về giá trước lượt 31/12 23:00 (1277222)"
+  },
+  {
+   "method": "PUT",
+   "path": "/products/18263/variations/18265",
+   "body": {
+    "regular_price": "861667"
+   },
+   "note": "CAC2080IH: hoàn tác về giá trước lượt 31/12 23:00 (861667)"
+  },
+  {
+   "method": "PUT",
+   "path": "/products/13547/variations/13549",
+   "body": {
+    "regular_price": "1366852"
+   },
+   "note": "CAC2274IH: hoàn tác về giá trước lượt 31/12 23:00 (1366852)"
+  },
+  {
+   "method": "PUT",
+   "path": "/products/19903",
+   "body": {
+    "regular_price": "379907"
+   },
+   "note": "CAF2059IH: hoàn tác về giá trước lượt 31/12 23:00 (379907)"
+  },
+  {
+   "method": "PUT",
+   "path": "/products/7001/variations/13641",
+   "body": {
+    "regular_price": "307593"
+   },
+   "note": "CAF2072IH: hoàn tác về giá trước lượt 31/12 23:00 (307593)"
+  },
+  {
+   "method": "PUT",
+   "path": "/products/19458",
+   "body": {
+    "regular_price": "351389"
+   },
+   "note": "CAF2075IH: hoàn tác về giá trước lượt 31/12 23:00 (351389)"
+  },
+  {
+   "method": "PUT",
+   "path": "/products/18263/variations/18271",
+   "body": {
+    "regular_price": "440000"
+   },
+   "note": "CAF2080IH: hoàn tác về giá trước lượt 31/12 23:00 (440000)"
+  },
+  {
+   "method": "PUT",
+   "path": "/products/19889",
+   "body": {
+    "regular_price": "444074"
+   },
+   "note": "CAF2259IH: hoàn tác về giá trước lượt 31/12 23:00 (444074)"
+  },
+  {
+   "method": "PUT",
+   "path": "/products/18263/variations/18270",
+   "body": {
+    "regular_price": "495000"
+   },
+   "note": "CAF2280IH: hoàn tác về giá trước lượt 31/12 23:00 (495000)"
+  },
+  {
+   "method": "PUT",
+   "path": "/products/7001/variations/7002",
+   "body": {
+    "regular_price": "408426"
+   },
+   "note": "CAF2472IH: hoàn tác về giá trước lượt 31/12 23:00 (408426)"
+  },
+  {
+   "method": "PUT",
+   "path": "/products/13526/variations/13533",
+   "body": {
+    "regular_price": "974722"
+   },
+   "note": "CAF2474IH: hoàn tác về giá trước lượt 31/12 23:00 (974722)"
+  },
+  {
+   "method": "PUT",
+   "path": "/products/13503/variations/13510",
+   "body": {
+    "regular_price": "443056"
+   },
+   "note": "CAF2475IH: hoàn tác về giá trước lượt 31/12 23:00 (443056)"
+  },
+  {
+   "method": "PUT",
+   "path": "/products/18263/variations/18269",
+   "body": {
+    "regular_price": "547963"
+   },
+   "note": "CAF2480IH: hoàn tác về giá trước lượt 31/12 23:00 (547963)"
+  },
+  {
+   "method": "PUT",
+   "path": "/products/13969",
+   "body": {
+    "regular_price": "611111"
+   },
+   "note": "CAF2605: hoàn tác về giá trước lượt 31/12 23:00 (611111)"
+  },
+  {
+   "method": "PUT",
+   "path": "/products/13526/variations/13532",
+   "body": {
+    "regular_price": "1019537"
+   },
+   "note": "CAF2674IH: hoàn tác về giá trước lượt 31/12 23:00 (1019537)"
+  },
+  {
+   "method": "PUT",
+   "path": "/products/13503/variations/13511",
+   "body": {
+    "regular_price": "497037"
+   },
+   "note": "CAF2675IH: hoàn tác về giá trước lượt 31/12 23:00 (497037)"
+  },
+  {
+   "method": "PUT",
+   "path": "/products/18263/variations/18268",
+   "body": {
+    "regular_price": "598889"
+   },
+   "note": "CAF2680IH: hoàn tác về giá trước lượt 31/12 23:00 (598889)"
+  },
+  {
+   "method": "PUT",
+   "path": "/products/7001/variations/7003",
+   "body": {
+    "regular_price": "542870"
+   },
+   "note": "CAF2872IH: hoàn tác về giá trước lượt 31/12 23:00 (542870)"
+  },
+  {
+   "method": "PUT",
+   "path": "/products/13503/variations/13512",
+   "body": {
+    "regular_price": "550000"
+   },
+   "note": "CAF2875IH: hoàn tác về giá trước lượt 31/12 23:00 (550000)"
+  },
+  {
+   "method": "PUT",
+   "path": "/products/7001/variations/7004",
+   "body": {
+    "regular_price": "621296"
+   },
+   "note": "CAF3072IH: hoàn tác về giá trước lượt 31/12 23:00 (621296)"
+  },
+  {
+   "method": "PUT",
+   "path": "/products/11485",
+   "body": {
+    "regular_price": "661019"
+   },
+   "note": "CAG3337: hoàn tác về giá trước lượt 31/12 23:00 (661019)"
+  },
+  {
+   "method": "PUT",
+   "path": "/products/13547/variations/13548",
+   "body": {
+    "regular_price": "1434074"
+   },
+   "note": "CAL2474IH: hoàn tác về giá trước lượt 31/12 23:00 (1434074)"
+  },
+  {
+   "method": "PUT",
+   "path": "/products/18263/variations/18264",
+   "body": {
+    "regular_price": "908519"
+   },
+   "note": "CAL2480IH: hoàn tác về giá trước lượt 31/12 23:00 (908519)"
+  },
+  {
+   "method": "PUT",
+   "path": "/products/13547/variations/13551",
+   "body": {
+    "regular_price": "1165185"
+   },
+   "note": "CAS1874IH: hoàn tác về giá trước lượt 31/12 23:00 (1165185)"
+  },
+  {
+   "method": "PUT",
+   "path": "/products/18263/variations/18266",
+   "body": {
+    "regular_price": "698704"
+   },
+   "note": "CAS1880IH: hoàn tác về giá trước lượt 31/12 23:00 (698704)"
+  },
+  {
+   "method": "PUT",
+   "path": "/products/13526/variations/13534",
+   "body": {
+    "regular_price": "952315"
+   },
+   "note": "CAW2274IH: hoàn tác về giá trước lượt 31/12 23:00 (952315)"
+  },
+  {
+   "method": "PUT",
+   "path": "/products/19680",
+   "body": {
+    "regular_price": "524537"
+   },
+   "note": "CAW2459IH: hoàn tác về giá trước lượt 31/12 23:00 (524537)"
+  },
+  {
+   "method": "PUT",
+   "path": "/products/13503/variations/13513",
+   "body": {
+    "regular_price": "501111"
+   },
+   "note": "CAW2475IH: hoàn tác về giá trước lượt 31/12 23:00 (501111)"
+  },
+  {
+   "method": "PUT",
+   "path": "/products/18263/variations/18267",
+   "body": {
+    "regular_price": "609074"
+   },
+   "note": "CAW2680IH: hoàn tác về giá trước lượt 31/12 23:00 (609074)"
+  },
+  {
+   "method": "PUT",
+   "path": "/products/7001/variations/7005",
+   "body": {
+    "regular_price": "632500"
+   },
+   "note": "CAW2872IH: hoàn tác về giá trước lượt 31/12 23:00 (632500)"
+  },
+  {
+   "method": "PUT",
+   "path": "/products/13503/variations/13514",
+   "body": {
+    "regular_price": "603981"
+   },
+   "note": "CAW2875IH: hoàn tác về giá trước lượt 31/12 23:00 (603981)"
+  },
+  {
+   "method": "PUT",
+   "path": "/products/8550/variations/14602",
+   "body": {
+    "regular_price": "1608241"
+   },
+   "note": "CIC2205RED: hoàn tác về giá trước lượt 31/12 23:00 (1608241)"
+  },
+  {
+   "method": "PUT",
+   "path": "/products/8550/variations/14604",
+   "body": {
+    "regular_price": "1608241"
+   },
+   "note": "CIC2205WHT: hoàn tác về giá trước lượt 31/12 23:00 (1608241)"
+  },
+  {
+   "method": "PUT",
+   "path": "/products/8550/variations/14603",
+   "body": {
+    "regular_price": "1998333"
+   },
+   "note": "CIC2405RED: hoàn tác về giá trước lượt 31/12 23:00 (1998333)"
+  },
+  {
+   "method": "PUT",
+   "path": "/products/8550/variations/14605",
+   "body": {
+    "regular_price": "1998333"
+   },
+   "note": "CIC2405WHT: hoàn tác về giá trước lượt 31/12 23:00 (1998333)"
+  },
+  {
+   "method": "PUT",
+   "path": "/products/19956",
+   "body": {
+    "regular_price": "103889"
+   },
+   "note": "CKC314: hoàn tác về giá trước lượt 31/12 23:00 (103889)"
+  },
+  {
+   "method": "PUT",
+   "path": "/products/10266/variations/10269",
+   "body": {
+    "regular_price": "541852"
+   },
+   "note": "CKD006: hoàn tác về giá trước lượt 31/12 23:00 (541852)"
+  },
+  {
+   "method": "PUT",
+   "path": "/products/10266/variations/10268",
+   "body": {
+    "regular_price": "355463"
+   },
+   "note": "CKD007: hoàn tác về giá trước lượt 31/12 23:00 (355463)"
+  },
+  {
+   "method": "PUT",
+   "path": "/products/10266/variations/10267",
+   "body": {
+    "regular_price": "252593"
+   },
+   "note": "CKD008: hoàn tác về giá trước lượt 31/12 23:00 (252593)"
+  },
+  {
+   "method": "PUT",
+   "path": "/products/9873",
+   "body": {
+    "regular_price": "408426"
+   },
+   "note": "CKD031: hoàn tác về giá trước lượt 31/12 23:00 (408426)"
+  },
+  {
+   "method": "PUT",
+   "path": "/products/13423",
+   "body": {
+    "regular_price": "641667"
+   },
+   "note": "CKD032: hoàn tác về giá trước lượt 31/12 23:00 (641667)"
+  },
+  {
+   "method": "PUT",
+   "path": "/products/9074",
+   "body": {
+    "regular_price": "857593"
+   },
+   "note": "CKD075S4: hoàn tác về giá trước lượt 31/12 23:00 (857593)"
+  },
+  {
+   "method": "PUT",
+   "path": "/products/11989",
+   "body": {
+    "regular_price": "864722"
+   },
+   "note": "CKD076: hoàn tác về giá trước lượt 31/12 23:00 (864722)"
+  },
+  {
+   "method": "PUT",
+   "path": "/products/19530/variations/19537",
+   "body": {
+    "regular_price": "471574"
+   },
+   "note": "CKD088LBRW: hoàn tác về giá trước lượt 31/12 23:00 (471574)"
+  },
+  {
+   "method": "PUT",
+   "path": "/products/7073",
+   "body": {
+    "regular_price": "693611"
+   },
+   "note": "CKD096IVY: hoàn tác về giá trước lượt 31/12 23:00 (693611)"
+  },
+  {
+   "method": "PUT",
+   "path": "/products/10506/variations/10513",
+   "body": {
+    "regular_price": "388056"
+   },
+   "note": "CKK101S01: hoàn tác về giá trước lượt 31/12 23:00 (388056)"
+  },
+  {
+   "method": "PUT",
+   "path": "/products/10506/variations/10512",
+   "body": {
+    "regular_price": "340185"
+   },
+   "note": "CKK101S5BLK: hoàn tác về giá trước lượt 31/12 23:00 (340185)"
+  },
+  {
+   "method": "PUT",
+   "path": "/products/19958",
+   "body": {
+    "regular_price": "313704"
+   },
+   "note": "CKK104S4: hoàn tác về giá trước lượt 31/12 23:00 (313704)"
+  },
+  {
+   "method": "PUT",
+   "path": "/products/19413",
+   "body": {
+    "regular_price": "296389"
+   },
+   "note": "CKK106S4: hoàn tác về giá trước lượt 31/12 23:00 (296389)"
+  },
+  {
+   "method": "PUT",
+   "path": "/products/19817",
+   "body": {
+    "regular_price": "232222"
+   },
+   "note": "CKK114: hoàn tác về giá trước lượt 31/12 23:00 (232222)"
+  },
+  {
+   "method": "PUT",
+   "path": "/products/12000",
+   "body": {
+    "regular_price": "402315"
+   },
+   "note": "CKK118DGRY: hoàn tác về giá trước lượt 31/12 23:00 (402315)"
+  },
+  {
+   "method": "PUT",
+   "path": "/products/8391",
+   "body": {
+    "regular_price": "152778"
+   },
+   "note": "CKK207: hoàn tác về giá trước lượt 31/12 23:00 (152778)"
+  },
+  {
+   "method": "PUT",
+   "path": "/products/10825",
+   "body": {
+    "regular_price": "3069815"
+   },
+   "note": "CKK301: hoàn tác về giá trước lượt 31/12 23:00 (3069815)"
+  },
+  {
+   "method": "PUT",
+   "path": "/products/19692",
+   "body": {
+    "regular_price": "209815"
+   },
+   "note": "CKK306S4: hoàn tác về giá trước lượt 31/12 23:00 (209815)"
+  },
+  {
+   "method": "PUT",
+   "path": "/products/7074",
+   "body": {
+    "regular_price": "603981"
+   },
+   "note": "CKK307S5: hoàn tác về giá trước lượt 31/12 23:00 (603981)"
+  },
+  {
+   "method": "PUT",
+   "path": "/products/12193",
+   "body": {
+    "regular_price": "461389"
+   },
+   "note": "CKK308S3: hoàn tác về giá trước lượt 31/12 23:00 (461389)"
+  },
+  {
+   "method": "PUT",
+   "path": "/products/10200",
+   "body": {
+    "regular_price": "1129537"
+   },
+   "note": "CKK802: hoàn tác về giá trước lượt 31/12 23:00 (1129537)"
+  },
+  {
+   "method": "PUT",
+   "path": "/products/8782",
+   "body": {
+    "regular_price": "3651389"
+   },
+   "note": "CKK804: hoàn tác về giá trước lượt 31/12 23:00 (3651389)"
+  },
+  {
+   "method": "PUT",
+   "path": "/products/10086",
+   "body": {
+    "regular_price": "233241"
+   },
+   "note": "CKK920: hoàn tác về giá trước lượt 31/12 23:00 (233241)"
+  },
+  {
+   "method": "PUT",
+   "path": "/products/9824/variations/9825",
+   "body": {
+    "regular_price": "375833"
+   },
+   "note": "CKK924: hoàn tác về giá trước lượt 31/12 23:00 (375833)"
+  },
+  {
+   "method": "PUT",
+   "path": "/products/8177/variations/8181",
+   "body": {
+    "regular_price": "271944"
+   },
+   "note": "CKK926WHT: hoàn tác về giá trước lượt 31/12 23:00 (271944)"
+  },
+  {
+   "method": "PUT",
+   "path": "/products/8177/variations/8180",
+   "body": {
+    "regular_price": "271944"
+   },
+   "note": "CKK927WHT: hoàn tác về giá trước lượt 31/12 23:00 (271944)"
+  },
+  {
+   "method": "PUT",
+   "path": "/products/10195",
+   "body": {
+    "regular_price": "195556"
+   },
+   "note": "CKO109: hoàn tác về giá trước lượt 31/12 23:00 (195556)"
+  },
+  {
+   "method": "PUT",
+   "path": "/products/2665/variations/16507",
+   "body": {
+    "regular_price": "336111"
+   },
+   "note": "CKO118BLK: hoàn tác về giá trước lượt 31/12 23:00 (336111)"
+  },
+  {
+   "method": "PUT",
+   "path": "/products/2665/variations/16508",
+   "body": {
+    "regular_price": "336111"
+   },
+   "note": "CKO118WHT: hoàn tác về giá trước lượt 31/12 23:00 (336111)"
+  },
+  {
+   "method": "PUT",
+   "path": "/products/8629/variations/16696",
+   "body": {
+    "regular_price": "321852"
+   },
+   "note": "CKO208GRY: hoàn tác về giá trước lượt 31/12 23:00 (321852)"
+  },
+  {
+   "method": "PUT",
+   "path": "/products/8629/variations/16695",
+   "body": {
+    "regular_price": "321852"
+   },
+   "note": "CKO208IVY: hoàn tác về giá trước lượt 31/12 23:00 (321852)"
+  },
+  {
+   "method": "PUT",
+   "path": "/products/2401",
+   "body": {
+    "regular_price": "263796"
+   },
+   "note": "CKS301: hoàn tác về giá trước lượt 31/12 23:00 (263796)"
+  },
+  {
+   "method": "PUT",
+   "path": "/products/2427",
+   "body": {
+    "regular_price": "191481"
+   },
+   "note": "CKS302: hoàn tác về giá trước lượt 31/12 23:00 (191481)"
+  },
+  {
+   "method": "PUT",
+   "path": "/products/22108",
+   "body": {
+    "regular_price": "198611"
+   },
+   "note": "CKS308: hoàn tác về giá trước lượt 31/12 23:00 (198611)"
+  },
+  {
+   "method": "PUT",
+   "path": "/products/2405/variations/17996",
+   "body": {
+    "regular_price": "198611"
+   },
+   "note": "CKS308PIK: hoàn tác về giá trước lượt 31/12 23:00 (198611)"
+  },
+  {
+   "method": "PUT",
+   "path": "/products/20359",
+   "body": {
+    "regular_price": "237315"
+   },
+   "note": "CKS309: hoàn tác về giá trước lượt 31/12 23:00 (237315)"
+  },
+  {
+   "method": "PUT",
+   "path": "/products/2405/variations/17998",
+   "body": {
+    "regular_price": "237315"
+   },
+   "note": "CKS309GRN: hoàn tác về giá trước lượt 31/12 23:00 (237315)"
+  },
+  {
+   "method": "PUT",
+   "path": "/products/20361",
+   "body": {
+    "regular_price": "249537"
+   },
+   "note": "CKS310: hoàn tác về giá trước lượt 31/12 23:00 (249537)"
+  },
+  {
+   "method": "PUT",
+   "path": "/products/2405/variations/17997",
+   "body": {
+    "regular_price": "249537"
+   },
+   "note": "CKS310BLU: hoàn tác về giá trước lượt 31/12 23:00 (249537)"
+  },
+  {
+   "method": "PUT",
+   "path": "/products/2375",
+   "body": {
+    "regular_price": "452222"
+   },
+   "note": "CKS311GRY: hoàn tác về giá trước lượt 31/12 23:00 (452222)"
+  },
+  {
+   "method": "PUT",
+   "path": "/products/2389/variations/9890",
+   "body": {
+    "regular_price": "251574"
+   },
+   "note": "CKS312GRN: hoàn tác về giá trước lượt 31/12 23:00 (251574)"
+  },
+  {
+   "method": "PUT",
+   "path": "/products/2389/variations/9889",
+   "body": {
+    "regular_price": "273981"
+   },
+   "note": "CKS313GRN: hoàn tác về giá trước lượt 31/12 23:00 (273981)"
+  },
+  {
+   "method": "PUT",
+   "path": "/products/2389/variations/9888",
+   "body": {
+    "regular_price": "320833"
+   },
+   "note": "CKS314GRN: hoàn tác về giá trước lượt 31/12 23:00 (320833)"
+  },
+  {
+   "method": "PUT",
+   "path": "/products/20181",
+   "body": {
+    "regular_price": "201667"
+   },
+   "note": "CKS315GRN: hoàn tác về giá trước lượt 31/12 23:00 (201667)"
+  },
+  {
+   "method": "PUT",
+   "path": "/products/13453",
+   "body": {
+    "regular_price": "666111"
+   },
+   "note": "CKS319GRN: hoàn tác về giá trước lượt 31/12 23:00 (666111)"
+  },
+  {
+   "method": "PUT",
+   "path": "/products/13455",
+   "body": {
+    "regular_price": "1057222"
+   },
+   "note": "CKS320GRN: hoàn tác về giá trước lượt 31/12 23:00 (1057222)"
+  },
+  {
+   "method": "PUT",
+   "path": "/products/13612",
+   "body": {
+    "regular_price": "145648"
+   },
+   "note": "CKS321GRN: hoàn tác về giá trước lượt 31/12 23:00 (145648)"
+  },
+  {
+   "method": "PUT",
+   "path": "/products/21612",
+   "body": {
+    "regular_price": "142593"
+   },
+   "note": "CKS326GRN: hoàn tác về giá trước lượt 31/12 23:00 (142593)"
+  },
+  {
+   "method": "PUT",
+   "path": "/products/2433",
+   "body": {
+    "regular_price": "172130"
+   },
+   "note": "CKS327GRN: hoàn tác về giá trước lượt 31/12 23:00 (172130)"
+  },
+  {
+   "method": "PUT",
+   "path": "/products/12203/variations/12206",
+   "body": {
+    "regular_price": "203704"
+   },
+   "note": "CKS342BEG: hoàn tác về giá trước lượt 31/12 23:00 (203704)"
+  },
+  {
+   "method": "PUT",
+   "path": "/products/12203/variations/12205",
+   "body": {
+    "regular_price": "234259"
+   },
+   "note": "CKS343BEG: hoàn tác về giá trước lượt 31/12 23:00 (234259)"
+  },
+  {
+   "method": "PUT",
+   "path": "/products/12203/variations/12204",
+   "body": {
+    "regular_price": "272963"
+   },
+   "note": "CKS344BEG: hoàn tác về giá trước lượt 31/12 23:00 (272963)"
+  },
+  {
+   "method": "PUT",
+   "path": "/products/19300",
+   "body": {
+    "regular_price": "172130"
+   },
+   "note": "CKS346IVY: hoàn tác về giá trước lượt 31/12 23:00 (172130)"
+  },
+  {
+   "method": "PUT",
+   "path": "/products/19310",
+   "body": {
+    "regular_price": "238333"
+   },
+   "note": "CKS347IVY: hoàn tác về giá trước lượt 31/12 23:00 (238333)"
+  },
+  {
+   "method": "PUT",
+   "path": "/products/2469/variations/10580",
+   "body": {
+    "regular_price": "89630"
+   },
+   "note": "CKT219DYEL: hoàn tác về giá trước lượt 31/12 23:00 (89630)"
+  },
+  {
+   "method": "PUT",
+   "path": "/products/2469/variations/10583",
+   "body": {
+    "regular_price": "89630"
+   },
+   "note": "CKT219MIT: hoàn tác về giá trước lượt 31/12 23:00 (89630)"
+  },
+  {
+   "method": "PUT",
+   "path": "/products/2469/variations/10582",
+   "body": {
+    "regular_price": "89630"
+   },
+   "note": "CKT219PIK: hoàn tác về giá trước lượt 31/12 23:00 (89630)"
+  },
+  {
+   "method": "PUT",
+   "path": "/products/2469/variations/10581",
+   "body": {
+    "regular_price": "89630"
+   },
+   "note": "CKT219SBLU: hoàn tác về giá trước lượt 31/12 23:00 (89630)"
+  },
+  {
+   "method": "PUT",
+   "path": "/products/13571/variations/13582",
+   "body": {
+    "regular_price": "98796"
+   },
+   "note": "CKT223DYEL: hoàn tác về giá trước lượt 31/12 23:00 (98796)"
+  },
+  {
+   "method": "PUT",
+   "path": "/products/13571/variations/13581",
+   "body": {
+    "regular_price": "98796"
+   },
+   "note": "CKT223MIT: hoàn tác về giá trước lượt 31/12 23:00 (98796)"
+  },
+  {
+   "method": "PUT",
+   "path": "/products/13571/variations/13579",
+   "body": {
+    "regular_price": "98796"
+   },
+   "note": "CKT223PIK: hoàn tác về giá trước lượt 31/12 23:00 (98796)"
+  },
+  {
+   "method": "PUT",
+   "path": "/products/13571/variations/13580",
+   "body": {
+    "regular_price": "98796"
+   },
+   "note": "CKT223SBLU: hoàn tác về giá trước lượt 31/12 23:00 (98796)"
+  },
+  {
+   "method": "PUT",
+   "path": "/products/20189",
+   "body": {
+    "regular_price": "176204"
+   },
+   "note": "CKT272: hoàn tác về giá trước lượt 31/12 23:00 (176204)"
+  },
+  {
+   "method": "PUT",
+   "path": "/products/19961",
+   "body": {
+    "regular_price": "85556"
+   },
+   "note": "CKT302: hoàn tác về giá trước lượt 31/12 23:00 (85556)"
+  },
+  {
+   "method": "PUT",
+   "path": "/products/2377",
+   "body": {
+    "regular_price": "343241"
+   },
+   "note": "CKT331GRY: hoàn tác về giá trước lượt 31/12 23:00 (343241)"
+  },
+  {
+   "method": "PUT",
+   "path": "/products/8589",
+   "body": {
+    "regular_price": "1323056"
+   },
+   "note": "CKT343S6: hoàn tác về giá trước lượt 31/12 23:00 (1323056)"
+  },
+  {
+   "method": "PUT",
+   "path": "/products/19441",
+   "body": {
+    "regular_price": "610093"
+   },
+   "note": "CKT348S4: hoàn tác về giá trước lượt 31/12 23:00 (610093)"
+  },
+  {
+   "method": "PUT",
+   "path": "/products/6525/variations/6535",
+   "body": {
+    "regular_price": "742500"
+   },
+   "note": "CSC2023IH: hoàn tác về giá trước lượt 31/12 23:00 (742500)"
+  },
+  {
+   "method": "PUT",
+   "path": "/products/18676/variations/18677",
+   "body": {
+    "regular_price": "1218148"
+   },
+   "note": "CSC2024IH: hoàn tác về giá trước lượt 31/12 23:00 (1218148)"
+  },
+  {
+   "method": "PUT",
+   "path": "/products/6525/variations/6536",
+   "body": {
+    "regular_price": "965556"
+   },
+   "note": "CSC2423IH: hoàn tác về giá trước lượt 31/12 23:00 (965556)"
+  },
+  {
+   "method": "PUT",
+   "path": "/products/18676/variations/18678",
+   "body": {
+    "regular_price": "1421852"
+   },
+   "note": "CSC2424IH: hoàn tác về giá trước lượt 31/12 23:00 (1421852)"
+  },
+  {
+   "method": "PUT",
+   "path": "/products/10936",
+   "body": {
+    "regular_price": "1022593"
+   },
+   "note": "CSC251: hoàn tác về giá trước lượt 31/12 23:00 (1022593)"
+  },
+  {
+   "method": "PUT",
+   "path": "/products/17275",
+   "body": {
+    "regular_price": "254630"
+   },
+   "note": "CSC554: hoàn tác về giá trước lượt 31/12 23:00 (254630)"
+  },
+  {
+   "method": "PUT",
+   "path": "/products/17273",
+   "body": {
+    "regular_price": "254630"
+   },
+   "note": "CSC555: hoàn tác về giá trước lượt 31/12 23:00 (254630)"
+  },
+  {
+   "method": "PUT",
+   "path": "/products/21171",
+   "body": {
+    "regular_price": "1213056"
+   },
+   "note": "CSF2020: hoàn tác về giá trước lượt 31/12 23:00 (1213056)"
+  },
+  {
+   "method": "PUT",
+   "path": "/products/6525/variations/6539",
+   "body": {
+    "regular_price": "420648"
+   },
+   "note": "CSF2023IH: hoàn tác về giá trước lượt 31/12 23:00 (420648)"
+  },
+  {
+   "method": "PUT",
+   "path": "/products/18676/variations/18682",
+   "body": {
+    "regular_price": "861667"
+   },
+   "note": "CSF2024IH: hoàn tác về giá trước lượt 31/12 23:00 (861667)"
+  },
+  {
+   "method": "PUT",
+   "path": "/products/8860/variations/8864",
+   "body": {
+    "regular_price": "1420833"
+   },
+   "note": "CSF2420: hoàn tác về giá trước lượt 31/12 23:00 (1420833)"
+  },
+  {
+   "method": "PUT",
+   "path": "/products/6525/variations/6540",
+   "body": {
+    "regular_price": "536759"
+   },
+   "note": "CSF2423IH: hoàn tác về giá trước lượt 31/12 23:00 (536759)"
+  },
+  {
+   "method": "PUT",
+   "path": "/products/18676/variations/18683",
+   "body": {
+    "regular_price": "963519"
+   },
+   "note": "CSF2424IH: hoàn tác về giá trước lượt 31/12 23:00 (963519)"
+  },
+  {
+   "method": "PUT",
+   "path": "/products/6525/variations/6541",
+   "body": {
+    "regular_price": "629444"
+   },
+   "note": "CSF2623IH: hoàn tác về giá trước lượt 31/12 23:00 (629444)"
+  },
+  {
+   "method": "PUT",
+   "path": "/products/18676/variations/18680",
+   "body": {
+    "regular_price": "1065370"
+   },
+   "note": "CSF2624IH: hoàn tác về giá trước lượt 31/12 23:00 (1065370)"
+  },
+  {
+   "method": "PUT",
+   "path": "/products/8860/variations/8863",
+   "body": {
+    "regular_price": "1772222"
+   },
+   "note": "CSF2820: hoàn tác về giá trước lượt 31/12 23:00 (1772222)"
+  },
+  {
+   "method": "PUT",
+   "path": "/products/18676/variations/18679",
+   "body": {
+    "regular_price": "1079630"
+   },
+   "note": "CSS1624IH: hoàn tác về giá trước lượt 31/12 23:00 (1079630)"
+  },
+  {
+   "method": "PUT",
+   "path": "/products/6525/variations/6531",
+   "body": {
+    "regular_price": "640648"
+   },
+   "note": "CSS1823IH: hoàn tác về giá trước lượt 31/12 23:00 (640648)"
+  },
+  {
+   "method": "PUT",
+   "path": "/products/9611",
+   "body": {
+    "regular_price": "1112222"
+   },
+   "note": "CSU1181MIT: hoàn tác về giá trước lượt 31/12 23:00 (1112222)"
+  },
+  {
+   "method": "PUT",
+   "path": "/products/9613",
+   "body": {
+    "regular_price": "1112222"
+   },
+   "note": "CSU1181PIK: hoàn tác về giá trước lượt 31/12 23:00 (1112222)"
+  },
+  {
+   "method": "PUT",
+   "path": "/products/9623",
+   "body": {
+    "regular_price": "1308796"
+   },
+   "note": "CSU1202MIT: hoàn tác về giá trước lượt 31/12 23:00 (1308796)"
+  },
+  {
+   "method": "PUT",
+   "path": "/products/9598/variations/9599",
+   "body": {
+    "regular_price": "1308796"
+   },
+   "note": "CSU1202PIK: hoàn tác về giá trước lượt 31/12 23:00 (1308796)"
+  },
+  {
+   "method": "PUT",
+   "path": "/products/9627",
+   "body": {
+    "regular_price": "1478889"
+   },
+   "note": "CSU1222MIT: hoàn tác về giá trước lượt 31/12 23:00 (1478889)"
+  },
+  {
+   "method": "PUT",
+   "path": "/products/9598/variations/9600",
+   "body": {
+    "regular_price": "1478889"
+   },
+   "note": "CSU1222PIK: hoàn tác về giá trước lượt 31/12 23:00 (1478889)"
+  },
+  {
+   "method": "PUT",
+   "path": "/products/9582",
+   "body": {
+    "regular_price": "781204"
+   },
+   "note": "CSU1225MIT: hoàn tác về giá trước lượt 31/12 23:00 (781204)"
+  },
+  {
+   "method": "PUT",
+   "path": "/products/9586",
+   "body": {
+    "regular_price": "781204"
+   },
+   "note": "CSU1225PIK: hoàn tác về giá trước lượt 31/12 23:00 (781204)"
+  },
+  {
+   "method": "PUT",
+   "path": "/products/9556",
+   "body": {
+    "regular_price": "1393333"
+   },
+   "note": "CSU1242MIT: hoàn tác về giá trước lượt 31/12 23:00 (1393333)"
+  },
+  {
+   "method": "PUT",
+   "path": "/products/9570",
+   "body": {
+    "regular_price": "1393333"
+   },
+   "note": "CSU1242PIK: hoàn tác về giá trước lượt 31/12 23:00 (1393333)"
+  },
+  {
+   "method": "PUT",
+   "path": "/products/9590",
+   "body": {
+    "regular_price": "832130"
+   },
+   "note": "CSU1243MIT: hoàn tác về giá trước lượt 31/12 23:00 (832130)"
+  },
+  {
+   "method": "PUT",
+   "path": "/products/9595",
+   "body": {
+    "regular_price": "832130"
+   },
+   "note": "CSU1243PIK: hoàn tác về giá trước lượt 31/12 23:00 (832130)"
+  },
+  {
+   "method": "PUT",
+   "path": "/products/9603/variations/15271",
+   "body": {
+    "regular_price": "895278"
+   },
+   "note": "CSU1263MIT: hoàn tác về giá trước lượt 31/12 23:00 (895278)"
+  },
+  {
+   "method": "PUT",
+   "path": "/products/9603/variations/15270",
+   "body": {
+    "regular_price": "895278"
+   },
+   "note": "CSU1263PIK: hoàn tác về giá trước lượt 31/12 23:00 (895278)"
+  },
+  {
+   "method": "PUT",
+   "path": "/products/8860/variations/8862",
+   "body": {
+    "regular_price": "1567500"
+   },
+   "note": "CSW2420: hoàn tác về giá trước lượt 31/12 23:00 (1567500)"
+  },
+  {
+   "method": "PUT",
+   "path": "/products/8860/variations/8861",
+   "body": {
+    "regular_price": "1832315"
+   },
+   "note": "CSW2820: hoàn tác về giá trước lượt 31/12 23:00 (1832315)"
+  },
+  {
+   "method": "PUT",
+   "path": "/products/6525/variations/6538",
+   "body": {
+    "regular_price": "935000"
+   },
+   "note": "CSW2823IH: hoàn tác về giá trước lượt 31/12 23:00 (935000)"
+  },
+  {
+   "method": "PUT",
+   "path": "/products/18676/variations/18681",
+   "body": {
+    "regular_price": "1523704"
+   },
+   "note": "CSW2824IH: hoàn tác về giá trước lượt 31/12 23:00 (1523704)"
+  },
+  {
+   "method": "PUT",
+   "path": "/products/6138",
+   "body": {
+    "regular_price": "1753889"
+   },
+   "note": "EJB126IVY: hoàn tác về giá trước lượt 31/12 23:00 (1753889)"
+  },
+  {
+   "method": "PUT",
+   "path": "/products/9148/variations/17943",
+   "body": {
+    "regular_price": "17847500"
+   },
+   "note": "EJC636BLK: hoàn tác về giá trước lượt 31/12 23:00 (17847500)"
+  },
+  {
+   "method": "PUT",
+   "path": "/products/9148/variations/17942",
+   "body": {
+    "regular_price": "17847500"
+   },
+   "note": "EJC636SLV: hoàn tác về giá trước lượt 31/12 23:00 (17847500)"
+  },
+  {
+   "method": "PUT",
+   "path": "/products/8734/variations/16322",
+   "body": {
+    "regular_price": "1893426"
+   },
+   "note": "EJC723IVY: hoàn tác về giá trước lượt 31/12 23:00 (1893426)"
+  },
+  {
+   "method": "PUT",
+   "path": "/products/8734/variations/16323",
+   "body": {
+    "regular_price": "1893426"
+   },
+   "note": "EJC723LYEL: hoàn tác về giá trước lượt 31/12 23:00 (1893426)"
+  },
+  {
+   "method": "PUT",
+   "path": "/products/18352/variations/18357",
+   "body": {
+    "regular_price": "2159259"
+   },
+   "note": "EJC728BRW: hoàn tác về giá trước lượt 31/12 23:00 (2159259)"
+  },
+  {
+   "method": "PUT",
+   "path": "/products/18352/variations/18358",
+   "body": {
+    "regular_price": "2159259"
+   },
+   "note": "EJC728WHT: hoàn tác về giá trước lượt 31/12 23:00 (2159259)"
+  },
+  {
+   "method": "PUT",
+   "path": "/products/18768",
+   "body": {
+    "regular_price": "1008333"
+   },
+   "note": "EJE223GRY: hoàn tác về giá trước lượt 31/12 23:00 (1008333)"
+  },
+  {
+   "method": "PUT",
+   "path": "/products/21085",
+   "body": {
+    "regular_price": "5296296"
+   },
+   "note": "EJF279BLK: hoàn tác về giá trước lượt 31/12 23:00 (5296296)"
+  },
+  {
+   "method": "PUT",
+   "path": "/products/2743",
+   "body": {
+    "regular_price": "5454167"
+   },
+   "note": "EJF284BLK: hoàn tác về giá trước lượt 31/12 23:00 (5454167)"
+  },
+  {
+   "method": "PUT",
+   "path": "/products/2759",
+   "body": {
+    "regular_price": "6294444"
+   },
+   "note": "EJF291BLK: hoàn tác về giá trước lượt 31/12 23:00 (6294444)"
+  },
+  {
+   "method": "PUT",
+   "path": "/products/2747",
+   "body": {
+    "regular_price": "8637037"
+   },
+   "note": "EJF294IVY: hoàn tác về giá trước lượt 31/12 23:00 (8637037)"
+  },
+  {
+   "method": "PUT",
+   "path": "/products/2773",
+   "body": {
+    "regular_price": "5729167"
+   },
+   "note": "EJF296BLK: hoàn tác về giá trước lượt 31/12 23:00 (5729167)"
+  },
+  {
+   "method": "PUT",
+   "path": "/products/10896",
+   "body": {
+    "regular_price": "5184259"
+   },
+   "note": "EJF351BLK: hoàn tác về giá trước lượt 31/12 23:00 (5184259)"
+  },
+  {
+   "method": "PUT",
+   "path": "/products/2733/variations/16384",
+   "body": {
+    "regular_price": "5311574"
+   },
+   "note": "EJF357BLK: hoàn tác về giá trước lượt 31/12 23:00 (5311574)"
+  },
+  {
+   "method": "PUT",
+   "path": "/products/2733/variations/16385",
+   "body": {
+    "regular_price": "5311574"
+   },
+   "note": "EJF357WHT: hoàn tác về giá trước lượt 31/12 23:00 (5311574)"
+  },
+  {
+   "method": "PUT",
+   "path": "/products/19664",
+   "body": {
+    "regular_price": "5082407"
+   },
+   "note": "EJF398BLK: hoàn tác về giá trước lượt 31/12 23:00 (5082407)"
+  },
+  {
+   "method": "PUT",
+   "path": "/products/2769",
+   "body": {
+    "regular_price": "6340278"
+   },
+   "note": "EJF691: hoàn tác về giá trước lượt 31/12 23:00 (6340278)"
+  },
+  {
+   "method": "PUT",
+   "path": "/products/2737",
+   "body": {
+    "regular_price": "8137963"
+   },
+   "note": "EJF693GRY: hoàn tác về giá trước lượt 31/12 23:00 (8137963)"
+  },
+  {
+   "method": "PUT",
+   "path": "/products/20691",
+   "body": {
+    "regular_price": "6009259"
+   },
+   "note": "EJF696BLK: hoàn tác về giá trước lượt 31/12 23:00 (6009259)"
+  },
+  {
+   "method": "PUT",
+   "path": "/products/9755/variations/16366",
+   "body": {
+    "regular_price": "6610185"
+   },
+   "note": "EJF881BLK: hoàn tác về giá trước lượt 31/12 23:00 (6610185)"
+  },
+  {
+   "method": "PUT",
+   "path": "/products/9755/variations/16367",
+   "body": {
+    "regular_price": "6610185"
+   },
+   "note": "EJF881IVY: hoàn tác về giá trước lượt 31/12 23:00 (6610185)"
+  },
+  {
+   "method": "PUT",
+   "path": "/products/2767",
+   "body": {
+    "regular_price": "5500000"
+   },
+   "note": "EJF996BLK: hoàn tác về giá trước lượt 31/12 23:00 (5500000)"
+  },
+  {
+   "method": "PUT",
+   "path": "/products/21314",
+   "body": {
+    "regular_price": "1604167"
+   },
+   "note": "EJG211BLK: hoàn tác về giá trước lượt 31/12 23:00 (1604167)"
+  },
+  {
+   "method": "PUT",
+   "path": "/products/2629",
+   "body": {
+    "regular_price": "2019722"
+   },
+   "note": "EJG221: hoàn tác về giá trước lượt 31/12 23:00 (2019722)"
+  },
+  {
+   "method": "PUT",
+   "path": "/products/19883",
+   "body": {
+    "regular_price": "1721296"
+   },
+   "note": "EJG222BLK: hoàn tác về giá trước lượt 31/12 23:00 (1721296)"
+  },
+  {
+   "method": "PUT",
+   "path": "/products/2627",
+   "body": {
+    "regular_price": "1831296"
+   },
+   "note": "EJG231: hoàn tác về giá trước lượt 31/12 23:00 (1831296)"
+  },
+  {
+   "method": "PUT",
+   "path": "/products/2583",
+   "body": {
+    "regular_price": "1526759"
+   },
+   "note": "EJG232: hoàn tác về giá trước lượt 31/12 23:00 (1526759)"
+  },
+  {
+   "method": "PUT",
+   "path": "/products/12882",
+   "body": {
+    "regular_price": "1471759"
+   },
+   "note": "EJG262BLK: hoàn tác về giá trước lượt 31/12 23:00 (1471759)"
+  },
+  {
+   "method": "PUT",
+   "path": "/products/11538",
+   "body": {
+    "regular_price": "3867315"
+   },
+   "note": "EJG311BLK: hoàn tác về giá trước lượt 31/12 23:00 (3867315)"
+  },
+  {
+   "method": "PUT",
+   "path": "/products/2587",
+   "body": {
+    "regular_price": "4205463"
+   },
+   "note": "EJG556: hoàn tác về giá trước lượt 31/12 23:00 (4205463)"
+  },
+  {
+   "method": "PUT",
+   "path": "/products/11592",
+   "body": {
+    "regular_price": "1813981"
+   },
+   "note": "EJI126IVY: hoàn tác về giá trước lượt 31/12 23:00 (1813981)"
+  },
+  {
+   "method": "PUT",
+   "path": "/products/2473",
+   "body": {
+    "regular_price": "2181667"
+   },
+   "note": "EJI136IVY: hoàn tác về giá trước lượt 31/12 23:00 (2181667)"
+  },
+  {
+   "method": "PUT",
+   "path": "/products/2455",
+   "body": {
+    "regular_price": "4181019"
+   },
+   "note": "EJI326WHT: hoàn tác về giá trước lượt 31/12 23:00 (4181019)"
+  },
+  {
+   "method": "PUT",
+   "path": "/products/2467",
+   "body": {
+    "regular_price": "2480093"
+   },
+   "note": "EJI331: hoàn tác về giá trước lượt 31/12 23:00 (2480093)"
+  },
+  {
+   "method": "PUT",
+   "path": "/products/2463",
+   "body": {
+    "regular_price": "2929259"
+   },
+   "note": "EJI341: hoàn tác về giá trước lượt 31/12 23:00 (2929259)"
+  },
+  {
+   "method": "PUT",
+   "path": "/products/19177",
+   "body": {
+    "regular_price": "5082407"
+   },
+   "note": "EJI347BLK: hoàn tác về giá trước lượt 31/12 23:00 (5082407)"
+  },
+  {
+   "method": "PUT",
+   "path": "/products/11623",
+   "body": {
+    "regular_price": "2042130"
+   },
+   "note": "EJI351BLK: hoàn tác về giá trước lượt 31/12 23:00 (2042130)"
+  },
+  {
+   "method": "PUT",
+   "path": "/products/17134",
+   "body": {
+    "regular_price": "2156204"
+   },
+   "note": "EJI352BLK: hoàn tác về giá trước lượt 31/12 23:00 (2156204)"
+  },
+  {
+   "method": "PUT",
+   "path": "/products/2471",
+   "body": {
+    "regular_price": "2620648"
+   },
+   "note": "EJI411: hoàn tác về giá trước lượt 31/12 23:00 (2620648)"
+  },
+  {
+   "method": "PUT",
+   "path": "/products/6213",
+   "body": {
+    "regular_price": "2762222"
+   },
+   "note": "EJI421: hoàn tác về giá trước lượt 31/12 23:00 (2762222)"
+  },
+  {
+   "method": "PUT",
+   "path": "/products/6775/variations/8940",
+   "body": {
+    "regular_price": "541852"
+   },
+   "note": "EJJ231: hoàn tác về giá trước lượt 31/12 23:00 (541852)"
+  },
+  {
+   "method": "PUT",
+   "path": "/products/6775/variations/8939",
+   "body": {
+    "regular_price": "541852"
+   },
+   "note": "EJJ231IVY: hoàn tác về giá trước lượt 31/12 23:00 (541852)"
+  },
+  {
+   "method": "PUT",
+   "path": "/products/12153",
+   "body": {
+    "regular_price": "463426"
+   },
+   "note": "EJJ236BLK: hoàn tác về giá trước lượt 31/12 23:00 (463426)"
+  },
+  {
+   "method": "PUT",
+   "path": "/products/8285/variations/17944",
+   "body": {
+    "regular_price": "554074"
+   },
+   "note": "EJJ244IVY: hoàn tác về giá trước lượt 31/12 23:00 (554074)"
+  },
+  {
+   "method": "PUT",
+   "path": "/products/8285/variations/17946",
+   "body": {
+    "regular_price": "554074"
+   },
+   "note": "EJJ244LGRN: hoàn tác về giá trước lượt 31/12 23:00 (554074)"
+  },
+  {
+   "method": "PUT",
+   "path": "/products/8285/variations/17945",
+   "body": {
+    "regular_price": "554074"
+   },
+   "note": "EJJ244YEL: hoàn tác về giá trước lượt 31/12 23:00 (554074)"
+  },
+  {
+   "method": "PUT",
+   "path": "/products/2715",
+   "body": {
+    "regular_price": "1603148"
+   },
+   "note": "EJJ256BLK: hoàn tác về giá trước lượt 31/12 23:00 (1603148)"
+  },
+  {
+   "method": "PUT",
+   "path": "/products/11567",
+   "body": {
+    "regular_price": "1928056"
+   },
+   "note": "EJJ346IVY: hoàn tác về giá trước lượt 31/12 23:00 (1928056)"
+  },
+  {
+   "method": "PUT",
+   "path": "/products/12901",
+   "body": {
+    "regular_price": "1699907"
+   },
+   "note": "EJJ356BLK: hoàn tác về giá trước lượt 31/12 23:00 (1699907)"
+  },
+  {
+   "method": "PUT",
+   "path": "/products/2727",
+   "body": {
+    "regular_price": "4089352"
+   },
+   "note": "EJJ421IVY: hoàn tác về giá trước lượt 31/12 23:00 (4089352)"
+  },
+  {
+   "method": "PUT",
+   "path": "/products/17341",
+   "body": {
+    "regular_price": "4776852"
+   },
+   "note": "EJJ441BLK: hoàn tác về giá trước lượt 31/12 23:00 (4776852)"
+  },
+  {
+   "method": "PUT",
+   "path": "/products/8221",
+   "body": {
+    "regular_price": "2053333"
+   },
+   "note": "EJK216WHT: hoàn tác về giá trước lượt 31/12 23:00 (2053333)"
+  },
+  {
+   "method": "PUT",
+   "path": "/products/8891/variations/17928",
+   "body": {
+    "regular_price": "1755926"
+   },
+   "note": "EJK226BLK: hoàn tác về giá trước lượt 31/12 23:00 (1755926)"
+  },
+  {
+   "method": "PUT",
+   "path": "/products/8891/variations/17929",
+   "body": {
+    "regular_price": "1755926"
+   },
+   "note": "EJK226WHT: hoàn tác về giá trước lượt 31/12 23:00 (1755926)"
+  },
+  {
+   "method": "PUT",
+   "path": "/products/8481",
+   "body": {
+    "regular_price": "1004259"
+   },
+   "note": "EJK256BLK: hoàn tác về giá trước lượt 31/12 23:00 (1004259)"
+  },
+  {
+   "method": "PUT",
+   "path": "/products/8356",
+   "body": {
+    "regular_price": "1642870"
+   },
+   "note": "EJK276GRY: hoàn tác về giá trước lượt 31/12 23:00 (1642870)"
+  },
+  {
+   "method": "PUT",
+   "path": "/products/8372",
+   "body": {
+    "regular_price": "1186574"
+   },
+   "note": "EJK286BLK: hoàn tác về giá trước lượt 31/12 23:00 (1186574)"
+  },
+  {
+   "method": "PUT",
+   "path": "/products/6170",
+   "body": {
+    "regular_price": "1438148"
+   },
+   "note": "EJK341: hoàn tác về giá trước lượt 31/12 23:00 (1438148)"
+  },
+  {
+   "method": "PUT",
+   "path": "/products/10920",
+   "body": {
+    "regular_price": "1008333"
+   },
+   "note": "EJK418SLV: hoàn tác về giá trước lượt 31/12 23:00 (1008333)"
+  },
+  {
+   "method": "PUT",
+   "path": "/products/12156",
+   "body": {
+    "regular_price": "768981"
+   },
+   "note": "EJK432: hoàn tác về giá trước lượt 31/12 23:00 (768981)"
+  },
+  {
+   "method": "PUT",
+   "path": "/products/19649",
+   "body": {
+    "regular_price": "4551759"
+   },
+   "note": "EJK586IVY: hoàn tác về giá trước lượt 31/12 23:00 (4551759)"
+  },
+  {
+   "method": "PUT",
+   "path": "/products/11600",
+   "body": {
+    "regular_price": "1025648"
+   },
+   "note": "EJK728IVY: hoàn tác về giá trước lượt 31/12 23:00 (1025648)"
+  },
+  {
+   "method": "PUT",
+   "path": "/products/10288/variations/16097",
+   "body": {
+    "regular_price": "955370"
+   },
+   "note": "EJK738BLK: hoàn tác về giá trước lượt 31/12 23:00 (955370)"
+  },
+  {
+   "method": "PUT",
+   "path": "/products/10288/variations/16098",
+   "body": {
+    "regular_price": "955370"
+   },
+   "note": "EJK738RED: hoàn tác về giá trước lượt 31/12 23:00 (955370)"
+  },
+  {
+   "method": "PUT",
+   "path": "/products/10288/variations/16099",
+   "body": {
+    "regular_price": "955370"
+   },
+   "note": "EJK738WHT: hoàn tác về giá trước lượt 31/12 23:00 (955370)"
+  },
+  {
+   "method": "PUT",
+   "path": "/products/17151",
+   "body": {
+    "regular_price": "1000185"
+   },
+   "note": "EJM156BLK: hoàn tác về giá trước lượt 31/12 23:00 (1000185)"
+  },
+  {
+   "method": "PUT",
+   "path": "/products/2705",
+   "body": {
+    "regular_price": "1799722"
+   },
+   "note": "EJM171: hoàn tác về giá trước lượt 31/12 23:00 (1799722)"
+  },
+  {
+   "method": "PUT",
+   "path": "/products/2673",
+   "body": {
+    "regular_price": "1707037"
+   },
+   "note": "EJM172: hoàn tác về giá trước lượt 31/12 23:00 (1707037)"
+  },
+  {
+   "method": "PUT",
+   "path": "/products/2637",
+   "body": {
+    "regular_price": "1419815"
+   },
+   "note": "EJM186SLV: hoàn tác về giá trước lượt 31/12 23:00 (1419815)"
+  },
+  {
+   "method": "PUT",
+   "path": "/products/2719",
+   "body": {
+    "regular_price": "1861852"
+   },
+   "note": "EJM366SLV: hoàn tác về giá trước lượt 31/12 23:00 (1861852)"
+  },
+  {
+   "method": "PUT",
+   "path": "/products/19794",
+   "body": {
+    "regular_price": "1513519"
+   },
+   "note": "EJM376BLK: hoàn tác về giá trước lượt 31/12 23:00 (1513519)"
+  },
+  {
+   "method": "PUT",
+   "path": "/products/2723",
+   "body": {
+    "regular_price": "3172685"
+   },
+   "note": "EJM416WHT: hoàn tác về giá trước lượt 31/12 23:00 (3172685)"
+  },
+  {
+   "method": "PUT",
+   "path": "/products/17155",
+   "body": {
+    "regular_price": "693611"
+   },
+   "note": "EJM433WHT: hoàn tác về giá trước lượt 31/12 23:00 (693611)"
+  },
+  {
+   "method": "PUT",
+   "path": "/products/2709/variations/16406",
+   "body": {
+    "regular_price": "1032778"
+   },
+   "note": "EJM436MIT: hoàn tác về giá trước lượt 31/12 23:00 (1032778)"
+  },
+  {
+   "method": "PUT",
+   "path": "/products/2709/variations/16405",
+   "body": {
+    "regular_price": "1032778"
+   },
+   "note": "EJM436WHT: hoàn tác về giá trước lượt 31/12 23:00 (1032778)"
+  },
+  {
+   "method": "PUT",
+   "path": "/products/17163",
+   "body": {
+    "regular_price": "1772222"
+   },
+   "note": "EJM442BLK: hoàn tác về giá trước lượt 31/12 23:00 (1772222)"
+  },
+  {
+   "method": "PUT",
+   "path": "/products/8399",
+   "body": {
+    "regular_price": "2099167"
+   },
+   "note": "EJM452BLK: hoàn tác về giá trước lượt 31/12 23:00 (2099167)"
+  },
+  {
+   "method": "PUT",
+   "path": "/products/2643",
+   "body": {
+    "regular_price": "5082407"
+   },
+   "note": "EJM476SLV: hoàn tác về giá trước lượt 31/12 23:00 (5082407)"
+  },
+  {
+   "method": "PUT",
+   "path": "/products/6194",
+   "body": {
+    "regular_price": "4727963"
+   },
+   "note": "EJM486IVY: hoàn tác về giá trước lượt 31/12 23:00 (4727963)"
+  },
+  {
+   "method": "PUT",
+   "path": "/products/2687",
+   "body": {
+    "regular_price": "1871019"
+   },
+   "note": "EJM516BLK: hoàn tác về giá trước lượt 31/12 23:00 (1871019)"
+  },
+  {
+   "method": "PUT",
+   "path": "/products/2659",
+   "body": {
+    "regular_price": "1362778"
+   },
+   "note": "EJM776SLV: hoàn tác về giá trước lượt 31/12 23:00 (1362778)"
+  },
+  {
+   "method": "PUT",
+   "path": "/products/2611",
+   "body": {
+    "regular_price": "1063333"
+   },
+   "note": "EJP116BLK: hoàn tác về giá trước lượt 31/12 23:00 (1063333)"
+  },
+  {
+   "method": "PUT",
+   "path": "/products/6161/variations/9063",
+   "body": {
+    "regular_price": "1686667"
+   },
+   "note": "EJP124IVY: hoàn tác về giá trước lượt 31/12 23:00 (1686667)"
+  }
+ ]
+}
