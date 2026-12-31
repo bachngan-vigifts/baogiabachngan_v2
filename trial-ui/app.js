@@ -91,6 +91,7 @@ import { shortageRows, downloadShortagePdf } from './stock-shortage-pdf.js';
 import { bindStockCheckFilter } from './stock-check-filter.js';
 import { downloadExcel } from './sheet-export.js';
 import { orderSapoAction } from './order-sapo.js';
+import { sapoQuantityStatus, sapoQuantityToast } from './order-sapo-quantity.js';
 import { initOrderPrintForm } from './order-print-form.js';
 import { initQuoteSourcing } from './quote-sourcing.js';
 import { initOrderCreate } from './order-create.js';
@@ -2764,6 +2765,7 @@ async function saveQuote({promptCare=false}={}) {
     else if (saved.approvalStatus === 'pending') toast((wasNew ? 'Đã tạo báo giá ' + saved.data.quoteNo : 'Đã lưu phiên bản ' + saved.revision) + ' · đang đợi Manager duyệt.');
     else if (saved.approvalStatus === 'draft') toast((wasNew ? 'Đã lưu nháp ' + saved.data.quoteNo : 'Đã lưu phiên bản ' + saved.revision) + ' · bấm "Gửi duyệt" khi xong.');
     else toast(wasNew ? 'Đã tạo báo giá ' + saved.data.quoteNo : 'Đã lưu phiên bản ' + saved.revision);
+    const sapoNote = sapoQuantityToast(saved.sapoQuantity); if (sapoNote) toast(sapoNote.text, sapoNote.type);
     loadQuotes(); if (saved.customerMemory && saved.customerMemory.status !== 'skipped') loadCustomers();
     if(promptCare&&can('page.care')){try{await quoteCareAfterSave().offer({id:saved.id,revision:saved.revision},{isCurrent:()=>editor.id===saved.id&&editor.revision===saved.revision&&!$('#view-editor').hidden&&location.hash==='#/quotes/'+encodeURIComponent(saved.id)});}catch(ex){toast('Báo giá đã lưu. Chưa mở được lịch chăm sóc: '+ex.message,'err');}}
     return true;
@@ -5207,6 +5209,8 @@ async function openOrder(id, confirmed = null, previewTrip = '') {
   if (o.channel === 'pos' && o.canEdit && o.status !== 'cancelled' && !isK) $('#order-actions').append(posOrderEditor({ api, detail: d, onSaved: () => openOrder(o.id) }));
   const sapoAction = orderSapoAction({ order: o, api, chooseSapo: (ref, opts) => sapoPush().choose(ref, opts), onSaved: () => openOrder(o.id), toast });
   if (sapoAction) $(o.lineInventory ? '#order-status' : '#order-actions').append(sapoAction);
+  const sapoQuantity = sapoQuantityStatus({ order: o, manager: isManager(), api, onSaved: () => openOrder(o.id), toast });
+  if (sapoQuantity) $('#order-status').append(' ', sapoQuantity);
   if (o.status !== 'cancelled' && !isWarehouse() && can('page.purchases') && !d.purchases?.length) {
     const buy = document.createElement('button'); buy.type = 'button'; buy.className = 'btn secondary'; buy.textContent = 'Đặt hàng NCC';
     buy.title = 'Lập đơn mua NCC từ các mã của ' + what + ' (hiện số còn cần đặt để tránh mua trùng)';
