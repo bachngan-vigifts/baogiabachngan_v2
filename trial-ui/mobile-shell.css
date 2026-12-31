@@ -40,6 +40,10 @@
  .page-head .mobile-action-trigger:not([hidden]) { min-width:44px;min-height:44px;flex:none; }
  .page-head :is(.head-actions,.row-gap) { min-width:0;max-width:100%; }
 
+ /* Form Báo giá: nút "Thao tác" (Kiểm tồn, Tải báo giá…) nằm ở đầu form thay vì nổi đè nội dung trên thanh Lưu. */
+ #view-editor:not([hidden]) .quote-actions .mobile-action-trigger:not([hidden]) { position:static;flex:none;width:auto!important;min-width:44px;height:44px;padding:0 12px;border:1px solid var(--line);border-radius:12px;background:var(--surface,#fff);box-shadow:none;color:var(--ink);gap:6px; }
+ #view-editor:not([hidden]) .quote-actions .mobile-action-trigger > span { display:inline!important; }
+ #view-editor .editor-head:has(.quote-actions > .mobile-action-list) { flex-wrap:wrap; }
  /* Form Báo giá: chỉ thanh Lưu cố định ở dưới (cùng hàm lưu như nút Lưu ở đầu form trên máy tính). */
  #view-editor #save-quote { display:none!important; }
  #view-editor .mobile-savebar { padding-bottom:calc(8px + env(safe-area-inset-bottom)); }

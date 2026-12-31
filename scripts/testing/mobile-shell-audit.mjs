@@ -71,7 +71,7 @@ function measure(){
  const nav=document.querySelector('.crm-mobile-nav');const navRect=shown(nav)?R(nav):null;
  const navCurrent=navItems.filter(n=>n.getAttribute('aria-current')==='page').map(n=>n.dataset.mobileNavGroup||label(n));
  const sideActive=[...document.querySelectorAll('.sidebar [data-nav].active,.sidebar [data-home-link].active')].filter(n=>!n.hidden).map(n=>n.dataset.nav||'home');
- const fabs=[...document.querySelectorAll('#chat-launcher,#quick-lookup,#approval-launcher,.crm-fab-trigger')].filter(n=>shown(n)&&getComputedStyle(n).position==='fixed'&&!document.body.classList.contains('chat-fab-tucked')||n.matches('.crm-fab-trigger')&&shown(n));
+ const fabs=[...document.querySelectorAll('#chat-launcher,#quick-lookup,#approval-launcher,.crm-fab-trigger,.mobile-action-trigger')].filter(n=>shown(n)&&getComputedStyle(n).position==='fixed'&&!document.body.classList.contains('chat-fab-tucked')||n.matches('.crm-fab-trigger')&&shown(n));
  const saveButtons=[...document.querySelectorAll('#view-editor button,#view-editor [type=submit]')].filter(n=>shown(n)&&/^(Lưu|Lưu & gửi duyệt|Lưu nháp|Lưu thay đổi)/.test(n.textContent.trim())).map(n=>({label:label(n),...R(n)}));
  const fixedSave=[...document.querySelectorAll('button')].filter(n=>shown(n)&&/^Lưu/.test(n.textContent.trim())&&n.closest('.mobile-savebar,.crm-savebar,.modal-foot,.sup-drawer-foot-sticky'));
  const fabCover=[];for(const fab of fabs){const fr=R(fab);if(navRect&&hit(fr,navRect))fabCover.push(label(fab)+' × bottom nav');for(const s of fixedSave)if(hit(fr,R(s)))fabCover.push(label(fab)+' × '+label(s));if(topShown&&hit(fr,R(topbar)))fabCover.push(label(fab)+' × header');}
@@ -104,7 +104,7 @@ try{
    await page.screenshot({path:`${dir}/${name}-${W}.png`});
    // Cuộn xuống cuối: nút nổi có che dòng cuối không.
    const last=await page.evaluate(()=>{const s=document.scrollingElement;s.scrollTo(0,s.scrollHeight);const main=document.querySelector('.main');main?.scrollTo(0,main.scrollHeight);return new Promise(r=>setTimeout(()=>{
-    const shown=n=>n.getClientRects().length&&!n.closest('[hidden]');const fabs=[...document.querySelectorAll('#chat-launcher,#quick-lookup,#approval-launcher,.crm-fab-trigger')].filter(n=>shown(n)&&getComputedStyle(n).position==='fixed'&&getComputedStyle(n).opacity!=='0');
+    const shown=n=>n.getClientRects().length&&!n.closest('[hidden]');const fabs=[...document.querySelectorAll('#chat-launcher,#quick-lookup,#approval-launcher,.crm-fab-trigger,.mobile-action-trigger')].filter(n=>shown(n)&&getComputedStyle(n).position==='fixed'&&getComputedStyle(n).opacity!=='0');
     const view=[...document.querySelectorAll('main>.view')].find(n=>!n.hidden);const items=[...(view?.querySelectorAll('a[href],button,input,select')||[])].filter(n=>shown(n)&&getComputedStyle(n).position!=='fixed'&&!n.closest('.mobile-savebar,.crm-savebar'));
     const hit=(a,b)=>a.left<b.right-1&&b.left<a.right-1&&a.top<b.bottom-1&&b.top<a.bottom-1;const out=[];
     const painted=(n,fr)=>{const r=n.getBoundingClientRect(),x=(Math.max(r.left,fr.left)+Math.min(r.right,fr.right))/2,y=(Math.max(r.top,fr.top)+Math.min(r.bottom,fr.bottom))/2;const prev=fab=>fab.style.pointerEvents;return document.elementsFromPoint(x,y).some(e=>e===n||n.contains(e));};
