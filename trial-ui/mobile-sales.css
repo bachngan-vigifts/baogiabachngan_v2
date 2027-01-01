@@ -3,6 +3,11 @@
 td.crm-paid-bar { display: none; }
 
 @media screen and (max-width: 850px) {
+  /* Tiêu đề và nút ⋮ (thao tác khác) cùng một hàng, không để nút ⋮ đứng riêng một dòng. */
+  .crm-app-frame :is(#view-orders, #view-contracts) > .page-head { display: flex !important; flex-direction: row !important; flex-wrap: nowrap !important; align-items: center !important; justify-content: space-between; gap: 12px; }
+  .crm-app-frame :is(#view-orders, #view-contracts) > .page-head > div:first-child { flex: 1 1 auto; min-width: 0; }
+  .crm-app-frame :is(#view-orders, #view-contracts) > .page-head > .row-gap { flex: none; width: auto !important; margin: 0 !important; }
+
   /* Ô tìm + nút Bộ lọc trên một hàng. */
   .crm-search-row { display: flex !important; flex-wrap: wrap; align-items: center; gap: 8px; }
   .crm-search-row > .search { flex: 1 1 200px; min-width: 0; }
