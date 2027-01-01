@@ -127,6 +127,15 @@ export function installMobileDesign(profiles){
   if(!sheet.open)sheet.showModal();
  }
  const navBadge=(slot,sources)=>slot.key==='home'?0:slot.items.reduce((n,k)=>{const b=sources.get(k)?.querySelector('.badge:not(#nav-quote-count)'); /* số tổng báo giá không phải việc mới */const v=b&&!b.hidden&&/^\d+$/.test(b.textContent.trim())?Number(b.textContent.trim()):0;return n+v;},0);
+ // Mỗi ô chân trang nhớ màn cuối đã xem trong ô đó (vd. chi tiết đơn ở Bán hàng): sang Kho rồi bấm Bán hàng thì về đúng màn đó.
+ // Bấm lại ô đang mở (hoặc ô chưa có màn nhớ) thì mở bảng chọn trang như cũ. Chỉ nhớ trong phiên (sessionStorage).
+ const slotKey=slot=>'crm-nav-last:'+slot;
+ function rememberSlotRoute(slot){if(!slot||!media.matches||!location.hash.startsWith('#/'))return;try{sessionStorage.setItem(slotKey(slot),location.hash);}catch{}}
+ function lastSlotRoute(g){
+  if(!media.matches||footerSlotFor(footerSlots,navKeyForHash(location.hash))===g.key)return '';
+  let last='';try{last=sessionStorage.getItem(slotKey(g.key))||'';}catch{}
+  return last&&last!==location.hash&&g.items.includes(navKeyForHash(last))?last:'';
+ }
  function syncNav(){
   const sources=new Map();
   for(const a of document.querySelectorAll('.sidebar [data-nav]'))if(visible(a)&&!sources.has(a.dataset.nav))sources.set(a.dataset.nav,a);
@@ -134,6 +143,7 @@ export function installMobileDesign(profiles){
   const slots=mobileFooter(sources.keys(),{home:visible(homeLink)});
   // Tô sáng luôn tính lại từ route hiện tại (kể cả Back/Forward, đổi hash, tải lại trang, POS).
   const key=navKeyForHash(location.hash),current=footerSlotFor(slots,key);
+  rememberSlotRoute(current);
   const signature=JSON.stringify(slots.map(g=>[g.key,navBadge(g,sources),g.items.map(k=>{const a=k==='home'?homeLink:sources.get(k);return [k,a.getAttribute('href'),navLabel(k,a)];})]))+'|'+current+'|'+key;
   if(signature===navSignature)return;navSignature=signature;navSources=sources;footerSlots=slots;nav.replaceChildren();
   nav.style.setProperty('--crm-nav-count',String(Math.max(1,slots.length)));
@@ -142,7 +152,7 @@ export function installMobileDesign(profiles){
    let b;
    if(g.key==='home'){b=make('a');b.href=homeLink.getAttribute('href');b.append(make('span','crm-nav-label',g.short));b.prepend(groupIcon(g.icon));}
    else if(one)b=navTarget(g.items[0],sources.get(g.items[0]),true);
-   else{b=make('button');b.append(make('span','crm-nav-label',g.short));b.setAttribute('aria-label',g.label);b.type='button';b.setAttribute('aria-haspopup','dialog');b.prepend(groupIcon(g.icon));b.onclick=()=>openGroup(g);}
+   else{b=make('button');b.append(make('span','crm-nav-label',g.short));b.setAttribute('aria-label',g.label);b.type='button';b.setAttribute('aria-haspopup','dialog');b.prepend(groupIcon(g.icon));b.onclick=()=>{const last=lastSlotRoute(g);if(last){location.hash=last;return;}openGroup(g);};}
    const count=navBadge(g,sources);if(count){const badge=make('b','crm-nav-badge',count>99?'99+':String(count));badge.setAttribute('aria-hidden','true');b.append(badge);b.setAttribute('aria-label',g.label+' · '+count+' việc mới');}
    b.dataset.mobileNavGroup=g.key;if(g.key===current)b.setAttribute('aria-current','page');nav.append(b);
   }
