@@ -1,4 +1,5 @@
-import {submittedPeriods,periodLock} from '../../inventory/api/stocktake-period-history.ts';
+import {submittedPeriods} from './submitted-periods.ts';
+import {periodLock} from '../../inventory/api/stocktake-period-history.ts';
 import {stocktakeStates} from '../../inventory/stocktake-schema.ts';
 /**
  * BÁO CÁO CỬA HÀNG TRƯỞNG (CHT) – khu vực `business`. Xem domain/reports.ts cho hạn nộp và Tiền Trách nhiệm.

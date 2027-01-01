@@ -1,5 +1,5 @@
-import {submittedPeriods,legacyChoices,periodLock} from './stocktake-period-history.ts';
-import {vnClock} from '../../store/domain/reports.ts';
+import {type SubmittedPeriods,legacyChoices,periodLock} from './stocktake-period-history.ts';
+import {vnClock} from '../../../core/vn-calendar.ts';
 import {creationMonth,stocktakePeriods} from '../domain/stocktake-period.ts';
 import {MAX_STOCKTAKE_IMPORT,MAX_STOCKTAKE_LINES} from '../../../core/contracts/stocktake.ts';
 import {and,asc,desc,eq,inArray,isNull,sql} from 'drizzle-orm';
@@ -24,7 +24,7 @@ const isCount=sql`(${docs.lines}::jsonb @> '[{"source":"stocktake"}]'::jsonb OR 
 const phase=(r:Doc)=>r.status==='approved'?'balanced':r.status==='rejected'?'cancelled':'draft';
 const parse=(r:Doc)=>JSON.parse(r.lines) as DraftLine[];
 const revision=(b:Record<string,unknown>)=>{if(!Number.isSafeInteger(b.revision)||Number(b.revision)<0)fail(400,'Thiếu phiên bản phiếu. Tải lại phiếu.');return Number(b.revision);};
-export function registerStocktakeRoutes(router:Router<StaffEnv>,allowed:(c:Ctx)=>Promise<{id:string;name:string}[]>){
+export function registerStocktakeRoutes(router:Router<StaffEnv>,allowed:(c:Ctx)=>Promise<{id:string;name:string}[]>,submittedPeriods:SubmittedPeriods){
  async function access(c:Ctx,write=false){if(!can(me(c),'inventory.view')||(write&&!can(me(c),'inventory.manage')))fail(403,'Bạn chưa được cấp quyền thao tác kiểm kê.');return (await allowed(c)).map(w=>w.id);}
  async function get(db:Db|Tx,c:Ctx,id:string,ids:string[],lock=false){
   const query=db.select().from(docs).where(and(eq(docs.id,id),ids.length?inArray(docs.warehouseId,ids):sql`false`,isCount)).limit(1);
