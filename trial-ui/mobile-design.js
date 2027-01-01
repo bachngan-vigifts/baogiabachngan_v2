@@ -145,8 +145,8 @@ export function installMobileDesign(profiles){
   if(!sheet.open)sheet.showModal();
  }
  const navBadge=(slot,sources)=>slot.key==='home'?0:slot.items.reduce((n,k)=>{const b=sources.get(k)?.querySelector('.badge:not(#nav-quote-count)'); /* số tổng báo giá không phải việc mới */const v=b&&!b.hidden&&/^\d+$/.test(b.textContent.trim())?Number(b.textContent.trim()):0;return n+v;},0);
- // Mỗi ô chân trang nhớ màn cuối đã xem trong phiên (sessionStorage). Bấm ô nhóm vẫn luôn mở bảng chọn trang;
- // nếu có màn đã nhớ thì bảng có thêm dòng "Tiếp tục: <tiêu đề màn>" ở đầu. Không nhớ form tạo/sửa, màn có nháp,
+ // Mỗi ô chân trang nhớ màn cuối đã xem trong phiên (sessionStorage). Ô Bán hàng / Kho / Tiền vào thẳng màn đã nhớ;
+ // bảng chọn trang ("Thêm") có dòng "Tiếp tục: <tiêu đề màn>" ở đầu. Không nhớ form tạo/sửa, màn có nháp,
  // và xoá màn đã nhớ nếu mở ra báo không tìm thấy hoặc không có quyền.
  const slotKey=slot=>'crm-nav-last:'+slot;
  const readSlot=slot=>{try{return JSON.parse(sessionStorage.getItem(slotKey(slot))||'null');}catch{return null;}};
@@ -170,6 +170,20 @@ export function installMobileDesign(profiles){
   const last=readSlot(g.key);if(!last?.hash||last.hash===location.hash||!g.items.includes(navKeyForHash(last.hash)))return null;
   const a=make('a','crm-nav-continue','Tiếp tục: '+(last.title||'màn đang xem dở'));a.href=last.hash;a.dataset.mobileNavContinue=g.key;return a;
  }
+ /** Đích của ô nhóm: màn đã nhớ của ô (nếu còn thuộc ô và được phép), không thì trang đầu nhóm. */
+ function slotHref(g,sources){
+  const last=readSlot(g.key);
+  if(last?.hash&&g.items.includes(navKeyForHash(last.hash)))return last.hash;
+  const first=sources.get(g.items[0]);return first?.getAttribute('href')||'#/'+g.items[0];
+ }
+ /** Bấm lại ô đang mở: đang ở chi tiết → về trang danh sách của nó; đang ở danh sách → cuộn lên đầu. */
+ function slotTap(e,g,current){
+  if(g.key!==current)return; // ô khác: đi theo href (màn đã nhớ hoặc trang đầu)
+  e.preventDefault();
+  const m=/^#\/([^/?]+)/.exec(location.hash||'');
+  if(m&&!/^#\/[^/?]+(\?.*)?$/.test(location.hash)&&g.items.includes(m[1])){location.hash='#/'+m[1];return;}
+  document.querySelector('#workspace > .main')?.scrollTo({top:0,behavior:matchMedia('(prefers-reduced-motion: reduce)').matches?'auto':'smooth'});
+ }
  function syncNav(){
   const sources=new Map();
   for(const a of document.querySelectorAll('.sidebar [data-nav]'))if(visible(a)&&!sources.has(a.dataset.nav))sources.set(a.dataset.nav,a);
@@ -178,7 +192,7 @@ export function installMobileDesign(profiles){
   // Tô sáng luôn tính lại từ route hiện tại (kể cả Back/Forward, đổi hash, tải lại trang, POS).
   const key=navKeyForHash(location.hash),current=footerSlotFor(slots,key);
   scheduleRemember(current);
-  const signature=JSON.stringify(slots.map(g=>[g.key,navBadge(g,sources),g.items.map(k=>{const a=k==='home'?homeLink:sources.get(k);return [k,a.getAttribute('href'),navLabel(k,a)];})]))+'|'+current+'|'+key;
+  const signature=JSON.stringify(slots.map(g=>[g.key,navBadge(g,sources),g.items.map(k=>{const a=k==='home'?homeLink:sources.get(k);return [k,a.getAttribute('href'),navLabel(k,a)];})]))+'|'+current+'|'+key+'|'+slots.map(g=>readSlot(g.key)?.hash||'').join(',');
   if(signature===navSignature)return;navSignature=signature;navSources=sources;footerSlots=slots;nav.replaceChildren();
   nav.style.setProperty('--crm-nav-count',String(Math.max(1,slots.length)));
   for(const g of slots){
@@ -186,7 +200,9 @@ export function installMobileDesign(profiles){
    let b;
    if(g.key==='home'){b=make('a');b.href=homeLink.getAttribute('href');b.append(make('span','crm-nav-label',g.short));b.prepend(groupIcon(g.icon));}
    else if(one)b=navTarget(g.items[0],sources.get(g.items[0]),true);
-   else{b=make('button');b.append(make('span','crm-nav-label',g.short));b.setAttribute('aria-label',g.label);b.type='button';b.setAttribute('aria-haspopup','dialog');b.prepend(groupIcon(g.icon));b.onclick=()=>openGroup(g);}
+   else if(g.sections){b=make('button');b.append(make('span','crm-nav-label',g.short));b.setAttribute('aria-label',g.label);b.type='button';b.setAttribute('aria-haspopup','dialog');b.prepend(groupIcon(g.icon));b.onclick=()=>openGroup(g);}
+   // Ô nhóm (Bán hàng, Kho, Tiền): vào thẳng màn đã nhớ của ô hoặc trang đầu nhóm; trang con chọn ở dải tab đầu trang.
+   else{b=make('a');b.append(make('span','crm-nav-label',g.short));b.setAttribute('aria-label',g.label);b.prepend(groupIcon(g.icon));b.href=slotHref(g,sources);b.onclick=e=>slotTap(e,g,current);}
    const count=navBadge(g,sources);if(count){const badge=make('b','crm-nav-badge',count>99?'99+':String(count));badge.setAttribute('aria-hidden','true');b.append(badge);b.setAttribute('aria-label',g.label+' · '+count+' việc mới');}
    b.dataset.mobileNavGroup=g.key;if(g.key===current)b.setAttribute('aria-current','page');nav.append(b);
   }

@@ -102,6 +102,47 @@ async function session(browser,name,{width=390,height=844}={}){
  return {context,page,errors};
 }
 async function open(page,hash,wait=900){await page.evaluate(h=>{location.hash=h;},hash);await page.waitForTimeout(wait);await page.waitForLoadState('networkidle').catch(()=>{});await page.waitForTimeout(250);}
+
+// ─── Khung app theo bản chạy thử (header, dải tab, nút nổi "Tạo…", chi tiết ẩn thanh dưới, Thêm có Tài khoản).
+async function appFrame(browser,name){
+ const {context,page,errors}=await session(browser,name);
+ const vis=sel=>page.evaluate(sel=>{const n=document.querySelector(sel);if(!n)return false;const r=n.getBoundingClientRect();const s=getComputedStyle(n);return r.width>0&&r.height>0&&s.visibility!=='hidden'&&s.display!=='none';},sel);
+ await open(page,'#/quotes',1400);
+ const top=await page.evaluate(()=>({tabs:[...document.querySelectorAll('#view-quotes > .crm-group-tabs a')].map(a=>a.textContent),cur:document.querySelector('#view-quotes > .crm-group-tabs [aria-current]')?.textContent||null,
+  fab:document.querySelector('.crm-create-fab:not([hidden])')?.textContent.trim()||null,srcHidden:(()=>{const n=document.querySelector('[data-crm-fab-source]');return !!n&&!n.getClientRects().length;})(),
+  h1:parseFloat(getComputedStyle(document.querySelector('#view-quotes .page-head h1')).fontSize)}));
+ check(`K. ${name} Báo giá: header không có nút quay lại`,!(await vis('#page-back')));
+ check(`K. ${name} Báo giá: header có Tra giá và Tin nhắn`,(await vis('.crm-frame-lookup'))&&((await vis('.crm-frame-chat'))||!(await page.evaluate(()=>!!document.querySelector('#chat-launcher:not([hidden])')))));
+ check(`K. ${name} Báo giá: tiêu đề lớn 28px, dải tab nhóm Bán hàng, tab Báo giá đang mở, Bán nhanh cuối dải`,top.h1===28&&top.cur==='Báo giá'&&top.tabs[0]==='Báo giá'&&top.tabs.at(-1)==='Bán nhanh',top);
+ check(`K. ${name} Báo giá: nút nổi "Tạo báo giá" thay nút tạo ở đầu trang`,top.fab==='Tạo báo giá'&&top.srcHidden,top);
+ check(`K. ${name}: không còn nút nổi tin nhắn`,!(await vis('.crm-fab-trigger')));
+ await page.locator('.crm-create-fab').click();await page.waitForTimeout(1200);
+ check(`K. ${name}: bấm nút nổi mở hộp Tạo báo giá như nút gốc`,await page.evaluate(()=>!!document.querySelector('#new-quote-dialog')?.open));
+ await page.keyboard.press('Escape');await page.waitForTimeout(300);
+ // Chi tiết: ẩn thanh dưới, có nút quay lại trên header, không lặp nút quay lại trong trang.
+ await open(page,'#/orders/'+order.id,1500);
+ check(`K. ${name} chi tiết đơn: ẩn thanh dưới, header có nút quay lại`,!(await vis('.crm-mobile-nav'))&&(await vis('#page-back')));
+ check(`K. ${name} chi tiết đơn: không lặp nút "‹ Đơn đặt hàng" trong trang`,!(await vis('#order-back')));
+ // Ô Bán hàng đang mở: từ chi tiết bấm… (thanh dưới ẩn ở chi tiết) → kiểm ở danh sách: bấm lại ô đang mở cuộn lên đầu, không đổi trang.
+ await open(page,'#/orders',1400);
+ await page.evaluate(()=>document.querySelector('#workspace > .main').scrollTo(0,400));await page.waitForTimeout(300);
+ await page.locator('.crm-mobile-nav [data-mobile-nav-group=sell]').click();await page.waitForTimeout(900);
+ const st=await page.evaluate(()=>[location.hash,document.querySelector('#workspace > .main').scrollTop]);
+ check(`K. ${name}: bấm lại ô Bán hàng đang mở thì cuộn lên đầu, giữ trang`,st[0]==='#/orders'&&st[1]<5,st);
+ // Ô Kho vào thẳng trang (không mở bảng chọn).
+ await page.locator('.crm-mobile-nav [data-mobile-nav-group=stock]').click();await page.waitForTimeout(1200);
+ const k=await page.evaluate(()=>[location.hash,!!document.querySelector('.crm-nav-sheet')?.open,document.querySelector('.crm-mobile-nav [aria-current=page]')?.dataset.mobileNavGroup]);
+ check(`K. ${name}: bấm ô Kho vào thẳng trang của Kho, không mở bảng chọn`,k[1]===false&&k[2]==='stock'&&k[0]!=='#/orders',k);
+ // Thêm: bảng chọn có Tài khoản ở đầu.
+ await page.locator('.crm-mobile-nav [data-mobile-nav-group=more]').click();await page.waitForTimeout(500);
+ const more=await page.evaluate(()=>[...document.querySelectorAll('.crm-nav-sheet .crm-frame-more-item')].map(n=>n.textContent.trim()));
+ check(`K. ${name}: "Thêm" có Tài khoản của tôi ở đầu`,more[0]==='Tài khoản của tôi',more);
+ if(shotDir){await page.screenshot({path:`${shotDir}/frame-them-${name}.png`});}
+ await page.keyboard.press('Escape');await page.waitForTimeout(300);
+ if(shotDir)for(const [k2,h] of [['home','#/home'],['quotes','#/quotes'],['orders','#/orders'],['order-detail','#/orders/'+order.id],['kho','#/kho'],['cashbook','#/cashbook']]){await open(page,h,1300);await page.screenshot({path:`${shotDir}/frame-${k2}-${name}.png`});}
+ check(`K. ${name}: không lỗi trang`,!errors.length,errors.slice(0,3));
+ await context.close();
+}
 const shotDir=process.env.SHOT_DIR||'';
 if(shotDir)await mkdir(shotDir,{recursive:true});
 // ─── PR tiếp theo sau #1156/#1158: mục 1 (không có Popover), 2 (số tiền 1 dòng), 5 (vùng bấm mã chứng từ), 6 (menu ⋯ khi mất mạng), 7 (đổi trang từ bảng thanh dưới).
@@ -128,20 +169,24 @@ const SHELL_PROBE=()=>{
   headMore:one('.crm-head-more'),fab:one('.crm-fab-trigger'),headMenu:!!document.querySelector('#crm-head-menu'),fabMenu:!!document.querySelector('#crm-fab-menu'),
   bellTotal:!!document.querySelector('.crm-bell-total'),bellApprovals:!!document.querySelector('.crm-bell-approvals'),bellBadge:one('#staff-bell .bell-badge'),
   chat:one('#chat-launcher'),lookup:one('#quick-lookup'),approval:one('#approval-launcher'),account:one('#account-button-m'),home:one('.topbar .home-entry'),back:one('#page-back'),
+  frame:document.documentElement.classList.contains('crm-app-frame'),frameLookup:one('.crm-frame-lookup'),frameChat:one('.crm-frame-chat'),createFab:one('.crm-create-fab'),
   appShell:!!document.querySelector('.crm-offline-bar'),sw:document.documentElement.scrollWidth,W:innerWidth};
 };
 // Đường vào Tài khoản → Đăng xuất: hiện và bấm trúng (không bấm Đăng xuất thật).
 async function accountPath(page){
- const viaMenu=await page.locator('.crm-head-more').isVisible().catch(()=>false);
+ // Khung app: Tài khoản nằm đầu bảng "Thêm" (thanh dưới).
+ const viaMore=await page.evaluate(()=>document.documentElement.classList.contains('crm-app-frame'));
+ const viaMenu=!viaMore&&await page.locator('.crm-head-more').isVisible().catch(()=>false);
  // Bấm như người dùng; nếu Playwright không chờ được phần tử "ổn định" (WebKit) thì bấm thẳng phần tử và ghi lại.
  let fallback=false;const tap=async loc=>{try{await loc.click({timeout:5000});}catch{fallback=true;await loc.evaluate(n=>n.click());}};
- if(viaMenu){await tap(page.locator('.crm-head-more'));await page.waitForTimeout(300);await tap(page.locator('#crm-head-menu .crm-shell-item',{hasText:'Tài khoản'}));}
+ if(viaMore){await tap(page.locator('.crm-mobile-nav [data-mobile-nav-group=more]'));await page.waitForTimeout(400);await tap(page.locator('.crm-nav-sheet .crm-frame-more-item',{hasText:'Tài khoản'}));}
+ else if(viaMenu){await tap(page.locator('.crm-head-more'));await page.waitForTimeout(300);await tap(page.locator('#crm-head-menu .crm-shell-item',{hasText:'Tài khoản'}));}
  else if(await page.locator('#account-button-m').isVisible().catch(()=>false))await tap(page.locator('#account-button-m'));
  else return {via:'none',logout:false};
  await page.waitForTimeout(300);
  const logout=await page.evaluate(()=>{const n=document.querySelector('#logout');if(!n||n.closest('[hidden]'))return false;const r=n.getBoundingClientRect();if(!r.width)return false;const e=document.elementFromPoint(r.left+r.width/2,r.top+r.height/2);return e===n||n.contains(e);});
  await page.keyboard.press('Escape');await page.mouse.click(5,300);await page.waitForTimeout(200);
- return {via:viaMenu?'menu ⋯':'nút Tài khoản',logout,...(fallback?{clickFallback:true}:{})};
+ return {via:viaMore?'Thêm → Tài khoản':viaMenu?'menu ⋯':'nút Tài khoản',logout,...(fallback?{clickFallback:true}:{})};
 }
 async function shellCase(browser,name,width,mode){
  const init=mode==='b'?NO_POPOVER:mode==='c'?THROW_IN_SHELL:null;
@@ -156,10 +201,11 @@ async function shellCase(browser,name,width,mode){
  const newSet=p.headMore.shown||p.fab.shown;
  const oldSet=oldVisible.some(k=>p[k].shown);
  let pass,why;
- if(mode==='a'){pass=p.headMore.shown&&p.headMore.hit&&!oldSet&&!p.account.shown&&acc.logout&&p.sw<=p.W;why={headMore:p.headMore,fab:p.fab,old:oldVisible.map(k=>[k,p[k].shown]),acc};}
+ // Khung app: header có Tra giá, Tin nhắn (bấm trúng); không còn nút ⋯, không còn nút nổi tin nhắn; Tài khoản → Đăng xuất qua "Thêm".
+ if(mode==='a'){pass=p.frame&&p.frameLookup.hit&&(!p.chat.exists||p.chat.hiddenAttr||p.frameChat.hit)&&!p.headMore.shown&&!p.fab.shown&&!oldSet&&!p.account.shown&&acc.logout&&p.sw<=p.W;why={frameLookup:p.frameLookup,frameChat:p.frameChat,headMore:p.headMore,fab:p.fab,old:oldVisible.map(k=>[k,p[k].shown]),acc};}
  else{const oldOk=oldVisible.every(k=>p[k].shown&&p[k].hit);
   // Nút Trở lại (nếu đang hiện) không bị chuông vàng đè.
-  pass=oldOk&&(!p.back.shown||p.back.hit)&&!newSet&&!p.headMenu&&!p.fabMenu&&!p.bellTotal&&!p.bellApprovals&&p.account.shown&&p.account.hit&&acc.logout&&p.sw<=p.W&&(mode!=='c'||p.threw===true)&&p.appShell;
+  pass=oldOk&&!p.frame&&(!p.back.shown||p.back.hit)&&!newSet&&!p.headMenu&&!p.fabMenu&&!p.bellTotal&&!p.bellApprovals&&p.account.shown&&p.account.hit&&acc.logout&&p.sw<=p.W&&(mode!=='c'||p.threw===true)&&p.appShell;
   why={oldVisible:oldVisible.map(k=>[k,p[k]]),account:p.account,back:p.back,newSet,dở:{headMenu:p.headMenu,fabMenu:p.fabMenu,bellTotal:p.bellTotal},acc,threw:p.threw,appShell:p.appShell,sw:p.sw,errors:errors.slice(0,2)};}
  result.metrics.shell??={};result.metrics.shell[`${mode}-${name}-${width}`]={...p,acc,errors:errors.slice(0,3)};
  return {pass,why};
@@ -168,11 +214,12 @@ async function followup(browser,name){
  const label={a:'có Popover',b:'không có Popover',c:'lỗi khi cài menu'};
  // Mục 1: a) có Popover, b) xoá showPopover/popover, c) ném lỗi trong hàm cài menu.
  for(const width of name==='webkit'?[390]:[360,390,430])for(const mode of name==='webkit'?['a','b']:['a','b','c']){
-  const r=await shellCase(browser,name,width,mode);check(`M1${mode}. ${name} ${width}px ${label[mode]}: ${mode==='a'?'1 bộ nút mới, Tài khoản → Đăng xuất được':'nút cũ hiện đủ, bấm được, không menu dở, không 2 bộ nút'}`,r.pass,r.why);
+  const r=await shellCase(browser,name,width,mode);check(`M1${mode}. ${name} ${width}px ${label[mode]}: ${mode==='a'?'khung app: Tra giá, Tin nhắn trên header, không ⋯, không nút nổi tin nhắn, Thêm → Tài khoản → Đăng xuất được':'nút cũ hiện đủ, bấm được, không menu dở, không 2 bộ nút'}`,r.pass,r.why);
  }
  // Mục 7: thời gian từ lúc bấm một trang trong bảng thanh dưới tới khi đổi hash; Back/Forward đúng từng màn.
  {const {context,page}=await ctxAt(browser,name,{width:390,height:844});const times=[];let backOk=true;const trail=[];
-  for(const [from,group,to] of [['#/deliveries','sell','#/orders'],['#/orders','money','#/receivables'],['#/receivables','sell','#/quotes']]){
+  // Khung app: ô Bán hàng / Kho / Tiền vào thẳng trang; bảng chọn trang chỉ còn ở ô "Thêm".
+  for(const [from,group,to] of [['#/deliveries','more','#/customers'],['#/customers','more','#/tasks'],['#/tasks','more','#/suppliers']]){
    await open(page,from,1000);
    const link=page.locator(`.crm-mobile-nav [data-mobile-nav-group=${group}]`);if(!await link.count()){times.push({from,to,ms:null,skip:'không có ô '+group});continue;}
    await link.click();await page.waitForTimeout(400);
@@ -187,8 +234,8 @@ async function followup(browser,name){
   await context.close();
   result.metrics['navSheet-'+name]={times,back:seen,forward:fwd};
   const measured=times.filter(t=>t.ms!==null);
-  check(`M7. ${name}: chọn trang trong bảng thanh dưới đổi hash < 300ms (không chờ hết 400ms)`,measured.length>0&&measured.every(t=>t.ms<300),times);
-  check(`M7. ${name}: Back lùi đúng từng màn, Forward đi lại đúng`,seen.join()===['#/receivables','#/orders','#/deliveries'].join()&&fwd.join()===['#/orders','#/receivables'].join(),{back:seen,forward:fwd});
+  check(`M7. ${name}: chọn trang trong bảng "Thêm" đổi hash < 300ms (không chờ hết 400ms)`,measured.length>0&&measured.every(t=>t.ms<300),times);
+  check(`M7. ${name}: Back lùi đúng từng màn, Forward đi lại đúng`,seen.join()===['#/tasks','#/customers','#/deliveries'].join()&&fwd.join()===['#/customers','#/tasks'].join(),{back:seen,forward:fwd});
  }
  if(name!=='chromium')return;
  // Máy tính 1280px không đổi: vị trí/kích thước từng phần tử đang hiện giống hệt bản main.
@@ -249,7 +296,15 @@ async function followup(browser,name){
     Object.assign(m,await page.evaluate(()=>{const t=document.querySelector('.topbar').getBoundingClientRect(),h=document.querySelector('#crm-head-menu')?.getBoundingClientRect();return {topbarTop:Math.round(t.top),topbarBottom:Math.round(t.bottom),menuTop:h?Math.round(h.top):null};}));
     await page.locator('#crm-head-menu .crm-shell-item',{hasText:'Tài khoản'}).click();await page.waitForTimeout(250);
     m.accountTop=await page.evaluate(()=>{const a=document.querySelector('#account-menu');return a&&!a.hidden?Math.round(a.getBoundingClientRect().top):null;});
-    await page.mouse.click(5,400);await page.keyboard.press('Escape');await page.waitForTimeout(200);}return m;};
+    await page.mouse.click(5,400);await page.keyboard.press('Escape');await page.waitForTimeout(200);}
+   else if(await page.evaluate(()=>document.documentElement.classList.contains('crm-app-frame'))){
+    // Khung app: Tài khoản mở từ "Thêm".
+    m.frame=true;Object.assign(m,await page.evaluate(()=>{const t=document.querySelector('.topbar').getBoundingClientRect();return {topbarTop:Math.round(t.top),topbarBottom:Math.round(t.bottom)};}));
+    await page.locator('.crm-mobile-nav [data-mobile-nav-group=more]').click();await page.waitForTimeout(400);
+    await page.locator('.crm-nav-sheet .crm-frame-more-item',{hasText:'Tài khoản'}).click();await page.waitForTimeout(300);
+    m.accountTop=await page.evaluate(()=>{const a=document.querySelector('#account-menu');return a&&!a.hidden?Math.round(a.getBoundingClientRect().top):null;});
+    await page.mouse.click(5,400);await page.keyboard.press('Escape');await page.waitForTimeout(200);}
+   return m;};
   const online=await measure();
   await context.setOffline(true);await page.evaluate(()=>dispatchEvent(new Event('offline')));await page.waitForTimeout(400);
   const off=await measure();
@@ -257,7 +312,7 @@ async function followup(browser,name){
   await context.setOffline(false);await page.evaluate(()=>dispatchEvent(new Event('online')));await page.waitForTimeout(400);
   const back=await measure();await context.close();
   result.metrics.offlineMenu={online,off,back};
-  check('M6. mất mạng 360px (tai thỏ 47px): menu ⋯ nằm ngay dưới header, không đè',off.menuTop!=null&&off.menuTop>=off.topbarBottom-0.5&&off.menuTop-off.topbarBottom<=12,{online,off});
+  check('M6. mất mạng 360px (tai thỏ 47px): menu ⋯ nằm ngay dưới header, không đè (khung app: không còn ⋯)',off.frame?off.menuTop===undefined:off.menuTop!=null&&off.menuTop>=off.topbarBottom-0.5&&off.menuTop-off.topbarBottom<=12,{online,off});
   check('M6. mất mạng 360px: menu Tài khoản cũng nằm dưới header, không đè',off.accountTop!=null&&off.accountTop>=off.topbarBottom-0.5&&off.accountTop-off.topbarBottom<=12,{online,off});
   check('M6. có mạng lại: menu ⋯ về vị trí cũ',JSON.stringify(back)===JSON.stringify(online),{online,back});
  }
@@ -306,7 +361,7 @@ try{
        if(!a.getClientRects().length||a.closest('[hidden]'))continue;
        for(const rect of a.getClientRects()){
         const x=rect.left+Math.min(rect.width/2,20);if(x<0||x>innerWidth)continue;
-        for(const y of [rect.top+0.5,rect.bottom-0.5]){if(y<0||y>innerHeight)continue;const e=document.elementFromPoint(x,y);const link=e?.closest('a[href]');if(link&&link!==a&&!a.contains(link))bad.push(a.textContent.trim().slice(0,24)+' × '+link.textContent.trim().slice(0,24));}
+        for(const y of [rect.top+0.5,rect.bottom-0.5]){if(y<0||y>innerHeight)continue;const e=document.elementFromPoint(x,y);const link=e?.closest('a[href]');if(link&&link!==a&&!a.contains(link)&&!link.closest('.crm-mobile-nav,.topbar'))bad.push(a.textContent.trim().slice(0,24)+' × '+link.textContent.trim().slice(0,24));}
         // Điểm ngay trên / dưới ranh giới chữ của liên kết (±2px) không được rơi vào liên kết khác ở dòng kề.
        }
        if(a.matches('dd > a:only-child, .fn-explain ~ a'))standalone.push({t:a.textContent.trim().slice(0,24),h:Math.round(a.getBoundingClientRect().height)});
@@ -319,7 +374,7 @@ try{
     }
     // 2. Header giữ như PR #1156.
     await open(page,'#/orders',900);
-    check('2. header không áp quy tắc mới (cao như main)',!baseline||baseline.metrics.header===undefined||Math.abs((await page.evaluate(()=>document.querySelector('.topbar').getBoundingClientRect().height))-baseline.metrics.header)<1);
+    { const hh=await page.evaluate(()=>document.querySelector('.topbar').getBoundingClientRect().height); check('2. header khung app cao 52px (main '+(baseline?.metrics?.header??'?')+'px)',Math.abs(hh-52)<1,hh); }
     result.metrics.header=await page.evaluate(()=>document.querySelector('.topbar').getBoundingClientRect().height);
    }
    // 4. Ô ngày: cùng một giá trị hiện đúng, không đè chữ, value yyyy-mm-dd, FormData đúng; setAttribute('value') vẽ lại.
@@ -352,17 +407,15 @@ try{
     check(`4. ${name}: chữ vẽ dùng font của ô`,d.faceFont.includes(d.font),{font:d.font});
    }
    if(name==='chromium'){
-    // 5. Thanh dưới: mở Bán hàng sau khi sang Kho → dòng "Tiếp tục: …"; bấm về đúng màn; Back/Forward/F5 đúng.
+    // 5. Thanh dưới (khung app): ô Bán hàng vào thẳng màn đã nhớ của ô (chi tiết đơn), ô đang mở tô sáng; Back/Forward/F5 đúng.
     await open(page,'#/quotes/new',1200);await open(page,'#/orders/'+order.id,1500);const orderHash=await page.evaluate(()=>location.hash);
     await open(page,'#/deliveries',1200);
-    await page.locator('.crm-mobile-nav [data-mobile-nav-group=sell]').click();await page.waitForTimeout(400);
-    const sheet=await page.evaluate(()=>{const s=document.querySelector('.crm-nav-sheet');const first=s?.querySelector('.crm-nav-sheet-list > *');return {open:!!s?.open,first:first?.textContent.trim()||'',href:first?.getAttribute('href')||''};});
-    check('5. bấm Bán hàng vẫn mở bảng chọn trang',sheet.open,sheet);
-    check('5. dòng đầu bảng là "Tiếp tục: <tiêu đề màn>" và trỏ đúng màn đã nhớ',/^Tiếp tục: DH_/.test(sheet.first)&&sheet.href===orderHash,sheet);
-    if(await page.locator('.crm-nav-sheet .crm-nav-continue').count())await page.locator('.crm-nav-sheet .crm-nav-continue').click();else{await page.keyboard.press('Escape');await open(page,orderHash,1200);}
-    await page.waitForTimeout(1200);
+    const sellHref=await page.locator('.crm-mobile-nav [data-mobile-nav-group=sell]').getAttribute('href');
+    check('5. ô Bán hàng trỏ thẳng màn đã nhớ (không mở bảng chọn)',sellHref===orderHash,sellHref);
+    await page.locator('.crm-mobile-nav [data-mobile-nav-group=sell]').click();await page.waitForTimeout(1200);
+    const sheetOpen=await page.evaluate(()=>!!document.querySelector('.crm-nav-sheet')?.open);
     const cur=()=>page.evaluate(()=>[location.hash,[...document.querySelectorAll('.crm-mobile-nav>[aria-current=page]')].map(n=>n.dataset.mobileNavGroup).join(',')]);
-    let [h,c]=await cur();check('5. bấm "Tiếp tục" về đúng màn, ô Bán hàng tô sáng',h===orderHash&&c==='sell',[h,c]);
+    let [h,c]=await cur();check('5. bấm Bán hàng về đúng màn đã nhớ, ô Bán hàng tô sáng, không mở bảng',h===orderHash&&c==='sell'&&!sheetOpen,[h,c,sheetOpen]);
     await page.goBack();await page.waitForTimeout(1000);[h,c]=await cur();check('5. Back về Lịch giao, ô Kho tô sáng',h==='#/deliveries'&&c==='stock',[h,c]);
     await page.goForward();await page.waitForTimeout(1000);[h,c]=await cur();check('5. Forward về lại đơn, ô Bán hàng tô sáng',h===orderHash&&c==='sell',[h,c]);
     await page.reload();await page.locator('#workspace').waitFor({state:'visible'});await page.waitForTimeout(1200);[h,c]=await cur();check('5. F5 giữ đúng màn và ô tô sáng',h===orderHash&&c==='sell',[h,c]);
@@ -373,7 +426,7 @@ try{
     await open(page,'#/orders/khong-co-don-nay',2500);await open(page,'#/cash',1200);
     const memo2=await page.evaluate(()=>JSON.parse(sessionStorage.getItem('crm-nav-last:sell')||'null'));
     check('5. màn không tìm thấy không được nhớ',memo2?.hash!=='#/orders/khong-co-don-nay',memo2);
-    if(shotDir){await page.locator('.crm-mobile-nav [data-mobile-nav-group=sell]').click();await page.waitForTimeout(400);await page.screenshot({path:`${shotDir}/nav-continue-390.png`});await page.keyboard.press('Escape');}
+
     // 6. Số tiền không ngắt giữa chữ số ở 360px, trang không cuộn ngang.
     const narrow=await session(browser,name,{width:360,height:800});
     const broken=[];let hscroll=[];
@@ -406,6 +459,7 @@ try{
    check(`${name}: không lỗi trang`,!errors.length,errors.slice(0,3));
    await context.close();
    try{await followup(browser,name);}catch(e){check(`${name}: bộ test mục 1–7 chạy hết, không lỗi`,false,String(e.message).split('\n')[0]);}
+   try{await appFrame(browser,name);}catch(e){check(`${name}: bộ test khung app chạy hết, không lỗi`,false,String(e.message).split('\n')[0]);}
   }finally{await browser.close();}
  }
 }finally{

@@ -1,0 +1,63 @@
+/* Khung app theo bản chạy thử đã duyệt (app-frame.js). Chỉ ≤ 850px và chỉ khi html.crm-app-frame (đã cài xong); máy tính không đổi. */
+.crm-frame-head, .crm-create-fab, .crm-group-tabs, .crm-frame-more { display: none; }
+
+@media screen and (max-width: 850px) {
+  /* Header kiểu app: cao 52px, chữ đậm hơn; nút tròn Tra giá · Tin nhắn · Chuông bên phải. */
+  .crm-app-frame .topbar { height: 52px; min-height: 52px; gap: 4px; padding: 0 8px 0 4px !important; background: var(--surface, #fff); }
+  .crm-app-frame .topbar .crumbs { flex: 1 1 auto; min-width: 0; gap: 2px; }
+  .crm-app-frame .topbar .crumbs > :is(.muted, .slash) { display: none !important; }
+  .crm-app-frame .topbar #breadcrumb { display: block; min-width: 0; font-size: 17px; font-weight: 600; line-height: 1.3; white-space: nowrap !important; overflow: hidden; text-overflow: ellipsis; -webkit-line-clamp: unset; color: var(--ink); }
+  .crm-app-frame .topbar .topbar-right { flex: none; gap: 2px; }
+  .crm-app-frame .topbar :is(.home-entry, .breathing-entry, #today, #account-button-m, .crm-head-more) { display: none !important; }
+  .crm-app-frame .crm-frame-head:not([hidden]) { display: grid; place-items: center; position: relative; width: 44px; height: 44px; min-width: 44px; padding: 0; border: 0; border-radius: 50%; background: transparent; color: var(--ink); }
+  .crm-app-frame .crm-frame-head svg { width: 24px; height: 24px; fill: none; stroke: currentColor; stroke-width: 1.8; stroke-linecap: round; stroke-linejoin: round; }
+  .crm-app-frame .crm-frame-head .crm-frame-badge:not([hidden]) { display: block; position: absolute; top: 2px; right: 0; }
+  .crm-app-frame #staff-bell .bell { border-radius: 50%; }
+
+  /* Trang đầu mục: không nút quay lại, không tiêu đề nhỏ (tiêu đề lớn ở đầu trang); cuộn qua tiêu đề lớn thì tên trang hiện lại trên header. */
+  .crm-app-frame:not(.crm-detail-route) .topbar .page-back { display: none !important; }
+  .crm-app-frame:not(.crm-detail-route):not(.crm-title-docked) .topbar #breadcrumb { visibility: hidden; }
+  .crm-app-frame:not(.crm-detail-route) main > .view > .page-head h1 { font-size: 28px !important; line-height: 1.2; font-weight: 650; color: var(--ink) !important; letter-spacing: -0.01em; }
+  .crm-app-frame:not(.crm-detail-route) main > .view > .page-head :is(.eyebrow, h1 + p.muted, div > p.muted) { display: none !important; }
+
+  /* Dải tab trang con của nhóm: nút bo tròn, tab đang mở tô đậm, vuốt ngang khi không đủ chỗ. */
+  .crm-app-frame .crm-group-tabs { display: flex; gap: 8px; margin: 0 -16px 12px; padding: 2px 16px; overflow-x: auto; scrollbar-width: none; -webkit-overflow-scrolling: touch; }
+  .crm-app-frame .crm-group-tabs::-webkit-scrollbar { display: none; }
+  .crm-app-frame .crm-group-tabs > a {
+    flex: 0 0 auto; display: inline-flex; align-items: center; box-sizing: border-box; min-height: 44px; padding: 0 16px;
+    border: 1px solid var(--line, #dfe5ee); border-radius: 999px; background: var(--surface, #fff);
+    color: var(--ink); font-size: 15px; font-weight: 500; text-decoration: none; white-space: nowrap;
+  }
+  .crm-app-frame .crm-group-tabs > a[aria-current="page"] { background: var(--brand-navy, #10284d); border-color: var(--brand-navy, #10284d); color: #fff; }
+
+  /* Nút nổi "Tạo…" theo trang (bấm nút tạo gốc). Nút tạo gốc ở đầu trang ẩn khi đã có nút nổi. */
+  html.crm-app-frame #workspace main .view [data-crm-fab-source] { display: none !important; }
+  .crm-app-frame .crm-create-fab:not([hidden]) {
+    display: inline-flex; align-items: center; gap: 8px; position: fixed; z-index: 60;
+    right: max(16px, env(safe-area-inset-right)); bottom: calc(var(--nav-h, calc(62px + env(safe-area-inset-bottom))) + 16px);
+    height: 56px; min-width: 56px; max-width: calc(100vw - 32px); box-sizing: border-box; padding: 0 22px 0 18px;
+    border: 0; border-radius: 28px; background: var(--blue, #0064cc); color: #fff; font: inherit; font-size: 16px; font-weight: 600;
+    box-shadow: 0 10px 28px #0064cc55; cursor: pointer; transition: padding .2s ease, width .2s ease;
+  }
+  .crm-app-frame .crm-create-fab svg { width: 24px; height: 24px; flex: none; fill: none; stroke: currentColor; stroke-width: 2.2; stroke-linecap: round; }
+  .crm-app-frame .crm-create-fab-label { white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+  .crm-app-frame .crm-create-fab.crm-create-fab-mini { width: 56px; padding: 0; justify-content: center; }
+  .crm-app-frame .crm-create-fab.crm-create-fab-mini .crm-create-fab-label { display: none; }
+  /* Ẩn khi đang sửa form, bàn phím mở, sheet / hộp thoại / khung chat đang mở. */
+  .crm-app-frame body:is(.crm-form-mode, .crm-keyboard-open) .crm-create-fab,
+  .crm-app-frame body:has(dialog[open], .chat-panel:not([hidden]), .sup-drawer:not([hidden]), .crm-filter-sheet:popover-open, .mobile-action-list:popover-open) .crm-create-fab { display: none !important; }
+  /* Bỏ nút nổi tin nhắn (Tin nhắn, Tra giá đã lên header; Nhắc chăm sóc vào Thêm). */
+  .crm-app-frame .crm-fab-trigger { display: none !important; }
+  .crm-app-frame body:has(.crm-create-fab:not([hidden])) #workspace > .main::after { content: ''; display: block; flex: none; height: 96px; }
+
+  /* Chi tiết, form: nút quay lại nằm trên header, bỏ nút quay lại lặp trong trang. */
+  .crm-app-frame.crm-detail-route main > .view :is(.editor-head > a.back, #order-back, .editor-title > a.btn.ghost.small[href^="#/"]) { display: none !important; }
+  /* Chi tiết, form: ẩn thanh dưới (thanh nút đáy của màn nằm sát đáy). */
+  .crm-app-frame.crm-detail-route .crm-mobile-nav { display: none !important; }
+
+  /* Thêm: Tài khoản, Nhắc chăm sóc, Bài tập thở ở đầu bảng. */
+  .crm-frame-more { display: grid; gap: 2px; grid-column: 1 / -1; margin-bottom: 8px; padding-bottom: 8px; border-bottom: 1px solid var(--line, #e3e8ef); }
+  .crm-frame-more-item { display: flex; align-items: center; gap: 12px; min-height: 48px; padding: 8px 12px; border: 0; border-radius: 12px; background: transparent; color: var(--ink); font: inherit; font-size: 15px; text-align: left; text-decoration: none; cursor: pointer; }
+  .crm-frame-more-item svg { width: 22px; height: 22px; flex: none; fill: none; stroke: var(--brand-navy, #10284d); stroke-width: 1.8; stroke-linecap: round; stroke-linejoin: round; }
+}
+@media (prefers-reduced-motion: reduce) { .crm-create-fab { transition: none !important; } }
