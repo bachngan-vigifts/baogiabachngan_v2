@@ -50,6 +50,10 @@ for(let k=0;k<4&&docLines[0];k++){
  slipResults.push(r.status===201?'ok':r.status+' '+JSON.stringify(r.data).slice(0,120));
 }
 console.log('phiếu xuất mẫu cho mục 5:',slipResults.join(' | '));
+// Mục 2: Sổ quỹ có phiếu thật (qua API) để đo số tiền ở 360px.
+{const {cashEntryKind}=await import(new URL('../../trial-ui/cash-entry-presets.js',import.meta.url).href);await f.open();
+ const cashResults=[];for(const [name,amount,reason] of [['Văn phòng phẩm',12_500_000,'Mua giấy in và mực cho văn phòng'],['Văn phòng phẩm',150_000,'Mua bút']]){const r=await f.call('/cash/entries',f.emp,'POST',{key:crypto.randomUUID(),kind:cashEntryKind(name,'out'),entryName:name,amount,reason});cashResults.push(r.status);}
+ console.log('phiếu sổ quỹ mẫu cho mục 2:',cashResults.join(' | '));}
 const user=ok(await f.call('/me',f.mgr)).user,token=f.mgr.split('=')[1];
 const writes=[];
 const server=createServer(async(req,res)=>{try{
