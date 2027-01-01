@@ -1,9 +1,10 @@
 /**
  * Đợt 1 khung app điện thoại (≤ 850px): phần chung cho mọi trang, không đổi nghiệp vụ.
- * - Ô ngày / ô tháng hiện ngày/tháng/năm (03/01/2027, 01/2027) dù máy đặt ngôn ngữ nào; ô gốc giữ nguyên
+ * - Ô ngày / ô tháng: trên Android và Chrome hiện dd/mm/yyyy (03/01/2027, 01/2027) dù máy đặt ngôn ngữ nào; ô gốc giữ nguyên
  *   (value yyyy-mm-dd, sự kiện, FormData). Chữ hiển thị vẽ làm nền của chính ô (font của ô) nên không đổi bố cục.
  *   Chỉ bật khi trình duyệt có ::-webkit-datetime-edit, không phải iPhone/iPad, và kiểm được chữ gốc đã ẩn;
  *   nếu không, giữ ô ngày mặc định của máy (không bao giờ hai lớp chữ đè nhau hoặc ô trống).
+ *   iPhone và iPad luôn giữ ô ngày của máy: ngày hiện theo vùng (Region) cài trên máy, có thể không phải dd/mm/yyyy.
  * - Chuyển trang hiện dần; tắt khi máy bật "Giảm chuyển động".
  * - Mất mạng: dải tối trên cùng; khung app dời xuống đúng chiều cao dải (--crm-offline-h, đo bằng ResizeObserver).
  * Vùng bấm do CSS quyết định theo selector cố định (app-shell.css); file này không đo kích thước phần tử.

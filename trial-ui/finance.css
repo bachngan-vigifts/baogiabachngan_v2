@@ -309,3 +309,16 @@
     max-width: 60%;
   }
 }
+/* Điện thoại hẹp (≤ 480px): mỗi ô chỉ số một hàng, số tiền giữ trên một dòng (không ngắt giữa chữ số, 1.337.790.600 ₫ ở 360px). */
+@media screen and (max-width: 480px) {
+  .fn-four,
+  .fn-trio,
+  .fn-pair {
+    grid-template-columns: minmax(0, 1fr);
+  }
+  .fn-metric > strong {
+    white-space: nowrap;
+    overflow-wrap: normal;
+    font-variant-numeric: tabular-nums;
+  }
+}

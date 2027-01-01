@@ -2,6 +2,9 @@
  * Khung điện thoại (chỉ giao diện): nút ⋯ ở header, 1 chuông (gộp "Cần duyệt"), 1 nút nổi mở menu nhỏ.
  * Các mục trong menu bấm đúng nút gốc (.click()) nên giữ nguyên quyền, sự kiện và luồng nghiệp vụ; không di chuyển DOM gốc.
  * Phần tử mới tạo một lần; ẩn/hiện theo khổ màn hình bằng CSS (mobile-shell.css). Desktop không đổi.
+ * Chỉ khi menu mới cài xong, không lỗi, mới gắn html.crm-shell-ready; CSS chỉ ẩn nút cũ (Tin nhắn, Tra giá, Cần duyệt,
+ * Tài khoản, chuông cũ…) dưới lớp này. Trình duyệt không có Popover (iOS 16 trở xuống) hoặc cài lỗi: gỡ phần đã dựng,
+ * không gắn lớp → giữ nguyên bộ nút cũ.
  */
 const $=s=>document.querySelector(s);
 const make=(tag,cls,text)=>{const n=document.createElement(tag);if(cls)n.className=cls;if(text!==undefined)n.textContent=text;return n;};
@@ -42,9 +45,31 @@ function menu(id,label,items){
  return box;
 }
 const phone=matchMedia('(max-width: 850px)');
+export const SHELL_READY='crm-shell-ready';
+const SHELL_PARTS='.crm-head-more,#crm-head-menu,.crm-fab-trigger,#crm-fab-menu,.crm-bell-total,.crm-bell-approvals';
+/** Cài khung điện thoại; trả về true khi đã cài (lớp crm-shell-ready), false khi giữ bộ nút cũ. */
 export function installMobileShell(){
- if(document.querySelector('.crm-head-more')||!('showPopover' in HTMLElement.prototype))return;
- const topRight=$('.topbar .topbar-right');if(!topRight)return;
+ const root=document.documentElement;
+ if(root.classList.contains(SHELL_READY))return true;
+ if(!('showPopover' in HTMLElement.prototype)||!('popover' in HTMLElement.prototype))return false;
+ const topRight=$('.topbar .topbar-right');if(!topRight)return false;
+ const bellNode=$('#staff-bell .bell'),bellLabel=bellNode?.getAttribute('aria-label');
+ let alive=true;
+ try{
+  build(topRight,()=>alive);
+  root.classList.add(SHELL_READY);
+  return true;
+ }catch(error){
+  // Gỡ phần menu đang dựng dở, trả chuông về như cũ; không gắn lớp → CSS không ẩn nút cũ.
+  alive=false;
+  for(const n of document.querySelectorAll(SHELL_PARTS))n.remove();
+  if(bellNode){if(bellLabel==null)bellNode.removeAttribute('aria-label');else bellNode.setAttribute('aria-label',bellLabel);}
+  root.classList.remove(SHELL_READY);
+  console.warn('Khung điện thoại: giữ bộ nút cũ vì cài menu lỗi.',error);
+  return false;
+ }
+}
+function build(topRight,isAlive){
  // 1) Header ≤480px: tiêu đề + 1 chuông + nút ⋯ (hành động phụ).
  const headItems=[
   proxyItem({icon:'home',label:'Trang chủ',href:'#/home'}),
@@ -86,12 +111,13 @@ export function installMobileShell(){
   // Không có tiện ích nào được phép → không hiện nút nổi.
   fab.hidden=!(available('#chat-launcher')||available('#quick-lookup')||available('#reminder-launcher'));
  }
- let frame=0;const schedule=()=>{if(!frame)frame=requestAnimationFrame(()=>{frame=0;sync();});};
+ // Lần đồng bộ đầu chạy trong lúc cài: lỗi ở đây cũng được gỡ như lỗi dựng menu.
+ sync();
+ let frame=0;const schedule=()=>{if(!frame&&isAlive())frame=requestAnimationFrame(()=>{frame=0;if(isAlive())sync();});};
  // Chỉ theo dõi các nút/badge nhỏ (không quét cả trang).
  const watch=new MutationObserver(schedule);
  for(const sel of ['#staff-bell','#approval-launcher','#chat-launcher','#quick-lookup','#reminder-launcher','#nav-chat-count'])
   {const n=$(sel);if(n)watch.observe(n,{subtree:true,childList:true,characterData:true,attributes:true,attributeFilter:['hidden','data-empty']});}
- addEventListener('hashchange',()=>{for(const m of [headMenu,fabMenu])if(m.matches(':popover-open'))m.hidePopover();schedule();});
+ addEventListener('hashchange',()=>{if(!isAlive())return;for(const m of [headMenu,fabMenu])if(m.matches(':popover-open'))m.hidePopover();schedule();});
  phone.addEventListener('change',schedule);
- sync();
 }

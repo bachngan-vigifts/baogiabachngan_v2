@@ -28,6 +28,15 @@ Tự lưu sau 700ms sửa, tối đa 2MiB, hết hạn 7 ngày; tách theo tài 
 
 Mỗi đợt PR riêng, không tự merge/deploy. Không sửa API, schema, quyền, công thức tiền, tồn kho, Sapo, GHN hoặc cron.
 
+## Khung app điện thoại (PR #1156, #1158 và bản sửa tiếp)
+
+- **Nút cũ khi không có Popover:** `mobile-shell.js` chỉ gắn `html.crm-shell-ready` khi menu ⋯, nút nổi và chuông gộp đã cài xong, không lỗi. Mọi quy tắc ẩn nút cũ (Tin nhắn, Tra giá, Cần duyệt, Tài khoản, Trang chủ, huy hiệu chuông cũ) và hiện nút mới trong `mobile-shell.css` chỉ áp dưới lớp này. Trình duyệt không có Popover (iOS 16 trở xuống) hoặc cài lỗi: gỡ phần đã dựng, giữ nguyên bộ nút cũ.
+- **Ô ngày, ô tháng:** giữ ô ngày của máy. Định dạng dd/mm/yyyy (03/01/2027, 01/2027) chỉ áp cho Android và Chrome. iPhone và iPad hiện ngày theo vùng (Region) cài trên máy, có thể khác dd/mm/yyyy. Không làm ô chọn ngày riêng.
+- **Số tiền:** không xuống dòng giữa số và "đ"/"₫" hay giữa các chữ số ở 360px. Trang Tài chính ≤ 480px: mỗi ô chỉ số một hàng.
+- **Mất mạng:** dải tối đẩy khung app xuống `--crm-offline-h`; menu ⋯, menu Tài khoản, gợi ý bật thông báo cũng dời theo.
+- **Mã chứng từ trong khối tiến trình:** dòng cao 28px, vùng bấm nới ±6px để hai dòng kề nhau không chồng vùng bấm.
+- **Test:** workflow "Test hành vi khung app điện thoại" (`.github/workflows/crm-app-shell-behavior.yml`) chạy ở mọi PR đụng `trial-ui/**` và khi merge vào `main`: `scripts/testing/app-shell-behavior.mjs` (Chromium + WebKit, đo bản `main` làm gốc) và hai bộ rà `app-shell-audit.mjs`, `mobile-shell-audit.mjs`.
+
 ## Kiểm tra
 
 ```sh
