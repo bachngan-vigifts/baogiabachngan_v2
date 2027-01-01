@@ -127,13 +127,15 @@ const SHELL_PROBE=()=>{
 // Đường vào Tài khoản → Đăng xuất: hiện và bấm trúng (không bấm Đăng xuất thật).
 async function accountPath(page){
  const viaMenu=await page.locator('.crm-head-more').isVisible().catch(()=>false);
- if(viaMenu){await page.locator('.crm-head-more').click();await page.waitForTimeout(250);await page.locator('#crm-head-menu .crm-shell-item',{hasText:'Tài khoản'}).click();}
- else if(await page.locator('#account-button-m').isVisible().catch(()=>false))await page.locator('#account-button-m').click();
+ // Bấm như người dùng; nếu Playwright không chờ được phần tử "ổn định" (WebKit) thì bấm thẳng phần tử và ghi lại.
+ let fallback=false;const tap=async loc=>{try{await loc.click({timeout:5000});}catch{fallback=true;await loc.evaluate(n=>n.click());}};
+ if(viaMenu){await tap(page.locator('.crm-head-more'));await page.waitForTimeout(300);await tap(page.locator('#crm-head-menu .crm-shell-item',{hasText:'Tài khoản'}));}
+ else if(await page.locator('#account-button-m').isVisible().catch(()=>false))await tap(page.locator('#account-button-m'));
  else return {via:'none',logout:false};
  await page.waitForTimeout(300);
  const logout=await page.evaluate(()=>{const n=document.querySelector('#logout');if(!n||n.closest('[hidden]'))return false;const r=n.getBoundingClientRect();if(!r.width)return false;const e=document.elementFromPoint(r.left+r.width/2,r.top+r.height/2);return e===n||n.contains(e);});
  await page.keyboard.press('Escape');await page.mouse.click(5,300);await page.waitForTimeout(200);
- return {via:viaMenu?'menu ⋯':'nút Tài khoản',logout};
+ return {via:viaMenu?'menu ⋯':'nút Tài khoản',logout,...(fallback?{clickFallback:true}:{})};
 }
 async function shellCase(browser,name,width,mode){
  const init=mode==='b'?NO_POPOVER:mode==='c'?THROW_IN_SHELL:null;
@@ -183,11 +185,14 @@ async function followup(browser,name){
  {const {context,page}=await ctxAt(browser,name,{width:1280,height:800});const desk={};
   for(const hash of ['#/home','#/orders','#/orders/'+order.id,'#/quotes/'+draftQuote.id,'#/quotes/new','#/contracts','#/receivables','#/cashbook','#/payroll','#/customers/'+customerId,'#/tasks']){
    await open(page,hash,1500);
-   desk[hash.split('/')[1]+(hash.split('/')[2]?'-detail':'')]=await page.evaluate(()=>{const out=[];let i=0;for(const n of document.body.querySelectorAll('*')){i++;if(n.closest('script,style,svg *,.toasts'))continue;const r=n.getBoundingClientRect();if(!r.width||!r.height)continue;const st=getComputedStyle(n);if(st.visibility==='hidden')continue;out.push(n.tagName+(n.id?'#'+n.id:'')+'@'+[r.left,r.top,r.width,r.height].map(v=>Math.round(v*10)/10).join(','));}return out;});
+   const rects=()=>page.evaluate(()=>{const out=[];let i=0;for(const n of document.body.querySelectorAll('*')){i++;if(n.closest('script,style,svg *,.toasts'))continue;const r=n.getBoundingClientRect();if(!r.width||!r.height)continue;const st=getComputedStyle(n);if(st.visibility==='hidden')continue;out.push(n.tagName+(n.id?'#'+n.id:'')+(typeof n.className==='string'&&n.className?'.'+n.className.trim().split(/\s+/)[0]:'')+'@'+[r.left,r.top,r.width,r.height].map(v=>Math.round(v*10)/10).join(','));}return out;});
+   // Đo 2 lần: trang tự đổi giữa hai lần đo (giờ tương đối, thứ tự việc…) thì ghi "không ổn định", không so với main.
+   const k=hash.split('/')[1]+(hash.split('/')[2]?'-detail':''),one=await rects();await page.waitForTimeout(800);const two=await rects();
+   desk[k]=one.join('|')===two.join('|')?one:['(không ổn định)'];
   }
   await context.close();
   result.metrics.desktop=Object.fromEntries(Object.entries(desk).map(([k,v])=>[k,v.length]));result.desktopRects=desk;
-  if(baseline?.desktopRects){const diff=[];for(const [k,v] of Object.entries(desk)){const b=baseline.desktopRects[k]||[];if(v.join('|')!==b.join('|')){const i=v.findIndex((x,j)=>x!==b[j]);diff.push(k+': '+v.length+' vs '+b.length+' phần tử, khác đầu tiên '+(v[i]||'-')+' ≠ '+(b[i]||'-'));}}
+  if(baseline?.desktopRects){const diff=[];for(const [k,v] of Object.entries(desk)){const b=baseline.desktopRects[k]||[];if(v[0]==='(không ổn định)'||b[0]==='(không ổn định)'){result.metrics.desktopUnstable=[...(result.metrics.desktopUnstable||[]),k];continue;}if(v.join('|')!==b.join('|')){const i=v.findIndex((x,j)=>x!==b[j]);diff.push(k+': '+v.length+' vs '+b.length+' phần tử, khác đầu tiên '+(v[i]||'-')+' ≠ '+(b[i]||'-'));}}
    check('Máy tính 1280px: vị trí và kích thước mọi phần tử giống hệt main (11 trang)',!diff.length,diff.slice(0,5));}
  }
  // Mục 2: số tiền không xuống dòng giữa số và "đ" hay giữa chữ số, ở 360px, dữ liệu mẫu thật (không chèn phần tử giả).
@@ -195,7 +200,7 @@ async function followup(browser,name){
   const targets=[['Đơn hàng','#/orders'],['Đơn hàng (chi tiết, tỷ)','#/orders/'+bigOrder.id],['Công nợ','#/receivables'],['Báo giá (chi tiết)','#/quotes/'+bigQuote.id],['Báo giá (form)','#/quotes/'+draftQuote.id],['HĐKT','#/contracts'],['HĐKT (chi tiết)','#/contracts/'+contract.id],['Sổ quỹ','#/cashbook'],['Lương','#/payroll'],['Trang chủ','#/home']];
   for(const [label,hash] of targets){
    await open(page,hash,1500);
-   const r=await page.evaluate(()=>{const bad=[];let n,count=0;const main=document.querySelector('main');const w=document.createTreeWalker(main,NodeFilter.SHOW_TEXT);
+   const r=await page.evaluate(()=>{const bad=[];let n,count=0;const main=document.querySelector('#crm-main'); // trang đăng nhập cũng có <main> (ẩn)const w=document.createTreeWalker(main,NodeFilter.SHOW_TEXT);
     const vis=t=>{const e=t.parentElement;return e&&!e.closest('[hidden],dialog:not([open]),script,style,option')&&e.getClientRects().length;};
     while((n=w.nextNode())){if(!vis(n))continue;const t=n.textContent;const re=/-?\d{1,3}(?:\.\d{3})+(?:,\d+)?(?:[ \u00a0\u202f]?(?:đ|₫))?/g;let m;
      while((m=re.exec(t))){const r=document.createRange();r.setStart(n,m.index);r.setEnd(n,m.index+m[0].length);const rects=[...r.getClientRects()].filter(x=>x.width>0);if(!rects.length)continue;count++;
@@ -229,7 +234,9 @@ async function followup(browser,name){
   await page.addStyleTag({content:':root{--crm-safe-top:47px!important}'});await open(page,'#/orders',900);
   const measure=async()=>{const m={};if(await page.locator('.crm-head-more').isVisible()){await page.locator('.crm-head-more').click();await page.waitForTimeout(250);
     Object.assign(m,await page.evaluate(()=>{const t=document.querySelector('.topbar').getBoundingClientRect(),h=document.querySelector('#crm-head-menu')?.getBoundingClientRect();return {topbarTop:Math.round(t.top),topbarBottom:Math.round(t.bottom),menuTop:h?Math.round(h.top):null};}));
-    await page.keyboard.press('Escape');await page.waitForTimeout(200);}return m;};
+    await page.locator('#crm-head-menu .crm-shell-item',{hasText:'Tài khoản'}).click();await page.waitForTimeout(250);
+    m.accountTop=await page.evaluate(()=>{const a=document.querySelector('#account-menu');return a&&!a.hidden?Math.round(a.getBoundingClientRect().top):null;});
+    await page.mouse.click(5,400);await page.keyboard.press('Escape');await page.waitForTimeout(200);}return m;};
   const online=await measure();
   await context.setOffline(true);await page.evaluate(()=>dispatchEvent(new Event('offline')));await page.waitForTimeout(400);
   const off=await measure();
@@ -238,6 +245,7 @@ async function followup(browser,name){
   const back=await measure();await context.close();
   result.metrics.offlineMenu={online,off,back};
   check('M6. mất mạng 360px (tai thỏ 47px): menu ⋯ nằm ngay dưới header, không đè',off.menuTop!=null&&off.menuTop>=off.topbarBottom-0.5&&off.menuTop-off.topbarBottom<=12,{online,off});
+  check('M6. mất mạng 360px: menu Tài khoản cũng nằm dưới header, không đè',off.accountTop!=null&&off.accountTop>=off.topbarBottom-0.5&&off.accountTop-off.topbarBottom<=12,{online,off});
   check('M6. có mạng lại: menu ⋯ về vị trí cũ',JSON.stringify(back)===JSON.stringify(online),{online,back});
  }
 }
@@ -358,7 +366,7 @@ try{
     const broken=[];let hscroll=[];
     for(const hash of ['#/orders','#/orders/'+order.id,'#/receivables','#/contracts','#/quotes/'+draftQuote.id,'#/customers/'+customerId,'#/home','#/cashbook','#/finance','#/payroll']){
      await open(narrow.page,hash,1200);
-     const r=await narrow.page.evaluate(()=>{const bad=[];const w=document.createTreeWalker(document.querySelector('main'),NodeFilter.SHOW_TEXT);let n;
+     const r=await narrow.page.evaluate(()=>{const bad=[];const w=document.createTreeWalker(document.querySelector('#crm-main'),NodeFilter.SHOW_TEXT);let n;
       while((n=w.nextNode())){const t=n.textContent;const re=/-?\d{1,3}(?:\.\d{3})+(?:,\d+)?\s?(?:đ|₫)?/g;let m;while((m=re.exec(t))){const r=document.createRange();r.setStart(n,m.index);r.setEnd(n,m.index+m[0].replace(/\s?(đ|₫)$/,'').length);const rects=[...r.getClientRects()].filter(x=>x.width>0);if(!rects.length)continue;const tops=new Set(rects.map(x=>Math.round(x.top)));if(tops.size>1)bad.push(m[0]);}}
       return {bad,sw:document.documentElement.scrollWidth,W:innerWidth};});
      if(r.bad.length)broken.push(hash+': '+r.bad.slice(0,3).join(', '));if(r.sw>r.W)hscroll.push(hash+' '+r.sw);
