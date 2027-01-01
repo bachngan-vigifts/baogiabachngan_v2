@@ -7662,19 +7662,8 @@ function homeActions(){return [
   ...(can('page.customers')?[{key:'new-customer',label:'Thêm khách hàng',icon:'customers',run:()=>openCustomer()}]:[]),
   ...(can('page.care')?[{key:'new-care',label:'Ghi nhận chăm sóc',icon:'customers',run:()=>careView().openForm({},()=>homeUi?.refresh())}]:[]),
 ];}
-// Trang chủ trên điện thoại: "Tạo nhanh" (Báo giá, Đơn hàng, Thu tiền trước; Quét mã do home.js chèn) rồi các thao tác nhanh sẵn có.
-function homeQuick(){const have=Object.fromEntries(homeActions().map(a=>[a.key,a]));return [
-  ...(have['new-quote']?[{key:'new-quote',label:'Báo giá',icon:'file',run:have['new-quote'].run}]:[]),
-  ...(can('page.orders')?[{key:'new-order',label:'Đơn hàng',icon:'cart',run:()=>openQuotePick('order')}]:[]),
-  ...(can('page.receivables')?[{key:'collect',label:'Thu tiền',icon:'cash',run:()=>go('#/receivables')}]:[]),
-  ...(have['new-task']?[{key:'new-task',label:'Công việc',icon:'work',run:have['new-task'].run}]:[]),
-  ...(have.pos?[{key:'pos',label:'Bán nhanh',icon:'sell',run:have.pos.run}]:[]),
-  ...(have['new-customer']?[{key:'new-customer',label:'Khách hàng',icon:'customers',run:have['new-customer'].run}]:[]),
-  ...(have['new-care']?[{key:'new-care',label:'Chăm sóc',icon:'care',run:have['new-care'].run}]:[]),
-];}
-function openOverdueReceivables(){$$('#receivables-filters .chip').forEach(c=>{const on=c.dataset.status==='overdue';c.classList.toggle('active',on);c.setAttribute('aria-pressed',String(on));});go('#/receivables');}
 function homeView() { if(homeUi)return Promise.resolve(homeUi);return homeLoading ||= import('./home.js').then(({initHome}) => homeUi = initHome({root:$('#view-home'),api,packingSignal:()=>state.packingSession?.signal,user:()=>state.user,canApprove,go,
-  entries:homeNavigation,actions:homeActions,approvalFeed:sharedApprovalFeed(),notifications:()=>homeNotifications.read('/notifications'),navigationRoot:document.querySelector('.side-nav'),dash:{can,quick:homeQuick,openOverdue:openOverdueReceivables},
+  entries:homeNavigation,actions:homeActions,approvalFeed:sharedApprovalFeed(),notifications:()=>homeNotifications.read('/notifications'),navigationRoot:document.querySelector('.side-nav'),
   noticeHref:n=>{try{const url=new URL(n.url,location.origin);return url.origin===location.origin&&/^#\/[\w-]+/.test(url.hash)&&linkAllowed(url.hash)?url.hash:'';}catch{return'';}},
   markRead:id=>{const who=state.user?.id;return homeNotifications.read('/notifications/read','POST',{ids:[id]}).then(()=>{if(who===state.user?.id)notifier.markRead(id);});},
   openBell:()=>{const button=$('#staff-bell .bell');if(button?.getAttribute('aria-expanded')!=='true')button?.click();window.scrollTo(0,0);},
