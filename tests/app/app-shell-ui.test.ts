@@ -1,6 +1,7 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
+// @ts-expect-error Native browser JS.
 import { dateFace } from '../../trial-ui/app-shell.js';
 
 const read = (name: string) => readFileSync(new URL(`../../trial-ui/${name}`, import.meta.url), 'utf8');
@@ -18,7 +19,7 @@ test('Đợt 1 khung app: ô ngày / ô tháng hiện ngày/tháng/năm dù máy
 
 test('Đợt 1 khung app: quy chuẩn chung chỉ cho điện thoại, nạp sau mobile-shell.css', () => {
   const html = read('index.html'), css = read('app-shell.css');
-  const sheets = [...html.matchAll(/<link rel="stylesheet" href="([^"]+)"/g)].map(m => m[1]);
+  const sheets = [...html.matchAll(/<link rel="stylesheet" href="([^"]+)"/g)].map(m => m[1] ?? '');
   assert.equal(sheets.at(-1), 'app-shell.css');
   assert.ok(sheets.indexOf('mobile-shell.css') === sheets.length - 2);
   assert.match(html, /href="app-shell\.css" media="screen"/);
@@ -26,7 +27,7 @@ test('Đợt 1 khung app: quy chuẩn chung chỉ cho điện thoại, nạp sau
   assert.match(css, /min-height: 48px; font-size: 16px; border-radius: var\(--app-radius-field\)/);
   assert.match(css, /width: 22px; height: 22px;/, 'ô tick 22px');
   assert.match(css, /min-height: var\(--app-tap\);\n  \}/, 'vùng bấm 44px');
-  assert.doesNotMatch(css.split('/* Chỉ nút hình')[0], /min-width: var\(--app-tap\)/, 'không đặt min-width cho nút chữ (nút co nhỏ hơn chữ trong hàng flex)');
+  assert.doesNotMatch(css.split('/* Chỉ nút hình')[0] ?? '', /min-width: var\(--app-tap\)/, 'không đặt min-width cho nút chữ (nút co nhỏ hơn chữ trong hàng flex)');
   assert.match(css, /not\(table \*, #view-pos \*/, 'không đụng ô trong bảng và POS');
   assert.match(css, /prefers-reduced-motion: reduce/);
   assert.match(read('mobile-actions-init.js'), /installAppShell\(\);/);
