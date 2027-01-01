@@ -78,6 +78,15 @@ export function mobileFooter(keys,{home=true}={}){
 }
 /** Ô được tô sáng cho khoá trang hiện tại (luôn tính từ route, không giữ trạng thái trang trước). */
 export function footerSlotFor(slots,key){return slots.find(s=>s.items.includes(key))?.key||'';}
+/** Màn có được nhớ cho ô chân trang không: 'keep' (nhớ), 'skip' (không nhớ: form tạo/sửa, màn có nháp), 'forget' (báo không tìm thấy / không có quyền). */
+export function slotMemory(hash,{viewId='',formMode=false,text=''}={}){
+ const h=String(hash||'');
+ if(!/^#\//.test(h))return 'skip';
+ // Chỉ màn chi tiết (#/trang/mã…) mới bị xoá khỏi bộ nhớ khi báo không tìm thấy / không có quyền; danh sách lọc không ra vẫn nhớ.
+ if(/^#\/[^/?]+\/[^?]+/.test(h)&&/không tìm thấy|không có quyền|chưa được cấp quyền/i.test(String(text)))return 'forget';
+ if(formMode||viewId==='view-editor'||/\/(new|edit)(?:[/?]|$)|[?&](draft|tmp|temp)=/i.test(h))return 'skip';
+ return 'keep';
+}
 export function installMobileDesign(profiles){
  const media=matchMedia('(max-width: 850px)');
  const filters=new Map(),cardRows=new WeakSet();let frame=0,navSignature='';
@@ -102,7 +111,15 @@ export function installMobileDesign(profiles){
  const sheetHead=make('header','crm-sheet-head'),sheetTitle=make('h2','',''),sheetClose=make('button','icon-btn','×'),sheetList=make('div','crm-nav-sheet-list');
  sheetTitle.id='crm-nav-sheet-title';sheetClose.type='button';sheetClose.setAttribute('aria-label','Đóng');sheetHead.append(sheetTitle,sheetClose);sheet.append(sheetHead,sheetList);document.body.append(sheet);
  sheetClose.onclick=()=>sheet.close();
- sheet.addEventListener('click',e=>{if(e.target===sheet||e.target.closest('a'))sheet.close();}); // bấm nền hoặc chọn trang → đóng
+ // Bấm nền → đóng. Chọn trang → đóng bảng trước, chờ mục history của bảng được gỡ (dialog-history lùi 1 bước) rồi mới đổi trang,
+ // để Back / Forward sau đó đi đúng từng màn (không dừng ở mục history thừa của bảng đã đóng).
+ sheet.addEventListener('click',e=>{
+  if(e.target===sheet){sheet.close();return;}
+  const a=e.target.closest('a[href^="#/"]');if(!a)return;
+  const href=a.getAttribute('href');if(href===location.hash){e.preventDefault();sheet.close();return;}
+  e.preventDefault();let done=false;const go=()=>{if(done)return;done=true;window.removeEventListener('popstate',go);location.hash=href;};
+  window.addEventListener('popstate',go);setTimeout(go,400);sheet.close();
+ });
  let navSources=new Map();
  const navLabel=(k,a)=>navLabels[k]||a.querySelector('span:last-of-type')?.textContent||a.textContent.trim();
  const navIcon=a=>{const icon=a.querySelector('svg');if(icon)return icon.cloneNode(true);const symbol=make('span','crm-nav-symbol',a.querySelector('span')?.textContent||'▣');symbol.setAttribute('aria-hidden','true');return symbol;};
@@ -117,6 +134,7 @@ export function installMobileDesign(profiles){
  function openGroup(g){
   const key=navKeyForHash(location.hash);
   setText(sheetTitle,g.label);sheet.dataset.group=g.key;sheetList.replaceChildren();
+  const resume=continueLink(g);if(resume)sheetList.append(resume);
   if(g.sections){
    // "Thêm": các nhóm không có ô riêng, mỗi nhóm một mục có tiêu đề.
    for(const section of g.sections){
@@ -127,6 +145,31 @@ export function installMobileDesign(profiles){
   if(!sheet.open)sheet.showModal();
  }
  const navBadge=(slot,sources)=>slot.key==='home'?0:slot.items.reduce((n,k)=>{const b=sources.get(k)?.querySelector('.badge:not(#nav-quote-count)'); /* số tổng báo giá không phải việc mới */const v=b&&!b.hidden&&/^\d+$/.test(b.textContent.trim())?Number(b.textContent.trim()):0;return n+v;},0);
+ // Mỗi ô chân trang nhớ màn cuối đã xem trong phiên (sessionStorage). Bấm ô nhóm vẫn luôn mở bảng chọn trang;
+ // nếu có màn đã nhớ thì bảng có thêm dòng "Tiếp tục: <tiêu đề màn>" ở đầu. Không nhớ form tạo/sửa, màn có nháp,
+ // và xoá màn đã nhớ nếu mở ra báo không tìm thấy hoặc không có quyền.
+ const slotKey=slot=>'crm-nav-last:'+slot;
+ const readSlot=slot=>{try{return JSON.parse(sessionStorage.getItem(slotKey(slot))||'null');}catch{return null;}};
+ // Xét một lần mỗi lần đổi route (sau khi màn vẽ xong), không xét lại ở mỗi lần DOM đổi.
+ let rememberTimer=0,rememberedHash='';
+ function scheduleRemember(slot){if(!slot||!media.matches||location.hash===rememberedHash)return;rememberedHash=location.hash;clearTimeout(rememberTimer);const hash=location.hash;rememberTimer=setTimeout(()=>rememberSlotRoute(slot,hash),700);}
+ function rememberSlotRoute(slot,hash){
+  if(location.hash!==hash)return;
+  const view=[...document.querySelectorAll('main > .view')].find(v=>!v.hidden);
+  const verdict=slotMemory(location.hash,{viewId:view?.id||'',formMode:document.body.classList.contains('crm-form-mode'),text:visibleNotices(view)});
+  try{
+   if(verdict==='forget'){if(readSlot(slot)?.hash===location.hash)sessionStorage.removeItem(slotKey(slot));return;}
+   if(verdict!=='keep')return;
+   const title=(document.querySelector('#breadcrumb')?.textContent||view?.querySelector('h1,h2')?.textContent||'').replace(/\s+/g,' ').trim();
+   sessionStorage.setItem(slotKey(slot),JSON.stringify({hash:location.hash,title}));
+  }catch{}
+ }
+ // Chỉ đọc chữ của khối báo lỗi / trống / thông báo lỗi đang hiện (không đọc cả màn, không đọc chữ ẩn sẵn trong mẫu).
+ function visibleNotices(view){return [...(view?.querySelectorAll('.empty,.error,.err,[role=alert],.alert')||[]),...document.querySelectorAll('#toasts .toast.err')].filter(n=>n.isConnected&&!n.closest('[hidden]')&&n.getClientRects().length).map(n=>n.textContent).join(' ').slice(0,600);}
+ function continueLink(g){
+  const last=readSlot(g.key);if(!last?.hash||last.hash===location.hash||!g.items.includes(navKeyForHash(last.hash)))return null;
+  const a=make('a','crm-nav-continue','Tiếp tục: '+(last.title||'màn đang xem dở'));a.href=last.hash;a.dataset.mobileNavContinue=g.key;return a;
+ }
  function syncNav(){
   const sources=new Map();
   for(const a of document.querySelectorAll('.sidebar [data-nav]'))if(visible(a)&&!sources.has(a.dataset.nav))sources.set(a.dataset.nav,a);
@@ -134,6 +177,7 @@ export function installMobileDesign(profiles){
   const slots=mobileFooter(sources.keys(),{home:visible(homeLink)});
   // Tô sáng luôn tính lại từ route hiện tại (kể cả Back/Forward, đổi hash, tải lại trang, POS).
   const key=navKeyForHash(location.hash),current=footerSlotFor(slots,key);
+  scheduleRemember(current);
   const signature=JSON.stringify(slots.map(g=>[g.key,navBadge(g,sources),g.items.map(k=>{const a=k==='home'?homeLink:sources.get(k);return [k,a.getAttribute('href'),navLabel(k,a)];})]))+'|'+current+'|'+key;
   if(signature===navSignature)return;navSignature=signature;navSources=sources;footerSlots=slots;nav.replaceChildren();
   nav.style.setProperty('--crm-nav-count',String(Math.max(1,slots.length)));

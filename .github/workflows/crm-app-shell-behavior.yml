@@ -1,0 +1,47 @@
+# Test hành vi khung app điện thoại (Đợt 1, 7 điểm) trên Chromium và WebKit (iPhone 13).
+# Chỉ chạy trên nhánh giao diện Đợt 1; dữ liệu mẫu PGlite, không gọi production. Ảnh + số đo lưu thành artifact của lần chạy.
+name: Test hành vi khung app điện thoại
+on:
+  push:
+    branches: [ui/mobile-app-dot1]
+    paths: ['trial-ui/**', 'scripts/testing/app-shell-behavior.mjs', 'scripts/testing/app-shell-audit.mjs', '.github/workflows/crm-app-shell-behavior.yml']
+  workflow_dispatch:
+concurrency:
+  group: crm-app-shell-behavior-${{ github.ref }}
+  cancel-in-progress: true
+permissions:
+  contents: read
+jobs:
+  behavior:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 40
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22.22.0
+          cache: npm
+      - run: npm ci
+      - name: Playwright + Chromium + WebKit
+        run: |
+          npm install --prefix /tmp/pw --no-audit --no-fund playwright@1.56.1
+          /tmp/pw/node_modules/.bin/playwright install --with-deps chromium webkit
+      - name: Số đo gốc trên main (chiều cao thẻ, header)
+        run: |
+          git worktree add /tmp/main origin/main
+          mkdir -p /tmp/out
+          UI_SOURCE=/tmp/main/trial-ui/ STRICT=0 OUT=/tmp/out/main.json \
+            PLAYWRIGHT_MODULE=/tmp/pw/node_modules/playwright/index.mjs node --import tsx scripts/testing/app-shell-behavior.mjs > /tmp/out/main.log 2>&1 || true
+      - name: Nhánh này trên Chromium và WebKit
+        run: |
+          BROWSERS=chromium,webkit BASELINE=/tmp/out/main.json OUT=/tmp/out/branch.json SHOT_DIR=/tmp/out/shots \
+            PLAYWRIGHT_MODULE=/tmp/pw/node_modules/playwright/index.mjs node --import tsx scripts/testing/app-shell-behavior.mjs 2>&1 | tee /tmp/out/branch.log
+          exit ${PIPESTATUS[0]}
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: app-shell-behavior
+          path: /tmp/out
+          retention-days: 14

@@ -1,0 +1,89 @@
+/*
+ * Đợt 1 khung app điện thoại: quy chuẩn chung cho mọi trang (≤ 850px). Không đổi nghiệp vụ, chỉ đổi cách bày.
+ * Số đo theo bản "Quy chuẩn thành phần CRM trên điện thoại": ô nhập 48px chữ 16px; nút hành động của form/sheet,
+ * tab, nút hình đứng riêng ≥ 44px; chip và nút nhỏ trong thẻ 36px cách nhau ≥ 8px; ô tick 22px.
+ * Không đụng: header (.topbar, giữ như PR #1156), ô trong bảng, Bán hàng nhanh (POS, mẫu riêng). Desktop không đổi.
+ * Nạp sau mobile-shell.css (media="screen") nên thắng quy tắc chiều cao cũ của từng trang.
+ */
+@media screen and (max-width: 850px) {
+  :root { --app-radius-field: 10px; --app-radius: 12px; --app-tap: 44px; --crm-safe-top: env(safe-area-inset-top, 0px); }
+
+  /* O1: ô nhập, ô chọn cao 48, chữ 16 (iPhone không tự phóng to), bo 10. min-height thắng height 44px cũ. */
+  :is(main, dialog, [popover], .sup-drawer) :is(input:not([type=checkbox], [type=radio], [type=file], [type=range], [type=color], [type=hidden], [type=image], [type=submit], [type=button]), select:not([multiple], [size]), textarea):not(table *, #view-pos *, .pos-modal *, .topbar *) {
+    box-sizing: border-box; min-height: 48px; font-size: 16px; border-radius: var(--app-radius-field);
+  }
+
+  /* N1–N2: nút hành động của form, hộp thoại, bảng trượt, thanh Lưu, đầu trang (Lưu, Huỷ, Duyệt, Áp dụng, Tạo…): cao ≥ 44. */
+  :is(dialog, [popover], .sup-drawer, form, .modal-foot, .crm-filter-foot, .mobile-savebar, .page-head, .head-actions, .cash-dialog-foot, .pos-form-actions, .ac-head, .ac-actions) :is(button, .btn):not(table *, #view-pos *, .pos-modal *, .topbar *, .chip, .small, .icon-btn, [role=tab]) {
+    box-sizing: border-box; min-height: var(--app-tap);
+  }
+  main .btn:not(.small, .chip, .icon-btn, table *, #view-pos *, .topbar *, .crm-list-card *, .task-row *) { border-radius: var(--app-radius); }
+  /* Hàng nút đầu trang Kho (flex:1; min-width 120px): không co nút nhỏ hơn chữ, hàng tự xuống dòng (có từ trước trên main ở 360px). */
+  main .ww-head-actions > .btn:not(.ww-icon-btn) { flex: 1 0 auto; }
+  /* Tab và nút chọn kiểu tab (Hạn / Nhóm việc…): cao 44, rộng ≥ 44; flex-shrink 0 để tab không bị co nhỏ hơn chữ. */
+  :is(main, dialog, [popover]) :is([role=tab], [role=group] > button[aria-pressed], .task-tab, .care-tabs > button, .ww-tabs > button, .pf-tabs > button):not(table *, #view-pos *, .topbar *) {
+    box-sizing: border-box; min-height: var(--app-tap); min-width: var(--app-tap); flex-shrink: 0;
+  }
+  /* N5: nút hình đứng riêng (⋯, ‹ ›, ×, làm mới) 44×44. */
+  :is(main, dialog, [popover]) .icon-btn:not(table *, #view-pos *, .topbar *) { box-sizing: border-box; min-width: var(--app-tap); min-height: var(--app-tap); }
+  /* Chip lọc, nút nhỏ trong thẻ, nhãn bấm được: cao 36, cách nhau ≥ 8 → vùng bấm kèm khoảng cách ≥ 44, danh sách không dài ra. */
+  :is(main, dialog, [popover]) :is(.chip, .btn.small, button.badge, button.pill):not(table *, #view-pos *, .topbar *) { box-sizing: border-box; min-height: 36px; } /* không đặt min-width: trong hàng flex nó cho nút co nhỏ hơn chữ */
+  :is(main, dialog, [popover]) .chip:not(table *, #view-pos *, .topbar *) { border-radius: 999px; }
+  :is(main, dialog, [popover]) :is(.chips, .row-actions, .crm-card-actions, .progress-quick-actions, .task-quick-choices):not(#view-pos *) { gap: 8px; }
+
+  /* Liên kết đứng riêng một dòng (điện thoại, email, khách, mã báo giá trong phần chi tiết; "Xem chi tiết Công nợ →"):
+     cao 44, căn giữa. Nhận diện theo vị trí cố định, không đo. */
+  main :is(dd > a:only-child, .fn-explain ~ a[href^="#/"]):not(#view-pos *) { display: inline-flex; align-items: center; min-height: var(--app-tap); box-sizing: border-box; }
+  /* Mã chứng từ trong dòng dày (DH_… · BG_…): giữ cỡ chữ, nới vùng bấm bằng ::after ±10px, không vượt ra ngoài khối. */
+  main .progress-doc-links { position: relative; padding-block: 10px; margin-block: -10px; overflow: hidden; }
+  main .progress-doc-links a { position: relative; }
+  main .progress-doc-links a::after { content: ""; position: absolute; left: 0; right: 0; top: -10px; bottom: -10px; }
+
+  /* C5/C7: ô tick và nút chọn tròn 22px, màu xanh chung; nhãn bọc ô tick là vùng bấm (≥ 44). */
+  :is(main, dialog, [popover], .sup-drawer) :is(input[type=checkbox], input[type=radio]):not(#view-pos *, .pos-modal *, .sw, [role=switch]) {
+    width: 22px; height: 22px; min-width: 22px; margin: 0; accent-color: var(--blue, #0064cc); flex: none;
+  }
+  :is(main, dialog, [popover], .sup-drawer) label:has(> :is(input[type=checkbox], input[type=radio])):not(table *, [role=grid] *, #view-pos *, .pos-modal *, .perm-hit) {
+    min-height: var(--app-tap); align-items: center; column-gap: 10px;
+  }
+
+  /* O11: ô ngày, ô tháng hiện ngày/tháng/năm (app-shell.js vẽ chữ bằng font của ô), bấm cả ô mở lịch của máy.
+     Chỉ bật khi trình duyệt có ::-webkit-datetime-edit và đã kiểm chữ gốc ẩn được; iPhone/iPad giữ ô mặc định. */
+  input[data-crm-date-face]:not(#view-pos *) {
+    position: relative; color: transparent; -webkit-text-fill-color: transparent; caret-color: transparent;
+    background-image: var(--crm-date-face), url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='22' height='22' viewBox='0 0 24 24' fill='none' stroke='%235a6678' stroke-width='2' stroke-linecap='round'%3E%3Crect x='3' y='5' width='18' height='16' rx='2'/%3E%3Cpath d='M3 10h18M8 3v4M16 3v4'/%3E%3C/svg%3E");
+    background-repeat: no-repeat, no-repeat; background-position: 12px center, right 12px center; background-size: auto, 22px 22px;
+    padding-right: 44px;
+  }
+  input[data-crm-date-face]::-webkit-datetime-edit { opacity: 0; }
+  input[data-crm-date-face]::-webkit-calendar-picker-indicator { position: absolute; inset: 0; width: auto; height: auto; opacity: 0; cursor: pointer; }
+
+  /* E4: thông báo nhanh ở đáy, ngay trên thanh dưới, chữ 14, không che nút Lưu. */
+  .toasts { left: 12px; right: 12px; bottom: calc(var(--nav-h, 0px) + 12px); }
+  .toast { min-height: 44px; padding: 10px 14px; border-radius: var(--app-radius); font-size: 14px; max-width: none; line-height: 1.35; }
+  body.crm-form-mode .toasts, body:has(.mobile-savebar:not([hidden])) .toasts { bottom: calc(var(--nav-h, 0px) + 84px); }
+
+  /* Chữ dài: chỉ chuỗi liền không có khoảng trắng (email, link, mã ghép) được ngắt bất kỳ chỗ nào.
+     Đoạn chữ thường chỉ ngắt từ quá dài (break-word); số tiền, số lượng, ngày không bao giờ ngắt giữa chữ số. */
+  main :is(a[href^="mailto:"], a[href^="http"], [data-wrap-anywhere]):not(#view-pos *) { overflow-wrap: anywhere; }
+  main :is(p, dd):not(#view-pos *) { overflow-wrap: break-word; }
+  main :is(.money, .amount, [data-money], .stat strong, .dash-tile strong, .crm-card-amount, :is(td.num, td.right) > :is(b, strong), time):not(#view-pos *) {
+    white-space: nowrap; font-variant-numeric: tabular-nums; overflow-wrap: normal;
+  }
+
+  /* Mất mạng: dải tối trên cùng (gồm vùng tai thỏ); khung app và nút Cần duyệt dời xuống đúng chiều cao dải (--crm-offline-h). */
+  .crm-offline-bar { position: fixed; left: 0; right: 0; top: 0; z-index: 1000; padding: calc(var(--crm-safe-top) + 6px) 16px 6px; background: #24344b; color: #fff; font-size: 13px; line-height: 1.35; text-align: center; }
+  body.crm-offline #workspace { top: var(--crm-offline-h, 0px); }
+  body.crm-offline :is(#approval-launcher, .approval-launcher) { translate: 0 var(--crm-offline-h, 0px); }
+
+  /* Chuyển trang: màn mới hiện dần (0,2s), không dịch chuyển để thanh Lưu cố định không bị xê dịch. */
+  main > .view.crm-view-enter { animation: crm-view-in .2s ease-out; }
+  @keyframes crm-view-in { from { opacity: .35; } to { opacity: 1; } }
+
+  /* Dòng "Tiếp tục: …" đầu bảng chọn trang của thanh dưới. */
+  .crm-nav-sheet-list > a.crm-nav-continue { background: var(--blue-soft, #e6f0fb); color: var(--blue, #0064cc); font-weight: 700; border-radius: var(--app-radius); }
+}
+@media screen and (max-width: 850px) and (prefers-reduced-motion: reduce) {
+  main > .view.crm-view-enter { animation: none; }
+}
+@media screen and (min-width: 851px) { .crm-offline-bar { display: none !important; } }
