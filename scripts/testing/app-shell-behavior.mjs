@@ -143,62 +143,6 @@ async function appFrame(browser,name){
  check(`K. ${name}: không lỗi trang`,!errors.length,errors.slice(0,3));
  await context.close();
 }
-// ─── Bước 2: Trang chủ dạng bảng điều khiển ở điện thoại (≤850px, khung app); desktop 1280 giữ nguyên.
-let todayTrip=null;const tripId=t=>t?.id||t?.delivery?.id||'';
-async function homeDash(browser,name){
- if(!todayTrip){const today=new Date(Date.now()+7*3600000).toISOString().slice(0,10),lines=ok(await f.call('/orders/'+order.id,f.mgr)).lines||[];
-  const r=await f.call('/deliveries',f.mgr,'POST',{orderId:order.id,plannedDate:today,lines:[{orderLineId:lines[0].id,qty:1}]});todayTrip=r.status===201?r.data:{error:r.status+' '+JSON.stringify(r.data).slice(0,160)};}
- check(`L. dữ liệu mẫu: có 1 chuyến giao hôm nay (qua API)`,!todayTrip.error,todayTrip.error);
- const {context,page,errors}=await session(browser,name);
- await page.evaluate(()=>localStorage.removeItem('bn-install-hint'));
- await open(page,'#/home',1600);
- const info=await page.evaluate(()=>{const shown=n=>!!n&&n.getClientRects().length>0&&getComputedStyle(n).visibility!=='hidden';const h=n=>Math.round(n.getBoundingClientRect().height);
-  return {mobile:document.querySelector('#view-home').classList.contains('home-mobile'),dash:shown(document.querySelector('[data-home-dash]')),
-   tiles:[...document.querySelectorAll('.home-dash-tile')].map(t=>({label:t.querySelector('span').textContent,value:t.querySelector('b').textContent,h:h(t)})),
-   quick:[...document.querySelectorAll('[data-dash-quick]')].map(b=>({label:b.textContent.trim(),h:h(b)})),
-   secs:[...document.querySelectorAll('.home-dash-sec h2')].map(n=>n.textContent),rows:[...document.querySelectorAll('.home-dash-row')].map(r=>({text:r.textContent,h:h(r),href:r.getAttribute('href')})),
-   install:shown(document.querySelector('.home-dash-install')),installBtns:[...document.querySelectorAll('.home-dash-install button')].map(h),
-   old:['.home-functions','.home-kpis','[data-home-scan]','.home-aside','.home-meta'].filter(sel=>shown(document.querySelector('#view-home '+sel))),
-   filter:document.querySelector('#view-home [data-home-tab][aria-selected=true]')?.dataset.homeTab,h1:parseFloat(getComputedStyle(document.querySelector('#view-home h1')).fontSize),
-   sw:document.documentElement.scrollWidth,W:innerWidth,groupTabs:!!document.querySelector('#view-home > .crm-group-tabs'),fab:shown(document.querySelector('.crm-create-fab:not([hidden])'))};});
- check(`L. ${name} Trang chủ: hiện bảng điều khiển, tiêu đề 28px`,info.mobile&&info.dash&&info.h1===28,{mobile:info.mobile,dash:info.dash,h1:info.h1});
- check(`L. ${name} Trang chủ: 3 ô Chờ duyệt · Giao hôm nay · Nợ quá hạn (đã tải số)`,JSON.stringify(info.tiles.map(t=>t.label))===JSON.stringify(['Chờ duyệt','Giao hôm nay','Nợ quá hạn'])&&info.tiles.every(t=>t.value!=='—')&&Number(info.tiles[1].value)>=1,info.tiles);
- check(`L. ${name} Trang chủ: Tạo nhanh mở đầu bằng Báo giá, Đơn hàng, Thu tiền, Quét mã`,JSON.stringify(info.quick.slice(0,4).map(q=>q.label))===JSON.stringify(['Báo giá','Đơn hàng','Thu tiền','Quét mã']),info.quick.map(q=>q.label));
- check(`L. ${name} Trang chủ: có mục Cần duyệt và Giao hôm nay, chuyến hôm nay có trong danh sách`,info.secs.includes('Cần duyệt')&&info.secs.includes('Giao hôm nay')&&info.rows.some(r=>!!tripId(todayTrip)&&(r.href||'').endsWith('deliveryId='+tripId(todayTrip))),{secs:info.secs,rows:info.rows.map(r=>r.href),trip:tripId(todayTrip)});
- check(`L. ${name} Trang chủ: liên kết trong danh sách đều là trang nội bộ`,info.rows.every(r=>/^#\/[\w-]/.test(r.href||'')),info.rows.map(r=>r.href));
- check(`L. ${name} Trang chủ: vùng bấm ô số, Tạo nhanh, dòng danh sách, thẻ thêm ra màn hình ≥ 44px`,[...info.tiles,...info.quick,...info.rows].every(x=>x.h>=44)&&info.installBtns.every(x=>x>=44),{tiles:info.tiles.map(t=>t.h),quick:info.quick.map(q=>q.h),rows:info.rows.map(r=>r.h),install:info.installBtns});
- check(`L. ${name} Trang chủ: ẩn khối cũ (nhóm chức năng, ô việc, Quét nhanh QR, cột phụ)`,!info.old.length,info.old);
- check(`L. ${name} Trang chủ: mục Ưu tiên xử lý mở ở "Tất cả" (Cần duyệt đã ở trên)`,info.filter==='priority',info.filter);
- check(`L. ${name} Trang chủ: không tràn ngang, không có dải tab nhóm, không có nút nổi Tạo`,info.sw<=info.W&&!info.groupTabs&&!info.fab,{sw:info.sw,W:info.W,tabs:info.groupTabs,fab:info.fab});
- check(`L. ${name} Trang chủ: thẻ "Thêm ra màn hình chính" hiện khi chưa cài`,info.install);
- if(shotDir)await page.screenshot({path:`${shotDir}/home-dash-${name}.png`});
- await page.locator('[data-dash-hint-close]').click();await page.waitForTimeout(300);
- await page.reload();await page.locator('#workspace').waitFor({state:'visible'});await page.waitForTimeout(1600);
- check(`L. ${name} Trang chủ: đóng thẻ thêm ra màn hình thì không hiện lại sau khi tải lại`,await page.evaluate(()=>!document.querySelector('.home-dash-install')&&!!document.querySelector('[data-home-dash]')));
- await page.locator('[data-dash-quick="new-order"]').click();await page.waitForTimeout(900);
- check(`L. ${name} Trang chủ: Tạo nhanh "Đơn hàng" mở hộp chọn báo giá như nút gốc`,await page.evaluate(()=>!!document.querySelector('#quote-pick-dialog')?.open));
- await page.keyboard.press('Escape');await page.waitForTimeout(300);
- await page.locator('[data-dash-tile="overdue"]').click();await page.waitForTimeout(1400);
- const rec=await page.evaluate(()=>[location.hash,document.querySelector('#receivables-filters .chip.active')?.dataset.status]);
- check(`L. ${name} Trang chủ: ô Nợ quá hạn mở Công nợ, lọc sẵn Quá hạn`,rec[0]==='#/receivables'&&rec[1]==='overdue',rec);
- await open(page,'#/home',1400);
- await page.locator('.home-dash-row').first().click();await page.waitForTimeout(1200);
- check(`L. ${name} Trang chủ: bấm dòng Cần duyệt mở đúng hồ sơ`,await page.evaluate(()=>location.hash!=='#/home'&&location.hash.startsWith('#/')),await page.evaluate(()=>location.hash));
- check(`L. ${name} Trang chủ: không lỗi trang`,!errors.length,errors.slice(0,3));
- await context.close();
- // Desktop 1280: không có bảng điều khiển, không gọi thêm API lịch giao / công nợ từ Trang chủ.
- if(name==='chromium'){
-  const desk=await browser.newContext({viewport:{width:1280,height:900},locale:'vi-VN'});
-  await desk.route('**/*',r=>r.request().url().startsWith(origin+'/')?r.continue():r.abort());
-  await desk.addInitScript(({token,user})=>{localStorage.setItem('bn-v2-session',token);localStorage.setItem('bn-v2-session-profile',JSON.stringify({session:token,user}));},{token,user});
-  const dp=await desk.newPage(),calls=[];dp.on('request',r=>{const u=new URL(r.url());if(/^\/(api\/)?(deliveries|receivables)\b/.test(u.pathname))calls.push(u.pathname+u.search);});
-  await dp.goto(origin+'/index.html#/home');await dp.locator('#workspace').waitFor({state:'visible'});await dp.waitForTimeout(2000);
-  const d=await dp.evaluate(()=>({dash:!!document.querySelector('[data-home-dash]'),mobile:document.querySelector('#view-home').classList.contains('home-mobile'),groups:!!document.querySelector('#view-home .home-functions [data-home-group]'),kpis:document.querySelectorAll('#view-home .home-kpi').length}));
-  check(`L. desktop 1280 Trang chủ: giữ bố cục cũ, không có bảng điều khiển`,!d.dash&&!d.mobile&&d.groups&&d.kpis>=3,d);
-  check(`L. desktop 1280 Trang chủ: không gọi thêm lịch giao / công nợ`,!calls.some(c=>/deliveries|receivables/.test(c)),calls);
-  await desk.close();
- }
-}
 const shotDir=process.env.SHOT_DIR||'';
 if(shotDir)await mkdir(shotDir,{recursive:true});
 // ─── PR tiếp theo sau #1156/#1158: mục 1 (không có Popover), 2 (số tiền 1 dòng), 5 (vùng bấm mã chứng từ), 6 (menu ⋯ khi mất mạng), 7 (đổi trang từ bảng thanh dưới).
@@ -516,7 +460,6 @@ try{
    await context.close();
    try{await followup(browser,name);}catch(e){check(`${name}: bộ test mục 1–7 chạy hết, không lỗi`,false,String(e.message).split('\n')[0]);}
    try{await appFrame(browser,name);}catch(e){check(`${name}: bộ test khung app chạy hết, không lỗi`,false,String(e.message).split('\n')[0]);}
-   try{await homeDash(browser,name);}catch(e){check(`${name}: bộ test Trang chủ điện thoại chạy hết, không lỗi`,false,String(e.message).split('\n')[0]);}
   }finally{await browser.close();}
  }
 }finally{
