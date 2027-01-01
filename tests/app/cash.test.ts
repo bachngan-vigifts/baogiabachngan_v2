@@ -16,7 +16,9 @@ const entry = (kind = 'other_income', amount = 100000) => ({
   amount,
   reason: 'Phiếu kiểm thử',
 });
-const range = '?from=2026-01-01&to=2027-01-01';
+// Đến hết hôm nay (giờ Việt Nam): khoảng ngày cố định làm phiếu tạo "bây giờ" rơi ra ngoài khi sang ngày mới.
+const today = new Date(Date.now() + 7 * 3600_000).toISOString().slice(0, 10);
+const range = '?from=2026-01-01&to=' + today;
 test('Cash: chốt ca từ Sổ quỹ gửi báo cáo một lần và không gửi lại khi replay', async () => {
   const f = await setup();
   const reports: any[] = [];
@@ -204,7 +206,7 @@ test('Cash: công thức gồm tiền bán/COD và thu/chi, loại chuyển kho�
   assert.equal(report.transfer, 194400);
   assert.equal(report.cod.pending.amount, 194400);
   assert.equal((await f.call('/cash', f.mgr)).data.balance, 724400);
-  const book = (await f.call('/cashbook?from=2026-01-01&to=2027-01-01', f.mgr)).data;
+  const book = (await f.call('/cashbook?from=2026-01-01&to=' + today, f.mgr)).data;
   assert.ok(book.entries.some((x: { id: string; kind: string; method: string }) => x.id === petty.data.id && x.kind === 'out' && x.method === 'cash'));
   assert.ok(book.entries.some((x: { id: string; kind: string }) => x.id === cashOut.data.id && x.kind === 'out'));
   assert.equal(book.totals.out, 70000, 'Sổ thu chi phải cộng khoản chi thủ công từ Sổ quỹ');
