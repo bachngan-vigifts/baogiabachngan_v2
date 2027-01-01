@@ -62,15 +62,19 @@ function measure(){
  // Vùng bấm thật: phần tử, hoặc nhãn bọc nó (ô tick trong <label>), hoặc pseudo mở rộng (đo bằng elementFromPoint quanh tâm).
  const area=n=>{let r=n.getBoundingClientRect();const lab=n.closest('label');if(lab&&(n.type==='checkbox'||n.type==='radio')){const l=lab.getBoundingClientRect();r={width:Math.max(r.width,l.width),height:Math.max(r.height,l.height)};}return r;};
  const inTable=n=>!!n.closest('table,[role=grid],.perm-table');
- const inlineText=n=>n.tagName==='A'&&!n.matches('.btn,[role=button],[role=tab]')&&n.closest('p,li,td,small,span.muted');
+ // Liên kết nằm trong dòng chữ (display inline) giữ cỡ chữ, không bị kéo cao — điểm 1. Liên kết đứng riêng vẫn phải ≥ 44.
+ const standalone=n=>n.matches('dd > a:only-child, .fn-explain ~ a[href^="#/"]');
+ const inlineText=n=>n.tagName==='A'&&!standalone(n)&&!n.matches('.btn,[role=button],[role=tab]')&&(getComputedStyle(n).display==='inline'||!!n.closest('p,li,td,small,span.muted'));
+ // Chip, nút nhỏ trong thẻ, huy hiệu bấm được: 36px (điểm 2). Nút hành động chính/phụ, tab, thanh dưới, nút biểu tượng: 44px.
+ const minH=n=>n.matches('.chip,.btn.small,button.small,button.badge,button.pill')||(n.tagName==='BUTTON'&&!!n.closest('article,.crm-card'))?35.5:43.5;
  const targets=[...document.querySelectorAll('a[href],button,input:not([type=hidden]),select,textarea,summary,[role=button],[role=tab]')].filter(n=>shown(n)&&inScope(n)&&!n.matches('.skip-link,[href="#main"]'));
- const small=targets.filter(n=>!inTable(n)&&!inlineText(n)&&!n.disabled).filter(n=>{const r=area(n);return r.height<43.5||(r.width<43.5&&!['text','search','email','tel','number','date','month','time','password','url'].includes(n.type)&&n.tagName!=='SELECT'&&n.tagName!=='TEXTAREA');}).map(n=>label(n)+' '+Math.round(area(n).width)+'×'+Math.round(area(n).height));
+ const small=targets.filter(n=>!inTable(n)&&!inlineText(n)&&!n.disabled).filter(n=>{const r=area(n),h=minH(n);return r.height<h||(r.width<h&&!['text','search','email','tel','number','date','month','time','password','url'].includes(n.type)&&n.tagName!=='SELECT'&&n.tagName!=='TEXTAREA');}).map(n=>label(n)+' '+Math.round(area(n).width)+'×'+Math.round(area(n).height));
  const fields=targets.filter(n=>n.matches('input:not([type=checkbox],[type=radio],[type=file],[type=range],[type=color]),select,textarea')&&!inTable(n));
  const shortFields=fields.filter(n=>n.tagName!=='TEXTAREA'&&Math.round(n.getBoundingClientRect().height)<48).map(n=>label(n)+' '+Math.round(n.getBoundingClientRect().height));
  const smallFont=fields.filter(n=>parseFloat(getComputedStyle(n).fontSize)<16).map(n=>label(n));
  const boxes=targets.filter(n=>n.matches('input[type=checkbox],input[type=radio]')&&!inTable(n)&&Math.round(n.getBoundingClientRect().width)<22).map(label);
  const dates=targets.filter(n=>n.matches('input[type=date]')).map(n=>{return n.dataset.crmDateFace||'(native)';});
- const badDates=dates.filter(t=>t!=='(native)'&&!/^(\d{2}\/\d{2}\/\d{4}|Chọn ngày|dd\/mm\/yyyy)$/.test(t));
+ const badDates=dates.filter(t=>t!=='(native)'&&!/^(\d{2}\/\d{2}\/\d{4}|ngày\/tháng\/năm)$/.test(t));
  const nativeDates=dates.filter(t=>t==='(native)').length;
  return{view:view?.id||'',W,scrollWidth:document.documentElement.scrollWidth,horizontalScroll:document.documentElement.scrollWidth>W,small,shortFields,smallFont,boxes,nativeDates,badDates,targets:targets.length};
 }
@@ -105,6 +109,7 @@ if(strict){
  for(const r of report.rows){if(r.name==='pos')continue;const id=r.name+'@'+r.W;
   if(r.horizontalScroll)bad.push(id+' cuộn ngang '+r.scrollWidth);
   if(r.errors.length)bad.push(id+' lỗi trang: '+r.errors[0]);
+  if(r.W>850)continue; // Máy tính: quy chuẩn điện thoại không áp; giao diện so bằng ảnh với main (desktop không đổi).
   if(r.small.length)bad.push(id+' vùng bấm <44: '+r.small.slice(0,6).join(', '));
   if(r.shortFields.length)bad.push(id+' ô thấp hơn 48: '+r.shortFields.slice(0,6).join(', '));
   if(r.smallFont.length)bad.push(id+' ô chữ <16: '+r.smallFont.slice(0,6).join(', '));

@@ -1,43 +1,46 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { readFileSync } from 'node:fs';
 // @ts-expect-error Native browser JS.
-import { dateFace } from '../../trial-ui/app-shell.js';
+import { dateFace, datePlaceholder, isAppleTouch, dateFaceAllowed } from '../../trial-ui/app-shell.js';
+// @ts-expect-error Native browser JS.
+import { slotMemory } from '../../trial-ui/mobile-design.js';
 
-const read = (name: string) => readFileSync(new URL(`../../trial-ui/${name}`, import.meta.url), 'utf8');
+// Hành vi trên trình duyệt thật (vùng bấm, chiều cao thẻ, dải mất mạng, ô ngày, nhớ màn, ngắt chữ, hiệu năng)
+// nằm ở scripts/testing/app-shell-behavior.mjs. Ở đây chỉ thử các hàm thuần mà file đó dựa vào.
 
-test('Đợt 1 khung app: ô ngày / ô tháng hiện ngày/tháng/năm dù máy đặt ngôn ngữ nào', () => {
+test('ô ngày / ô tháng: chữ hiện theo dd/mm/yyyy và mm/yyyy, giá trị lạ thì không đoán', () => {
   assert.equal(dateFace('date', '2027-01-03'), '03/01/2027');
   assert.equal(dateFace('month', '2027-01'), '01/2027');
   assert.equal(dateFace('date', ''), '');
-  assert.equal(dateFace('date', '2027-1-3'), '', 'giá trị lạ thì hiện chữ gợi ý, không đoán');
-  const js = read('app-shell.js');
-  // Ô gốc giữ nguyên: value vẫn là yyyy-mm-dd, chữ hiển thị chỉ vẽ làm nền.
-  assert.match(js, /set\(v\) \{ VALUE\.set\.call\(this, v\); paint\(this\); \}/);
-  assert.match(js, /skip = n => !!n\.closest\('#view-pos,\.pos-modal'\)/, 'POS giữ mẫu riêng');
+  assert.equal(dateFace('date', '2027-1-3'), '');
+  assert.equal(dateFace('month', '2027-01-03'), '');
+  assert.equal(datePlaceholder('date'), 'ngày/tháng/năm');
+  assert.equal(datePlaceholder('month'), 'tháng/năm');
 });
 
-test('Đợt 1 khung app: quy chuẩn chung chỉ cho điện thoại, nạp sau mobile-shell.css', () => {
-  const html = read('index.html'), css = read('app-shell.css');
-  const sheets = [...html.matchAll(/<link rel="stylesheet" href="([^"]+)"/g)].map(m => m[1] ?? '');
-  assert.equal(sheets.at(-1), 'app-shell.css');
-  assert.ok(sheets.indexOf('mobile-shell.css') === sheets.length - 2);
-  assert.match(html, /href="app-shell\.css" media="screen"/);
-  assert.match(css, /^@media screen and \(max-width: 850px\) \{\n  :root \{ --ctl-h: 48px;/m, 'ô nhập 48px trên điện thoại');
-  assert.match(css, /min-height: 48px; font-size: 16px; border-radius: var\(--app-radius-field\)/);
-  assert.match(css, /width: 22px; height: 22px;/, 'ô tick 22px');
-  assert.match(css, /min-height: var\(--app-tap\);\n  \}/, 'vùng bấm 44px');
-  assert.doesNotMatch(css.split('/* Chỉ nút hình')[0] ?? '', /min-width: var\(--app-tap\)/, 'không đặt min-width cho nút chữ (nút co nhỏ hơn chữ trong hàng flex)');
-  assert.match(css, /not\(table \*, #view-pos \*/, 'không đụng ô trong bảng và POS');
-  assert.match(css, /prefers-reduced-motion: reduce/);
-  assert.match(read('mobile-actions-init.js'), /installAppShell\(\);/);
+test('ô ngày: không bật lớp chữ vẽ trên Safari iPhone/iPad hoặc trình duyệt không có ::-webkit-datetime-edit', () => {
+  const iphone = 'Mozilla/5.0 (iPhone; CPU iPhone OS 17_0 like Mac OS X) AppleWebKit/605.1.15 Version/17.0 Mobile/15E148 Safari/604.1';
+  const ipadDesktopUa = 'Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7) AppleWebKit/605.1.15 Version/17.0 Safari/605.1.15';
+  const android = 'Mozilla/5.0 (Linux; Android 14; Pixel 8) AppleWebKit/537.36 Chrome/131.0 Mobile Safari/537.36';
+  assert.equal(isAppleTouch(iphone), true);
+  assert.equal(isAppleTouch(ipadDesktopUa, 5), true, 'iPad báo UA Macintosh nhưng có cảm ứng');
+  assert.equal(isAppleTouch(ipadDesktopUa, 0), false, 'Mac thật');
+  assert.equal(dateFaceAllowed({ supportsDatetimeEdit: true, ua: iphone, maxTouchPoints: 5 }), false);
+  assert.equal(dateFaceAllowed({ supportsDatetimeEdit: true, ua: ipadDesktopUa, maxTouchPoints: 5 }), false);
+  assert.equal(dateFaceAllowed({ supportsDatetimeEdit: false, ua: android, maxTouchPoints: 5 }), false);
+  assert.equal(dateFaceAllowed({ supportsDatetimeEdit: true, ua: android, maxTouchPoints: 5 }), true);
 });
 
-test('Đợt 1 khung app: mỗi ô chân trang nhớ màn cuối đã xem trong phiên', () => {
-  const js = read('mobile-design.js');
-  assert.match(js, /rememberSlotRoute\(current\);/);
-  assert.match(js, /b\.onclick=\(\)=>\{const last=lastSlotRoute\(g\);if\(last\)\{location\.hash=last;return;\}openGroup\(g\);\};/);
-  // Bấm lại ô đang mở thì vẫn mở bảng chọn trang như cũ; chỉ nhớ màn thuộc đúng ô đó.
-  assert.match(js, /footerSlotFor\(footerSlots,navKeyForHash\(location\.hash\)\)===g\.key\)return ''/);
-  assert.match(js, /g\.items\.includes\(navKeyForHash\(last\)\)\?last:''/);
+test('thanh dưới: chỉ nhớ màn xem được, không nhớ form tạo/sửa, nháp, màn lỗi', () => {
+  assert.equal(slotMemory('#/orders/abc'), 'keep');
+  assert.equal(slotMemory('#/orders?status=open'), 'keep');
+  assert.equal(slotMemory('#/quotes/new'), 'skip');
+  assert.equal(slotMemory('#/orders/abc/edit'), 'skip');
+  assert.equal(slotMemory('#/quotes?draft=1'), 'skip');
+  assert.equal(slotMemory('#/quotes/abc', { viewId: 'view-editor' }), 'skip');
+  assert.equal(slotMemory('#/orders/abc', { formMode: true }), 'skip');
+  assert.equal(slotMemory('', {}), 'skip');
+  assert.equal(slotMemory('#/orders/abc', { text: 'Không tìm thấy đơn này' }), 'forget');
+  assert.equal(slotMemory('#/orders/abc', { text: 'Bạn không có quyền xem' }), 'forget');
+  assert.equal(slotMemory('#/orders', { text: 'Không tìm thấy đơn phù hợp' }), 'keep', 'danh sách lọc không ra vẫn là màn hợp lệ');
 });
