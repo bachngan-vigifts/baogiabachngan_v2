@@ -5,7 +5,7 @@ import {setupWarehouseOps} from '../helpers/warehouse-approval-fixture.ts';
 import {storeReports} from '../../src/modules/store/schema.ts';
 import {products} from '../../src/modules/catalog/schema.ts';
 import {inventoryAdjustments as docs,stockMoves} from '../../src/modules/inventory/schema.ts';
-import {stocktakeStates} from '../../src/modules/inventory/stocktake-schema.ts';
+import {stocktakeStates,stocktakeCommands} from '../../src/modules/inventory/stocktake-schema.ts';
 import {stocktakePeriods} from '../../src/modules/inventory/domain/stocktake-period.ts';
 
 test('Vietnam month rollover and strict submission cutoff',()=>{
@@ -103,4 +103,37 @@ test('CHT live data respects one period, status and legacy creation month across
  assert.equal((await f.db.select().from(storeReports))[0]?.data,data);
  await f.db.update(docs).set({status:'rejected'}).where(eq(docs.id,id));
  assert.deepEqual(await periods(),[0,0]);
+});
+
+test('LOCK empty save rejected before SQL, then December file commits once despite lost response',async t=>{
+ t.mock.timers.enable({apis:['Date'],now:Date.parse('2027-01-01T09:32:53Z')});
+ const f=await fixture();
+ const check=await f.client.query<{rule:string}>(`select pg_get_constraintdef(oid) as rule from pg_constraint
+  where conrelid='inventory_adjustments'::regclass and conname='inventory_adjustments_lines_check' and convalidated`);
+ assert.match(String(check.rows[0]?.rule),/jsonb_array_length/);
+ const before=await f.db.select().from(stockMoves);
+ const empty={warehouseId,reportPeriod:'2027-01',key:key(),note:'LOCK',lines:[]};
+ for(let i=0;i<2;i++){
+  const r=await f.call(path,f.emp,'POST',empty);
+  assert.equal(r.status,400,JSON.stringify(r.data));
+  assert.equal(r.data.code,'STOCKTAKE_EMPTY');
+  assert.match(r.data.error,/ít nhất 1 mã/);
+ }
+ assert.equal((await f.db.select().from(stocktakeCommands)).length,0);
+ assert.equal((await f.db.select().from(docs)).length,0);
+ const body={...f.batch(729),reportPeriod:'2026-12'};
+ const sent=await f.send(body);
+ assert.equal(sent.status,201);
+ const replay=await f.send(body);
+ assert.equal(replay.status,200);
+ assert.equal(replay.data.replayed,true);
+ assert.deepEqual(replay.data.sheets,sent.data.sheets);
+ const id=sent.data.sheets[0].id;
+ const update=await f.call(path+'/'+id,f.emp,'PUT',{...empty,key:key(),reportPeriod:'2026-12',revision:1});
+ assert.equal(update.status,400);
+ const saved=await f.db.select().from(docs);
+ assert.deepEqual(saved.map(r=>JSON.parse(r.lines).length).sort(),[129,300,300]);
+ assert.deepEqual((await f.db.select().from(stocktakeStates)).map(s=>[s.reportPeriod,s.revision]),Array(3).fill(['2026-12',1]));
+ assert.equal((await f.db.select().from(stocktakeCommands)).length,1);
+ assert.deepEqual(await f.db.select().from(stockMoves),before);
 });
