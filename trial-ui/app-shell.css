@@ -18,14 +18,16 @@
     box-sizing: border-box; min-height: var(--app-tap);
   }
   main .btn:not(.small, .chip, .icon-btn, table *, #view-pos *, .topbar *, .crm-list-card *, .task-row *) { border-radius: var(--app-radius); }
-  /* Tab và nút chọn kiểu tab (Hạn / Nhóm việc…): cao 44, rộng ≥ 44 để chữ ngắn vẫn dễ bấm. */
+  /* Hàng nút đầu trang Kho (flex:1; min-width 120px): không co nút nhỏ hơn chữ, hàng tự xuống dòng (có từ trước trên main ở 360px). */
+  main .ww-head-actions > .btn:not(.ww-icon-btn) { flex: 1 0 auto; }
+  /* Tab và nút chọn kiểu tab (Hạn / Nhóm việc…): cao 44, rộng ≥ 44; flex-shrink 0 để tab không bị co nhỏ hơn chữ. */
   :is(main, dialog, [popover]) :is([role=tab], [role=group] > button[aria-pressed], .task-tab, .care-tabs > button, .ww-tabs > button, .pf-tabs > button):not(table *, #view-pos *, .topbar *) {
-    box-sizing: border-box; min-height: var(--app-tap); min-width: var(--app-tap);
+    box-sizing: border-box; min-height: var(--app-tap); min-width: var(--app-tap); flex-shrink: 0;
   }
   /* N5: nút hình đứng riêng (⋯, ‹ ›, ×, làm mới) 44×44. */
   :is(main, dialog, [popover]) .icon-btn:not(table *, #view-pos *, .topbar *) { box-sizing: border-box; min-width: var(--app-tap); min-height: var(--app-tap); }
   /* Chip lọc, nút nhỏ trong thẻ, nhãn bấm được: cao 36, cách nhau ≥ 8 → vùng bấm kèm khoảng cách ≥ 44, danh sách không dài ra. */
-  :is(main, dialog, [popover]) :is(.chip, .btn.small, button.badge, button.pill):not(table *, #view-pos *, .topbar *) { box-sizing: border-box; min-height: 36px; min-width: 36px; }
+  :is(main, dialog, [popover]) :is(.chip, .btn.small, button.badge, button.pill):not(table *, #view-pos *, .topbar *) { box-sizing: border-box; min-height: 36px; } /* không đặt min-width: trong hàng flex nó cho nút co nhỏ hơn chữ */
   :is(main, dialog, [popover]) .chip:not(table *, #view-pos *, .topbar *) { border-radius: 999px; }
   :is(main, dialog, [popover]) :is(.chips, .row-actions, .crm-card-actions, .progress-quick-actions, .task-quick-choices):not(#view-pos *) { gap: 8px; }
 
