@@ -1,0 +1,84 @@
+TAP version 13
+phiếu xuất mẫu cho mục 5: ok | ok | ok | ok
+web push skipped: Máy chủ chưa bật thông báo đẩy (thiếu secret SAPO_SYNC_TOKEN ≥ 32 ký tự).
+phiếu sổ quỹ mẫu cho mục 2: 201 | 201
+web push skipped: Máy chủ chưa bật thông báo đẩy (thiếu secret SAPO_SYNC_TOKEN ≥ 32 ký tự).
+web push skipped: Máy chủ chưa bật thông báo đẩy (thiếu secret SAPO_SYNC_TOKEN ≥ 32 ký tự).
+web push skipped: Máy chủ chưa bật thông báo đẩy (thiếu secret SAPO_SYNC_TOKEN ≥ 32 ký tự).
+web push skipped: Máy chủ chưa bật thông báo đẩy (thiếu secret SAPO_SYNC_TOKEN ≥ 32 ký tự).
+web push skipped: Máy chủ chưa bật thông báo đẩy (thiếu secret SAPO_SYNC_TOKEN ≥ 32 ký tự).
+web push skipped: Máy chủ chưa bật thông báo đẩy (thiếu secret SAPO_SYNC_TOKEN ≥ 32 ký tự).
+web push skipped: Máy chủ chưa bật thông báo đẩy (thiếu secret SAPO_SYNC_TOKEN ≥ 32 ký tự).
+web push skipped: Máy chủ chưa bật thông báo đẩy (thiếu secret SAPO_SYNC_TOKEN ≥ 32 ký tự).
+web push skipped: Máy chủ chưa bật thông báo đẩy (thiếu secret SAPO_SYNC_TOKEN ≥ 32 ký tự).
+ĐẠT 2. thẻ orders: chiều cao tăng ≤ 4px so với main · {"main":{"n":3,"avg":303.4},"branch":{"n":3,"avg":303.4}}
+ĐẠT 2. thẻ receivables: chiều cao tăng ≤ 4px so với main · {"main":{"n":3,"avg":253.9},"branch":{"n":3,"avg":253.9}}
+ĐẠT 2. thẻ tasks: chiều cao tăng ≤ 4px so với main · {"main":{"n":9,"avg":265.5},"branch":{"n":9,"avg":265.5}}
+ĐẠT 1. customers: không có hai liên kết chồng vùng bấm · []
+ĐẠT 1. customers: liên kết đứng riêng cao ≥ 44 · [{"t":"0903123218","h":44},{"t":"minh@example.invalid","h":44}]
+ĐẠT 1. orders: không có hai liên kết chồng vùng bấm · []
+ĐẠT 1. orders: liên kết đứng riêng cao ≥ 44 · [{"t":"CÔNG TY TNHH THƯƠNG MẠI ","h":44},{"t":"HRC_BG_002_30122026","h":44}]
+ĐẠT 1. finance: không có hai liên kết chồng vùng bấm · []
+ĐẠT 1. finance: liên kết đứng riêng cao ≥ 44 · [{"t":"Xem chi tiết Công nợ →","h":44}]
+ĐẠT 1. receivables: không có hai liên kết chồng vùng bấm · []
+ĐẠT 1. tasks: không có hai liên kết chồng vùng bấm · []
+ĐẠT 1. contracts: không có hai liên kết chồng vùng bấm · []
+ĐẠT 2. header không áp quy tắc mới (cao như main)
+ĐẠT 4. chromium: value vẫn yyyy-mm-dd, FormData đúng · {"face":"03/01/2027","monthFace":"01/2027","value":"2027-01-03","fd":"2027-01-03","fdMonth":"2027-01","fill":"rgba(0, 0, 0, 0)","faceFont":"03/01/2027|#24344b|Arial, Helvetica, sans-serif16400","attrFace":"15/02/2027","attrValue":"2027-02-15","hitIsInput":true,"font":"Arial, Helvetica, sans-serif","empty":null,"emptyFace":"ngày/tháng/năm"}
+ĐẠT 4. chromium: bấm giữa ô trúng chính ô (mở lịch của máy)
+ĐẠT 4. chromium: hiện 03/01/2027 và 01/2027, chữ gốc đã ẩn · {"face":"03/01/2027","monthFace":"01/2027","value":"2027-01-03","fd":"2027-01-03","fdMonth":"2027-01","fill":"rgba(0, 0, 0, 0)","faceFont":"03/01/2027|#24344b|Arial, Helvetica, sans-serif16400","attrFace":"15/02/2027","attrValue":"2027-02-15","hitIsInput":true,"font":"Arial, Helvetica, sans-serif","empty":null,"emptyFace":"ngày/tháng/năm"}
+ĐẠT 4. chromium: setAttribute('value') vẽ lại chữ · "15/02/2027"
+ĐẠT 4. chromium: ô trống hiện chữ gợi ý ngày/tháng/năm · "ngày/tháng/năm"
+ĐẠT 4. chromium: chữ vẽ dùng font của ô · {"font":"Arial, Helvetica, sans-serif"}
+ĐẠT 5. bấm Bán hàng vẫn mở bảng chọn trang · {"open":true,"first":"Tiếp tục: DH_002_01012027","href":"#/orders/a0680252-c884-46c2-a84b-ffbc2a80fcfe"}
+ĐẠT 5. dòng đầu bảng là "Tiếp tục: <tiêu đề màn>" và trỏ đúng màn đã nhớ · {"open":true,"first":"Tiếp tục: DH_002_01012027","href":"#/orders/a0680252-c884-46c2-a84b-ffbc2a80fcfe"}
+ĐẠT 5. bấm "Tiếp tục" về đúng màn, ô Bán hàng tô sáng · ["#/orders/a0680252-c884-46c2-a84b-ffbc2a80fcfe","sell"]
+ĐẠT 5. Back về Lịch giao, ô Kho tô sáng · ["#/deliveries","stock"]
+ĐẠT 5. Forward về lại đơn, ô Bán hàng tô sáng · ["#/orders/a0680252-c884-46c2-a84b-ffbc2a80fcfe","sell"]
+ĐẠT 5. F5 giữ đúng màn và ô tô sáng · ["#/orders/a0680252-c884-46c2-a84b-ffbc2a80fcfe","sell"]
+ĐẠT 5. không nhớ form tạo mới (#/quotes/new) · {"hash":"#/orders/a0680252-c884-46c2-a84b-ffbc2a80fcfe","title":"DH_002_01012027"}
+ĐẠT 5. màn không tìm thấy không được nhớ · {"hash":"#/orders","title":"Đơn đặt hàng"}
+ĐẠT 6. 360px: không có số tiền nào ngắt dòng giữa chữ số · {"broken":[]}
+ĐẠT 6. 360px: không trang nào cuộn ngang · []
+ĐẠT 3. dải mất mạng ghi "Mất mạng – chưa lưu được" · {"bottom":77,"text":"Mất mạng – chưa lưu được"}
+ĐẠT 3. dải không che header (tai thỏ 47px) · {"online":{"bar":null,"top":0,"topBottom":50,"first":64,"launcher":null},"off":{"bar":{"bottom":77,"text":"Mất mạng – chưa lưu được"},"top":77,"topBottom":127,"first":141,"launcher":null}}
+ĐẠT 3. header không che nội dung · {"bar":{"bottom":77,"text":"Mất mạng – chưa lưu được"},"top":77,"topBottom":127,"first":141,"launcher":null}
+ĐẠT 3. có mạng lại về đúng vị trí cũ · {"online":{"bar":null,"top":0,"topBottom":50,"first":64,"launcher":null},"back":{"bar":null,"top":0,"topBottom":50,"first":64,"launcher":null}}
+ĐẠT chromium: không lỗi trang · []
+ĐẠT M1a. chromium 360px có Popover: 1 bộ nút mới, Tài khoản → Đăng xuất được · {"headMore":{"exists":true,"hiddenAttr":false,"shown":true,"hit":true},"fab":{"exists":true,"hiddenAttr":false,"shown":true,"hit":true},"old":[["chat",false],["lookup",false],["approval",false]],"acc":{"via":"menu ⋯","logout":true}}
+ĐẠT M1b. chromium 360px không có Popover: nút cũ hiện đủ, bấm được, không menu dở, không 2 bộ nút · {"oldVisible":[["chat",{"exists":true,"hiddenAttr":false,"shown":true,"hit":true}],["lookup",{"exists":true,"hiddenAttr":false,"shown":true,"hit":true}],["approval",{"exists":true,"hiddenAttr":false,"shown":true,"hit":true}]],"account":{"exists":true,"hiddenAttr":false,"shown":true,"hit":true},"back":{"exists":true,"hiddenAttr":false,"shown":true,"hit":true},"dở":{"headMenu":false,"fabMenu":false,"bellTotal":false},"acc":{"via":"nút Tài khoản","logout":true},"threw":null,"appShell":true,"sw":360,"errors":[]}
+ĐẠT M1c. chromium 360px lỗi khi cài menu: nút cũ hiện đủ, bấm được, không menu dở, không 2 bộ nút · {"oldVisible":[["chat",{"exists":true,"hiddenAttr":false,"shown":true,"hit":true}],["lookup",{"exists":true,"hiddenAttr":false,"shown":true,"hit":true}],["approval",{"exists":true,"hiddenAttr":false,"shown":true,"hit":true}]],"account":{"exists":true,"hiddenAttr":false,"shown":true,"hit":true},"back":{"exists":true,"hiddenAttr":false,"shown":true,"hit":true},"dở":{"headMenu":false,"fabMenu":false,"bellTotal":false},"acc":{"via":"nút Tài khoản","logout":true},"threw":true,"appShell":true,"sw":360,"errors":[]}
+ĐẠT M1a. chromium 390px có Popover: 1 bộ nút mới, Tài khoản → Đăng xuất được · {"headMore":{"exists":true,"hiddenAttr":false,"shown":true,"hit":true},"fab":{"exists":true,"hiddenAttr":false,"shown":true,"hit":true},"old":[["chat",false],["lookup",false],["approval",false]],"acc":{"via":"menu ⋯","logout":true}}
+ĐẠT M1b. chromium 390px không có Popover: nút cũ hiện đủ, bấm được, không menu dở, không 2 bộ nút · {"oldVisible":[["chat",{"exists":true,"hiddenAttr":false,"shown":true,"hit":true}],["lookup",{"exists":true,"hiddenAttr":false,"shown":true,"hit":true}],["approval",{"exists":true,"hiddenAttr":false,"shown":true,"hit":true}]],"account":{"exists":true,"hiddenAttr":false,"shown":true,"hit":true},"back":{"exists":true,"hiddenAttr":false,"shown":true,"hit":true},"dở":{"headMenu":false,"fabMenu":false,"bellTotal":false},"acc":{"via":"nút Tài khoản","logout":true},"threw":null,"appShell":true,"sw":390,"errors":[]}
+ĐẠT M1c. chromium 390px lỗi khi cài menu: nút cũ hiện đủ, bấm được, không menu dở, không 2 bộ nút · {"oldVisible":[["chat",{"exists":true,"hiddenAttr":false,"shown":true,"hit":true}],["lookup",{"exists":true,"hiddenAttr":false,"shown":true,"hit":true}],["approval",{"exists":true,"hiddenAttr":false,"shown":true,"hit":true}]],"account":{"exists":true,"hiddenAttr":false,"shown":true,"hit":true},"back":{"exists":true,"hiddenAttr":false,"shown":true,"hit":true},"dở":{"headMenu":false,"fabMenu":false,"bellTotal":false},"acc":{"via":"nút Tài khoản","logout":true},"threw":true,"appShell":true,"sw":390,"errors":[]}
+ĐẠT M1a. chromium 430px có Popover: 1 bộ nút mới, Tài khoản → Đăng xuất được · {"headMore":{"exists":true,"hiddenAttr":false,"shown":true,"hit":true},"fab":{"exists":true,"hiddenAttr":false,"shown":true,"hit":true},"old":[["chat",false],["lookup",false],["approval",false]],"acc":{"via":"menu ⋯","logout":true}}
+ĐẠT M1b. chromium 430px không có Popover: nút cũ hiện đủ, bấm được, không menu dở, không 2 bộ nút · {"oldVisible":[["chat",{"exists":true,"hiddenAttr":false,"shown":true,"hit":true}],["lookup",{"exists":true,"hiddenAttr":false,"shown":true,"hit":true}],["approval",{"exists":true,"hiddenAttr":false,"shown":true,"hit":true}]],"account":{"exists":true,"hiddenAttr":false,"shown":true,"hit":true},"back":{"exists":true,"hiddenAttr":false,"shown":true,"hit":true},"dở":{"headMenu":false,"fabMenu":false,"bellTotal":false},"acc":{"via":"nút Tài khoản","logout":true},"threw":null,"appShell":true,"sw":430,"errors":[]}
+ĐẠT M1c. chromium 430px lỗi khi cài menu: nút cũ hiện đủ, bấm được, không menu dở, không 2 bộ nút · {"oldVisible":[["chat",{"exists":true,"hiddenAttr":false,"shown":true,"hit":true}],["lookup",{"exists":true,"hiddenAttr":false,"shown":true,"hit":true}],["approval",{"exists":true,"hiddenAttr":false,"shown":true,"hit":true}]],"account":{"exists":true,"hiddenAttr":false,"shown":true,"hit":true},"back":{"exists":true,"hiddenAttr":false,"shown":true,"hit":true},"dở":{"headMenu":false,"fabMenu":false,"bellTotal":false},"acc":{"via":"nút Tài khoản","logout":true},"threw":true,"appShell":true,"sw":430,"errors":[]}
+ĐẠT M7. chromium: chọn trang trong bảng thanh dưới đổi hash < 300ms (không chờ hết 400ms) · [{"from":"#/deliveries","to":"#/orders","ms":61},{"from":"#/orders","to":"#/receivables","ms":78},{"from":"#/receivables","to":"#/quotes","ms":61}]
+ĐẠT M7. chromium: Back lùi đúng từng màn, Forward đi lại đúng · {"back":["#/receivables","#/orders","#/deliveries"],"forward":["#/orders","#/receivables"]}
+ĐẠT Máy tính 1280px: vị trí và kích thước mọi phần tử giống hệt main (11 trang) · []
+ĐẠT M2. 360px: không số tiền nào xuống dòng giữa số và "đ" hoặc giữa các chữ số · {"broken":[],"pages":{"Đơn hàng":{"count":6,"broken":0},"Đơn hàng (chi tiết, tỷ)":{"count":23,"broken":0},"Công nợ":{"count":3,"broken":0},"Báo giá (chi tiết)":{"count":11,"broken":0},"Báo giá (form)":{"count":10,"broken":0},"HĐKT":{"count":4,"broken":0},"HĐKT (chi tiết)":{"count":4,"broken":0},"Sổ quỹ":{"count":5,"broken":0},"Lương":{"count":12,"broken":0},"Trang chủ":{"count":2,"broken":0},"Tài chính & KPI":{"count":4,"broken":0}}}
+ĐẠT M2. 360px: không trang nào cuộn ngang · []
+ĐẠT M5. 360px: có khối mã chứng từ xuống ≥ 2 dòng để kiểm · [{"links":2,"lines":1,"text":"DH_004_01012027 · HRC_BG_004_30122026"},{"links":4,"lines":2,"text":"DG_001_01012027 · DG_002_01012027 · DG_003_01012027 · DG_004_01012027"},{"links":4,"lines":2,"text":"GH_001_02012027 · GH_001_03012027 · GH_001_04012027 · GH_001_05012027"},{"links":2,"lines":1,"text":"DH_002_01012027 · HRC_BG_002_30122026"}]
+ĐẠT M5. 360px: mép trên/dưới của từng mã trả về chính mã đó (vùng nới không chồng) · []
+ĐẠT M6. mất mạng 360px (tai thỏ 47px): menu ⋯ nằm ngay dưới header, không đè · {"online":{"topbarTop":0,"topbarBottom":50,"menuTop":54,"accountTop":52},"off":{"topbarTop":77,"topbarBottom":127,"menuTop":131,"accountTop":129}}
+ĐẠT M6. mất mạng 360px: menu Tài khoản cũng nằm dưới header, không đè · {"online":{"topbarTop":0,"topbarBottom":50,"menuTop":54,"accountTop":52},"off":{"topbarTop":77,"topbarBottom":127,"menuTop":131,"accountTop":129}}
+ĐẠT M6. có mạng lại: menu ⋯ về vị trí cũ · {"online":{"topbarTop":0,"topbarBottom":50,"menuTop":54,"accountTop":52},"back":{"topbarTop":0,"topbarBottom":50,"menuTop":54,"accountTop":52}}
+ĐẠT 4. webkit: value vẫn yyyy-mm-dd, FormData đúng · {"face":null,"monthFace":null,"value":"2027-01-03","fd":"2027-01-03","fdMonth":"2027-01","fill":"rgb(36, 52, 75)","faceFont":"","attrFace":null,"attrValue":"2027-02-15","hitIsInput":true,"font":"Arial, Helvetica, sans-serif","empty":null,"emptyFace":null}
+ĐẠT 4. webkit: bấm giữa ô trúng chính ô (mở lịch của máy)
+ĐẠT 4. webkit (iPhone 13): giữ ô ngày mặc định, không bật chữ vẽ nền · {"face":null,"monthFace":null,"value":"2027-01-03","fd":"2027-01-03","fdMonth":"2027-01","fill":"rgb(36, 52, 75)","faceFont":"","attrFace":null,"attrValue":"2027-02-15","hitIsInput":true,"font":"Arial, Helvetica, sans-serif","empty":null,"emptyFace":null}
+ĐẠT webkit: không lỗi trang · []
+ĐẠT M1a. webkit 390px có Popover: 1 bộ nút mới, Tài khoản → Đăng xuất được · {"headMore":{"exists":true,"hiddenAttr":false,"shown":true,"hit":true},"fab":{"exists":true,"hiddenAttr":false,"shown":true,"hit":true},"old":[["chat",false],["lookup",false],["approval",false]],"acc":{"via":"menu ⋯","logout":true}}
+ĐẠT M1b. webkit 390px không có Popover: nút cũ hiện đủ, bấm được, không menu dở, không 2 bộ nút · {"oldVisible":[["chat",{"exists":true,"hiddenAttr":false,"shown":true,"hit":true}],["lookup",{"exists":true,"hiddenAttr":false,"shown":true,"hit":true}],["approval",{"exists":true,"hiddenAttr":false,"shown":true,"hit":true}]],"account":{"exists":true,"hiddenAttr":false,"shown":true,"hit":true},"back":{"exists":true,"hiddenAttr":false,"shown":true,"hit":true},"dở":{"headMenu":false,"fabMenu":false,"bellTotal":false},"acc":{"via":"nút Tài khoản","logout":true},"threw":null,"appShell":true,"sw":390,"errors":[]}
+ĐẠT M7. webkit: chọn trang trong bảng thanh dưới đổi hash < 300ms (không chờ hết 400ms) · [{"from":"#/deliveries","to":"#/orders","ms":112},{"from":"#/orders","to":"#/receivables","ms":109},{"from":"#/receivables","to":"#/quotes","ms":109}]
+ĐẠT M7. webkit: Back lùi đúng từng màn, Forward đi lại đúng · {"back":["#/receivables","#/orders","#/deliveries"],"forward":["#/orders","#/receivables"]}
+app-shell-behavior: đạt
+1..0
+# tests 0
+# suites 0
+# pass 0
+# fail 0
+# cancelled 0
+# skipped 0
+# todo 0
+# duration_ms 210443.673296
