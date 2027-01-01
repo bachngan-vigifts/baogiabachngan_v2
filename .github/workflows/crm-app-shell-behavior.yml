@@ -20,6 +20,8 @@ jobs:
     name: Hành vi (Chromium + WebKit, so với main)
     runs-on: ubuntu-24.04
     timeout-minutes: 15
+    permissions:
+      contents: write # chỉ dùng khi bấm chạy tay (workflow_dispatch) để lưu ảnh lên nhánh ui-audit/<nhánh>
     steps:
       - uses: actions/checkout@v4
         with:
@@ -45,6 +47,17 @@ jobs:
           BROWSERS=chromium,webkit BASELINE=/tmp/out/main.json OUT=/tmp/out/branch.json SHOT_DIR=/tmp/out/shots \
             PLAYWRIGHT_MODULE=/tmp/pw/node_modules/playwright/index.mjs node --import tsx scripts/testing/app-shell-behavior.mjs 2>&1 | tee /tmp/out/branch.log
           exit ${PIPESTATUS[0]}
+      - name: Chạy tay → lưu ảnh và số đo lên nhánh ui-audit/<nhánh> (để xem lại khi không tải được artifact)
+        if: always() && github.event_name == 'workflow_dispatch' && github.ref_name != 'main'
+        run: |
+          SHA=$(git rev-parse --short HEAD); AUDIT="ui-audit/${GITHUB_REF_NAME}"
+          git config user.name "github-actions[bot]"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          git worktree add --detach /tmp/pub
+          cd /tmp/pub
+          if git ls-remote --exit-code origin "refs/heads/$AUDIT" >/dev/null; then git fetch origin "$AUDIT" && git checkout -B "$AUDIT" FETCH_HEAD; else git checkout --orphan "$AUDIT" && git rm -rqf .; fi
+          rm -rf "$SHA" && mkdir -p "$SHA" && cp -r /tmp/out/* "$SHA"/
+          git add "$SHA" && git commit -qm "Ảnh test hành vi khung app điện thoại $SHA" && git push origin "HEAD:refs/heads/$AUDIT"
       - uses: actions/upload-artifact@v4
         if: always()
         with:

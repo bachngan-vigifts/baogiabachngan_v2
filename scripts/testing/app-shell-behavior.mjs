@@ -116,8 +116,10 @@ async function ctxAt(browser,name,{width=390,height=844,init=null}={}){
 }
 const SHELL_PROBE=()=>{
  const shown=n=>{if(!n||!n.isConnected)return false;const s=getComputedStyle(n);if(s.display==='none'||s.visibility==='hidden')return false;const r=n.getBoundingClientRect();return r.width>0&&r.height>0;};
- const hit=n=>{if(!shown(n))return false;const r=n.getBoundingClientRect();const e=document.elementFromPoint(r.left+r.width/2,r.top+r.height/2);return !!e&&(e===n||n.contains(e));};
- const one=sel=>{const n=document.querySelector(sel);return n?{exists:true,hiddenAttr:n.hidden,shown:shown(n),hit:hit(n)}:{exists:false};};
+ const at=n=>{const r=n.getBoundingClientRect();return document.elementFromPoint(r.left+r.width/2,r.top+r.height/2);};
+ const hit=n=>{if(!shown(n))return false;const e=at(n);return !!e&&(e===n||n.contains(e));};
+ const desc=e=>e?e.tagName.toLowerCase()+(e.id?'#'+e.id:'')+(typeof e.className==='string'&&e.className?'.'+e.className.trim().split(/\s+/)[0]:''):null;
+ const one=sel=>{const n=document.querySelector(sel);if(!n)return {exists:false};const h=hit(n);return {exists:true,hiddenAttr:n.hidden,shown:shown(n),hit:h,...(!h&&shown(n)?{coveredBy:desc(at(n))}:{})};};
  return {ready:document.documentElement.classList.contains('crm-shell-ready'),threw:window.__shellThrew??null,popover:'showPopover' in HTMLElement.prototype,
   headMore:one('.crm-head-more'),fab:one('.crm-fab-trigger'),headMenu:!!document.querySelector('#crm-head-menu'),fabMenu:!!document.querySelector('#crm-fab-menu'),
   bellTotal:!!document.querySelector('.crm-bell-total'),bellApprovals:!!document.querySelector('.crm-bell-approvals'),bellBadge:one('#staff-bell .bell-badge'),
@@ -140,7 +142,10 @@ async function accountPath(page){
 async function shellCase(browser,name,width,mode){
  const init=mode==='b'?NO_POPOVER:mode==='c'?THROW_IN_SHELL:null;
  const {context,page,errors}=await ctxAt(browser,name,{width,height:width>400?932:width>380?844:800,init});
- const p=await page.evaluate(SHELL_PROBE);const acc=await accountPath(page);
+ // iPhone (Safari không phải app đã thêm vào màn hình chính): dải gợi ý "Thêm vào MH chính" nằm đè đầu trang tới khi bấm ×.
+ // Có từ trước, không thuộc PR này: đóng như người dùng rồi mới kiểm nút.
+ const pushHint=await page.locator('.push-hint button').count();if(pushHint){await page.locator('.push-hint button').evaluate(b=>b.click());await page.waitForTimeout(200);}
+ const p=await page.evaluate(SHELL_PROBE);p.pushHint=!!pushHint;const acc=await accountPath(page);
  if(shotDir&&width===390)await page.screenshot({path:`${shotDir}/shell-${mode}-${name}-390.png`});
  await context.close();
  const oldVisible=['chat','lookup','approval'].filter(k=>p[k].exists&&!p[k].hiddenAttr);
