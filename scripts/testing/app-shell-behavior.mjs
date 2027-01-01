@@ -197,10 +197,10 @@ async function followup(browser,name){
  }
  // Mục 2: số tiền không xuống dòng giữa số và "đ" hay giữa chữ số, ở 360px, dữ liệu mẫu thật (không chèn phần tử giả).
  {const {context,page}=await ctxAt(browser,name,{width:360,height:800});const pages={};const broken=[],hscroll=[];
-  const targets=[['Đơn hàng','#/orders'],['Đơn hàng (chi tiết, tỷ)','#/orders/'+bigOrder.id],['Công nợ','#/receivables'],['Báo giá (chi tiết)','#/quotes/'+bigQuote.id],['Báo giá (form)','#/quotes/'+draftQuote.id],['HĐKT','#/contracts'],['HĐKT (chi tiết)','#/contracts/'+contract.id],['Sổ quỹ','#/cashbook'],['Lương','#/payroll'],['Trang chủ','#/home']];
+  const targets=[['Đơn hàng','#/orders'],['Đơn hàng (chi tiết, tỷ)','#/orders/'+bigOrder.id],['Công nợ','#/receivables'],['Báo giá (chi tiết)','#/quotes/'+bigQuote.id],['Báo giá (form)','#/quotes/'+draftQuote.id],['HĐKT','#/contracts'],['HĐKT (chi tiết)','#/contracts/'+contract.id],['Sổ quỹ','#/cashbook'],['Lương','#/payroll'],['Trang chủ','#/home'],['Tài chính & KPI','#/finance']];
   for(const [label,hash] of targets){
    await open(page,hash,1500);
-   const r=await page.evaluate(()=>{const bad=[];let n,count=0;const main=document.querySelector('#crm-main'); // trang đăng nhập cũng có <main> (ẩn)const w=document.createTreeWalker(main,NodeFilter.SHOW_TEXT);
+   const r=await page.evaluate(()=>{const bad=[];let n,count=0;const main=document.querySelector('#crm-main');/* trang đăng nhập cũng có <main> (ẩn) */const w=document.createTreeWalker(main,NodeFilter.SHOW_TEXT);
     const vis=t=>{const e=t.parentElement;return e&&!e.closest('[hidden],dialog:not([open]),script,style,option')&&e.getClientRects().length;};
     while((n=w.nextNode())){if(!vis(n))continue;const t=n.textContent;const re=/-?\d{1,3}(?:\.\d{3})+(?:,\d+)?(?:[ \u00a0\u202f]?(?:đ|₫))?/g;let m;
      while((m=re.exec(t))){const r=document.createRange();r.setStart(n,m.index);r.setEnd(n,m.index+m[0].length);const rects=[...r.getClientRects()].filter(x=>x.width>0);if(!rects.length)continue;count++;
@@ -392,7 +392,7 @@ try{
    }
    check(`${name}: không lỗi trang`,!errors.length,errors.slice(0,3));
    await context.close();
-   await followup(browser,name);
+   try{await followup(browser,name);}catch(e){check(`${name}: bộ test mục 1–7 chạy hết, không lỗi`,false,String(e.message).split('\n')[0]);}
   }finally{await browser.close();}
  }
 }finally{
