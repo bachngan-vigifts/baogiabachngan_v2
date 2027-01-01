@@ -177,3 +177,10 @@
  #view-stocktake :is(.st-list-search,.st-product-search) input,#view-stocktake :is(.st-detail-table,.st-editor-table) input,#view-stocktake textarea {font-size:16px;}
  #view-stocktake .st-import-empty .st-link {min-height:44px;}
 }
+
+/* Keep counts visible next to the SKU on narrow screens. */
+.st-dialog .st-import-preview {min-width:0;table-layout:fixed;overflow-wrap:anywhere;}
+.st-dialog .st-import-preview :is(th,td) {padding:8px 4px;}
+.st-dialog .st-import-preview :is(th,td):first-child {width:15%;text-align:center;}
+.st-dialog .st-import-preview :is(th,td):nth-child(3) {text-align:left;}
+.st-dialog .st-import-preview :is(th,td):last-child {width:24%;}

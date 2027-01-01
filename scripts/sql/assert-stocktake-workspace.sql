@@ -1,4 +1,5 @@
--- Read-only deployment gate for 20261124043000_stocktake_workspace.sql.
+-- Read-only deployment gate. Apply 20270101070000_stocktake_report_period.sql
+-- manually after 20261124043000_stocktake_workspace.sql and before deploying the API.
 DO $$ DECLARE t text; r text; n text; BEGIN
  FOREACH t IN ARRAY ARRAY['inventory_stocktake_states','inventory_stocktake_commands'] LOOP
   IF to_regclass('public.'||t) IS NULL THEN RAISE EXCEPTION 'Run 20261124043000_stocktake_workspace.sql: missing %',t; END IF;
@@ -12,6 +13,26 @@ DO $$ DECLARE t text; r text; n text; BEGIN
  FOREACH n IN ARRAY ARRAY['adjustment_id','revision','costs','balanced_at','balanced_by','cancelled_at','cancelled_by','merged_into'] LOOP
   IF NOT EXISTS(SELECT 1 FROM information_schema.columns WHERE table_schema='public' AND table_name='inventory_stocktake_states' AND column_name=n) THEN RAISE EXCEPTION 'Missing stocktake state column %',n; END IF;
  END LOOP;
+ IF NOT EXISTS (
+  SELECT 1 FROM pg_catalog.pg_attribute a
+  WHERE a.attrelid='public.inventory_stocktake_states'::regclass
+    AND a.attname='report_period' AND a.attnum>0 AND NOT a.attisdropped
+    AND a.atttypid='pg_catalog.text'::regtype AND NOT a.attnotnull
+ ) THEN
+  RAISE EXCEPTION 'Expected nullable text inventory_stocktake_states.report_period. Apply 20270101070000_stocktake_report_period.sql manually before deploying the API and verify the column.';
+ END IF;
+ -- Check the actual expression on this table. A constraint name alone does not
+ -- guarantee that the year/month format is enforced on existing and new rows.
+ IF NOT EXISTS (
+  SELECT 1 FROM pg_catalog.pg_constraint c
+  WHERE c.conrelid='public.inventory_stocktake_states'::regclass
+    AND c.contype='c' AND c.convalidated
+    AND coalesce((to_jsonb(c)->>'conenforced')::boolean,true)
+    AND pg_catalog.pg_get_expr(c.conbin,c.conrelid) =
+      $expr$(report_period ~ '^[0-9]{4}-(0[1-9]|1[0-2])$'::text)$expr$
+ ) THEN
+  RAISE EXCEPTION 'Missing validated YYYY-MM check on inventory_stocktake_states.report_period. Apply 20270101070000_stocktake_report_period.sql manually before deploying the API and verify the constraint.';
+ END IF;
  FOREACH n IN ARRAY ARRAY['idx_stocktake_states_balanced_by','idx_stocktake_states_cancelled_by','idx_stocktake_states_merged_into','uq_stocktake_command_actor_key','idx_stocktake_commands_document'] LOOP
   IF NOT EXISTS(SELECT 1 FROM pg_index WHERE indexrelid=to_regclass('public.'||n) AND indisvalid) THEN RAISE EXCEPTION 'Missing valid stocktake index %',n; END IF;
  END LOOP;

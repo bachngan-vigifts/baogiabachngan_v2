@@ -357,6 +357,10 @@ export function initStoreReports({ api, root, toast, esc, go, money, confirmBox,
         ${d.blockers?.length ? `<p class="warn-text small">${d.blockers.map(esc).join(' ')}</p>` : ''}
         ${rep?.reviewNote ? `<p class="small">Ghi chú duyệt: ${esc(rep.reviewNote)}</p>` : ''}
         ${kind === 'daily' ? dailyLayout(d, values, !editable, shownFacts, editable || !rep ? `tính lúc ${when(factsAt)} (nộp sẽ tính lại)` : `lúc nộp ${when(factsAt)}`) : `
+        ${kind==='stocktake' && editable && d.countWarehouse ? `<div class="store-count-entry">
+          <button type="button" class="btn secondary" data-count-file>Nhập file kiểm kê · ${esc(monthLabel(period))}</button>
+          <p class="small muted">Excel hoặc CSV, tối đa 900 mã. Phiếu tạm chưa tính vào báo cáo. Sau khi Manager hoàn thành, mở lại báo cáo để cập nhật.</p>
+        </div>` : ''}
         <section class="store-facts-box"><h3>Số liệu CRM ${editable || !rep ? `tính lúc ${esc(when(factsAt))} (nộp sẽ tính lại)` : `lúc nộp ${esc(when(factsAt))}`}</h3>${factsHtml(kind, shownFacts)}</section>
         <div class="form-grid cols-2">${inputsHtml(kind, values, !editable, shownFacts)}</div>
         <section class="store-files" data-files><h3>Tệp đính kèm</h3><p class="muted small">Đang tải…</p></section>`}
@@ -371,6 +375,17 @@ export function initStoreReports({ api, root, toast, esc, go, money, confirmBox,
     dlg.addEventListener('close', () => dlg.remove());
     dlg.querySelectorAll('[data-x]').forEach(b => b.onclick = () => dlg.close());
     const after = async msg => { toast(msg); dlg.close(); status = null; await loadStatus().catch(() => {}); if (location.hash.startsWith('#/store-reports')) show(`registerId=${encodeURIComponent(registerId)}&month=${current.month}`); };
+    const countFile=dlg.querySelector('[data-count-file]');
+    if(countFile){
+      let changed=false;
+      f.addEventListener('input',()=>{changed=true;});
+      countFile.onclick=async()=>{
+        if(changed&&!await confirmBox('Rời báo cáo để nhập file? Nội dung chưa lưu sẽ mất. Hãy lưu nháp trước nếu cần.'))return;
+        if(!dlg.open)return;
+        dlg.close();
+        go('#/stocktake?'+new URLSearchParams({countMonth:period,countWarehouse:d.countWarehouse}));
+      };
+    }
     loadFiles(dlg.querySelector('[data-files]'), registerId, kind, period, editable);
     if (kind === 'daily') wireDaily(dlg, d, editable);
     const collect = () => { const el = f.elements, inputs = {}; for (const k of INPUT_KEYS) if (el[k]) inputs[k] = el[k].value; if (el.counted) inputs.counted = el.counted.checked;

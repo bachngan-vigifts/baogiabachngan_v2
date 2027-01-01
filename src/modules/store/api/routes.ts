@@ -1,3 +1,5 @@
+import {submittedPeriods,periodLock} from '../../inventory/api/stocktake-period-history.ts';
+import {stocktakeStates} from '../../inventory/stocktake-schema.ts';
 /**
  * BÁO CÁO CỬA HÀNG TRƯỞNG (CHT) – khu vực `business`. Xem domain/reports.ts cho hạn nộp và Tiền Trách nhiệm.
  *  GET  /store/status                       cửa hàng mình phụ trách + quyền duyệt (+ danh sách cửa hàng / CHT cho người duyệt)
@@ -91,7 +93,7 @@ const parse = (s: string | null) => { try { return s ? JSON.parse(s) : null; } c
 
 // ---------------- Số liệu CRM tự điền
 type Settings = { cashFloat: number | null; depositSchedule: DepositSchedule | null; stocktakeExplainThreshold: number | null; updatedAt: string | null };
-async function settingsOf(db: AnyDb, registerId: string): Promise<Settings> {
+async function settingsOf(db: Pick<AnyDb, 'select'>, registerId: string): Promise<Settings> {
   const [r] = await db.select().from(storeSettings).where(eq(storeSettings.registerId, registerId)).limit(1);
   return { cashFloat: r?.cashFloat ?? null, depositSchedule: r?.depositSchedule ?? null, stocktakeExplainThreshold: r?.stocktakeExplainThreshold ?? null, updatedAt: r?.updatedAt ?? null };
 }
@@ -175,7 +177,7 @@ type Deps = { targetOf?: StoreTargetOf; attendanceOf?: StoreAttendanceOf };
 const vnStart = (day: string) => new Date(Date.parse(day + 'T00:00:00+07:00')).toISOString();
 const NO_TARGET = { configured: false as const, reason: 'Chưa nối nguồn chỉ tiêu cửa hàng.' };
 /** Giá nhập gần nhất theo mã (lịch sử sản phẩm, dòng Nhập hàng) – cùng phương pháp với phiếu kiểm kê. */
-async function lastCosts(db: AnyDb, skus: readonly string[]) {
+async function lastCosts(db: Pick<AnyDb, 'select' | 'selectDistinctOn'>, skus: readonly string[]) {
   if (!skus.length) return new Map<string, number>();
   return new Map((await db.selectDistinctOn([productMovements.sku], { sku: productMovements.sku, price: productMovements.unitPrice }).from(productMovements)
     .where(and(inArray(productMovements.sku, [...skus]), eq(productMovements.kind, 'purchase'), sql`${productMovements.unitPrice} is not null`))
@@ -186,11 +188,16 @@ async function lastCosts(db: AnyDb, skus: readonly string[]) {
  * Phải kiểm đủ mọi mã đang có tồn của kho cửa hàng mới nộp chính thức được (scope.notCounted = 0).
  * Phiếu chờ duyệt vẫn tính (không bắt buộc đã duyệt). Phạm vi: mã đã đếm so với mã đang có tồn. Thừa / thiếu tách riêng; hàng hỏng từ phiếu trả.
  */
-async function stocktakeFacts(db: AnyDb, warehouseId: string, month: string, threshold: number | null) {
+async function stocktakeFacts(db: Pick<AnyDb, 'select' | 'selectDistinctOn'>, warehouseId: string, month: string, threshold: number | null) {
   const from = vnStart(month + '-01'), to = deadlineOf('stocktake', month);
-  const rows = await db.select({ id: inventoryAdjustments.id, refNo: inventoryAdjustments.refNo, status: inventoryAdjustments.status, createdAt: inventoryAdjustments.createdAt, lines: inventoryAdjustments.lines })
-    .from(inventoryAdjustments).where(and(eq(inventoryAdjustments.warehouseId, warehouseId), gte(inventoryAdjustments.createdAt, from), lt(inventoryAdjustments.createdAt, to),
+  const candidates = await db.select({ period:stocktakeStates.reportPeriod, id: inventoryAdjustments.id, refNo: inventoryAdjustments.refNo, status: inventoryAdjustments.status, createdAt: inventoryAdjustments.createdAt, lines: inventoryAdjustments.lines })
+    .from(inventoryAdjustments).leftJoin(stocktakeStates,eq(stocktakeStates.adjustmentId,inventoryAdjustments.id)).where(and(eq(inventoryAdjustments.warehouseId, warehouseId), gte(inventoryAdjustments.createdAt, from), lt(inventoryAdjustments.createdAt, to),
       sql`${inventoryAdjustments.lines}::jsonb @> '[{"source":"stocktake"}]'::jsonb`)).orderBy(asc(inventoryAdjustments.createdAt));
+  // Old sheets had no month. Honour an existing submission during the overlap,
+  // otherwise use the creation month in Vietnam. Never rewrite a snapshot.
+  const submitted=await submittedPeriods(db,candidates.filter(r=>!r.period).map(r=>r.id));
+  const rows=candidates.filter(r=>
+    (r.period??submitted.get(r.id)?.[0]??vnClock(r.createdAt).day.slice(0,7))===month);
   type L = { sku: string; qty: number; countedQty?: number; expectedQty?: number };
   const live = rows.filter(r => r.status !== 'rejected');
   const counted = new Set(live.flatMap(r => ((parse(r.lines) ?? []) as L[]).map(l => l.sku)));
@@ -213,7 +220,7 @@ async function stocktakeFacts(db: AnyDb, warehouseId: string, month: string, thr
   return { from, to, valuation: 'Giá nhập gần nhất (lịch sử sản phẩm, dòng Nhập hàng) × |SL lệch|. Chỉ để đánh giá, không phải tiền bồi thường. Mã thiếu giá không tính giá trị.',
     counts: rows.map(r => { const ls = ((parse(r.lines) ?? []) as L[]);
       return { id: r.id, refNo: r.refNo, status: r.status, createdAt: r.createdAt, countedSkus: ls.length, gapSkus: ls.filter(l => l.qty).length, noGap: ls.length > 0 && ls.every(l => !l.qty) }; }),
-    scope: { countedSkus: counted.size, stockedSkus: stocked.length, notCounted: notCounted.length, notCountedSample: notCounted.slice(0, 20) },
+    scope: { countedSkus: stocked.length - notCounted.length, stockedSkus: stocked.length, notCounted: notCounted.length, notCountedSample: notCounted.slice(0, 20) },
     lines: lines.filter(l => l.qty).map(l => ({ ...l, name: name.get(l.sku) ?? '', mustExplain: gaps.mustExplain.includes(l.sku) })).sort((a, b) => (b.value ?? 0) - (a.value ?? 0)),
     surplus: gaps.surplus, shortage: gaps.shortage, missingCost: gaps.missingCost, noGap: live.length > 0 && gaps.noGap,
     pending: rows.filter(r => r.status === 'pending').length, damaged: damaged.filter(d => d.qty > 0), threshold };
@@ -310,6 +317,10 @@ async function factsFor(db: AnyDb, store: { id: string; warehouseId: string }, k
         targetRevenue: pt, targetCompare: compareMonth(t, pt) },
       target: { month: period, ...target },
       staff: staffRows.map(s => ({ member: s.member, shifts: s.shifts, days: s.days, hrWorked: hr?.get(s.memberId)?.recorded ? hr.get(s.memberId)!.worked : null, hrRecorded: hr?.get(s.memberId)?.recorded ?? null })) }; }
+  return stocktakeForStore(db, store, period);
+}
+
+async function stocktakeForStore(db: Pick<AnyDb, 'select' | 'selectDistinctOn'>, store: { id: string; warehouseId: string }, period: string) {
   return stocktakeFacts(db, store.warehouseId, period, (await settingsOf(db, store.id)).stocktakeExplainThreshold);
 }
 /** Giá vốn / giá trị lệch kiểm kê chỉ Manager xem (cùng quy tắc phiếu kiểm kê). */
@@ -422,6 +433,8 @@ export function registerStoreRoutes(router: Router<StaffEnv>, deps: Deps & { has
     const started = periodStarted(kind, period, now), official = canSubmitOfficial(kind, period, now);
     const locked = !!existing && existing.review !== 'pending';
     return json({ kind, period, deadline: deadlineOf(kind, period), opensAt: periodEndsAt(kind, period), factsAt: now, facts, provisional: provisionalOf(kind, facts),
+      ...(kind==='stocktake' && store.isManager && started && !locked && now<deadlineOf(kind,period)
+        && can(me(c),'inventory.view') && can(me(c),'inventory.manage') ? {countWarehouse:store.warehouseId} : {}),
       settings: kind === 'daily' ? await settingsOf(db, store.id) : undefined, scheduleLabels: DEPOSIT_SCHEDULE_LABEL,
       ...(kind === 'daily' ? { checklistItems: DAILY_CHECKLIST, incidentTypes: INCIDENT_TYPES } : {}),
       canEdit: store.isManager && started && !locked, canSubmit: store.isManager && official && !locked,
@@ -459,16 +472,25 @@ export function registerStoreRoutes(router: Router<StaffEnv>, deps: Deps & { has
     const [replay] = await db.select({ id: storeReports.id }).from(storeReports).where(and(eq(storeReports.memberId, m.id), eq(storeReports.clientKey, clientKey))).limit(1);
     if (replay) return json({ ok: true, id: replay.id, replayed: true });
     // Số liệu CRM luôn tính ở máy chủ lúc nộp – bỏ qua mọi "facts" client gửi lên.
-    const facts = await factsFor(db, { id: mine.registerId, warehouseId: mine.warehouseId }, kind, period, kind === 'daily' ? (inputs as { bankDeposit: number | null }).bankDeposit : null, deps);
+    const store = { id: mine.registerId, warehouseId: mine.warehouseId };
+    const otherFacts = kind === 'stocktake' ? null : await factsFor(db, store, kind, period, kind === 'daily' ? (inputs as { bankDeposit: number | null }).bankDeposit : null, deps);
     const [locked] = await db.select({ review: storeReports.review }).from(storeReports).where(and(eq(storeReports.registerId, mine.registerId), eq(storeReports.kind, kind), eq(storeReports.period, period))).limit(1);
     if (locked && locked.review !== 'pending') throw new AppError(409, 'Báo cáo đã được duyệt, không sửa được. Dùng "Giải trình" nếu cần.');
-    const problems = officialProblems(kind, inputs, facts);
-    if (problems.length) throw new AppError(400, problems.join(' '));
-    const provisional = provisionalOf(kind, facts);
     const attached = await readyFiles(db, mine.registerId, kind, period);
-    const data = JSON.stringify({ facts, inputs, meta: { factsAt: now, sources: SOURCES[kind], provisional, openShifts: kind === 'daily' ? (facts as { openShifts: number }).openShifts : 0,
-      files: attached.map(f => ({ id: f.id, name: f.name, purpose: f.purpose, sha256: f.sha256 })) } });
     const result = await db.transaction(async tx => {
+      // Read the entire set under the assignment lock, including sheets newly entering this month.
+      if (kind === 'stocktake') {
+        await tx.execute(periodLock(mine.warehouseId));
+        const [sent] = await tx.select({ id: storeReports.id }).from(storeReports)
+          .where(and(eq(storeReports.memberId, m.id), eq(storeReports.clientKey, clientKey))).limit(1);
+        if (sent) return { status: 200, body: { ok: true, id: sent.id, replayed: true } };
+      }
+      const facts = otherFacts ?? await stocktakeForStore(tx, store, period);
+      const problems = officialProblems(kind, inputs, facts);
+      if (problems.length) throw new AppError(400, problems.join(' '));
+      const provisional = provisionalOf(kind, facts);
+      const data = JSON.stringify({ facts, inputs, meta: { factsAt: now, sources: SOURCES[kind], provisional, openShifts: kind === 'daily' ? (facts as { openShifts: number }).openShifts : 0,
+        files: attached.map(f => ({ id: f.id, name: f.name, purpose: f.purpose, sha256: f.sha256 })) } });
       const [existing] = await tx.select().from(storeReports).where(and(eq(storeReports.registerId, mine.registerId), eq(storeReports.kind, kind), eq(storeReports.period, period))).limit(1).for('update');
       if (existing) {
         if (existing.review !== 'pending') throw new AppError(409, 'Báo cáo đã được duyệt, không sửa được. Dùng "Giải trình" nếu cần.');
