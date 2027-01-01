@@ -1,20 +1,25 @@
-# Test hành vi khung app điện thoại (Đợt 1, 7 điểm) trên Chromium và WebKit (iPhone 13).
-# Chỉ chạy trên nhánh giao diện Đợt 1; dữ liệu mẫu PGlite, không gọi production. Ảnh + số đo lưu thành artifact của lần chạy.
+# Test hành vi khung app điện thoại (≤ 850px) trên Chromium và WebKit (iPhone 13): Đợt 1 (PR #1158) và các mục sửa tiếp
+# (nút cũ khi không có Popover, số tiền 1 dòng, vùng bấm mã chứng từ, menu ⋯ khi mất mạng, đổi trang từ bảng thanh dưới, máy tính 1280px không đổi).
+# Chạy ở mọi PR đụng giao diện và khi merge vào main. Dữ liệu mẫu PGlite, không gọi production. Ảnh + số đo lưu thành artifact.
+# Chia 2 job chạy song song để mỗi job dưới 15 phút.
 name: Test hành vi khung app điện thoại
 on:
+  pull_request:
+    paths: ['trial-ui/**', 'scripts/testing/app-shell-*.mjs', 'scripts/testing/mobile-shell-audit.mjs', '.github/workflows/crm-app-shell-behavior.yml']
   push:
-    branches: [ui/mobile-app-dot1]
-    paths: ['trial-ui/**', 'scripts/testing/app-shell-behavior.mjs', 'scripts/testing/app-shell-audit.mjs', '.github/workflows/crm-app-shell-behavior.yml']
+    branches: [main]
+    paths: ['trial-ui/**', 'scripts/testing/app-shell-*.mjs', 'scripts/testing/mobile-shell-audit.mjs', '.github/workflows/crm-app-shell-behavior.yml']
   workflow_dispatch:
 concurrency:
-  group: crm-app-shell-behavior-${{ github.ref }}
+  group: crm-app-shell-behavior-${{ github.event.pull_request.number || github.ref }}
   cancel-in-progress: true
 permissions:
   contents: read
 jobs:
   behavior:
+    name: Hành vi (Chromium + WebKit, so với main)
     runs-on: ubuntu-24.04
-    timeout-minutes: 40
+    timeout-minutes: 15
     steps:
       - uses: actions/checkout@v4
         with:
@@ -28,12 +33,13 @@ jobs:
         run: |
           npm install --prefix /tmp/pw --no-audit --no-fund playwright@1.56.1
           /tmp/pw/node_modules/.bin/playwright install --with-deps chromium webkit
-      - name: Số đo gốc trên main (chiều cao thẻ, header)
+      - name: Số đo gốc trên main (trước sửa)
         run: |
           git worktree add /tmp/main origin/main
           mkdir -p /tmp/out
-          UI_SOURCE=/tmp/main/trial-ui/ STRICT=0 OUT=/tmp/out/main.json \
+          BROWSERS=chromium,webkit UI_SOURCE=/tmp/main/trial-ui/ STRICT=0 OUT=/tmp/out/main.json SHOT_DIR=/tmp/out/main-shots \
             PLAYWRIGHT_MODULE=/tmp/pw/node_modules/playwright/index.mjs node --import tsx scripts/testing/app-shell-behavior.mjs > /tmp/out/main.log 2>&1 || true
+          grep -E '^(ĐẠT|KHÔNG ĐẠT)' /tmp/out/main.log || tail -40 /tmp/out/main.log
       - name: Nhánh này trên Chromium và WebKit
         run: |
           BROWSERS=chromium,webkit BASELINE=/tmp/out/main.json OUT=/tmp/out/branch.json SHOT_DIR=/tmp/out/shots \
@@ -45,3 +51,42 @@ jobs:
           name: app-shell-behavior
           path: /tmp/out
           retention-days: 14
+  audits:
+    name: Bộ rà app-shell + mobile-shell (360/390/430, 1280)
+    runs-on: ubuntu-24.04
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22.22.0
+          cache: npm
+      - run: npm ci
+      - name: Playwright + Chromium
+        run: |
+          npm install --prefix /tmp/pw --no-audit --no-fund playwright@1.56.1
+          /tmp/pw/node_modules/.bin/playwright install --with-deps chromium --only-shell
+      - name: app-shell-audit (mọi trang thanh bên × 360/390/430)
+        id: app
+        continue-on-error: true
+        run: |
+          mkdir -p /tmp/audit
+          AUDIT_PHASE=after AUDIT_STRICT=1 MOBILE_SCREENSHOT_DIR=/tmp/audit/app-shell \
+            PLAYWRIGHT_MODULE=/tmp/pw/node_modules/playwright/index.mjs node --import tsx scripts/testing/app-shell-audit.mjs 2>&1 | tee /tmp/audit/app-shell.log | grep -vE '^\{' 
+          exit ${PIPESTATUS[0]}
+      - name: mobile-shell-audit (360/390/430/1280)
+        id: mobile
+        continue-on-error: true
+        run: |
+          AUDIT_PHASE=after AUDIT_STRICT=1 MOBILE_SCREENSHOT_DIR=/tmp/audit/mobile-shell \
+            PLAYWRIGHT_MODULE=/tmp/pw/node_modules/playwright/index.mjs node --import tsx scripts/testing/mobile-shell-audit.mjs 2>&1 | tee /tmp/audit/mobile-shell.log | tail -30
+          exit ${PIPESTATUS[0]}
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: shell-audits
+          path: /tmp/audit
+          retention-days: 14
+      - name: Kết quả bộ rà
+        if: steps.app.outcome != 'success' || steps.mobile.outcome != 'success'
+        run: exit 1

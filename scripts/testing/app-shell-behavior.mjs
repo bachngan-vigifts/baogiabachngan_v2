@@ -32,6 +32,24 @@ const order=ok(await f.call('/orders',f.mgr,'POST',{quoteId:oq.id}),201);
 // Đơn đã duyệt → có dòng Công nợ để đo chiều cao thẻ.
 await approveFixtureOrder(f,'/orders/'+order.id+'/status',f.mgr,'PUT',{status:'confirmed',verified:true,costWarningsReviewed:true});
 ok(await f.call('/tasks',f.mgr,'POST',{title:'Gọi xác nhận đơn cho Anh Minh',assigneeId:'mgr',dueDate:'2026-12-31'}),201);
+// Mục 2 (PR tiếp theo): đơn hàng tỷ đồng (dữ liệu mẫu thật qua API, không chèn phần tử giả) để đo số tiền dài ở 360px.
+const bigQuote=ok(await f.call('/quotes',f.mgr,'POST',{type:'HRC',quoteNo:'HRC_BG_003_30122026',date:'2026-12-30',customer:'CÔNG TY TNHH THƯƠNG MẠI DỊCH VỤ QUÀ TẶNG PHƯỚC ĐỨC MIỀN NAM',customerId,contact:'Anh Minh',phone:'0903123218',vat:8,rows:[{sku:'00123',name:'Bộ trà Hoàng Cung 0.65L men trắng chỉ vàng',unit:'Bộ',qty:6000,price:185000,taxRate:8},{sku:'LY-X',name:'Khăn lụa Hoàng Cung',unit:'Cái',qty:1500,price:85000,taxRate:8}]}),201);
+ok(await f.call('/quotes/'+bigQuote.id+'/approve',f.mgr,'POST',{revision:1}));
+const bigOrder=ok(await f.call('/orders',f.mgr,'POST',{quoteId:bigQuote.id}),201);
+await approveFixtureOrder(f,'/orders/'+bigOrder.id+'/status',f.mgr,'PUT',{status:'confirmed',verified:true,costWarningsReviewed:true});
+// Mục 5: đơn có nhiều mã chứng từ (BG, DH, 4 phiếu xuất) để mã xuống 2 dòng trong cùng khối ở 360px.
+const docQuote=ok(await f.call('/quotes',f.mgr,'POST',{type:'HRC',quoteNo:'HRC_BG_004_30122026',date:'2026-12-30',customer:'CÔNG TY TNHH THƯƠNG MẠI DỊCH VỤ QUÀ TẶNG PHƯỚC ĐỨC MIỀN NAM',customerId,contact:'Anh Minh',phone:'0903123218',vat:8,rows:[{sku:'00123',name:'Ly sứ',unit:'cái',qty:4,price:185000,taxRate:8}]}),201);
+ok(await f.call('/quotes/'+docQuote.id+'/approve',f.mgr,'POST',{revision:1}));
+const docOrder=ok(await f.call('/orders',f.mgr,'POST',{quoteId:docQuote.id}),201);
+await approveFixtureOrder(f,'/orders/'+docOrder.id+'/status',f.mgr,'PUT',{status:'confirmed',verified:true,costWarningsReviewed:true});
+const docLines=ok(await f.call('/orders/'+docOrder.id,f.mgr)).lines||[];
+const slipResults=[];
+for(let k=0;k<4&&docLines[0];k++){
+ const trip=await f.call('/deliveries',f.mgr,'POST',{orderId:docOrder.id,plannedDate:'2027-01-0'+(k+2),lines:[{orderLineId:docLines[0].id,qty:1}]});
+ const r=trip.status===201?await f.call('/orders/'+docOrder.id+'/packing',f.mgr,'POST',{allocations:[{orderLineId:docLines[0].id,qty:1,source:'warehouse'}]}):trip;
+ slipResults.push(r.status===201?'ok':r.status+' '+JSON.stringify(r.data).slice(0,120));
+}
+console.log('phiếu xuất mẫu cho mục 5:',slipResults.join(' | '));
 const user=ok(await f.call('/me',f.mgr)).user,token=f.mgr.split('=')[1];
 const writes=[];
 const server=createServer(async(req,res)=>{try{
@@ -82,6 +100,147 @@ async function session(browser,name,{width=390,height=844}={}){
 async function open(page,hash,wait=900){await page.evaluate(h=>{location.hash=h;},hash);await page.waitForTimeout(wait);await page.waitForLoadState('networkidle').catch(()=>{});await page.waitForTimeout(250);}
 const shotDir=process.env.SHOT_DIR||'';
 if(shotDir)await mkdir(shotDir,{recursive:true});
+// ─── PR tiếp theo sau #1156/#1158: mục 1 (không có Popover), 2 (số tiền 1 dòng), 5 (vùng bấm mã chứng từ), 6 (menu ⋯ khi mất mạng), 7 (đổi trang từ bảng thanh dưới).
+const NO_POPOVER=()=>{for(const k of ['showPopover','hidePopover','togglePopover','popover'])delete HTMLElement.prototype[k];};
+// Ném lỗi ở lần tạo biểu tượng thứ 9 bên trong mobile-shell.js (sau khi header ⋯ đã gắn vào trang, trước khi nút nổi xong).
+const THROW_IN_SHELL=()=>{const orig=Document.prototype.createElementNS;let n=0;window.__shellThrew=false;Document.prototype.createElementNS=function(...a){if(/mobile-shell\.js/.test(new Error().stack||'')&&++n===9){window.__shellThrew=true;throw new Error('lỗi thử trong cài menu');}return orig.apply(this,a);};};
+async function ctxAt(browser,name,{width=390,height=844,init=null}={}){
+ const device=name==='webkit'?{...pw.devices['iPhone 13'],viewport:{width,height}}:{viewport:{width,height},isMobile:true,hasTouch:true,deviceScaleFactor:2};
+ const context=await browser.newContext({...device,locale:'vi-VN'});
+ await context.route('**/*',r=>r.request().url().startsWith(origin+'/')?r.continue():r.abort());
+ await context.addInitScript(({token,user})=>{localStorage.setItem('bn-v2-session',token);localStorage.setItem('bn-v2-session-profile',JSON.stringify({session:token,user}));},{token,user});
+ if(init)await context.addInitScript(init);
+ const page=await context.newPage();const errors=[];page.on('pageerror',e=>errors.push(e.message));
+ await page.goto(origin+'/index.html#/orders');await page.locator('#workspace').waitFor({state:'visible'});await page.waitForTimeout(1500);
+ return {context,page,errors};
+}
+const SHELL_PROBE=()=>{
+ const shown=n=>{if(!n||!n.isConnected)return false;const s=getComputedStyle(n);if(s.display==='none'||s.visibility==='hidden')return false;const r=n.getBoundingClientRect();return r.width>0&&r.height>0;};
+ const hit=n=>{if(!shown(n))return false;const r=n.getBoundingClientRect();const e=document.elementFromPoint(r.left+r.width/2,r.top+r.height/2);return !!e&&(e===n||n.contains(e));};
+ const one=sel=>{const n=document.querySelector(sel);return n?{exists:true,hiddenAttr:n.hidden,shown:shown(n),hit:hit(n)}:{exists:false};};
+ return {ready:document.documentElement.classList.contains('crm-shell-ready'),threw:window.__shellThrew??null,popover:'showPopover' in HTMLElement.prototype,
+  headMore:one('.crm-head-more'),fab:one('.crm-fab-trigger'),headMenu:!!document.querySelector('#crm-head-menu'),fabMenu:!!document.querySelector('#crm-fab-menu'),
+  bellTotal:!!document.querySelector('.crm-bell-total'),bellApprovals:!!document.querySelector('.crm-bell-approvals'),bellBadge:one('#staff-bell .bell-badge'),
+  chat:one('#chat-launcher'),lookup:one('#quick-lookup'),approval:one('#approval-launcher'),account:one('#account-button-m'),home:one('.topbar .home-entry'),
+  appShell:!!document.querySelector('.crm-offline-bar'),sw:document.documentElement.scrollWidth,W:innerWidth};
+};
+// Đường vào Tài khoản → Đăng xuất: hiện và bấm trúng (không bấm Đăng xuất thật).
+async function accountPath(page){
+ const viaMenu=await page.locator('.crm-head-more').isVisible().catch(()=>false);
+ if(viaMenu){await page.locator('.crm-head-more').click();await page.waitForTimeout(250);await page.locator('#crm-head-menu .crm-shell-item',{hasText:'Tài khoản'}).click();}
+ else if(await page.locator('#account-button-m').isVisible().catch(()=>false))await page.locator('#account-button-m').click();
+ else return {via:'none',logout:false};
+ await page.waitForTimeout(300);
+ const logout=await page.evaluate(()=>{const n=document.querySelector('#logout');if(!n||n.closest('[hidden]'))return false;const r=n.getBoundingClientRect();if(!r.width)return false;const e=document.elementFromPoint(r.left+r.width/2,r.top+r.height/2);return e===n||n.contains(e);});
+ await page.keyboard.press('Escape');await page.mouse.click(5,300);await page.waitForTimeout(200);
+ return {via:viaMenu?'menu ⋯':'nút Tài khoản',logout};
+}
+async function shellCase(browser,name,width,mode){
+ const init=mode==='b'?NO_POPOVER:mode==='c'?THROW_IN_SHELL:null;
+ const {context,page,errors}=await ctxAt(browser,name,{width,height:width>400?932:width>380?844:800,init});
+ const p=await page.evaluate(SHELL_PROBE);const acc=await accountPath(page);
+ if(shotDir&&width===390)await page.screenshot({path:`${shotDir}/shell-${mode}-${name}-390.png`});
+ await context.close();
+ const oldVisible=['chat','lookup','approval'].filter(k=>p[k].exists&&!p[k].hiddenAttr);
+ const newSet=p.headMore.shown||p.fab.shown;
+ const oldSet=oldVisible.some(k=>p[k].shown);
+ let pass,why;
+ if(mode==='a'){pass=p.headMore.shown&&p.headMore.hit&&!oldSet&&!p.account.shown&&acc.logout&&p.sw<=p.W;why={headMore:p.headMore,fab:p.fab,old:oldVisible.map(k=>[k,p[k].shown]),acc};}
+ else{const oldOk=oldVisible.every(k=>p[k].shown&&p[k].hit);
+  pass=oldOk&&!newSet&&!p.headMenu&&!p.fabMenu&&!p.bellTotal&&!p.bellApprovals&&p.account.shown&&p.account.hit&&acc.logout&&p.sw<=p.W&&(mode!=='c'||p.threw===true)&&p.appShell;
+  why={oldVisible:oldVisible.map(k=>[k,p[k]]),account:p.account,newSet,dở:{headMenu:p.headMenu,fabMenu:p.fabMenu,bellTotal:p.bellTotal},acc,threw:p.threw,appShell:p.appShell,sw:p.sw,errors:errors.slice(0,2)};}
+ result.metrics.shell??={};result.metrics.shell[`${mode}-${name}-${width}`]={...p,acc,errors:errors.slice(0,3)};
+ return {pass,why};
+}
+async function followup(browser,name){
+ const label={a:'có Popover',b:'không có Popover',c:'lỗi khi cài menu'};
+ // Mục 1: a) có Popover, b) xoá showPopover/popover, c) ném lỗi trong hàm cài menu.
+ for(const width of name==='webkit'?[390]:[360,390,430])for(const mode of name==='webkit'?['a','b']:['a','b','c']){
+  const r=await shellCase(browser,name,width,mode);check(`M1${mode}. ${name} ${width}px ${label[mode]}: ${mode==='a'?'1 bộ nút mới, Tài khoản → Đăng xuất được':'nút cũ hiện đủ, bấm được, không menu dở, không 2 bộ nút'}`,r.pass,r.why);
+ }
+ // Mục 7: thời gian từ lúc bấm một trang trong bảng thanh dưới tới khi đổi hash; Back/Forward đúng từng màn.
+ {const {context,page}=await ctxAt(browser,name,{width:390,height:844});const times=[];let backOk=true;const trail=[];
+  for(const [from,group,to] of [['#/deliveries','sell','#/orders'],['#/orders','money','#/receivables'],['#/receivables','sell','#/quotes']]){
+   await open(page,from,1000);
+   const link=page.locator(`.crm-mobile-nav [data-mobile-nav-group=${group}]`);if(!await link.count()){times.push({from,to,ms:null,skip:'không có ô '+group});continue;}
+   await link.click();await page.waitForTimeout(400);
+   const target=page.locator(`.crm-nav-sheet-list a[href="${to}"]:not(.crm-nav-continue)`).first();if(!await target.count()){times.push({from,to,ms:null,skip:'không có '+to});await page.keyboard.press('Escape');continue;}
+   await page.evaluate(()=>{window.__navT=null;const t0=performance.now();window.__navT0=t0;addEventListener('hashchange',()=>{window.__navT=Math.round(performance.now()-window.__navT0);},{once:true});document.addEventListener('pointerdown',()=>{window.__navT0=performance.now();},{once:true,capture:true});});
+   await target.click();await page.waitForFunction(()=>window.__navT!==null,null,{timeout:3000}).catch(()=>{});
+   const ms=await page.evaluate(()=>window.__navT);times.push({from,to,ms});await page.waitForTimeout(600);trail.push(from,to);
+  }
+  // Back lùi đúng từng màn (không dừng ở mục history thừa của bảng đã đóng), Forward đi lại đúng.
+  const seen=[];for(let i=0;i<3;i++){await page.goBack();await page.waitForTimeout(700);seen.push(await page.evaluate(()=>location.hash));}
+  const fwd=[];for(let i=0;i<2;i++){await page.goForward();await page.waitForTimeout(700);fwd.push(await page.evaluate(()=>location.hash));}
+  await context.close();
+  result.metrics['navSheet-'+name]={times,back:seen,forward:fwd};
+  const measured=times.filter(t=>t.ms!==null);
+  check(`M7. ${name}: chọn trang trong bảng thanh dưới đổi hash < 300ms (không chờ hết 400ms)`,measured.length>0&&measured.every(t=>t.ms<300),times);
+  check(`M7. ${name}: Back lùi đúng từng màn, Forward đi lại đúng`,seen.join()===['#/receivables','#/orders','#/deliveries'].join()&&fwd.join()===['#/orders','#/receivables'].join(),{back:seen,forward:fwd});
+ }
+ if(name!=='chromium')return;
+ // Máy tính 1280px không đổi: vị trí/kích thước từng phần tử đang hiện giống hệt bản main.
+ {const {context,page}=await ctxAt(browser,name,{width:1280,height:800});const desk={};
+  for(const hash of ['#/home','#/orders','#/orders/'+order.id,'#/quotes/'+draftQuote.id,'#/quotes/new','#/contracts','#/receivables','#/cashbook','#/payroll','#/customers/'+customerId,'#/tasks']){
+   await open(page,hash,1500);
+   desk[hash.split('/')[1]+(hash.split('/')[2]?'-detail':'')]=await page.evaluate(()=>{const out=[];let i=0;for(const n of document.body.querySelectorAll('*')){i++;if(n.closest('script,style,svg *,.toasts'))continue;const r=n.getBoundingClientRect();if(!r.width||!r.height)continue;const st=getComputedStyle(n);if(st.visibility==='hidden')continue;out.push(n.tagName+(n.id?'#'+n.id:'')+'@'+[r.left,r.top,r.width,r.height].map(v=>Math.round(v*10)/10).join(','));}return out;});
+  }
+  await context.close();
+  result.metrics.desktop=Object.fromEntries(Object.entries(desk).map(([k,v])=>[k,v.length]));result.desktopRects=desk;
+  if(baseline?.desktopRects){const diff=[];for(const [k,v] of Object.entries(desk)){const b=baseline.desktopRects[k]||[];if(v.join('|')!==b.join('|')){const i=v.findIndex((x,j)=>x!==b[j]);diff.push(k+': '+v.length+' vs '+b.length+' phần tử, khác đầu tiên '+(v[i]||'-')+' ≠ '+(b[i]||'-'));}}
+   check('Máy tính 1280px: vị trí và kích thước mọi phần tử giống hệt main (11 trang)',!diff.length,diff.slice(0,5));}
+ }
+ // Mục 2: số tiền không xuống dòng giữa số và "đ" hay giữa chữ số, ở 360px, dữ liệu mẫu thật (không chèn phần tử giả).
+ {const {context,page}=await ctxAt(browser,name,{width:360,height:800});const pages={};const broken=[],hscroll=[];
+  const targets=[['Đơn hàng','#/orders'],['Đơn hàng (chi tiết, tỷ)','#/orders/'+bigOrder.id],['Công nợ','#/receivables'],['Báo giá (chi tiết)','#/quotes/'+bigQuote.id],['Báo giá (form)','#/quotes/'+draftQuote.id],['HĐKT','#/contracts'],['HĐKT (chi tiết)','#/contracts/'+contract.id],['Sổ quỹ','#/cashbook'],['Lương','#/payroll'],['Trang chủ','#/home']];
+  for(const [label,hash] of targets){
+   await open(page,hash,1500);
+   const r=await page.evaluate(()=>{const bad=[];let n,count=0;const main=document.querySelector('main');const w=document.createTreeWalker(main,NodeFilter.SHOW_TEXT);
+    const vis=t=>{const e=t.parentElement;return e&&!e.closest('[hidden],dialog:not([open]),script,style,option')&&e.getClientRects().length;};
+    while((n=w.nextNode())){if(!vis(n))continue;const t=n.textContent;const re=/-?\d{1,3}(?:\.\d{3})+(?:,\d+)?(?:[ \u00a0\u202f]?(?:đ|₫))?/g;let m;
+     while((m=re.exec(t))){const r=document.createRange();r.setStart(n,m.index);r.setEnd(n,m.index+m[0].length);const rects=[...r.getClientRects()].filter(x=>x.width>0);if(!rects.length)continue;count++;
+      const tops=new Set(rects.map(x=>Math.round(x.top)));if(tops.size>1){const el=n.parentElement;bad.push(m[0].replace(/\u00a0/g,'⍽')+' ['+el.tagName.toLowerCase()+(el.className?'.'+String(el.className).split(' ')[0]:'')+']');}}}
+    return {bad,count,sw:document.documentElement.scrollWidth,W:innerWidth};});
+   pages[label]={count:r.count,broken:r.bad.length};if(r.bad.length)broken.push(label+': '+r.bad.slice(0,4).join(', '));if(r.sw>r.W)hscroll.push(label+' '+r.sw);
+   if(shotDir&&/tỷ|Công nợ|Sổ quỹ|Lương/.test(label))await page.screenshot({path:`${shotDir}/money-${label.replace(/[^a-zA-Zà-ỹ]+/g,'-')}-360.png`,fullPage:false});
+  }
+  result.metrics.money360=pages;await context.close();
+  check('M2. 360px: không số tiền nào xuống dòng giữa số và "đ" hoặc giữa các chữ số',!broken.length,{broken,pages});
+  check('M2. 360px: không trang nào cuộn ngang',!hscroll.length,hscroll);
+ }
+ // Mục 5: mã chứng từ trong khối tiến trình: điểm ở mép trên/dưới của từng mã phải trả về chính mã đó.
+ {const {context,page}=await ctxAt(browser,name,{width:360,height:800});const bad=[],blocks=[];
+  for(const hash of ['#/orders/'+docOrder.id,'#/orders/'+order.id,'#/contracts/'+contract.id]){
+   await open(page,hash,1800);
+   const r=await page.evaluate(async()=>{const out={bad:[],blocks:[]};
+    for(const box of document.querySelectorAll('main .progress-doc-links')){if(!box.getClientRects().length)continue;box.scrollIntoView({block:'center'});await new Promise(r=>setTimeout(r,60));
+     const links=[...box.querySelectorAll('a')];const lines=new Set(links.flatMap(a=>[...a.getClientRects()].map(x=>Math.round(x.top))));out.blocks.push({links:links.length,lines:lines.size,text:box.textContent.trim().slice(0,80)});
+     for(const a of links)for(const rect of a.getClientRects()){const x=rect.left+Math.min(rect.width/2,20);for(const [edge,y] of [['trên',rect.top+1],['dưới',rect.bottom-1]]){const e=document.elementFromPoint(x,y);const got=e?.closest('a');if(got!==a)out.bad.push(a.textContent.trim()+' mép '+edge+' → '+(got?got.textContent.trim():e?.tagName));}}}
+    return out;});
+   bad.push(...r.bad.map(b=>hash.split('/')[1]+': '+b));blocks.push(...r.blocks);
+   if(shotDir&&hash.includes(docOrder.id))await page.screenshot({path:`${shotDir}/doc-links-360.png`});
+  }
+  await context.close();result.metrics.docLinks={blocks,bad};
+  check('M5. 360px: có khối mã chứng từ xuống ≥ 2 dòng để kiểm',blocks.some(b=>b.lines>=2),blocks);
+  check('M5. 360px: mép trên/dưới của từng mã trả về chính mã đó (vùng nới không chồng)',blocks.length>0&&!bad.length,bad.slice(0,6));
+ }
+ // Mục 6: mất mạng, 360px, tai thỏ 47px: menu ⋯ nằm ngay dưới header, không đè.
+ {const {context,page}=await ctxAt(browser,name,{width:360,height:800});
+  await page.addStyleTag({content:':root{--crm-safe-top:47px!important}'});await open(page,'#/orders',900);
+  const measure=async()=>{const m={};if(await page.locator('.crm-head-more').isVisible()){await page.locator('.crm-head-more').click();await page.waitForTimeout(250);
+    Object.assign(m,await page.evaluate(()=>{const t=document.querySelector('.topbar').getBoundingClientRect(),h=document.querySelector('#crm-head-menu')?.getBoundingClientRect();return {topbarTop:Math.round(t.top),topbarBottom:Math.round(t.bottom),menuTop:h?Math.round(h.top):null};}));
+    await page.keyboard.press('Escape');await page.waitForTimeout(200);}return m;};
+  const online=await measure();
+  await context.setOffline(true);await page.evaluate(()=>dispatchEvent(new Event('offline')));await page.waitForTimeout(400);
+  const off=await measure();
+  if(shotDir&&await page.locator('.crm-head-more').isVisible()){await page.locator('.crm-head-more').click();await page.waitForTimeout(250);await page.screenshot({path:`${shotDir}/offline-menu-360.png`});await page.keyboard.press('Escape');}
+  await context.setOffline(false);await page.evaluate(()=>dispatchEvent(new Event('online')));await page.waitForTimeout(400);
+  const back=await measure();await context.close();
+  result.metrics.offlineMenu={online,off,back};
+  check('M6. mất mạng 360px (tai thỏ 47px): menu ⋯ nằm ngay dưới header, không đè',off.menuTop!=null&&off.menuTop>=off.topbarBottom-0.5&&off.menuTop-off.topbarBottom<=12,{online,off});
+  check('M6. có mạng lại: menu ⋯ về vị trí cũ',JSON.stringify(back)===JSON.stringify(online),{online,back});
+ }
+}
 try{
  for(const name of names){
   const browser=await launch(name);
@@ -204,10 +363,8 @@ try{
       return {bad,sw:document.documentElement.scrollWidth,W:innerWidth};});
      if(r.bad.length)broken.push(hash+': '+r.bad.slice(0,3).join(', '));if(r.sw>r.W)hscroll.push(hash+' '+r.sw);
     }
-    // Số hàng tỷ trong thẻ hẹp nhất có thể.
-    await open(narrow.page,'#/orders',1200);
-    const big=await narrow.page.evaluate(()=>{const cell=document.querySelector('#orders-list td.num > b');if(!cell)return null;cell.textContent='1.234.567.890 đ';const r=document.createRange();r.selectNodeContents(cell);return new Set([...r.getClientRects()].filter(x=>x.width>0).map(x=>Math.round(x.top))).size;});
-    check('6. 360px: không có số tiền nào ngắt dòng giữa chữ số',!broken.length&&big===1,{broken,big});
+    // Số hàng tỷ: đơn mẫu thật (bigOrder) có trong danh sách, không chèn phần tử giả.
+    check('6. 360px: không có số tiền nào ngắt dòng giữa chữ số',!broken.length,{broken});
     check('6. 360px: không trang nào cuộn ngang',!hscroll.length,hscroll);
     // 3. Dải mất mạng ở 360px, giả lập tai thỏ 47px.
     await narrow.page.addStyleTag({content:':root{--crm-safe-top:47px!important}'});
@@ -227,6 +384,7 @@ try{
    }
    check(`${name}: không lỗi trang`,!errors.length,errors.slice(0,3));
    await context.close();
+   await followup(browser,name);
   }finally{await browser.close();}
  }
 }finally{
