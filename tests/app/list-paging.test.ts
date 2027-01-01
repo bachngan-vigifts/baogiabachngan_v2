@@ -87,7 +87,7 @@ test('đơn hàng / HĐKT: phân trang trên máy chủ, trả tổng số', asy
   assert.equal((await call('/orders?flow=order&branch=crm', mgr)).data.total, 3);
   assert.equal((await call('/orders?flow=order&status=draft', mgr)).data.total, 3);
   assert.equal((await call('/orders?flow=order&status=unsubmitted', mgr)).data.total, 0);
-  assert.equal((await call('/orders?flow=order&from=2026-01-01&to=2027-01-01', mgr)).data.total, 3);
+  assert.equal((await call('/orders?flow=order&from=2026-01-01&to=' + new Date(Date.now() + 7 * 3600_000).toISOString().slice(0, 10), mgr)).data.total, 3);
   assert.equal((await call('/orders?flow=order&from=2027-01-02&to=2026-01-01', mgr)).status, 400);
   assert.ok(p1.filterOptions.owners.some((x: any) => x.name === 'Tên mgr'));
   assert.ok(p1.filterOptions.branches.some((x: any) => x.id === 'crm' && x.name === 'VIGIFTS / CRM'));

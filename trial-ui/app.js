@@ -9,6 +9,7 @@ import {mountOrderPaymentQr} from './order-payment-qr.js';
 import {orderOpenHref} from './pos-saved-order.js';
 import {webInvoiceLine} from './web-order-invoice-line.js';
 import {contractsQuery,bindContractExport} from './contract-list-export.js';
+import {paidAttr} from './mobile-sales.js';
 import {openPriceImport} from './product-price-import.js';
 import { initSapoBrowserConnect } from './sapo-browser-connect.js';
 import {openSaleAdminHandoff} from './sale-admin-handoff.js';
@@ -4380,7 +4381,7 @@ async function loadOrders() {
     invoiceCount('orders', d.invoicePending);
     salesListSummary('orders', d.summary);
     ordersPager.render(d.total ?? d.orders.length);
-    fillList('orders', d.orders.map(o => `<tr class="clickable" data-href="${esc(orderOpenHref(o,can('pos.sell')))}">
+    fillList('orders', d.orders.map(o => `<tr class="clickable" data-href="${esc(orderOpenHref(o,can('pos.sell')))}"${o.external&&o.paid===null?'':paidAttr(o.receivable,o.status)}>
       <td><a href="${esc(orderOpenHref(o,can('pos.sell')))}">${esc(o.orderNo)}</a><small>${esc(o.external?'Web '+o.sourceOrderNo:(o.quoteNo || 'Không từ báo giá'))} · ${fmtDate(String(o.createdAt || o.orderDate).slice(0, 10))}</small>${webInvoiceLine(o,esc)}</td>
       <td>${esc(o.customerName)}<small>${esc([o.contact, o.phone].filter(Boolean).join(' · '))}</small></td>
       <td><span class="pill ${o.orderSource === 'ghn' ? 'warn' : o.orderSource === 'pos' ? 'ok' : 'blue'}">${esc(ORDER_SOURCE[o.orderSource] || o.orderSource)}</span><small>${esc(o.branchName || '—')}</small></td>
@@ -4410,7 +4411,7 @@ async function loadContracts() {
     salesListSummary('contracts', d.summary);
     contractsPager.render(d.total ?? d.contracts.length);
     // HĐKT là luồng riêng: mở #/contracts/<id>, dòng phụ là số báo giá (không hiện số đơn).
-    fillList('contracts', d.contracts.map(k => `<tr class="clickable" data-href="#/contracts/${esc(k.orderId)}">
+    fillList('contracts', d.contracts.map(k => `<tr class="clickable" data-href="#/contracts/${esc(k.orderId)}"${paidAttr(k.receivable,k.orderStatus)}>
       <td><a href="#/contracts/${esc(encodeURIComponent(k.orderId))}"><b>${esc(k.contractNo)}</b></a></td><td>${esc(k.customerName)}<small>${k.quoteNo ? 'Báo giá ' + esc(k.quoteNo) : ''}</small></td>
       <td>${esc(k.legalEntity)}<small>${esc(k.ownerName || '')}</small>${adminLabel(k.supportName)}</td><td>${pill(ORDER_STATUS, k.orderStatus === 'draft' && !k.submittedAt ? 'unsubmitted' : k.orderStatus)}<small>${esc(CONTRACT_STATUS[k.status]?.[0] || '')}</small></td><td>${fmtDate(k.signedDate) || '—'}</td>
       <td class="right num">${money(k.value)}</td><td class="right num">${money(k.depositAmount)}<small>${fmtNum(k.depositRate)}%</small></td><td>${payCell(k.receivable, k.debtCounts, k.orderStatus, 'HĐKT')}</td><td>${invoiceCell(k.invoiceStatus, k.invoiceNo, k.orderStatus)}</td><td class="actions-cell"><div class="row-actions"><button type="button" class="btn secondary small" data-contract-docs-for="${esc(k.orderId)}" title="Xem, sửa, tải bộ 3 file Word">Xem / Tải hồ sơ</button>${slipButtons(k.orderId, k.orderStatus)}</div></td></tr>`),

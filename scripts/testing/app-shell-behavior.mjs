@@ -143,6 +143,69 @@ async function appFrame(browser,name){
  check(`K. ${name}: không lỗi trang`,!errors.length,errors.slice(0,3));
  await context.close();
 }
+// ─── Đợt 2: khung danh sách Bán hàng (dải tab theo nhóm Bán hàng, dải trạng thái một hàng, ô tìm + Bộ lọc, một dòng tổng, thẻ gọn, thanh đã thu).
+async function sales(browser,name){
+ const {context,page,errors}=await session(browser,name);
+ const pages=[['quotes','#/quotes','Báo giá'],['orders','#/orders','Đơn hàng'],['contracts','#/contracts','HĐKT'],['products','#/products','Sản phẩm']];
+ for(const [key,hash,label] of pages){
+  await open(page,hash,1400);
+  const r=await page.evaluate(key=>{
+   const view=document.getElementById('view-'+key),nav=view.querySelector(':scope > .crm-group-tabs');
+   const tabs=nav?[...nav.querySelectorAll('a')].filter(a=>a.getClientRects().length):[];
+   const cur=nav?.querySelector('[aria-current]');const nb=nav?.getBoundingClientRect(),cb=cur?.getBoundingClientRect();
+   return {count:view.querySelectorAll('.crm-group-tabs,.crm-sales-tabs').length,tabs:tabs.map(a=>a.textContent),tops:[...new Set(tabs.map(a=>Math.round(a.getBoundingClientRect().top)))].length,minH:Math.min(...tabs.map(a=>a.getBoundingClientRect().height)),
+    current:cur?.textContent||null,currentVisible:!!(cb&&nb&&cb.left>=nb.left-1&&cb.right<=nb.right+1),hscroll:document.documentElement.scrollWidth>innerWidth};
+  },key);
+  check(`Đ2. ${name} ${key}: một dải tab Bán hàng (của khung app), có Báo giá · Đơn hàng · HĐKT, tab đang mở là "${label}"`,r.count===1&&['Báo giá','Đơn hàng','HĐKT'].every(t=>r.tabs.includes(t))&&r.current===label,r);
+  check(`Đ2. ${name} ${key}: tab một hàng, cao ≥ 44, tab đang mở nằm trong vùng nhìn thấy, không cuộn ngang trang`,r.tops===1&&r.minH>=44&&r.currentVisible&&!r.hscroll,r);
+ }
+ // Bấm tab chuyển đúng trang (dùng liên kết có sẵn, không thêm route).
+ await open(page,'#/orders',1200);
+ await page.locator('#view-orders > .crm-group-tabs a[href="#/contracts"]').click();await page.waitForTimeout(900);
+ check(`Đ2. ${name}: bấm tab HĐKT sang #/contracts`,await page.evaluate(()=>location.hash)==='#/contracts');
+ // Dải trạng thái, một dòng tổng, ô tìm + Bộ lọc.
+ for(const [key,hash,strip,stats] of [['quotes','#/quotes','#quote-status-filter','#view-quotes > .stats'],['orders','#/orders','#orders-status-tabs','#orders-stats'],['contracts','#/contracts','#contracts-status-tabs','#contracts-stats']]){
+  await open(page,hash,1400);
+  const r=await page.evaluate(({key,strip,stats})=>{
+   const rows=sel=>{const ns=[...document.querySelectorAll(sel)].filter(n=>n.getClientRects().length);return {n:ns.length,rows:new Set(ns.map(n=>Math.round(n.getBoundingClientRect().top))).size};};
+   const view=document.getElementById('view-'+key),t=view.querySelector('.crm-filter-trigger'),s=view.querySelector('.search');
+   const tb=t?.getBoundingClientRect(),sb=s?.getBoundingClientRect();
+   return {strip:strip?rows(strip+' > .chip'):null,stats:rows(stats+' > .stat'),statsH:Math.round(document.querySelector(stats)?.getBoundingClientRect().height||0),
+    filter:!!(tb&&sb&&tb.height&&Math.abs((tb.top+tb.bottom)/2-(sb.top+sb.bottom)/2)<6&&t.parentElement===s.parentElement),hscroll:document.documentElement.scrollWidth>innerWidth};
+  },{key,strip,stats});
+  if(strip)check(`Đ2. ${name} ${key}: dải trạng thái hiện ngoài bảng lọc, một hàng`,r.strip.n>=3&&r.strip.rows===1,r.strip);
+  check(`Đ2. ${name} ${key}: số tổng trên một hàng (thay khối 2×2)`,r.stats.n>=2&&r.stats.rows===1&&r.statsH<=72,{...r.stats,h:r.statsH});
+  check(`Đ2. ${name} ${key}: nút Bộ lọc cùng hàng với ô tìm`,r.filter,r);
+  check(`Đ2. ${name} ${key}: không cuộn ngang`,!r.hscroll);
+ }
+ // Thẻ đơn / HĐKT: mã·ngày và trạng thái cùng hàng; tình trạng tiền và số tiền cùng hàng; thanh đã thu đúng tỷ lệ.
+ for(const [key,hash,list] of [['orders','#/orders','#orders-list'],['contracts','#/contracts','#contracts-list']]){
+  await open(page,hash,1400);
+  const r=await page.evaluate(list=>[...document.querySelectorAll(list+' > tr.crm-list-card')].filter(n=>n.getClientRects().length).map(row=>{
+   const b=s=>row.querySelector(':scope > '+s)?.getBoundingClientRect();const mid=x=>x?(x.top+x.bottom)/2:null;
+   const meta=b('.crm-card-meta'),st=b('.crm-card-status'),sub=b('.crm-card-substatus'),amt=b('.crm-card-amount'),bar=row.querySelector(':scope > td.crm-paid-bar');
+   const fill=bar?.firstElementChild?.getBoundingClientRect(),bb=bar?.getBoundingClientRect();
+   return {line1:!!(meta&&st&&st.top<meta.bottom&&meta.top<st.bottom),line3:!!(sub&&amt&&amt.top<sub.bottom&&sub.top<amt.bottom),
+    pct:Number(row.dataset.paidPct),drawn:bb&&bb.width?Math.round(fill.width/bb.width*100):null,barFull:bb?Math.round(bb.width)>=Math.round(row.getBoundingClientRect().width)-30:false};
+  }),list);
+  check(`Đ2. ${name} ${key}: thẻ có mã·ngày và trạng thái cùng hàng`,r.length>0&&r.every(c=>c.line1),r);
+  check(`Đ2. ${name} ${key}: tình trạng tiền và số tiền cùng hàng`,r.length>0&&r.every(c=>c.line3),r);
+  check(`Đ2. ${name} ${key}: thanh đã thu ngang cả thẻ, vẽ đúng tỷ lệ`,r.length>0&&r.every(c=>Number.isFinite(c.pct)&&c.barFull&&Math.abs(c.drawn-c.pct)<=2),r);
+ }
+ if(shotDir)for(const [k,h] of [['quotes','#/quotes'],['orders','#/orders'],['contracts','#/contracts'],['products','#/products']]){await open(page,h,1200);await page.screenshot({path:`${shotDir}/dot2-${k}-${name}.png`});}
+ check(`Đ2. ${name}: không lỗi trang`,!errors.length,errors.slice(0,3));
+ await context.close();
+ // Máy tính 1280px: không có phần tử Đợt 2 nào hiện.
+ if(name==='chromium'){
+  const desk=await browser.newContext({viewport:{width:1280,height:800},locale:'vi-VN'});
+  await desk.route('**/*',r=>r.request().url().startsWith(origin+'/')?r.continue():r.abort());
+  await desk.addInitScript(({token,user})=>{localStorage.setItem('bn-v2-session',token);localStorage.setItem('bn-v2-session-profile',JSON.stringify({session:token,user}));},{token,user});
+  const dp=await desk.newPage();await dp.goto(origin+'/index.html#/orders');await dp.locator('#workspace').waitFor({state:'visible'});await dp.waitForTimeout(1500);
+  const shown=await dp.evaluate(()=>[...document.querySelectorAll('.crm-group-tabs,td.crm-paid-bar,.crm-filter-trigger')].filter(n=>n.getClientRects().length).length);
+  check('Đ2. máy tính 1280px: không hiện dải tab, thanh đã thu, nút Bộ lọc điện thoại',shown===0,shown);
+  await desk.close();
+ }
+}
 const shotDir=process.env.SHOT_DIR||'';
 if(shotDir)await mkdir(shotDir,{recursive:true});
 // ─── PR tiếp theo sau #1156/#1158: mục 1 (không có Popover), 2 (số tiền 1 dòng), 5 (vùng bấm mã chứng từ), 6 (menu ⋯ khi mất mạng), 7 (đổi trang từ bảng thanh dưới).
@@ -460,6 +523,7 @@ try{
    await context.close();
    try{await followup(browser,name);}catch(e){check(`${name}: bộ test mục 1–7 chạy hết, không lỗi`,false,String(e.message).split('\n')[0]);}
    try{await appFrame(browser,name);}catch(e){check(`${name}: bộ test khung app chạy hết, không lỗi`,false,String(e.message).split('\n')[0]);}
+   try{await sales(browser,name);}catch(e){check(`${name}: bộ test Đợt 2 chạy hết, không lỗi`,false,String(e.message).split('\n')[0]);}
   }finally{await browser.close();}
  }
 }finally{

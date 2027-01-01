@@ -5,7 +5,9 @@ import { setup } from '../helpers/pos-fixture.ts';
 import { cashEntries } from '../../src/modules/sales/cash-schema.ts';
 import { posShifts } from '../../src/modules/sales/pos-schema.ts';
 import { customerPayments } from '../../src/modules/sales/schema.ts';
-const range = '?from=2026-01-01&to=2027-01-01';
+// Đến hết hôm nay (giờ Việt Nam): khoảng ngày cố định làm phiếu tạo "bây giờ" rơi ra ngoài khi sang ngày mới.
+const today = new Date(Date.now() + 7 * 3600_000).toISOString().slice(0, 10);
+const range = '?from=2026-01-01&to=' + today;
 
 test('cash ledger filters run before pagination/totals and retain cash-only default and staff scope', async () => {
   const f = await setup(), shift = await f.open();
