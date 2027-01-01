@@ -63,6 +63,8 @@
 @media screen and (max-width:480px){
  /* Header: nút quay lại · tiêu đề 1 dòng · 1 chuông · nút ⋯ (Trang chủ, Tra giá, Tin nhắn, Bài tập thở, Tài khoản…). */
  .topbar { height:50px;min-height:50px;gap:4px;padding:0 6px 0 4px!important; }
+ /* Giữ bộ nút cũ (không có lớp crm-shell-ready): chuông vàng "Cần duyệt" nằm cố định góc trái → chừa chỗ để không đè nút Trở lại. */
+ html:not(.crm-shell-ready) body:has(.approval-launcher:not([hidden])) .topbar { padding-left:52px!important; }
  .topbar .crumbs { flex:1 1 auto;min-width:0;gap:2px; }
  .topbar #breadcrumb { display:block;min-width:0;font-size:15px;line-height:1.3;white-space:nowrap!important;overflow:hidden;text-overflow:ellipsis;-webkit-line-clamp:unset; }
  .topbar .topbar-right { flex:none;gap:4px; }

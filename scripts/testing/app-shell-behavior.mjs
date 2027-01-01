@@ -127,7 +127,7 @@ const SHELL_PROBE=()=>{
  return {ready:document.documentElement.classList.contains('crm-shell-ready'),threw:window.__shellThrew??null,popover:'showPopover' in HTMLElement.prototype,
   headMore:one('.crm-head-more'),fab:one('.crm-fab-trigger'),headMenu:!!document.querySelector('#crm-head-menu'),fabMenu:!!document.querySelector('#crm-fab-menu'),
   bellTotal:!!document.querySelector('.crm-bell-total'),bellApprovals:!!document.querySelector('.crm-bell-approvals'),bellBadge:one('#staff-bell .bell-badge'),
-  chat:one('#chat-launcher'),lookup:one('#quick-lookup'),approval:one('#approval-launcher'),account:one('#account-button-m'),home:one('.topbar .home-entry'),
+  chat:one('#chat-launcher'),lookup:one('#quick-lookup'),approval:one('#approval-launcher'),account:one('#account-button-m'),home:one('.topbar .home-entry'),back:one('#page-back'),
   appShell:!!document.querySelector('.crm-offline-bar'),sw:document.documentElement.scrollWidth,W:innerWidth};
 };
 // Đường vào Tài khoản → Đăng xuất: hiện và bấm trúng (không bấm Đăng xuất thật).
@@ -158,8 +158,9 @@ async function shellCase(browser,name,width,mode){
  let pass,why;
  if(mode==='a'){pass=p.headMore.shown&&p.headMore.hit&&!oldSet&&!p.account.shown&&acc.logout&&p.sw<=p.W;why={headMore:p.headMore,fab:p.fab,old:oldVisible.map(k=>[k,p[k].shown]),acc};}
  else{const oldOk=oldVisible.every(k=>p[k].shown&&p[k].hit);
-  pass=oldOk&&!newSet&&!p.headMenu&&!p.fabMenu&&!p.bellTotal&&!p.bellApprovals&&p.account.shown&&p.account.hit&&acc.logout&&p.sw<=p.W&&(mode!=='c'||p.threw===true)&&p.appShell;
-  why={oldVisible:oldVisible.map(k=>[k,p[k]]),account:p.account,newSet,dở:{headMenu:p.headMenu,fabMenu:p.fabMenu,bellTotal:p.bellTotal},acc,threw:p.threw,appShell:p.appShell,sw:p.sw,errors:errors.slice(0,2)};}
+  // Nút Trở lại (nếu đang hiện) không bị chuông vàng đè.
+  pass=oldOk&&(!p.back.shown||p.back.hit)&&!newSet&&!p.headMenu&&!p.fabMenu&&!p.bellTotal&&!p.bellApprovals&&p.account.shown&&p.account.hit&&acc.logout&&p.sw<=p.W&&(mode!=='c'||p.threw===true)&&p.appShell;
+  why={oldVisible:oldVisible.map(k=>[k,p[k]]),account:p.account,back:p.back,newSet,dở:{headMenu:p.headMenu,fabMenu:p.fabMenu,bellTotal:p.bellTotal},acc,threw:p.threw,appShell:p.appShell,sw:p.sw,errors:errors.slice(0,2)};}
  result.metrics.shell??={};result.metrics.shell[`${mode}-${name}-${width}`]={...p,acc,errors:errors.slice(0,3)};
  return {pass,why};
 }
@@ -218,7 +219,10 @@ async function followup(browser,name){
    pages[label]={count:r.count,broken:r.bad.length};if(r.bad.length)broken.push(label+': '+r.bad.slice(0,4).join(', '));if(r.sw>r.W)hscroll.push(label+' '+r.sw);
    if(shotDir&&/tỷ|Công nợ|Sổ quỹ|Lương/.test(label))await page.screenshot({path:`${shotDir}/money-${label.replace(/[^a-zA-Zà-ỹ]+/g,'-')}-360.png`,fullPage:false});
   }
-  result.metrics.money360=pages;await context.close();
+  result.metrics.money360=pages;
+  if(shotDir){await open(page,'#/finance',1500);await page.locator('.fn-metric strong',{hasText:/\d\.\d{3}\.\d{3}\.\d{3}/}).first().evaluate(n=>n.scrollIntoView({block:'center'})).catch(()=>{});await page.screenshot({path:`${shotDir}/money-tai-chinh-360.png`});}
+  await context.close();
+  if(shotDir){const c390=await ctxAt(browser,name,{width:390,height:844});await open(c390.page,'#/finance',1500);await c390.page.locator('.fn-metric strong',{hasText:/\d\.\d{3}\.\d{3}\.\d{3}/}).first().evaluate(n=>n.scrollIntoView({block:'center'})).catch(()=>{});await c390.page.screenshot({path:`${shotDir}/money-tai-chinh-390.png`});await c390.context.close();}
   check('M2. 360px: không số tiền nào xuống dòng giữa số và "đ" hoặc giữa các chữ số',!broken.length,{broken,pages});
   check('M2. 360px: không trang nào cuộn ngang',!hscroll.length,hscroll);
  }
