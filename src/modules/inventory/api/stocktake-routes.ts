@@ -36,7 +36,8 @@ export function registerStocktakeRoutes(router:Router<StaffEnv>,allowed:(c:Ctx)=
  async function bump(tx:Tx,id:string,version:number,extra:Partial<typeof states.$inferInsert>={}){await ensure(tx,id);await tx.update(states).set({...extra,revision:version+1}).where(eq(states.adjustmentId,id));}
  async function normalize(db:Db|Tx,raw:unknown){
   let lines:DraftLine[];try{lines=draftLines(raw);}catch(e){return fail(400,(e as Error).message);}
-  if(lines.length){const found=await db.select({sku:products.sku}).from(products).where(inArray(products.sku,lines.map(l=>l.sku)));if(found.length!==lines.length)fail(400,'Mã không có trong danh mục. Chọn đúng mã hàng.');}return lines;
+  if(!lines.length)fail(400,'Thêm ít nhất 1 mã hoặc nhập file trước khi lưu tạm.','STOCKTAKE_EMPTY');
+  const found=await db.select({sku:products.sku}).from(products).where(inArray(products.sku,lines.map(l=>l.sku)));if(found.length!==lines.length)fail(400,'Mã không có trong danh mục. Chọn đúng mã hàng.');return lines;
  }
  async function command(c:Ctx,ids:string[],body:Record<string,unknown>,action:(tx:Tx)=>Promise<{id:string;revision:number;status:string;refNo:string}>){
   const key=body.key;if(typeof key!=='string'||!/^[a-zA-Z0-9_-]{8,100}$/.test(key))fail(400,'Thiếu khóa chống gửi lặp.');
