@@ -124,6 +124,7 @@ import { registerApprovalRoutes } from './approval-routes.ts';
 import { registerNavigationCounts } from './navigation-counts.ts';
 import { registerPulseRoutes } from './pulse-routes.ts';
 import { registerBadgeRoutes } from './badge-routes.ts';
+import { submittedPeriods } from '../modules/store/api/submitted-periods.ts';
 import { registerInventoryRoutes } from '../modules/inventory/api/routes.ts';
 import { registerTransferRoutes, stockHoldHooks } from '../modules/inventory/api/transfer-routes.ts';
 import { registerTransferIntegrationRoutes } from '../modules/inventory/api/transfer-outbox.ts';
@@ -274,7 +275,7 @@ export function createAppRouter() {
   registerWarehouseWork(router);
   registerHomeStockValue(router);
   registerWarehouseWorkspace(router,{assertPayrollOpen:assertWarehousePayrollOpen,syncSource:syncWarehouseSource,reconcileSources:reconcileWarehouseSources,afterAssignment:(env,ids,taskId,actor)=>notifyMany(env,ids,{eventType:'warehouse_work_assigned',title:'Bạn được phân công việc Kho',body:'Mở Kho của tôi để xem phần việc và phiếu nguồn.',url:'/index.html#/kho',actorId:actor,data:{taskId}})});
-  registerInventoryRoutes(router, { heldQuantitiesOf: stockLookupHolds });
+  registerInventoryRoutes(router, { submittedPeriods, heldQuantitiesOf: stockLookupHolds });
   registerStockIntegrityRoutes(router);
   registerTransferRoutes(router);
   registerTransferIntegrationRoutes(router);

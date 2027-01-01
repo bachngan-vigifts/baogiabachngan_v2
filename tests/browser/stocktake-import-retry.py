@@ -28,10 +28,14 @@ with sync_playwright() as pw:
           const api = async (url, method, body) => {
             if (url === '/me') return {user:{name:'NVBH LOCK',role:'employee',positionId:'sales-lock'}};
             if (url === '/inventory/status') return {canManage:true,canApproveAdjustment:false,
-              stocktakeLimit:300,defaultWarehouseId:'w',warehouses:[{id:'w',name:'Lock'}]};
+              stocktakePeriods:['2027-01','2026-12'],stocktakeImportLimit:900,stocktakeLimit:300,defaultWarehouseId:'w',warehouses:[{id:'w',name:'Lock'}]};
             if (url.startsWith('/inventory/stocktakes?')) return {sheets:[],total:0};
             calls.push([url, method, body]);
-            return {products:[{sku:'00123',name:'Ly',unit:'cái',expectedQty:10}]};
+            if(url==='/inventory/stocktakes/import'){
+              if(!window.failed){window.failed=true;throw Error('Mất phản hồi');}
+              return {reportPeriod:body.reportPeriod,sheets:[{refNo:'A'},{refNo:'B'},{refNo:'C'}]};
+            }
+            return {products:body.skus.map(sku=>({sku,name:'Ly',unit:'cái',expectedQty:10}))};
           };
           await initStocktake({root:document.querySelector('main'),api,userId:()=> 'lock'}).load();
         }""")
@@ -53,6 +57,26 @@ with sync_playwright() as pw:
         expect(feedback.locator('.st-error')).to_have_count(0)
         assert page.evaluate('calls') == [['/inventory/stocktake-products', 'POST',
                                            {'warehouseId': 'w', 'skus': ['00123']}]]
+        page.get_by_role('button', name='Bỏ 00123').click()
+        rows = ['Mã hàng,Thực tế'] + [f'LOCK-{i},0' for i in range(729)]
+        rows[302] = 'LOCK-301,'
+        with page.expect_file_chooser() as picker:
+            page.get_by_role('button', name='Nhập file', exact=True).click()
+        picker.value.set_files(dict(name='lock.csv', mimeType='text/csv', buffer='\n'.join(rows).encode()))
+        dialog = page.locator('dialog[open]')
+        expect(dialog).to_contain_text('729 mã · 3 phiếu (300 + 300 + 129) · 1 chưa đếm')
+        apply = dialog.get_by_role('button', name='Lưu 3 phiếu tạm')
+        expect(apply).to_be_disabled()
+        dialog.get_by_label('Kỳ kiểm kê').select_option('2026-12')
+        apply.click()
+        page.get_by_role('button', name='Kiểm tra lại lần gửi').click()
+        expect(feedback).to_contain_text('Đã lưu 3 phiếu tạm kỳ 2026-12')
+        attempts = page.evaluate("calls.filter(x=>x[0]==='/inventory/stocktakes/import')")
+        assert len(attempts) == 2 and attempts[0] == attempts[1]
+        body = attempts[0][2]
+        assert body['reportPeriod'] == '2026-12' and body['warehouseId'] == 'w'
+        assert body['lines'][301]['countedQty'] is None and body['lines'][300]['countedQty'] == 0
+        assert len({row['sku'] for row in body['lines']}) == 729
         print(width, 'PASS')
         page.close()
     browser.close()

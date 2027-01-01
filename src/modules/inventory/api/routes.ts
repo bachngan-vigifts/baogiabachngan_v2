@@ -1,7 +1,8 @@
+import {stocktakePeriods} from '../domain/stocktake-period.ts';
 import type {PurchaseProjectionViewer} from '../../../core/contracts/purchase-projection.ts';
 import { and, asc, desc, eq, inArray, sql } from 'drizzle-orm';
 import { can } from '../../staff/domain/permissions.ts';
-import { MAX_STOCKTAKE_LINES } from '../../../core/contracts/stocktake.ts';
+import { MAX_STOCKTAKE_IMPORT, MAX_STOCKTAKE_LINES } from '../../../core/contracts/stocktake.ts';
 import type { Router, RouteContext } from '../../../core/http/router.ts';
 import { json, readJson } from '../../../core/http/router.ts';
 import { foldSql, matchAllWords } from '../../../core/text/fold.ts';
@@ -14,6 +15,7 @@ import { STOCK_KIND_LABEL } from '../domain/kinds.ts';
 import { postMoves, guardInventoryOpening, type LedgerDb } from './ledger.ts';
 import { hiddenWarehouseIds } from './warehouse-access.ts';
 import { hiddenStockWarehouses, readCatalogStock } from '../../catalog/api/stock-source.ts';
+import type {SubmittedPeriods} from './stocktake-period-history.ts';
 import {registerStocktakeRoutes} from './stocktake-routes.ts';
 import { registerAdjustmentRoutes } from './adjustment-routes.ts';
 
@@ -66,8 +68,9 @@ export const incomingLookup: {canPurchase?:(m:PurchaseProjectionViewer)=>boolean
 
 export function registerInventoryRoutes(router: Router<StaffEnv>, deps: {
   heldQuantitiesOf?: (db: StaffEnv['db'], skus: string[], warehouseIds: string[]) => Promise<{ sku: string; warehouseId: string | null; qty: number }[]>;
-} = {}) {
-  registerStocktakeRoutes(router,ledgerWarehouses);
+  submittedPeriods: SubmittedPeriods;
+}) {
+  registerStocktakeRoutes(router,ledgerWarehouses,deps.submittedPeriods);
   registerAdjustmentRoutes(router,ledgerWarehouses);
   router.get('/stock-warehouses', async c => {
     const hidden = await hiddenWarehouseIds(c.env.db, me(c));
@@ -129,7 +132,7 @@ export function registerInventoryRoutes(router: Router<StaffEnv>, deps: {
     const allOpened = whs.length > 0 && whs.every(w => w.openedAt);
     return json({ warehouseId: one?.id ?? null, openedAt: one ? one.openedAt : allOpened ? latest?.openedAt ?? null : null, openedBy: one ? one.openedBy : allOpened ? latest?.openedBy ?? '' : '',
       moveCount: one ? one.moveCount : whs.reduce((t, w) => t + w.moveCount, 0), openedCount: whs.filter(w => w.openedAt).length,
-      canManage: canManage(me(c)), canApproveAdjustment:isManager(me(c)), stocktakeLimit:MAX_STOCKTAKE_LINES, warehouses: whs, warehouseRestricted: restrictedLedger(c), defaultWarehouseId: restrictedLedger(c) ? whs[0]?.id ?? null : null });
+      canManage: canManage(me(c)), canApproveAdjustment:isManager(me(c)), stocktakeLimit:MAX_STOCKTAKE_LINES, stocktakeImportLimit:MAX_STOCKTAKE_IMPORT, stocktakePeriods:stocktakePeriods(new Date().toISOString()), warehouses: whs, warehouseRestricted: restrictedLedger(c), defaultWarehouseId: restrictedLedger(c) ? whs[0]?.id ?? null : null });
   }, 'business');
 
   router.get('/inventory/compare', async c => {

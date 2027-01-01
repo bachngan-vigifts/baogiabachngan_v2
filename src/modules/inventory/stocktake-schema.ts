@@ -4,6 +4,7 @@ import {employees} from '../staff/schema.ts';
 import {inventoryAdjustments} from './schema.ts';
 export const stocktakeStates=pgTable('inventory_stocktake_states',{
  adjustmentId:text('adjustment_id').primaryKey().references(()=>inventoryAdjustments.id),
+ reportPeriod:text('report_period'),
  revision:bigint('revision',{mode:'number'}).notNull().default(0),
  balancedAt:text('balanced_at'),balancedBy:text('balanced_by').references(()=>employees.id),
  cancelledAt:text('cancelled_at'),cancelledBy:text('cancelled_by').references(()=>employees.id),

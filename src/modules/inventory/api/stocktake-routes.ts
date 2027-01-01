@@ -1,3 +1,7 @@
+import {type SubmittedPeriods,legacyChoices,periodLock} from './stocktake-period-history.ts';
+import {vnClock} from '../../../core/vn-calendar.ts';
+import {creationMonth,stocktakePeriods} from '../domain/stocktake-period.ts';
+import {MAX_STOCKTAKE_IMPORT,MAX_STOCKTAKE_LINES} from '../../../core/contracts/stocktake.ts';
 import {and,asc,desc,eq,inArray,isNull,sql} from 'drizzle-orm';
 import {AppError} from '../../../core/errors.ts';
 import {json,readJson,type Router,type RouteContext} from '../../../core/http/router.ts';
@@ -20,7 +24,7 @@ const isCount=sql`(${docs.lines}::jsonb @> '[{"source":"stocktake"}]'::jsonb OR 
 const phase=(r:Doc)=>r.status==='approved'?'balanced':r.status==='rejected'?'cancelled':'draft';
 const parse=(r:Doc)=>JSON.parse(r.lines) as DraftLine[];
 const revision=(b:Record<string,unknown>)=>{if(!Number.isSafeInteger(b.revision)||Number(b.revision)<0)fail(400,'Thiếu phiên bản phiếu. Tải lại phiếu.');return Number(b.revision);};
-export function registerStocktakeRoutes(router:Router<StaffEnv>,allowed:(c:Ctx)=>Promise<{id:string;name:string}[]>){
+export function registerStocktakeRoutes(router:Router<StaffEnv>,allowed:(c:Ctx)=>Promise<{id:string;name:string}[]>,submittedPeriods:SubmittedPeriods){
  async function access(c:Ctx,write=false){if(!can(me(c),'inventory.view')||(write&&!can(me(c),'inventory.manage')))fail(403,'Bạn chưa được cấp quyền thao tác kiểm kê.');return (await allowed(c)).map(w=>w.id);}
  async function get(db:Db|Tx,c:Ctx,id:string,ids:string[],lock=false){
   const query=db.select().from(docs).where(and(eq(docs.id,id),ids.length?inArray(docs.warehouseId,ids):sql`false`,isCount)).limit(1);
@@ -44,24 +48,36 @@ export function registerStocktakeRoutes(router:Router<StaffEnv>,allowed:(c:Ctx)=
    const result=await action(tx);await tx.insert(commands).values({id:crypto.randomUUID(),actorId,clientKey:key,requestHash:hash,adjustmentId:result.id,result:JSON.stringify(result),createdAt:new Date().toISOString()});return {...result,replayed:false};
   });
  }
- async function create(tx:Tx,c:Ctx,warehouseId:string,note:string,lines:DraftLine[],key:string){
+ function validPeriod(value:unknown,now:string){
+  if(typeof value!=='string'||!stocktakePeriods(now).includes(value))
+   fail(400,'Kỳ kiểm kê không hợp lệ hoặc đã hết hạn. Tải lại trang và chọn kỳ đang mở.');
+  return value;
+ }
+ async function create(tx:Tx,c:Ctx,warehouseId:string,note:string,lines:DraftLine[],key:string,requested?:unknown,batchTime?:string){
   const [warehouse]=await tx.select().from(warehouses).where(and(eq(warehouses.id,warehouseId),eq(warehouses.kind,'stock'),eq(warehouses.active,true))).limit(1);if(!warehouse)fail(400,'Chọn kho kiểm kê hợp lệ.');
   await assertWarehousesOpened(tx,[warehouseId]);
   // Same exclusive lock as legacy count creation: reference numbering cannot race it.
   await tx.execute(sql`SELECT pg_advisory_xact_lock(hashtext('stock_ledger_opening'))`);
   if((await tx.select({id:docs.id}).from(docs).where(and(eq(docs.createdBy,me(c).id),eq(docs.clientKey,key))).limit(1)).length)fail(409,'Khóa gửi đã được dùng ở giao diện khác. Kiểm tra phiếu đã có trước khi tạo lại.','STOCKTAKE_KEY_CONFLICT');
-  const now=new Date().toISOString(),day=new Intl.DateTimeFormat('sv-SE',{timeZone:'Asia/Ho_Chi_Minh'}).format(new Date()),pattern=documentNumberPatterns('KK',day)[0];
+  const now=batchTime??new Date().toISOString(),reportPeriod=validPeriod(requested===undefined?creationMonth(now):requested,now);
+  const day=vnClock(now).day,pattern=documentNumberPatterns('KK',day)[0];
   const used=await tx.select({no:docs.refNo}).from(docs).where(sql`${docs.refNo} LIKE ${pattern}`),id=crypto.randomUUID(),refNo=nextDocumentNumber('KK',day,used.map(r=>r.no));
   await tx.insert(docs).values({id,refNo,warehouseId,reason:note,lines:JSON.stringify(lines),status:'pending',createdBy:me(c).id,createdAt:now,clientKey:key,payloadHash:sha256Hex(JSON.stringify({warehouseId,note,lines}))});
-  await tx.insert(states).values({adjustmentId:id,revision:1});await audit(tx,me(c).id,id,'stocktake-draft-created',{refNo,warehouseId,lines});return {id,refNo,revision:1,status:'draft'};
+  await tx.insert(states).values({adjustmentId:id,revision:1,reportPeriod});await audit(tx,me(c).id,id,'stocktake-draft-created',{refNo,warehouseId,lines,reportPeriod});return {id,refNo,reportPeriod,revision:1,status:'draft'};
  }
  async function shown(c:Ctx,rows:Doc[]){
   if(!rows.length)return [];
   const meta=await c.env.db.select().from(states).where(inArray(states.adjustmentId,rows.map(r=>r.id))),byId=new Map(meta.map(r=>[r.adjustmentId,r]));
+  const recorded=await submittedPeriods(c.env.db,rows.filter(r=>!byId.get(r.id)?.reportPeriod).map(r=>r.id));
+  const now=new Date().toISOString();
   const peopleIds=[...new Set([...rows.flatMap(r=>[r.createdBy,...r.reviewedBy?[r.reviewedBy]:[]]),...meta.flatMap(r=>r.balancedBy?[r.balancedBy]:[])])],people=await c.env.db.select({id:employees.id,name:employees.name}).from(employees).where(inArray(employees.id,peopleIds));
   const whs=await allowed(c),person=new Map(people.map(p=>[p.id,p.name])),skus=[...new Set(rows.flatMap(r=>parse(r).map(l=>l.sku)))],names=await productNames(c.env.db,skus),costs=me(c).role==='manager'?Object.fromEntries(await latestCosts(c.env.db,skus)):undefined;
   return rows.map(row=>{const state=byId.get(row.id),snapshot=state?.costs&&state.costs!=='{}'?JSON.parse(state.costs):costs,lines=parse(row).map(l=>({...l,name:(names as Record<string,{name:string;unit:string}>)[l.sku]?.name||l.sku,unit:(names as Record<string,{name:string;unit:string}>)[l.sku]?.unit||'',...(costs&&snapshot[l.sku]!==undefined?{cost:snapshot[l.sku]}:{})}));
-   return {id:row.id,refNo:row.refNo,warehouseId:row.warehouseId,warehouseName:whs.find(w=>w.id===row.warehouseId)?.name||'',note:row.reason,status:phase(row),legacyRejected:row.status==='rejected'&&!state?.cancelledAt,revision:state?.revision??0,createdBy:row.createdBy,createdByName:person.get(row.createdBy)||'',createdAt:row.createdAt,balancedByName:person.get(state?.balancedBy||(row.status==='approved'?row.reviewedBy:'')||'')||'',balancedAt:state?.balancedAt??(row.status==='approved'?row.reviewedAt:null),cancelledAt:state?.cancelledAt,mergedInto:state?.mergedInto,reviewNote:row.reviewNote,canEdit:row.status!=='rejected'&&can(me(c),'inventory.manage')&&(me(c).role==='manager'||row.createdBy===me(c).id),canComplete:row.status==='pending'&&me(c).role==='manager',canCancel:row.status!=='rejected'&&can(me(c),'inventory.manage')&&(me(c).role==='manager'||(row.status==='pending'&&row.createdBy===me(c).id)),lines,totals:stocktakeTotals(lines,costs?snapshot:undefined)};
+   const submitted=recorded.get(row.id)??[];
+   const choices=!state?.reportPeriod&&!submitted.length&&row.status!=='rejected'?legacyChoices(row.createdAt,now):[];
+   const periodChoices=me(c).role==='manager'&&can(me(c),'inventory.manage')?choices:[];
+   const reportPeriod=state?.reportPeriod??submitted[0]??creationMonth(row.createdAt);
+   return {id:row.id,refNo:row.refNo,reportPeriod,periodChoices,submittedPeriods:submitted,periodUnconfirmed:!!choices.length,warehouseId:row.warehouseId,warehouseName:whs.find(w=>w.id===row.warehouseId)?.name||'',note:row.reason,status:phase(row),legacyRejected:row.status==='rejected'&&!state?.cancelledAt,revision:state?.revision??0,createdBy:row.createdBy,createdByName:person.get(row.createdBy)||'',createdAt:row.createdAt,balancedByName:person.get(state?.balancedBy||(row.status==='approved'?row.reviewedBy:'')||'')||'',balancedAt:state?.balancedAt??(row.status==='approved'?row.reviewedAt:null),cancelledAt:state?.cancelledAt,mergedInto:state?.mergedInto,reviewNote:row.reviewNote,canEdit:row.status!=='rejected'&&can(me(c),'inventory.manage')&&(me(c).role==='manager'||row.createdBy===me(c).id),canComplete:row.status==='pending'&&me(c).role==='manager',canCancel:row.status!=='rejected'&&can(me(c),'inventory.manage')&&(me(c).role==='manager'||(row.status==='pending'&&row.createdBy===me(c).id)),lines,totals:stocktakeTotals(lines,costs?snapshot:undefined)};
   });
  }
  router.post('/inventory/stocktake-products',async c=>{
@@ -92,18 +108,84 @@ export function registerStocktakeRoutes(router:Router<StaffEnv>,allowed:(c:Ctx)=
   const balances=skus.length?await c.env.db.select().from(stockBalances).where(and(eq(stockBalances.warehouseId,row.warehouseId),inArray(stockBalances.sku,skus))):[];
   const names=await productNames(c.env.db,skus,me(c).role==='manager');const {clientKey:_key,payloadHash:_hash,...safeRow}=row;return json({sheet,adjustment:{...safeRow,lines:parse(row),warehouseName:sheet.warehouseName,createdByName:sheet.createdByName,reviewedByName:sheet.balancedByName},balances:Object.fromEntries(balances.map(b=>[b.sku,b.qty])),names,canApprove:me(c).role==='manager'});
  },'business');
+ // Each file has one actor-scoped command and one transaction, including all audit rows.
+ router.post('/inventory/stocktakes/import',async c=>{
+  const ids=await access(c,true),b=await readJson(c.req,1000000),wh=String(b.warehouseId||'');
+  if(!ids.includes(wh))fail(403,'Kho không thuộc phạm vi của bạn.');
+  const result=await command(c,ids,b,async tx=>{
+   const raw=b.lines;
+   if(!Array.isArray(raw)||!raw.length||raw.length>MAX_STOCKTAKE_IMPORT)
+    fail(400,`File cần từ 1 đến ${MAX_STOCKTAKE_IMPORT} mã.`);
+   const groups:DraftLine[][]=[];
+   for(let i=0;i<raw.length;i+=MAX_STOCKTAKE_LINES){
+    try{groups.push(draftLines(raw.slice(i,i+MAX_STOCKTAKE_LINES)));}
+    catch(e){fail(400,(e as Error).message);}
+   }
+   const lines=groups.flat(),skus=lines.map(l=>l.sku);
+   if(new Set(skus).size!==lines.length)fail(400,'Mã hàng trùng giữa các phiếu trong file.');
+   await tx.execute(sql`SELECT pg_advisory_xact_lock(hashtext('stock_ledger_opening'))`);
+   const now=new Date().toISOString(),period=validPeriod(b.reportPeriod,now);
+   const found=await tx.select({sku:products.sku}).from(products)
+    .where(and(inArray(products.sku,skus),eq(products.active,true)));
+   if(found.length!==skus.length)fail(400,'Mã hàng không có trong danh mục hoặc đã ngừng dùng.');
+   const balances=await tx.select().from(stockBalances).where(and(eq(stockBalances.warehouseId,wh),inArray(stockBalances.sku,skus)));
+   const onHand=new Map(balances.map(r=>[r.sku,r.qty]));
+   if(lines.some(l=>l.expectedQty!==(onHand.get(l.sku)??0)))fail(409,'Tồn đã đổi sau khi xem trước. Nạp lại file để đối chiếu.');
+   const pending=await tx.select({lines:docs.lines,ref:docs.refNo,createdAt:docs.createdAt,period:states.reportPeriod})
+    .from(docs).leftJoin(states,eq(states.adjustmentId,docs.id))
+    .where(and(eq(docs.warehouseId,wh),eq(docs.status,'pending'),isCount));
+   const wanted=new Set(skus);
+   for(const p of pending){
+    if((p.period??creationMonth(p.createdAt))!==period)continue;
+    const hit=(JSON.parse(p.lines) as DraftLine[]).find(l=>wanted.has(l.sku));
+    if(hit)fail(409,`Mã ${hit.sku} đã có trong phiếu tạm ${p.ref} cùng kỳ. Kiểm tra phiếu trước khi nhập lại.`);
+   }
+   const sheets=[];
+   for(const group of groups){
+    sheets.push(await create(tx,c,wh,String(b.note??'').trim().slice(0,500),group,
+     crypto.randomUUID(),period,now));
+   }
+   return {...sheets[0]!,sheets,reportPeriod:period};
+  });
+  return json(result,result.replayed?200:201);
+ },'business');
  router.post('/inventory/stocktakes',async c=>{
   const ids=await access(c,true),b=await readJson(c.req,400000),wh=String(b.warehouseId||'');if(!ids.includes(wh))fail(403,'Kho không thuộc phạm vi của bạn.');
   const lines=await normalize(c.env.db,b.lines),note=String(b.note??'').trim().slice(0,500);
-  const result=await command(c,ids,b,tx=>create(tx,c,wh,note,lines,String(b.key)));return json(result,result.replayed?200:201);
+  const result=await command(c,ids,b,tx=>create(tx,c,wh,note,lines,String(b.key),b.reportPeriod));return json(result,result.replayed?200:201);
  },'business');
  router.put('/inventory/stocktakes/:id',async c=>{
   const ids=await access(c,true),b=await readJson(c.req,400000),version=revision(b),id=c.params.id!;
   const result=await command(c,ids,b,async tx=>{const {row,state}=await get(tx,c,id,ids,true);editable(c,row);if((state?.revision??0)!==version)fail(409,'Phiếu đã được sửa trên thiết bị khác. Tải lại trước khi lưu.','STOCKTAKE_REVISION');if(row.status==='rejected')fail(409,'Phiếu đã hủy, không thể sửa.');
    const note=String(b.note??'').trim().slice(0,500);
    if(row.status==='approved'){if(b.lines!==undefined||b.warehouseId!==undefined)fail(409,'Phiếu đã cân bằng chỉ được sửa ghi chú.');await tx.update(docs).set({reason:note}).where(eq(docs.id,id));}
-   else{const wh=String(b.warehouseId??row.warehouseId);if(wh!==row.warehouseId)fail(409,'Không đổi kho của phiếu đã lưu. Tạo phiếu mới theo kho cần kiểm.');const lines=await normalize(tx,b.lines);await tx.update(docs).set({reason:note,lines:JSON.stringify(lines)}).where(eq(docs.id,id));}
+   else{const wh=String(b.warehouseId??row.warehouseId);if(b.reportPeriod!==undefined&&b.reportPeriod!==(state?.reportPeriod??creationMonth(row.createdAt)))fail(409,'Không đổi kỳ của phiếu đã lưu.');if(wh!==row.warehouseId)fail(409,'Không đổi kho của phiếu đã lưu. Tạo phiếu mới theo kho cần kiểm.');const lines=await normalize(tx,b.lines);await tx.update(docs).set({reason:note,lines:JSON.stringify(lines)}).where(eq(docs.id,id));}
    await bump(tx,id,version);await audit(tx,me(c).id,id,'stocktake-updated',{revision:version+1,note});return {id,revision:version+1,status:phase(row),refNo:row.refNo};});return json(result);
+ },'business');
+ router.post('/inventory/stocktakes/:id/period',async c=>{
+  const ids=await access(c,true);
+  if(me(c).role!=='manager')fail(403,'Chỉ Manager được xác nhận kỳ của phiếu cũ.');
+  const b=await readJson(c.req,4000),version=revision(b);
+  const reason=typeof b.reason==='string'?b.reason.trim():'';
+  if(reason.length<5||reason.length>500)fail(400,'Nhập căn cứ xác nhận kỳ, từ 5 đến 500 ký tự.');
+  const result=await command(c,ids,b,async tx=>{
+   const {row,state}=await get(tx,c,c.params.id!,ids,true);
+   if(state?.reportPeriod||row.status==='rejected'||(state?.revision??0)!==version)
+    fail(409,'Phiếu đã đổi, đã có kỳ hoặc đã huỷ. Tải lại phiếu.');
+   await tx.execute(periodLock(row.warehouseId));
+   if((await submittedPeriods(tx,[row.id])).has(row.id))
+    fail(409,'Phiếu đã ghi nhận trong báo cáo đã nộp. Không đổi kỳ.');
+   const choices=legacyChoices(row.createdAt,new Date().toISOString());
+   if(!choices.length)fail(409,'Phiếu không thuộc thời gian được xác nhận kỳ.');
+   const reportPeriod=b.reportPeriod;
+   if(typeof reportPeriod!=='string'||!choices.includes(reportPeriod))fail(400,'Chọn kỳ đang mở của phiếu.');
+   await bump(tx,row.id,version,{reportPeriod});
+   await audit(tx,me(c).id,row.id,'stocktake-period-assigned',{
+    reportPeriod,reason,createdAt:row.createdAt,refNo:row.refNo,warehouseId:row.warehouseId,revision:version+1,
+   });
+   return {id:row.id,refNo:row.refNo,status:phase(row),revision:version+1,reportPeriod};
+  });
+  return json(result);
  },'business');
  router.post('/inventory/stocktakes/:id/complete',async c=>{
   const ids=await access(c,true);if(me(c).role!=='manager')fail(403,'Chỉ Manager được hoàn thành và ghi tồn kho.');const b=await readJson(c.req,3000),version=revision(b),id=c.params.id!;
@@ -125,7 +207,12 @@ export function registerStocktakeRoutes(router:Router<StaffEnv>,allowed:(c:Ctx)=
  router.post('/inventory/stocktakes/merge',async c=>{
   const ids=await access(c,true),b=await readJson(c.req,10000),sources=b.sources;if(!Array.isArray(sources)||sources.length<2||sources.length>20||new Set(sources.map(s=>s?.id)).size!==sources.length)fail(400,'Chọn từ2đến20phiếu tạm khác nhau.');
   const refs=sources.map(s=>({id:String(s.id||''),revision:revision(s)})).sort((a,b)=>a.id.localeCompare(b.id));
-  const result=await command(c,ids,b,async tx=>{const rows:Doc[]=[];for(const ref of refs){const {row,state}=await get(tx,c,ref.id,ids,true);editable(c,row);if(row.status!=='pending'||(state?.revision??0)!==ref.revision)fail(409,'Chỉ gộp phiếu tạm đúng phiên bản. Tải lại danh sách.');rows.push(row);}const wh=rows[0]!.warehouseId;if(rows.some(r=>r.warehouseId!==wh))fail(400,'Các phiếu cần gộp phải cùng kho.');
+  const result=await command(c,ids,b,async tx=>{const rows:Doc[]=[],periods=new Set<string>();for(const ref of refs){const {row,state}=await get(tx,c,ref.id,ids,true);editable(c,row);if(row.status!=='pending'||(state?.revision??0)!==ref.revision)fail(409,'Chỉ gộp phiếu tạm đúng phiên bản. Tải lại danh sách.');
+    if(!state?.reportPeriod&&legacyChoices(row.createdAt,new Date().toISOString()).length)
+     fail(409,'Xác nhận kỳ của phiếu cũ trước khi gộp.');
+    periods.add(state?.reportPeriod??creationMonth(row.createdAt));rows.push(row);}
+   if(periods.size!==1)fail(409,'Không gộp phiếu khác kỳ kiểm kê.');
+   const wh=rows[0]!.warehouseId;if(rows.some(r=>r.warehouseId!==wh))fail(400,'Các phiếu cần gộp phải cùng kho.');
    // Same exclusive ledger gate as completion/opening: movements cannot race validation
    // or target creation. Never replace an old count's baseline with fresh stock silently.
    await tx.execute(sql`SELECT pg_advisory_xact_lock(hashtext('stock_ledger_opening'))`);
@@ -139,7 +226,7 @@ export function registerStocktakeRoutes(router:Router<StaffEnv>,allowed:(c:Ctx)=
    const changed=skus.length?await tx.select({sku:stockMoves.sku}).from(stockMoves).where(and(eq(stockMoves.warehouseId,wh),sql`(${sql.join([...earliest].map(([sku,at])=>sql`(${stockMoves.sku}=${sku} AND ${stockMoves.createdAt}>=${at})`),sql` OR `)})`)).limit(1):[];
    if(mismatched||changed.length)fail(409,`Không thể gộp: mã ${mismatched?.sku||changed[0]!.sku} có mốc tồn khác hoặc phát sinh kho sau khi tạo phiếu nguồn. Giữ nguyên các phiếu nguồn; đối chiếu và lập phiếu kiểm đếm mới trước khi gộp.`,'STOCKTAKE_MERGE_CONFLICT');
    let lines:DraftLine[];try{lines=mergeCountedLines(rows.map(parse),Object.fromEntries(balances.map(b=>[b.sku,b.qty])));}catch(e){return fail(400,(e as Error).message);}
-   const target=await create(tx,c,wh,rows.map(r=>r.reason).filter(Boolean).join('; ').slice(0,500),lines,String(b.key)),now=new Date().toISOString();
+   const target=await create(tx,c,wh,rows.map(r=>r.reason).filter(Boolean).join('; ').slice(0,500),lines,String(b.key),[...periods][0]),now=new Date().toISOString();
    for(const [i,row]of rows.entries()){await tx.update(docs).set({status:'rejected',reviewNote:'Gộp vào '+target.refNo,reviewedBy:me(c).id,reviewedAt:now}).where(eq(docs.id,row.id));await bump(tx,row.id,refs[i]!.revision,{cancelledAt:now,cancelledBy:me(c).id,mergedInto:target.id});await audit(tx,me(c).id,row.id,'stocktake-merged',{targetId:target.id});}return target;});return json(result,result.replayed?200:201);
  },'business');
 }
