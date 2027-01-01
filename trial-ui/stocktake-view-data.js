@@ -1,9 +1,30 @@
 /** Presentation helpers shared by list/editor/import. No inventory writes here. */
 export const qty=n=>n===null||n===undefined?'—':Number(n).toLocaleString('en-US',{maximumFractionDigits:3});
 export const fold=s=>String(s??'').normalize('NFD').replace(/[\u0300-\u036f]/g,'').replace(/đ/g,'d').replace(/Đ/g,'D').toLowerCase().trim();
-export const columns=[['refNo','Mã kiểm kho'],['createdAt','Thời gian'],['createdByName','Người tạo'],['balancedByName','Người cân bằng'],['valueActual','Tổng thực tế'],['delta','Tổng chênh lệch'],['valueDelta','Tổng giá trị lệch'],['increase','SL lệch tăng'],['valueIncrease','Tổng giá trị tăng'],['decrease','SL lệch giảm'],['valueDecrease','Tổng giá trị giảm'],['balancedAt','Ngày cân bằng'],['actual','SL thực tế'],['note','Ghi chú'],['status','Trạng thái']];
-export const defaultColumns=['refNo','createdAt','valueActual','delta','increase','decrease','balancedAt','actual','note','status'];
+export const columns=[['refNo','Mã kiểm kho'],['createdAt','Thời gian'],['reportPeriod','Kỳ kiểm kê'],['createdByName','Người tạo'],['balancedByName','Người cân bằng'],['valueActual','Giá trị thực tế'],['delta','Tổng chênh lệch'],['valueDelta','Tổng giá trị lệch'],['increase','SL lệch tăng'],['valueIncrease','Tổng giá trị tăng'],['decrease','SL lệch giảm'],['valueDecrease','Tổng giá trị giảm'],['balancedAt','Ngày cân bằng'],['actual','SL thực tế'],['note','Ghi chú'],['status','Trạng thái']];
+export const defaultColumns=['refNo','createdAt','reportPeriod','valueActual','delta','increase','decrease','balancedAt','actual','note','status'];
 export const states={draft:'Phiếu tạm',balanced:'Đã cân bằng kho',cancelled:'Đã huỷ'};
+export const periodLabel=p=>p?p.slice(5)+'/'+p.slice(0,4):'—';
+/** Lines left blank whose book stock is zero, both when listed and now. */
+export const blankZeroStock=lines=>lines.filter(l=>l.countedQty===null&&l.expectedQty===0&&(l.latestStock??0)===0);
+/** Why the selected sheets cannot be merged; '' when the server would accept them. */
+export function mergeBlock(rows,limit){
+ if(rows.length<2)return 'Chọn từ 2 phiếu để gộp.';
+ if(rows.length>20)return 'Mỗi lần gộp tối đa 20 phiếu.';
+ if(rows.some(r=>r.status!=='draft'))return 'Chỉ gộp được phiếu tạm.';
+ if(rows.some(r=>!r.canEdit))return 'Có phiếu do người khác tạo. Chỉ người tạo hoặc Manager được gộp.';
+ if(new Set(rows.map(r=>r.warehouseId)).size>1)return 'Các phiếu khác kho.';
+ if(rows.some(r=>r.periodUnconfirmed))return 'Có phiếu cũ chưa xác nhận kỳ.';
+ const periods=[...new Set(rows.map(r=>r.reportPeriod))].sort();
+ if(periods.length>1)return 'Các phiếu khác kỳ kiểm kê: '+periods.map(periodLabel).join(', ')+'.';
+ const counted=new Map();
+ for(const r of rows)for(const l of r.lines){
+  if(counted.has(l.sku)&&(l.countedQty===null||counted.get(l.sku)===null))return 'Mã '+l.sku+' có ở nhiều phiếu nhưng còn để trống.';
+  counted.set(l.sku,l.countedQty);
+ }
+ if(counted.size>limit)return `Gộp lại thành ${counted.size} mã, quá ${limit} mã mỗi phiếu. Không cần gộp: báo cáo tự tính mọi phiếu cùng kỳ.`;
+ return '';
+}
 export const dateGroups=[['Theo ngày',['Hôm nay','Hôm qua']],['Theo tuần',['Tuần này','Tuần trước','7 ngày qua']],['Theo tháng',['Tháng này','Tháng trước','Tháng này (âm lịch)','Tháng trước (âm lịch)','30 ngày qua']],['Theo quý',['Quý này','Quý trước']],['Theo năm',['Năm nay','Năm trước','Năm này (âm lịch)','Năm trước (âm lịch)']]];
 const dayMs=864e5,iso=d=>d.toISOString().slice(0,10),date=s=>new Date(s+'T12:00:00Z'),shift=(s,n)=>iso(new Date(+date(s)+n*dayMs));
 export const vnToday=()=>new Intl.DateTimeFormat('sv-SE',{timeZone:'Asia/Ho_Chi_Minh'}).format(new Date());

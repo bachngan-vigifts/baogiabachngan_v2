@@ -244,7 +244,7 @@ export function initStoreReports({ api, root, toast, esc, go, money, confirmBox,
   const COUNT_STATUS = { pending: 'Chờ duyệt', approved: 'Đã duyệt', rejected: 'Từ chối' };
   function stocktakeHtml(f) {
     const sc = f.scope, side = (label, x) => `<dt>${label}</dt><dd class="num">${x.skus} mã · ${x.qty}${x.value !== null && x.value !== undefined ? ` · ${vnd(x.value)}` : ''}</dd>`;
-    return `<h3>Phiếu kiểm kê của kho cửa hàng trong kỳ</h3>${factTable(['Phiếu', 'Ngày', 'Trạng thái', '>Mã đếm', '>Mã lệch'], (f.counts || []).map(c => `<tr><td>${esc(c.refNo)}</td><td>${esc(c.createdAt.slice(0, 10))}</td><td>${esc(COUNT_STATUS[c.status] || c.status)}${c.noGap ? '<small>Không chênh lệch</small>' : ''}</td><td class="right num">${c.countedSkus}</td><td class="right num">${c.gapSkus}</td></tr>`))}
+    return `<h3>Phiếu kiểm kê của kho cửa hàng trong kỳ</h3>${factTable(['Phiếu', 'Ngày', 'Trạng thái', '>Mã đếm', '>Mã lệch'], (f.counts || []).map(c => `<tr><td>${esc(c.refNo)}</td><td>${esc(c.createdAt.slice(0, 10))}</td><td>${esc(COUNT_STATUS[c.status] || c.status)}${c.noGap ? '<small>Không chênh lệch</small>' : ''}</td><td class="right num">${c.countedSkus}${c.blankSkus ? `<small>${c.blankSkus} mã để trống</small>` : ''}</td><td class="right num">${c.gapSkus}</td></tr>`))}
       ${f.pending ? `<p class="muted small">${f.pending} phiếu đang chờ Manager duyệt – vẫn nộp báo cáo được.</p>` : ''}
       ${f.noGap ? '<p class="ok-text small"><b>Kiểm kê không có chênh lệch.</b></p>' : ''}
       <dl class="kv store-kv"><dt>Phạm vi đã kiểm</dt><dd class="num">${sc.countedSkus} / ${sc.stockedSkus} mã đang có tồn${sc.notCounted ? `<small class="warn-text">Chưa kiểm ${sc.notCounted} mã: ${esc(sc.notCountedSample.join(', '))}${sc.notCounted > sc.notCountedSample.length ? '…' : ''}. Phải kiểm đủ mới nộp chính thức được.</small>` : '<small class="ok-text">Đã kiểm đủ</small>'}</dd>
@@ -359,7 +359,7 @@ export function initStoreReports({ api, root, toast, esc, go, money, confirmBox,
         ${kind === 'daily' ? dailyLayout(d, values, !editable, shownFacts, editable || !rep ? `tính lúc ${when(factsAt)} (nộp sẽ tính lại)` : `lúc nộp ${when(factsAt)}`) : `
         ${kind==='stocktake' && editable && d.countWarehouse ? `<div class="store-count-entry">
           <button type="button" class="btn secondary" data-count-file>Nhập file kiểm kê · ${esc(monthLabel(period))}</button>
-          <p class="small muted">Excel hoặc CSV, tối đa 900 mã. Phiếu tạm chưa tính vào báo cáo. Sau khi Manager hoàn thành, mở lại báo cáo để cập nhật.</p>
+          <p class="small muted">Excel hoặc CSV, tối đa 900 mã. Phiếu tạm đã lưu được tính theo các mã đã nhập số đếm. Lưu xong, mở lại báo cáo để cập nhật.</p>
         </div>` : ''}
         <section class="store-facts-box"><h3>Số liệu CRM ${editable || !rep ? `tính lúc ${esc(when(factsAt))} (nộp sẽ tính lại)` : `lúc nộp ${esc(when(factsAt))}`}</h3>${factsHtml(kind, shownFacts)}</section>
         <div class="form-grid cols-2">${inputsHtml(kind, values, !editable, shownFacts)}</div>
