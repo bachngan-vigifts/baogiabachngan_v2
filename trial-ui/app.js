@@ -2756,8 +2756,21 @@ async function saveQuote({promptCare=false}={}) {
       if (data.contractDocument?.details) data.contractDocument = { ...data.contractDocument, details: { ...data.contractDocument.details, deliveryAddress: address } };
       if (editor.id) deliveryConfirmation = {buyerId:data.customerId||'',address,fromQuotePrompt:true};
     }
+    const updateLinkedQuote = async () => {
+      const path = '/quotes/' + encodeURIComponent(editor.id);
+      const version = quoteEditVersion;
+      const payload = { revision: editor.revision, data, rememberCustomer: true, customerFields, deliveryConfirmation, linkedOrderId: linkedManagerOrder() };
+      try { return await api(path, 'PUT', payload); }
+      catch (err) {
+        if (err.code !== 'QUOTE_SAPO_LINKED' || !payload.linkedOrderId || saveSequence !== editorLoadSequence || location.hash !== saveHash) throw err;
+        if (!await confirmBox('Lưu thay đổi vào báo giá và đơn hàng / HĐKT trên CRM? Sapo sẽ giữ nguyên. Anh/chị cần đối soát đơn trên Sapo sau khi lưu.')) throw err;
+        if (version !== quoteEditVersion || saveSequence !== editorLoadSequence || location.hash !== saveHash || editor.revision !== payload.revision || payload.linkedOrderId !== linkedManagerOrder())
+          throw Error('Báo giá vừa thay đổi. Kiểm tra và lưu lại.');
+        return api(path, 'PUT', {...payload, manualSapoReview:true});
+      }
+    };
     const saved = editor.id
-      ? await api('/quotes/' + encodeURIComponent(editor.id), 'PUT', { revision: editor.revision, data, rememberCustomer: true, customerFields, deliveryConfirmation, linkedOrderId: linkedManagerOrder() })
+      ? await updateLinkedQuote()
       : await api('/quotes', 'POST', { ...data, rememberCustomer: true, customerFields });
     if (saveSequence !== editorLoadSequence || location.hash !== saveHash) { toast('Đã lưu ' + saved.data.quoteNo); loadQuotes(); return; }
     const keepApproval = !wasNew && saved.approvalStatus === 'approved' ? { approvedAt: editor.approval?.at, approvedByName: editor.approval?.by } : {};
