@@ -197,6 +197,13 @@ export function registerQuoteRoutes(router: Router<StaffEnv>, options: { remembe
     const viewer = (c.state.session as SessionState).member;
     const [row] = await c.env.db.select().from(quotations).where(and(eq(quotations.id, c.params.id!), quotationPredicate(viewer))).limit(1);
     if (!row) throw new AppError(404, 'Không tìm thấy báo giá.');
+    if (c.url.searchParams.get('view') === 'contract-lines') {
+      const data = forViewer(viewer, JSON.parse(row.data));
+      const fields = ['sku','manualLine','name','unit','qty','price','discountType','discount','printFee',
+        'manualDescription','bundleContents','printDescription','packagingDescription'];
+      const rows = data.rows.map((line: Record<string,unknown>) => Object.fromEntries(fields.map(key => [key,line[key]])));
+      return json({id:row.id,revision:row.revision,data:{rows}});
+    }
     const [approver] = row.approvedBy ? await c.env.db.select({ name: employees.name }).from(employees).where(eq(employees.id, row.approvedBy)).limit(1) : [];
     const [creator] = await c.env.db.select({ role: employees.role, name: employees.name }).from(employees).where(eq(employees.id, row.creatorId)).limit(1);
     const fromCustomer = creator?.role === 'customer';
