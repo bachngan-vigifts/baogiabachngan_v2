@@ -4,7 +4,7 @@ import {eq,sql} from 'drizzle-orm';
 import {setupWarehouseOps} from '../helpers/warehouse-approval-fixture.ts';
 import {storeReports} from '../../src/modules/store/schema.ts';
 import {products} from '../../src/modules/catalog/schema.ts';
-import {inventoryAdjustments as docs,stockMoves} from '../../src/modules/inventory/schema.ts';
+import {inventoryAdjustments as docs,stockBalances,stockMoves} from '../../src/modules/inventory/schema.ts';
 import {stocktakeStates,stocktakeCommands} from '../../src/modules/inventory/stocktake-schema.ts';
 import {stocktakePeriods} from '../../src/modules/inventory/domain/stocktake-period.ts';
 
@@ -135,5 +135,39 @@ test('LOCK empty save rejected before SQL, then December file commits once despi
  assert.deepEqual(saved.map(r=>JSON.parse(r.lines).length).sort(),[129,300,300]);
  assert.deepEqual((await f.db.select().from(stocktakeStates)).map(s=>[s.reportPeriod,s.revision]),Array(3).fill(['2026-12',1]));
  assert.equal((await f.db.select().from(stocktakeCommands)).length,1);
+ assert.deepEqual(await f.db.select().from(stockMoves),before);
+});
+
+test('CHT report counts numbered draft lines only; blanks, cancelled drafts and stock stay untouched',async t=>{
+ t.mock.timers.enable({apis:['Date'],now:Date.parse('2027-01-01T09:32:53Z')});
+ const f=await fixture(),registerId=f.registerId,reportPeriod='2026-12';
+ assert.equal((await f.call('/store/managers',f.mgr,'PUT',{registerId,memberId:'emp'})).status,200);
+ const stamp=new Date().toISOString();
+ await f.db.insert(stockBalances).values([{sku:'LOCK-0',warehouseId,qty:3,updatedAt:stamp},{sku:'LOCK-1',warehouseId,qty:2,updatedAt:stamp}]);
+ const facts=async()=>{
+  const r=await f.call('/store/reports/draft?registerId='+registerId+'&kind=stocktake&period='+reportPeriod,f.emp);
+  assert.equal(r.status,200);return r.data.facts;
+ };
+ const submit=()=>f.call('/store/reports',f.emp,'POST',{registerId,kind:'stocktake',period:reportPeriod,clientKey:key(),inputs:{counted:true}});
+ const before=await f.db.select().from(stockMoves);
+ const save=await f.call(path,f.emp,'POST',{warehouseId,reportPeriod,key:key(),lines:[
+  {sku:'00123',expectedQty:10,countedQty:10},{sku:'LOCK-0',expectedQty:3,countedQty:0},{sku:'LOCK-1',expectedQty:2,countedQty:null}]});
+ assert.equal(save.status,201,JSON.stringify(save.data));
+ let now=await facts();
+ assert.deepEqual(now.scope,{countedSkus:2,stockedSkus:3,notCounted:1,notCountedSample:['LOCK-1']});
+ assert.deepEqual([now.counts[0].countedSkus,now.counts[0].blankSkus,now.counts[0].gapSkus,now.counts[0].noGap],[2,1,1,false]);
+ assert.equal(now.pending,1);assert.equal(now.shortage.qty,3,'a typed zero is a real count');
+ const partial=await submit();
+ assert.equal(partial.status,400);assert.match(partial.data.error,/LOCK-1/);
+ // A later blank must not erase an earlier count; a cancelled draft is no evidence.
+ const more=await f.call(path,f.emp,'POST',{warehouseId,reportPeriod,key:key(),lines:[
+  {sku:'LOCK-1',expectedQty:2,countedQty:2},{sku:'LOCK-0',expectedQty:3,countedQty:null}]});
+ assert.equal(more.status,201);
+ now=await facts();assert.equal(now.scope.notCounted,0);assert.equal(now.shortage.qty,3);
+ assert.equal((await f.call(path+'/'+more.data.id+'/cancel',f.emp,'POST',{key:key(),revision:1})).status,200);
+ now=await facts();assert.equal(now.scope.notCounted,1);assert.equal(now.counts.length,1);
+ const again=await f.call(path,f.emp,'POST',{warehouseId,reportPeriod,key:key(),lines:[{sku:'LOCK-1',expectedQty:2,countedQty:2}]});
+ assert.equal(again.status,201);
+ const sent=await submit();assert.equal(sent.status,201,JSON.stringify(sent.data));
  assert.deepEqual(await f.db.select().from(stockMoves),before);
 });

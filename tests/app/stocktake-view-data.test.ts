@@ -19,3 +19,19 @@ test('import preserves code strings, zero and uncounted cells, rejects duplicate
  assert.deepEqual(h.parseImport([['SKU','Thực tế'],['00123','   ']]),[{sku:'00123',countedQty:null}]);
  assert.throws(()=>h.parseImport([['SKU','Thực tế','Số lượng thực tế'],['00123',1,2]]),/bị lặp/);
 });
+
+test('blank zero-stock lines and merge reasons',()=>{
+ const line=(sku:string,countedQty:number|null,expectedQty:number|null=0,latestStock?:number)=>({sku,countedQty,expectedQty,latestStock});
+ assert.deepEqual(h.blankZeroStock([line('A',null),line('B',0),line('C',null,3),line('D',null,0,2),line('E',null,null),line('F',null,0,0)]).map((l:{sku:string})=>l.sku),['A','F']);
+ const row=(reportPeriod:string,lines:unknown[],extra={})=>({status:'draft',canEdit:true,warehouseId:'w',reportPeriod,lines,...extra});
+ const a=row('2026-12',[line('A',1)]),b=row('2026-12',[line('B',1)]);
+ assert.equal(h.mergeBlock([a,b],300),'');
+ assert.match(h.mergeBlock([a],300),/từ 2 phiếu/);
+ assert.match(h.mergeBlock([a,row('2027-01',[])],300),/khác kỳ.*12\/2026, 01\/2027/);
+ assert.match(h.mergeBlock([a,b],1),/2 mã, quá 1 mã/);
+ assert.match(h.mergeBlock([a,row('2026-12',[line('A',null)])],300),/Mã A .*để trống/);
+ assert.match(h.mergeBlock([a,{...b,status:'balanced'}],300),/phiếu tạm/);
+ assert.match(h.mergeBlock([a,{...b,canEdit:false}],300),/người khác/);
+ assert.match(h.mergeBlock([a,{...b,warehouseId:'x'}],300),/khác kho/);
+ assert.match(h.mergeBlock([a,{...b,periodUnconfirmed:true}],300),/xác nhận kỳ/);
+});

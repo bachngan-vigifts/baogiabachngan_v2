@@ -187,24 +187,28 @@ async function lastCosts(db: Pick<AnyDb, 'select' | 'selectDistinctOn'>, skus: r
 /**
  * Kiểm tồn của tháng: phiếu kiểm kê (dòng nguồn "stocktake") của ĐÚNG kho cửa hàng, lập từ 00h ngày 01 tới hạn nộp (10h00 ngày 02 tháng sau, giờ VN).
  * Phải kiểm đủ mọi mã đang có tồn của kho cửa hàng mới nộp chính thức được (scope.notCounted = 0).
- * Phiếu chờ duyệt vẫn tính (không bắt buộc đã duyệt). Phạm vi: mã đã đếm so với mã đang có tồn. Thừa / thiếu tách riêng; hàng hỏng từ phiếu trả.
+ * Phiếu tạm / chờ duyệt vẫn tính (không bắt buộc đã duyệt), nhưng chỉ các mã đã nhập số đếm; ô trống là chưa kiểm. Phạm vi: mã đã đếm so với mã đang có tồn. Thừa / thiếu tách riêng; hàng hỏng từ phiếu trả.
  */
 async function stocktakeFacts(db: Pick<AnyDb, 'select' | 'selectDistinctOn'>, warehouseId: string, month: string, threshold: number | null) {
   const from = vnStart(month + '-01'), to = deadlineOf('stocktake', month);
   const candidates = await db.select({ period:stocktakeStates.reportPeriod, id: inventoryAdjustments.id, refNo: inventoryAdjustments.refNo, status: inventoryAdjustments.status, createdAt: inventoryAdjustments.createdAt, lines: inventoryAdjustments.lines })
     .from(inventoryAdjustments).leftJoin(stocktakeStates,eq(stocktakeStates.adjustmentId,inventoryAdjustments.id)).where(and(eq(inventoryAdjustments.warehouseId, warehouseId), gte(inventoryAdjustments.createdAt, from), lt(inventoryAdjustments.createdAt, to),
-      sql`${inventoryAdjustments.lines}::jsonb @> '[{"source":"stocktake"}]'::jsonb`)).orderBy(asc(inventoryAdjustments.createdAt));
+      sql`(${inventoryAdjustments.lines}::jsonb @> '[{"source":"stocktake"}]'::jsonb or ${inventoryAdjustments.lines}::jsonb @> '[{"source":"stocktake-draft"}]'::jsonb)`)).orderBy(asc(inventoryAdjustments.createdAt));
   // Old sheets had no month. Honour an existing submission during the overlap,
   // otherwise use the creation month in Vietnam. Never rewrite a snapshot.
   const submitted=await submittedPeriods(db,candidates.filter(r=>!r.period).map(r=>r.id));
-  const rows=candidates.filter(r=>
+  type L = { sku: string; qty: number; countedQty?: number | null; expectedQty?: number; source?: string };
+  const linesOf = (r: { lines: string }) => (parse(r.lines) ?? []) as L[];
+  // Ô trống (null) là chưa kiểm. Phiếu cũ không lưu countedQty nhưng nguồn "stocktake" nghĩa là đã kiểm.
+  const countedOf = (r: { lines: string }) => linesOf(r).filter(l => typeof l.countedQty === 'number' || (l.countedQty === undefined && l.source === 'stocktake'));
+  // Phiếu tạm đã huỷ / đã gộp không phải bằng chứng kiểm kê; phiếu từng cân bằng rồi huỷ vẫn hiện như trước.
+  const rows=candidates.filter(r=>!(r.status==='rejected'&&linesOf(r).some(l=>l.source==='stocktake-draft'))&&
     (r.period??submitted.get(r.id)?.[0]??vnClock(r.createdAt).day.slice(0,7))===month);
-  type L = { sku: string; qty: number; countedQty?: number; expectedQty?: number };
   const live = rows.filter(r => r.status !== 'rejected');
-  const counted = new Set(live.flatMap(r => ((parse(r.lines) ?? []) as L[]).map(l => l.sku)));
+  const counted = new Set(live.flatMap(r => countedOf(r).map(l => l.sku)));
   // Lệch theo mã: lấy phiếu mới nhất của mỗi mã (đếm lại thay cho lần trước), không cộng dồn giữa các phiếu.
   const latest = new Map<string, L & { status: string }>();
-  for (const r of live) for (const l of (parse(r.lines) ?? []) as L[]) latest.set(l.sku, { ...l, status: r.status });
+  for (const r of live) for (const l of countedOf(r)) latest.set(l.sku, { ...l, status: r.status });
   const costs = await lastCosts(db, [...latest.values()].filter(l => l.qty).map(l => l.sku));
   const lines = [...latest.values()].map(l => ({ sku: l.sku, qty: l.qty, status: l.status, value: l.qty ? (costs.has(l.sku) ? Math.round(Math.abs(l.qty) * costs.get(l.sku)!) : null) : 0 }));
   const gaps = stocktakeGaps(lines, threshold);
@@ -219,8 +223,8 @@ async function stocktakeFacts(db: Pick<AnyDb, 'select' | 'selectDistinctOn'>, wa
   const notCounted = stocked.map(s => s.sku).filter(sku => !counted.has(sku)).sort();
   const name = new Map(names.map(n => [n.sku, n.name]));
   return { from, to, valuation: 'Giá nhập gần nhất (lịch sử sản phẩm, dòng Nhập hàng) × |SL lệch|. Chỉ để đánh giá, không phải tiền bồi thường. Mã thiếu giá không tính giá trị.',
-    counts: rows.map(r => { const ls = ((parse(r.lines) ?? []) as L[]);
-      return { id: r.id, refNo: r.refNo, status: r.status, createdAt: r.createdAt, countedSkus: ls.length, gapSkus: ls.filter(l => l.qty).length, noGap: ls.length > 0 && ls.every(l => !l.qty) }; }),
+    counts: rows.map(r => { const ls = countedOf(r), blankSkus = linesOf(r).length - ls.length;
+      return { id: r.id, refNo: r.refNo, status: r.status, createdAt: r.createdAt, countedSkus: ls.length, blankSkus, gapSkus: ls.filter(l => l.qty).length, noGap: ls.length > 0 && !blankSkus && ls.every(l => !l.qty) }; }),
     scope: { countedSkus: stocked.length - notCounted.length, stockedSkus: stocked.length, notCounted: notCounted.length, notCountedSample: notCounted.slice(0, 20) },
     lines: lines.filter(l => l.qty).map(l => ({ ...l, name: name.get(l.sku) ?? '', mustExplain: gaps.mustExplain.includes(l.sku) })).sort((a, b) => (b.value ?? 0) - (a.value ?? 0)),
     surplus: gaps.surplus, shortage: gaps.shortage, missingCost: gaps.missingCost, noGap: live.length > 0 && gaps.noGap,

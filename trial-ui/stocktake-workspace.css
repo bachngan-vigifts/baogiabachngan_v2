@@ -184,3 +184,7 @@
 .st-dialog .st-import-preview :is(th,td):first-child {width:15%;text-align:center;}
 .st-dialog .st-import-preview :is(th,td):nth-child(3) {text-align:left;}
 .st-dialog .st-import-preview :is(th,td):last-child {width:24%;}
+.st-merge-reason {flex:1 1 260px;color:#8a4b00;}
+.st-merge-reason:empty {display:none;}
+.st-drop-blank {align-self:flex-start;flex:none;margin:8px;}
+@media (max-width:850px) {.st-drop-blank {min-height:44px;}}
