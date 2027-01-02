@@ -1,7 +1,11 @@
 // Service worker nhận Web Push (như public/push-sw.js của web cũ). Nội dung thông báo được máy chủ mã hoá gửi kèm
 // (web mới đăng nhập bằng mã phiên trong tab nên service worker không tự gọi API như web cũ).
 self.addEventListener('install', () => self.skipWaiting());
-self.addEventListener('activate', event => event.waitUntil(self.clients.claim()));
+// Gỡ bộ nhớ đệm vỏ app của bản 7b (đã hoàn lại): máy nào đã lưu thì xoá khi tệp nền này chạy.
+self.addEventListener('activate', event => event.waitUntil((async () => {
+  for (const key of await caches.keys().catch(() => [])) if (key.startsWith('bn-shell-')) await caches.delete(key).catch(() => {});
+  await self.clients.claim();
+})()));
 
 // Số đỏ trên icon app khi app đang đóng: trang (alert.js) báo con số đúng mỗi khi mở; mỗi thông báo đẩy cộng thêm 1.
 // Lưu trong IndexedDB vì service worker có thể bị tắt giữa hai lần nhận push.
