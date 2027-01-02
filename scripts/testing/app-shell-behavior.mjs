@@ -454,6 +454,25 @@ async function appFeel(browser,name){
   await desk.close();
  }
 }
+// ─── Bước 7b (cách A): mất mạng vẫn mở lại được CRM từ vỏ app đã lưu (tệp nền push-sw.js), dữ liệu không lưu thêm.
+async function offlineShell(browser,name){
+ if(name!=='chromium')return; // WebKit của Playwright trên Linux không giả lập mất mạng cho tệp nền
+ const {context,page,errors}=await session(browser,name);
+ await open(page,'#/orders',1600);await page.waitForTimeout(2500);
+ const sw=await page.evaluate(async()=>{const c=await caches.open('bn-shell-v1');const keys=(await c.keys()).map(r=>r.url);
+  return {ctrl:!!navigator.serviceWorker.controller,n:keys.length,html:keys.some(u=>/index\.html$/.test(u)),api:keys.some(u=>/\/api\//.test(u)),js:keys.filter(u=>/\.js(\?|$)/.test(u)).length};});
+ check(`Đ7b. ${name}: tệp nền đã cài cho máy chưa bật thông báo, lưu trang và file vỏ app, không lưu API`,sw.ctrl&&sw.html&&sw.js>=20&&!sw.api,sw);
+ await context.setOffline(true);
+ await page.reload({waitUntil:'domcontentloaded'}).catch(()=>{});await page.waitForTimeout(4500);
+ const off=await page.evaluate(()=>({ws:!document.querySelector('#workspace')?.hidden,startup:!document.querySelector('#app-startup')?.hidden,bar:!document.querySelector('.crm-offline-bar')?.hidden,h1:document.querySelector('main > .view:not([hidden]) h1')?.textContent?.trim()}));
+ check(`Đ7b. ${name}: mất mạng mở lại CRM vẫn hiện khung app và trang đang xem, có dải Mất mạng`,off.ws&&!off.startup&&off.bar&&/Đơn/.test(off.h1||''),off);
+ if(shotDir)await page.screenshot({path:`${shotDir}/dot7b-mat-mang-${name}.png`});
+ await context.setOffline(false);
+ await page.reload({waitUntil:'domcontentloaded'});await page.locator('#workspace').waitFor({state:'visible'});await page.waitForTimeout(2500);
+ const on=await page.evaluate(()=>({bar:!document.querySelector('.crm-offline-bar')?.hidden,cards:document.querySelectorAll('#view-orders a[href^="#/orders/"]').length}));
+ check(`Đ7b. ${name}: có mạng lại thì tải dữ liệu mới như thường, hết dải Mất mạng`,!on.bar&&on.cards>0,on);
+ await context.close();
+}
 const shotDir=process.env.SHOT_DIR||'';
 if(shotDir)await mkdir(shotDir,{recursive:true});
 // ─── PR tiếp theo sau #1156/#1158: mục 1 (không có Popover), 2 (số tiền 1 dòng), 5 (vùng bấm mã chứng từ), 6 (menu ⋯ khi mất mạng), 7 (đổi trang từ bảng thanh dưới).
@@ -775,6 +794,7 @@ try{
    try{await detail(browser,name);}catch(e){check(`${name}: bộ test bước 4 chạy hết, không lỗi`,false,String(e.message).split('\n')[0]);}
    try{await quoteForm(browser,name);}catch(e){check(`${name}: bộ test bước 5 chạy hết, không lỗi`,false,String(e.message).split('\n')[0]);}
    try{await khoTien(browser,name);}catch(e){check(`${name}: bộ test bước 6 chạy hết, không lỗi`,false,String(e.message).split('\n')[0]);}
+   try{await offlineShell(browser,name);}catch(e){check(`${name}: bộ test bước 7b chạy hết, không lỗi`,false,String(e.message).split('\n')[0]);}
    try{await appFeel(browser,name);}catch(e){check(`${name}: bộ test bước 7 chạy hết, không lỗi`,false,String(e.message).split('\n')[0]);}
   }finally{await browser.close();}
  }
