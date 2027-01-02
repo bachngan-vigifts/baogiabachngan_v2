@@ -1,0 +1,1237 @@
+{
+ "title": "Giá LocknLock 01/01/2027 - phần 5/6 (154 mã)",
+ "ops": [
+  {
+   "method": "PUT",
+   "path": "/products/10515/variations/14874",
+   "body": {
+    "regular_price": "883000"
+   },
+   "note": "LHC4160GRY: 825.000 -> 883.000 (giá P1 LocknLock 01/01/2027)"
+  },
+  {
+   "method": "PUT",
+   "path": "/products/3151/variations/15016",
+   "body": {
+    "regular_price": "883000"
+   },
+   "note": "LHC4160NVY: 825.000 -> 883.000 (giá P1 LocknLock 01/01/2027)"
+  },
+  {
+   "method": "PUT",
+   "path": "/products/10515/variations/14871",
+   "body": {
+    "regular_price": "883000"
+   },
+   "note": "LHC4160ORG: 825.000 -> 883.000 (giá P1 LocknLock 01/01/2027)"
+  },
+  {
+   "method": "PUT",
+   "path": "/products/10515/variations/14872",
+   "body": {
+    "regular_price": "883000"
+   },
+   "note": "LHC4160RED: 825.000 -> 883.000 (giá P1 LocknLock 01/01/2027)"
+  },
+  {
+   "method": "PUT",
+   "path": "/products/3151/variations/15014",
+   "body": {
+    "regular_price": "883000"
+   },
+   "note": "LHC4160VOL: 825.000 -> 883.000 (giá P1 LocknLock 01/01/2027)"
+  },
+  {
+   "method": "PUT",
+   "path": "/products/10515/variations/14873",
+   "body": {
+    "regular_price": "883000"
+   },
+   "note": "LHC4160YEL: 825.000 -> 883.000 (giá P1 LocknLock 01/01/2027)"
+  },
+  {
+   "method": "PUT",
+   "path": "/products/12767",
+   "body": {
+    "regular_price": "708000"
+   },
+   "note": "LHC4163BLK: 687.000 -> 708.000 (giá P1 LocknLock 01/01/2027)"
+  },
+  {
+   "method": "PUT",
+   "path": "/products/19609/variations/19612",
+   "body": {
+    "regular_price": "643000"
+   },
+   "note": "LHC4219DVOL: 624.000 -> 643.000 (giá P1 LocknLock 01/01/2027)"
+  },
+  {
+   "method": "PUT",
+   "path": "/products/3121/variations/15159",
+   "body": {
+    "regular_price": "643000"
+   },
+   "note": "LHC4219MIT: 624.000 -> 643.000 (giá P1 LocknLock 01/01/2027)"
+  },
+  {
+   "method": "PUT",
+   "path": "/products/3121/variations/15160",
+   "body": {
+    "regular_price": "643000"
+   },
+   "note": "LHC4219NVY: 624.000 -> 643.000 (giá P1 LocknLock 01/01/2027)"
+  },
+  {
+   "method": "PUT",
+   "path": "/products/19609/variations/19611",
+   "body": {
+    "regular_price": "643000"
+   },
+   "note": "LHC4219SBLU: 624.000 -> 643.000 (giá P1 LocknLock 01/01/2027)"
+  },
+  {
+   "method": "PUT",
+   "path": "/products/3121/variations/15158",
+   "body": {
+    "regular_price": "643000"
+   },
+   "note": "LHC4219WHT: 624.000 -> 643.000 (giá P1 LocknLock 01/01/2027)"
+  },
+  {
+   "method": "PUT",
+   "path": "/products/2972/variations/16722",
+   "body": {
+    "regular_price": "694000"
+   },
+   "note": "LHC4244BLK: 674.000 -> 694.000 (giá P1 LocknLock 01/01/2027)"
+  },
+  {
+   "method": "PUT",
+   "path": "/products/2972/variations/15497",
+   "body": {
+    "regular_price": "694000"
+   },
+   "note": "LHC4244IVY: 674.000 -> 694.000 (giá P1 LocknLock 01/01/2027)"
+  },
+  {
+   "method": "PUT",
+   "path": "/products/2972/variations/15498",
+   "body": {
+    "regular_price": "694000"
+   },
+   "note": "LHC4244MIT: 674.000 -> 694.000 (giá P1 LocknLock 01/01/2027)"
+  },
+  {
+   "method": "PUT",
+   "path": "/products/2972/variations/15496",
+   "body": {
+    "regular_price": "694000"
+   },
+   "note": "LHC4244PIK: 674.000 -> 694.000 (giá P1 LocknLock 01/01/2027)"
+  },
+  {
+   "method": "PUT",
+   "path": "/products/2994/variations/15483",
+   "body": {
+    "regular_price": "673000"
+   },
+   "note": "LHC4246IVY: 653.000 -> 673.000 (giá P1 LocknLock 01/01/2027)"
+  },
+  {
+   "method": "PUT",
+   "path": "/products/2994/variations/15484",
+   "body": {
+    "regular_price": "673000"
+   },
+   "note": "LHC4246MIT: 653.000 -> 673.000 (giá P1 LocknLock 01/01/2027)"
+  },
+  {
+   "method": "PUT",
+   "path": "/products/2994/variations/15485",
+   "body": {
+    "regular_price": "673000"
+   },
+   "note": "LHC4246NVY: 653.000 -> 673.000 (giá P1 LocknLock 01/01/2027)"
+  },
+  {
+   "method": "PUT",
+   "path": "/products/9877/variations/14935",
+   "body": {
+    "regular_price": "595000"
+   },
+   "note": "LHC4267IVY: 556.000 -> 595.000 (giá P1 LocknLock 01/01/2027)"
+  },
+  {
+   "method": "PUT",
+   "path": "/products/9877/variations/14934",
+   "body": {
+    "regular_price": "595000"
+   },
+   "note": "LHC4267MIT: 556.000 -> 595.000 (giá P1 LocknLock 01/01/2027)"
+  },
+  {
+   "method": "PUT",
+   "path": "/products/9877/variations/14933",
+   "body": {
+    "regular_price": "595000"
+   },
+   "note": "LHC4267PIK: 556.000 -> 595.000 (giá P1 LocknLock 01/01/2027)"
+  },
+  {
+   "method": "PUT",
+   "path": "/products/2962/variations/15680",
+   "body": {
+    "regular_price": "729000"
+   },
+   "note": "LHC4272MIT: 708.000 -> 729.000 (giá P1 LocknLock 01/01/2027)"
+  },
+  {
+   "method": "PUT",
+   "path": "/products/2962/variations/15679",
+   "body": {
+    "regular_price": "729000"
+   },
+   "note": "LHC4272PIK: 708.000 -> 729.000 (giá P1 LocknLock 01/01/2027)"
+  },
+  {
+   "method": "PUT",
+   "path": "/products/3089/variations/14573",
+   "body": {
+    "regular_price": "798000"
+   },
+   "note": "LHC4274MIT: 746.000 -> 798.000 (giá P1 LocknLock 01/01/2027)"
+  },
+  {
+   "method": "PUT",
+   "path": "/products/3089/variations/14572",
+   "body": {
+    "regular_price": "798000"
+   },
+   "note": "LHC4274NVY: 746.000 -> 798.000 (giá P1 LocknLock 01/01/2027)"
+  },
+  {
+   "method": "PUT",
+   "path": "/products/3089/variations/14574",
+   "body": {
+    "regular_price": "798000"
+   },
+   "note": "LHC4274WHT: 746.000 -> 798.000 (giá P1 LocknLock 01/01/2027)"
+  },
+  {
+   "method": "PUT",
+   "path": "/products/3117/variations/15174",
+   "body": {
+    "regular_price": "727000"
+   },
+   "note": "LHC4276BLK: 706.000 -> 727.000 (giá P1 LocknLock 01/01/2027)"
+  },
+  {
+   "method": "PUT",
+   "path": "/products/3072/variations/15290",
+   "body": {
+    "regular_price": "727000"
+   },
+   "note": "LHC4276GRN: 706.000 -> 727.000 (giá P1 LocknLock 01/01/2027)"
+  },
+  {
+   "method": "PUT",
+   "path": "/products/3117/variations/15175",
+   "body": {
+    "regular_price": "727000"
+   },
+   "note": "LHC4276PIK: 706.000 -> 727.000 (giá P1 LocknLock 01/01/2027)"
+  },
+  {
+   "method": "PUT",
+   "path": "/products/3072/variations/15289",
+   "body": {
+    "regular_price": "727000"
+   },
+   "note": "LHC4276VOL: 706.000 -> 727.000 (giá P1 LocknLock 01/01/2027)"
+  },
+  {
+   "method": "PUT",
+   "path": "/products/12470/variations/14558",
+   "body": {
+    "regular_price": "840000"
+   },
+   "note": "LHC4282DBRW_C: 816.000 -> 840.000 (giá P1 LocknLock 01/01/2027)"
+  },
+  {
+   "method": "PUT",
+   "path": "/products/12470/variations/14559",
+   "body": {
+    "regular_price": "840000"
+   },
+   "note": "LHC4282GRP_C: 816.000 -> 840.000 (giá P1 LocknLock 01/01/2027)"
+  },
+  {
+   "method": "PUT",
+   "path": "/products/12470/variations/14557",
+   "body": {
+    "regular_price": "840000"
+   },
+   "note": "LHC4282KKI_C: 816.000 -> 840.000 (giá P1 LocknLock 01/01/2027)"
+  },
+  {
+   "method": "PUT",
+   "path": "/products/3075/variations/15268",
+   "body": {
+    "regular_price": "689000"
+   },
+   "note": "LHC4282PIK: 669.000 -> 689.000 (giá P1 LocknLock 01/01/2027)"
+  },
+  {
+   "method": "PUT",
+   "path": "/products/3075/variations/15269",
+   "body": {
+    "regular_price": "689000"
+   },
+   "note": "LHC4282SBLU: 669.000 -> 689.000 (giá P1 LocknLock 01/01/2027)"
+  },
+  {
+   "method": "PUT",
+   "path": "/products/12470/variations/14560",
+   "body": {
+    "regular_price": "840000"
+   },
+   "note": "LHC4282WHT_C: 816.000 -> 840.000 (giá P1 LocknLock 01/01/2027)"
+  },
+  {
+   "method": "PUT",
+   "path": "/products/3109/variations/15590",
+   "body": {
+    "regular_price": "503000"
+   },
+   "note": "LHC4290YRED: 488.000 -> 503.000 (giá P1 LocknLock 01/01/2027)"
+  },
+  {
+   "method": "PUT",
+   "path": "/products/3109/variations/15591",
+   "body": {
+    "regular_price": "534000"
+   },
+   "note": "LHC4298MIT: 518.000 -> 534.000 (giá P1 LocknLock 01/01/2027)"
+  },
+  {
+   "method": "PUT",
+   "path": "/products/3095/variations/14923",
+   "body": {
+    "regular_price": "886000"
+   },
+   "note": "LHC4300NVY: 860.000 -> 886.000 (giá P1 LocknLock 01/01/2027)"
+  },
+  {
+   "method": "PUT",
+   "path": "/products/3095/variations/14924",
+   "body": {
+    "regular_price": "886000"
+   },
+   "note": "LHC4300SBLU: 860.000 -> 886.000 (giá P1 LocknLock 01/01/2027)"
+  },
+  {
+   "method": "PUT",
+   "path": "/products/3095/variations/14926",
+   "body": {
+    "regular_price": "886000"
+   },
+   "note": "LHC4300YRED: 860.000 -> 886.000 (giá P1 LocknLock 01/01/2027)"
+  },
+  {
+   "method": "PUT",
+   "path": "/products/3129/variations/15066",
+   "body": {
+    "regular_price": "655000"
+   },
+   "note": "LHC4320BGRN: 636.000 -> 655.000 (giá P1 LocknLock 01/01/2027)"
+  },
+  {
+   "method": "PUT",
+   "path": "/products/3129/variations/15064",
+   "body": {
+    "regular_price": "655000"
+   },
+   "note": "LHC4320VOL: 636.000 -> 655.000 (giá P1 LocknLock 01/01/2027)"
+  },
+  {
+   "method": "PUT",
+   "path": "/products/20656",
+   "body": {
+    "regular_price": "655000"
+   },
+   "note": "LHC4320WHTCL: 636.000 -> 655.000 (giá P1 LocknLock 01/01/2027)"
+  },
+  {
+   "method": "PUT",
+   "path": "/products/3129/variations/15065",
+   "body": {
+    "regular_price": "655000"
+   },
+   "note": "LHC4320YEL: 636.000 -> 655.000 (giá P1 LocknLock 01/01/2027)"
+  },
+  {
+   "method": "PUT",
+   "path": "/products/3483/variations/15661",
+   "body": {
+    "regular_price": "895000"
+   },
+   "note": "LHC4321BLU: 836.000 -> 895.000 (giá P1 LocknLock 01/01/2027)"
+  },
+  {
+   "method": "PUT",
+   "path": "/products/9115/variations/14618",
+   "body": {
+    "regular_price": "834000"
+   },
+   "note": "LHC4321IVY: 779.000 -> 834.000 (giá P1 LocknLock 01/01/2027)"
+  },
+  {
+   "method": "PUT",
+   "path": "/products/9115/variations/14617",
+   "body": {
+    "regular_price": "834000"
+   },
+   "note": "LHC4321LVOL: 779.000 -> 834.000 (giá P1 LocknLock 01/01/2027)"
+  },
+  {
+   "method": "PUT",
+   "path": "/products/9115/variations/14616",
+   "body": {
+    "regular_price": "834000"
+   },
+   "note": "LHC4321MIT: 779.000 -> 834.000 (giá P1 LocknLock 01/01/2027)"
+  },
+  {
+   "method": "PUT",
+   "path": "/products/3483/variations/15662",
+   "body": {
+    "regular_price": "895000"
+   },
+   "note": "LHC4321NIVY: 836.000 -> 895.000 (giá P1 LocknLock 01/01/2027)"
+  },
+  {
+   "method": "PUT",
+   "path": "/products/3483/variations/15663",
+   "body": {
+    "regular_price": "895000"
+   },
+   "note": "LHC4321VOL: 836.000 -> 895.000 (giá P1 LocknLock 01/01/2027)"
+  },
+  {
+   "method": "PUT",
+   "path": "/products/18362",
+   "body": {
+    "regular_price": "855000"
+   },
+   "note": "LHC4321WHTCL: 799.000 -> 855.000 (giá P1 LocknLock 01/01/2027)"
+  },
+  {
+   "method": "PUT",
+   "path": "/products/2948/variations/15032",
+   "body": {
+    "regular_price": "897000"
+   },
+   "note": "LHC4322IVY: 838.000 -> 897.000 (giá P1 LocknLock 01/01/2027)"
+  },
+  {
+   "method": "PUT",
+   "path": "/products/2948/variations/15031",
+   "body": {
+    "regular_price": "897000"
+   },
+   "note": "LHC4322LVOL: 838.000 -> 897.000 (giá P1 LocknLock 01/01/2027)"
+  },
+  {
+   "method": "PUT",
+   "path": "/products/2948/variations/15030",
+   "body": {
+    "regular_price": "897000"
+   },
+   "note": "LHC4322MIT: 838.000 -> 897.000 (giá P1 LocknLock 01/01/2027)"
+  },
+  {
+   "method": "PUT",
+   "path": "/products/2996/variations/15675",
+   "body": {
+    "regular_price": "631000"
+   },
+   "note": "LHC4323BEG: 613.000 -> 631.000 (giá P1 LocknLock 01/01/2027)"
+  },
+  {
+   "method": "PUT",
+   "path": "/products/2996/variations/15676",
+   "body": {
+    "regular_price": "631000"
+   },
+   "note": "LHC4323GRN: 613.000 -> 631.000 (giá P1 LocknLock 01/01/2027)"
+  },
+  {
+   "method": "PUT",
+   "path": "/products/16874/variations/16876",
+   "body": {
+    "regular_price": "710000"
+   },
+   "note": "LHC4324BEG: 689.000 -> 710.000 (giá P1 LocknLock 01/01/2027)"
+  },
+  {
+   "method": "PUT",
+   "path": "/products/16874/variations/16875",
+   "body": {
+    "regular_price": "710000"
+   },
+   "note": "LHC4324GRN: 689.000 -> 710.000 (giá P1 LocknLock 01/01/2027)"
+  },
+  {
+   "method": "PUT",
+   "path": "/products/3133/variations/14607",
+   "body": {
+    "regular_price": "872000"
+   },
+   "note": "LHC4326BLU: 847.000 -> 872.000 (giá P1 LocknLock 01/01/2027)"
+  },
+  {
+   "method": "PUT",
+   "path": "/products/3133/variations/14608",
+   "body": {
+    "regular_price": "872000"
+   },
+   "note": "LHC4326GRY: 847.000 -> 872.000 (giá P1 LocknLock 01/01/2027)"
+  },
+  {
+   "method": "PUT",
+   "path": "/products/3133/variations/14609",
+   "body": {
+    "regular_price": "872000"
+   },
+   "note": "LHC4326IVY: 847.000 -> 872.000 (giá P1 LocknLock 01/01/2027)"
+  },
+  {
+   "method": "PUT",
+   "path": "/products/2966/variations/14513",
+   "body": {
+    "regular_price": "628000"
+   },
+   "note": "LHC4340RED: 587.000 -> 628.000 (giá P1 LocknLock 01/01/2027)"
+  },
+  {
+   "method": "PUT",
+   "path": "/products/2966/variations/14512",
+   "body": {
+    "regular_price": "628000"
+   },
+   "note": "LHC4340WHT: 587.000 -> 628.000 (giá P1 LocknLock 01/01/2027)"
+  },
+  {
+   "method": "PUT",
+   "path": "/products/3085/variations/15248",
+   "body": {
+    "regular_price": "842000"
+   },
+   "note": "LHC4357BEG: 787.000 -> 842.000 (giá P1 LocknLock 01/01/2027)"
+  },
+  {
+   "method": "PUT",
+   "path": "/products/8666/variations/14912",
+   "body": {
+    "regular_price": "753000"
+   },
+   "note": "LHC4357BLK: 704.000 -> 753.000 (giá P1 LocknLock 01/01/2027)"
+  },
+  {
+   "method": "PUT",
+   "path": "/products/8666/variations/14913",
+   "body": {
+    "regular_price": "753000"
+   },
+   "note": "LHC4357CHO: 704.000 -> 753.000 (giá P1 LocknLock 01/01/2027)"
+  },
+  {
+   "method": "PUT",
+   "path": "/products/8666/variations/14911",
+   "body": {
+    "regular_price": "753000"
+   },
+   "note": "LHC4357IVY: 704.000 -> 753.000 (giá P1 LocknLock 01/01/2027)"
+  },
+  {
+   "method": "PUT",
+   "path": "/products/3085/variations/15249",
+   "body": {
+    "regular_price": "842000"
+   },
+   "note": "LHC4357LBRW: 787.000 -> 842.000 (giá P1 LocknLock 01/01/2027)"
+  },
+  {
+   "method": "PUT",
+   "path": "/products/3149/variations/15025",
+   "body": {
+    "regular_price": "825000"
+   },
+   "note": "LHC4359CHO: 771.000 -> 825.000 (giá P1 LocknLock 01/01/2027)"
+  },
+  {
+   "method": "PUT",
+   "path": "/products/3149/variations/15026",
+   "body": {
+    "regular_price": "825000"
+   },
+   "note": "LHC4359DBRW: 771.000 -> 825.000 (giá P1 LocknLock 01/01/2027)"
+  },
+  {
+   "method": "PUT",
+   "path": "/products/3149/variations/15027",
+   "body": {
+    "regular_price": "825000"
+   },
+   "note": "LHC4359IVY: 771.000 -> 825.000 (giá P1 LocknLock 01/01/2027)"
+  },
+  {
+   "method": "PUT",
+   "path": "/products/3149/variations/15028",
+   "body": {
+    "regular_price": "873000"
+   },
+   "note": "LHC4359LVOL: 816.000 -> 873.000 (giá P1 LocknLock 01/01/2027)"
+  },
+  {
+   "method": "PUT",
+   "path": "/products/3073/variations/15278",
+   "body": {
+    "regular_price": "594000"
+   },
+   "note": "LHC4361VOL: 577.000 -> 594.000 (giá P1 LocknLock 01/01/2027)"
+  },
+  {
+   "method": "PUT",
+   "path": "/products/3073/variations/15277",
+   "body": {
+    "regular_price": "643000"
+   },
+   "note": "LHC4362PIK: 624.000 -> 643.000 (giá P1 LocknLock 01/01/2027)"
+  },
+  {
+   "method": "PUT",
+   "path": "/products/13477/variations/14505",
+   "body": {
+    "regular_price": "736000"
+   },
+   "note": "LHC4369BLU: 688.000 -> 736.000 (giá P1 LocknLock 01/01/2027)"
+  },
+  {
+   "method": "PUT",
+   "path": "/products/13477/variations/14506",
+   "body": {
+    "regular_price": "736000"
+   },
+   "note": "LHC4369LPIK: 688.000 -> 736.000 (giá P1 LocknLock 01/01/2027)"
+  },
+  {
+   "method": "PUT",
+   "path": "/products/13477/variations/14504",
+   "body": {
+    "regular_price": "736000"
+   },
+   "note": "LHC4369MITG: 688.000 -> 736.000 (giá P1 LocknLock 01/01/2027)"
+  },
+  {
+   "method": "PUT",
+   "path": "/products/3070/variations/4394",
+   "body": {
+    "regular_price": "759000"
+   },
+   "note": "LHC4397LGRN: 737.000 -> 759.000 (giá P1 LocknLock 01/01/2027)"
+  },
+  {
+   "method": "PUT",
+   "path": "/products/3070/variations/4392",
+   "body": {
+    "regular_price": "759000"
+   },
+   "note": "LHC4397LVOL: 737.000 -> 759.000 (giá P1 LocknLock 01/01/2027)"
+  },
+  {
+   "method": "PUT",
+   "path": "/products/3070/variations/4396",
+   "body": {
+    "regular_price": "759000"
+   },
+   "note": "LHC4397NVY: 737.000 -> 759.000 (giá P1 LocknLock 01/01/2027)"
+  },
+  {
+   "method": "PUT",
+   "path": "/products/3070/variations/4395",
+   "body": {
+    "regular_price": "887000"
+   },
+   "note": "LHC4398LGRN: 861.000 -> 887.000 (giá P1 LocknLock 01/01/2027)"
+  },
+  {
+   "method": "PUT",
+   "path": "/products/3070/variations/4393",
+   "body": {
+    "regular_price": "887000"
+   },
+   "note": "LHC4398LVOL: 861.000 -> 887.000 (giá P1 LocknLock 01/01/2027)"
+  },
+  {
+   "method": "PUT",
+   "path": "/products/3070/variations/4397",
+   "body": {
+    "regular_price": "887000"
+   },
+   "note": "LHC4398NVY: 861.000 -> 887.000 (giá P1 LocknLock 01/01/2027)"
+  },
+  {
+   "method": "PUT",
+   "path": "/products/3099/variations/15241",
+   "body": {
+    "regular_price": "764000"
+   },
+   "note": "LHC4400LGRN: 742.000 -> 764.000 (giá P1 LocknLock 01/01/2027)"
+  },
+  {
+   "method": "PUT",
+   "path": "/products/3099/variations/15240",
+   "body": {
+    "regular_price": "764000"
+   },
+   "note": "LHC4400LVOL: 742.000 -> 764.000 (giá P1 LocknLock 01/01/2027)"
+  },
+  {
+   "method": "PUT",
+   "path": "/products/3099/variations/15242",
+   "body": {
+    "regular_price": "764000"
+   },
+   "note": "LHC4400NVY: 742.000 -> 764.000 (giá P1 LocknLock 01/01/2027)"
+  },
+  {
+   "method": "PUT",
+   "path": "/products/16734/variations/16736",
+   "body": {
+    "regular_price": "823000"
+   },
+   "note": "LHC4409BEG: 799.000 -> 823.000 (giá P1 LocknLock 01/01/2027)"
+  },
+  {
+   "method": "PUT",
+   "path": "/products/16734/variations/16735",
+   "body": {
+    "regular_price": "823000"
+   },
+   "note": "LHC4409BLK: 799.000 -> 823.000 (giá P1 LocknLock 01/01/2027)"
+  },
+  {
+   "method": "PUT",
+   "path": "/products/13268/variations/14519",
+   "body": {
+    "regular_price": "873000"
+   },
+   "note": "LHC4416GRP: 816.000 -> 873.000 (giá P1 LocknLock 01/01/2027)"
+  },
+  {
+   "method": "PUT",
+   "path": "/products/13268/variations/14518",
+   "body": {
+    "regular_price": "873000"
+   },
+   "note": "LHC4416KKI: 816.000 -> 873.000 (giá P1 LocknLock 01/01/2027)"
+  },
+  {
+   "method": "PUT",
+   "path": "/products/13268/variations/14517",
+   "body": {
+    "regular_price": "873000"
+   },
+   "note": "LHC4416WHT: 816.000 -> 873.000 (giá P1 LocknLock 01/01/2027)"
+  },
+  {
+   "method": "PUT",
+   "path": "/products/3087/variations/14549",
+   "body": {
+    "regular_price": "958000"
+   },
+   "note": "LHC4418BLK: 895.000 -> 958.000 (giá P1 LocknLock 01/01/2027)"
+  },
+  {
+   "method": "PUT",
+   "path": "/products/3087/variations/14550",
+   "body": {
+    "regular_price": "958000"
+   },
+   "note": "LHC4418CHO: 895.000 -> 958.000 (giá P1 LocknLock 01/01/2027)"
+  },
+  {
+   "method": "PUT",
+   "path": "/products/3087/variations/14548",
+   "body": {
+    "regular_price": "958000"
+   },
+   "note": "LHC4418IVY: 895.000 -> 958.000 (giá P1 LocknLock 01/01/2027)"
+  },
+  {
+   "method": "PUT",
+   "path": "/products/3087/variations/14547",
+   "body": {
+    "regular_price": "958000"
+   },
+   "note": "LHC4418LVOL: 895.000 -> 958.000 (giá P1 LocknLock 01/01/2027)"
+  },
+  {
+   "method": "PUT",
+   "path": "/products/12528/variations/14352",
+   "body": {
+    "regular_price": "921000"
+   },
+   "note": "LHC4419GRP: 861.000 -> 921.000 (giá P1 LocknLock 01/01/2027)"
+  },
+  {
+   "method": "PUT",
+   "path": "/products/12528/variations/14351",
+   "body": {
+    "regular_price": "921000"
+   },
+   "note": "LHC4419KKI: 861.000 -> 921.000 (giá P1 LocknLock 01/01/2027)"
+  },
+  {
+   "method": "PUT",
+   "path": "/products/12528/variations/14353",
+   "body": {
+    "regular_price": "921000"
+   },
+   "note": "LHC4419WHT: 861.000 -> 921.000 (giá P1 LocknLock 01/01/2027)"
+  },
+  {
+   "method": "PUT",
+   "path": "/products/3097/variations/15225",
+   "body": {
+    "regular_price": "719000"
+   },
+   "note": "LHC4427BLK: 698.000 -> 719.000 (giá P1 LocknLock 01/01/2027)"
+  },
+  {
+   "method": "PUT",
+   "path": "/products/3097/variations/15226",
+   "body": {
+    "regular_price": "719000"
+   },
+   "note": "LHC4427WHT: 698.000 -> 719.000 (giá P1 LocknLock 01/01/2027)"
+  },
+  {
+   "method": "PUT",
+   "path": "/products/3097/variations/15227",
+   "body": {
+    "regular_price": "719000"
+   },
+   "note": "LHC4427YEL: 698.000 -> 719.000 (giá P1 LocknLock 01/01/2027)"
+  },
+  {
+   "method": "PUT",
+   "path": "/products/19943/variations/19945",
+   "body": {
+    "regular_price": "750000"
+   },
+   "note": "LHC4430BLU: 728.000 -> 750.000 (giá P1 LocknLock 01/01/2027)"
+  },
+  {
+   "method": "PUT",
+   "path": "/products/19943/variations/19947",
+   "body": {
+    "regular_price": "750000"
+   },
+   "note": "LHC4430CHO: 728.000 -> 750.000 (giá P1 LocknLock 01/01/2027)"
+  },
+  {
+   "method": "PUT",
+   "path": "/products/19943/variations/19944",
+   "body": {
+    "regular_price": "750000"
+   },
+   "note": "LHC4430GRN: 728.000 -> 750.000 (giá P1 LocknLock 01/01/2027)"
+  },
+  {
+   "method": "PUT",
+   "path": "/products/19943/variations/19946",
+   "body": {
+    "regular_price": "750000"
+   },
+   "note": "LHC4430IVY: 728.000 -> 750.000 (giá P1 LocknLock 01/01/2027)"
+  },
+  {
+   "method": "PUT",
+   "path": "/products/19835/variations/19837",
+   "body": {
+    "regular_price": "812000"
+   },
+   "note": "LHC4431BLU: 788.000 -> 812.000 (giá P1 LocknLock 01/01/2027)"
+  },
+  {
+   "method": "PUT",
+   "path": "/products/19835/variations/19839",
+   "body": {
+    "regular_price": "812000"
+   },
+   "note": "LHC4431CHO: 788.000 -> 812.000 (giá P1 LocknLock 01/01/2027)"
+  },
+  {
+   "method": "PUT",
+   "path": "/products/19835/variations/19836",
+   "body": {
+    "regular_price": "812000"
+   },
+   "note": "LHC4431GRN: 788.000 -> 812.000 (giá P1 LocknLock 01/01/2027)"
+  },
+  {
+   "method": "PUT",
+   "path": "/products/19835/variations/19838",
+   "body": {
+    "regular_price": "812000"
+   },
+   "note": "LHC4431IVY: 788.000 -> 812.000 (giá P1 LocknLock 01/01/2027)"
+  },
+  {
+   "method": "PUT",
+   "path": "/products/19655/variations/19656",
+   "body": {
+    "regular_price": "647000"
+   },
+   "note": "LHC4435LYEL: 628.000 -> 647.000 (giá P1 LocknLock 01/01/2027)"
+  },
+  {
+   "method": "PUT",
+   "path": "/products/19655/variations/19657",
+   "body": {
+    "regular_price": "647000"
+   },
+   "note": "LHC4435PIK: 628.000 -> 647.000 (giá P1 LocknLock 01/01/2027)"
+  },
+  {
+   "method": "PUT",
+   "path": "/products/16860/variations/16863",
+   "body": {
+    "regular_price": "719000"
+   },
+   "note": "LHC4436MIT: 698.000 -> 719.000 (giá P1 LocknLock 01/01/2027)"
+  },
+  {
+   "method": "PUT",
+   "path": "/products/16860/variations/16864",
+   "body": {
+    "regular_price": "719000"
+   },
+   "note": "LHC4436VOL: 698.000 -> 719.000 (giá P1 LocknLock 01/01/2027)"
+  },
+  {
+   "method": "PUT",
+   "path": "/products/17442/variations/17581",
+   "body": {
+    "regular_price": "319000"
+   },
+   "note": "LHC4437IVY: 310.000 -> 319.000 (giá P1 LocknLock 01/01/2027)"
+  },
+  {
+   "method": "PUT",
+   "path": "/products/17442/variations/17586",
+   "body": {
+    "regular_price": "333000"
+   },
+   "note": "LHC4438BLU: 323.000 -> 333.000 (giá P1 LocknLock 01/01/2027)"
+  },
+  {
+   "method": "PUT",
+   "path": "/products/17442/variations/17588",
+   "body": {
+    "regular_price": "345000"
+   },
+   "note": "LHC4439GRN: 335.000 -> 345.000 (giá P1 LocknLock 01/01/2027)"
+  },
+  {
+   "method": "PUT",
+   "path": "/products/17889/variations/17897",
+   "body": {
+    "regular_price": "845000"
+   },
+   "note": "LHC4440BLU: 820.000 -> 845.000 (giá P1 LocknLock 01/01/2027)"
+  },
+  {
+   "method": "PUT",
+   "path": "/products/17889/variations/17896",
+   "body": {
+    "regular_price": "845000"
+   },
+   "note": "LHC4440GRN: 820.000 -> 845.000 (giá P1 LocknLock 01/01/2027)"
+  },
+  {
+   "method": "PUT",
+   "path": "/products/17889/variations/17898",
+   "body": {
+    "regular_price": "845000"
+   },
+   "note": "LHC4440GRY: 820.000 -> 845.000 (giá P1 LocknLock 01/01/2027)"
+  },
+  {
+   "method": "PUT",
+   "path": "/products/17889/variations/17900",
+   "body": {
+    "regular_price": "845000"
+   },
+   "note": "LHC4440IVY: 820.000 -> 845.000 (giá P1 LocknLock 01/01/2027)"
+  },
+  {
+   "method": "PUT",
+   "path": "/products/17889/variations/17901",
+   "body": {
+    "regular_price": "845000"
+   },
+   "note": "LHC4440PIK: 820.000 -> 845.000 (giá P1 LocknLock 01/01/2027)"
+  },
+  {
+   "method": "PUT",
+   "path": "/products/17889/variations/17899",
+   "body": {
+    "regular_price": "845000"
+   },
+   "note": "LHC4440YEL: 820.000 -> 845.000 (giá P1 LocknLock 01/01/2027)"
+  },
+  {
+   "method": "PUT",
+   "path": "/products/20751/variations/20752",
+   "body": {
+    "regular_price": "688000"
+   },
+   "note": "LHC4458BLU: 668.000 -> 688.000 (giá P1 LocknLock 01/01/2027)"
+  },
+  {
+   "method": "PUT",
+   "path": "/products/20751/variations/20754",
+   "body": {
+    "regular_price": "688000"
+   },
+   "note": "LHC4458WHT: 668.000 -> 688.000 (giá P1 LocknLock 01/01/2027)"
+  },
+  {
+   "method": "PUT",
+   "path": "/products/20751/variations/20753",
+   "body": {
+    "regular_price": "688000"
+   },
+   "note": "LHC4458YEL: 668.000 -> 688.000 (giá P1 LocknLock 01/01/2027)"
+  },
+  {
+   "method": "PUT",
+   "path": "/products/18348",
+   "body": {
+    "regular_price": "397000"
+   },
+   "note": "LHC6150IVY: 385.000 -> 397.000 (giá P1 LocknLock 01/01/2027)"
+  },
+  {
+   "method": "PUT",
+   "path": "/products/3052",
+   "body": {
+    "regular_price": "397000"
+   },
+   "note": "LHC6150NVY: 385.000 -> 397.000 (giá P1 LocknLock 01/01/2027)"
+  },
+  {
+   "method": "PUT",
+   "path": "/products/3079/variations/15258",
+   "body": {
+    "regular_price": "812000"
+   },
+   "note": "LHC6180BLK: 759.000 -> 812.000 (giá P1 LocknLock 01/01/2027)"
+  },
+  {
+   "method": "PUT",
+   "path": "/products/3079/variations/15259",
+   "body": {
+    "regular_price": "812000"
+   },
+   "note": "LHC6180FU: 759.000 -> 812.000 (giá P1 LocknLock 01/01/2027)"
+  },
+  {
+   "method": "PUT",
+   "path": "/products/3079/variations/15257",
+   "body": {
+    "regular_price": "812000"
+   },
+   "note": "LHC6180SLV: 759.000 -> 812.000 (giá P1 LocknLock 01/01/2027)"
+  },
+  {
+   "method": "PUT",
+   "path": "/products/19617",
+   "body": {
+    "regular_price": "374000"
+   },
+   "note": "LHC6800FU: 363.000 -> 374.000 (giá P1 LocknLock 01/01/2027)"
+  },
+  {
+   "method": "PUT",
+   "path": "/products/8208/variations/17473",
+   "body": {
+    "regular_price": "425000"
+   },
+   "note": "LHC7005MIT: 413.000 -> 425.000 (giá P1 LocknLock 01/01/2027)"
+  },
+  {
+   "method": "PUT",
+   "path": "/products/8208/variations/17472",
+   "body": {
+    "regular_price": "425000"
+   },
+   "note": "LHC7005VOL: 413.000 -> 425.000 (giá P1 LocknLock 01/01/2027)"
+  },
+  {
+   "method": "PUT",
+   "path": "/products/20791/variations/20798",
+   "body": {
+    "regular_price": "2163000"
+   },
+   "note": "LHC8011S01N: 2.100.000 -> 2.163.000 (giá P1 LocknLock 01/01/2027)"
+  },
+  {
+   "method": "PUT",
+   "path": "/products/20791/variations/20797",
+   "body": {
+    "regular_price": "2163000"
+   },
+   "note": "LHC8011S01W: 2.100.000 -> 2.163.000 (giá P1 LocknLock 01/01/2027)"
+  },
+  {
+   "method": "PUT",
+   "path": "/products/2921",
+   "body": {
+    "regular_price": "1296000"
+   },
+   "note": "LHC8013GRY: 1.258.000 -> 1.296.000 (giá P1 LocknLock 01/01/2027)"
+  },
+  {
+   "method": "PUT",
+   "path": "/products/11549",
+   "body": {
+    "regular_price": "1401000"
+   },
+   "note": "LHC8014IVY: 1.322.000 -> 1.401.000 (giá P1 LocknLock 01/01/2027)"
+  },
+  {
+   "method": "PUT",
+   "path": "/products/12744/variations/15633",
+   "body": {
+    "regular_price": "573000"
+   },
+   "note": "LHC8024BLU: 556.000 -> 573.000 (giá P1 LocknLock 01/01/2027)"
+  },
+  {
+   "method": "PUT",
+   "path": "/products/12744/variations/15631",
+   "body": {
+    "regular_price": "573000"
+   },
+   "note": "LHC8024DPK: 556.000 -> 573.000 (giá P1 LocknLock 01/01/2027)"
+  },
+  {
+   "method": "PUT",
+   "path": "/products/12744/variations/15634",
+   "body": {
+    "regular_price": "573000"
+   },
+   "note": "LHC8024GRN: 556.000 -> 573.000 (giá P1 LocknLock 01/01/2027)"
+  },
+  {
+   "method": "PUT",
+   "path": "/products/12744/variations/15632",
+   "body": {
+    "regular_price": "573000"
+   },
+   "note": "LHC8024WHT: 556.000 -> 573.000 (giá P1 LocknLock 01/01/2027)"
+  },
+  {
+   "method": "PUT",
+   "path": "/products/10299/variations/14892",
+   "body": {
+    "regular_price": "2262000"
+   },
+   "note": "LHC8039BLU: 2.114.000 -> 2.262.000 (giá P1 LocknLock 01/01/2027)"
+  },
+  {
+   "method": "PUT",
+   "path": "/products/10299/variations/14893",
+   "body": {
+    "regular_price": "2262000"
+   },
+   "note": "LHC8039WHT: 2.114.000 -> 2.262.000 (giá P1 LocknLock 01/01/2027)"
+  },
+  {
+   "method": "PUT",
+   "path": "/products/2926/variations/15879",
+   "body": {
+    "regular_price": "1016000"
+   },
+   "note": "LHC8042NVY: 986.000 -> 1.016.000 (giá P1 LocknLock 01/01/2027)"
+  },
+  {
+   "method": "PUT",
+   "path": "/products/2926/variations/15878",
+   "body": {
+    "regular_price": "1016000"
+   },
+   "note": "LHC8042PIK: 986.000 -> 1.016.000 (giá P1 LocknLock 01/01/2027)"
+  },
+  {
+   "method": "PUT",
+   "path": "/products/13300",
+   "body": {
+    "regular_price": "1016000"
+   },
+   "note": "LHC8042RED: 986.000 -> 1.016.000 (giá P1 LocknLock 01/01/2027)"
+  },
+  {
+   "method": "PUT",
+   "path": "/products/2924/variations/15889",
+   "body": {
+    "regular_price": "1035000"
+   },
+   "note": "LHC8043MIT: 1.005.000 -> 1.035.000 (giá P1 LocknLock 01/01/2027)"
+  },
+  {
+   "method": "PUT",
+   "path": "/products/16846",
+   "body": {
+    "regular_price": "1035000"
+   },
+   "note": "LHC8043PIK: 1.005.000 -> 1.035.000 (giá P1 LocknLock 01/01/2027)"
+  },
+  {
+   "method": "PUT",
+   "path": "/products/2924/variations/15888",
+   "body": {
+    "regular_price": "1035000"
+   },
+   "note": "LHC8043RED: 1.005.000 -> 1.035.000 (giá P1 LocknLock 01/01/2027)"
+  },
+  {
+   "method": "PUT",
+   "path": "/products/16745/variations/16747",
+   "body": {
+    "regular_price": "1022000"
+   },
+   "note": "LHC8049IVY: 992.000 -> 1.022.000 (giá P1 LocknLock 01/01/2027)"
+  },
+  {
+   "method": "PUT",
+   "path": "/products/16745/variations/16746",
+   "body": {
+    "regular_price": "1022000"
+   },
+   "note": "LHC8049PIK: 992.000 -> 1.022.000 (giá P1 LocknLock 01/01/2027)"
+  },
+  {
+   "method": "PUT",
+   "path": "/products/9264",
+   "body": {
+    "regular_price": "589000"
+   },
+   "note": "LHC8052NVY: 572.000 -> 589.000 (giá P1 LocknLock 01/01/2027)"
+  }
+ ]
+}
