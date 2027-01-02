@@ -1,0 +1,45 @@
+/* Bước 7: cử chỉ kiểu app trên điện thoại (trial-ui/app-feel.js). Máy tính không có các phần này. */
+.crm-pull, .crm-edge-back, .crm-app-card { display: none; }
+@media screen and (max-width: 850px) {
+  /* Vòng "kéo để tải lại": nằm dưới header, đi xuống theo tay, quay dần khi gần đủ xa. */
+  .crm-app-frame .crm-pull {
+    display: grid; place-items: center; position: fixed; z-index: 44; left: 50%; top: calc(env(safe-area-inset-top) + 52px + var(--crm-offline-h, 0px));
+    width: 40px; height: 40px; margin-left: -20px; border-radius: 50%; background: var(--surface, #fff); color: var(--blue, #0064cc);
+    box-shadow: 0 2px 10px rgba(16, 40, 77, .18); opacity: 0; pointer-events: none;
+    transform: translateY(calc(var(--crm-pull, 0px) - 48px)) rotate(calc(var(--crm-pull-turn, 0) * 270deg));
+    transition: transform .2s ease-out, opacity .2s ease-out;
+  }
+  .crm-app-frame .crm-pull.is-on { opacity: 1; transition: none; }
+  .crm-app-frame .crm-pull.is-armed { color: #fff; background: var(--blue, #0064cc); }
+  .crm-app-frame .crm-pull.is-loading { opacity: 1; transition: transform .2s ease-out; animation: crm-pull-spin .8s linear infinite; }
+  .crm-pull svg { width: 22px; height: 22px; fill: none; stroke: currentColor; stroke-width: 2.2; stroke-linecap: round; stroke-linejoin: round; }
+  @keyframes crm-pull-spin { to { rotate: 360deg; } }
+
+  /* Mũi tên "quay lại" khi vuốt từ mép trái. */
+  .crm-app-frame .crm-edge-back {
+    display: grid; place-items: center; position: fixed; z-index: 44; left: 0; top: 50%; width: 40px; height: 40px; margin-top: -20px;
+    border-radius: 50%; background: var(--surface, #fff); color: var(--ink, #1c2b3f); box-shadow: 0 2px 10px rgba(16, 40, 77, .18);
+    opacity: 0; pointer-events: none; transform: translateX(calc(var(--crm-edge, 0px) - 44px)); transition: transform .2s ease-out, opacity .2s ease-out;
+  }
+  .crm-app-frame .crm-edge-back.is-on { opacity: 1; transition: none; }
+  .crm-app-frame .crm-edge-back.is-armed { background: var(--blue, #0064cc); color: #fff; }
+  .crm-edge-back svg { width: 22px; height: 22px; fill: none; stroke: currentColor; stroke-width: 2.4; stroke-linecap: round; stroke-linejoin: round; }
+
+  /* Thẻ "Dùng CRM như app" ở Trang chủ (trial-ui/app-install.js), ngay dưới Nhóm chức năng. */
+  .crm-app-card { display: block; margin: 12px 0; padding: 12px 14px; border: 1px solid var(--line, #dfe5ee); border-radius: 16px; background: var(--blue-soft, #e6f0fb); }
+  .crm-app-card > header { display: flex; align-items: center; justify-content: space-between; gap: 8px; }
+  .crm-app-card h2 { margin: 0; font-size: 16px; }
+  .crm-app-card > header .icon-btn { width: 44px; height: 44px; margin: -8px -8px -8px 0; border: 0; background: transparent; font-size: 22px; }
+  .crm-app-card-row { display: flex; align-items: center; gap: 12px; margin-top: 8px; }
+  .crm-app-card-row p { flex: 1; margin: 0; font-size: 14px; line-height: 1.45; }
+  .crm-app-card-row .btn { flex: none; min-height: 44px; }
+
+  /* Bảng trượt đi theo tay khi kéo xuống; chưa đủ xa thì trượt về chỗ cũ. */
+  .crm-sheet-dragging { transition: none !important; }
+  .crm-sheet-settle { transition: translate .2s ease-out !important; }
+}
+@media screen and (max-width: 850px) and (prefers-reduced-motion: reduce) {
+  .crm-app-frame :is(.crm-pull, .crm-edge-back) { transition: none; }
+  .crm-app-frame .crm-pull.is-loading { animation: none; }
+  .crm-sheet-settle { transition: none !important; }
+}

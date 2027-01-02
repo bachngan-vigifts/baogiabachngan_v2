@@ -369,6 +369,91 @@ async function khoTien(browser,name){
   await desk.close();
  }
 }
+// ─── Bước 7: cử chỉ kiểu app (kéo tải lại, vuốt mép trái quay lại, kéo bảng trượt để đóng) và thẻ "Dùng CRM như app" ở Trang chủ.
+// Cử chỉ chạm chỉ thử trên Chromium (WebKit của Playwright trên Linux không tạo được sự kiện chạm giả).
+const TOUCH=()=>{window.__gesture=async(x0,y0,x1,y1,{steps=8,mid=null}={})=>{
+ const target=document.elementFromPoint(x0,y0)||document.body;let blocked=false,seen=null;
+ const fire=(type,x,y)=>{const t=new Touch({identifier:7,target,clientX:x,clientY:y,pageX:x,pageY:y});
+  const ev=new TouchEvent(type,{bubbles:true,cancelable:true,composed:true,touches:type==='touchend'?[]:[t],targetTouches:type==='touchend'?[]:[t],changedTouches:[t]});
+  target.dispatchEvent(ev);if(type==='touchmove'&&ev.defaultPrevented)blocked=true;};
+ fire('touchstart',x0,y0);
+ for(let i=1;i<=steps;i++){fire('touchmove',x0+(x1-x0)*i/steps,y0+(y1-y0)*i/steps);await new Promise(r=>setTimeout(r,16));}
+ if(mid)seen=mid();
+ fire('touchend',x1,y1);return {blocked,seen,target:target.className||target.tagName};};};
+async function appFeel(browser,name){
+ const {context,page,errors}=await session(browser,name);
+ await open(page,'#/home',1400);
+ // iPhone mở bằng Safari thường: dải nhắc sẵn có (.push-hint) hiện trước; đóng dải thì thẻ mới hiện, để không nhắc hai lần cùng lúc.
+ const iosBar=await page.evaluate(()=>!!document.querySelector('.push-hint'));
+ if(iosBar){const dup=await page.evaluate(()=>!!document.querySelector('#view-home .crm-app-card'));check(`Đ7. ${name}: khi dải nhắc iPhone đang hiện thì chưa hiện thẻ (không nhắc hai lần)`,!dup,dup);await page.click('.push-hint button');await page.waitForTimeout(400);}
+ const h=await page.evaluate(()=>{const f=document.querySelector('#view-home > .home-functions'),c=document.querySelector('#view-home > .crm-app-card');
+  return {functions:!!f&&f.getClientRects().length>0,card:!!c&&c.getClientRects().length>0,after:c?.previousElementSibling===f,text:c?.textContent.replace(/\s+/g,' ').trim(),push:typeof Notification==='undefined'?'none':Notification.permission};});
+ check(`Đ7. ${name}: Trang chủ giữ Nhóm chức năng, thẻ "Dùng CRM như app" nằm ngay dưới`,h.functions&&h.card&&h.after&&/Dùng CRM như app/.test(h.text)&&/màn hình chính|MH chính/.test(h.text),h);
+ if(shotDir)await page.screenshot({path:`${shotDir}/dot7-trang-chu-${name}.png`});
+ await page.click('#view-home .crm-app-card [data-app-card-close]');await page.waitForTimeout(300);
+ const gone=await page.evaluate(()=>({card:!!document.querySelector('#view-home .crm-app-card'),saved:Number(localStorage.getItem('bn-app-card-hidden'))>0}));
+ await open(page,'#/quotes',900);await open(page,'#/home',900);
+ const still=await page.evaluate(()=>!!document.querySelector('#view-home .crm-app-card'));
+ check(`Đ7. ${name}: bấm × ẩn thẻ, quay lại Trang chủ không hiện lại`,!gone.card&&gone.saved&&!still,{...gone,still});
+ const meta=await page.evaluate(()=>[...document.querySelectorAll('meta[name="theme-color"]')].map(m=>[m.content,m.media||'']));
+ check(`Đ7. ${name}: màu thanh trạng thái trên điện thoại là trắng như header`,meta[0]?.[0]==='#ffffff'&&/max-width: 850px/.test(meta[0]?.[1])&&meta[1]?.[0]==='#152238',meta);
+ if(name==='chromium'){
+  await page.addInitScript(TOUCH);await page.evaluate(TOUCH);
+  // 1) Kéo xuống đầu danh sách Đơn hàng: hiện vòng tải lại, thả ra thì trang tải lại danh sách (GET /orders).
+  await open(page,'#/orders',1600);
+  const req=page.waitForRequest(r=>new URL(r.url()).pathname.endsWith('/orders')&&r.method()==='GET',{timeout:5000}).then(()=>true,()=>false);
+  const p=await page.evaluate(()=>window.__gesture(195,300,195,520,{mid:()=>({on:document.querySelector('.crm-pull')?.classList.contains('is-on'),armed:document.querySelector('.crm-pull')?.classList.contains('is-armed')})}));
+  const reloaded=await req;
+  check(`Đ7. ${name}: kéo xuống đầu danh sách Đơn hàng hiện vòng tải lại và tải lại danh sách`,p.seen?.on&&p.seen?.armed&&p.blocked&&reloaded,{...p,reloaded});
+  await page.waitForTimeout(700);
+  const pulled=await page.evaluate(()=>document.querySelector('.crm-pull')?.classList.contains('is-on'));
+  check(`Đ7. ${name}: tải lại xong thì vòng tải lại ẩn`,!pulled,pulled);
+  // Kéo ngắn thì không tải lại; cuộn giữa danh sách thì không bắt cử chỉ.
+  const short=page.waitForRequest(r=>new URL(r.url()).pathname.endsWith('/orders')&&r.method()==='GET',{timeout:1500}).then(()=>true,()=>false);
+  await page.evaluate(()=>window.__gesture(195,300,195,340));
+  check(`Đ7. ${name}: kéo ngắn không tải lại`,!(await short),null);
+  // 2) Vuốt mép trái ở chi tiết đơn: quay lại danh sách như bấm nút quay lại.
+  const href=await page.evaluate(()=>[...document.querySelectorAll('#view-orders a[href^="#/orders/"]')].find(a=>a.getClientRects().length)?.getAttribute('href'));
+  if(href){
+   await page.evaluate(h=>{location.hash=h;},href);await page.waitForTimeout(1600);
+   const b=await page.evaluate(()=>window.__gesture(4,420,180,424,{mid:()=>document.querySelector('.crm-edge-back')?.classList.contains('is-armed')}));
+   await page.waitForTimeout(900);
+   const after=await page.evaluate(()=>location.hash);
+   check(`Đ7. ${name}: vuốt mép trái ở chi tiết đơn quay lại danh sách`,b.seen&&!after.startsWith(href),{href,after,b});
+   // Vuốt từ giữa màn (không phải mép) thì không quay lại.
+   await page.evaluate(h=>{location.hash=h;},href);await page.waitForTimeout(1400);
+   await page.evaluate(()=>window.__gesture(120,420,300,424));await page.waitForTimeout(600);
+   const stay=await page.evaluate(()=>location.hash);
+   check(`Đ7. ${name}: vuốt ngang giữa màn không quay lại`,stay===href,{href,stay});
+  }else check(`Đ7. ${name}: có đơn mẫu để thử vuốt quay lại`,false,null);
+  // 3) Kéo bảng "Thêm" xuống để đóng; kéo ngắn thì bảng trả về chỗ cũ.
+  await open(page,'#/home',900);
+  const openMore=()=>page.evaluate(()=>[...document.querySelectorAll('nav button')].find(x=>/Thêm/.test(x.textContent))?.click());
+  await openMore();await page.waitForTimeout(600);
+  const top=await page.evaluate(()=>Math.round(document.querySelector('dialog.crm-nav-sheet[open]')?.getBoundingClientRect().top||0));
+  const follow=await page.evaluate(t=>window.__gesture(195,t+20,195,t+60,{steps:10,mid:()=>Math.round(document.querySelector('dialog.crm-nav-sheet').getBoundingClientRect().top)}),top);await page.waitForTimeout(400);
+  const kept=await page.evaluate(()=>{const d=document.querySelector('dialog.crm-nav-sheet');return {open:d?.open,transform:d?.style.translate};});
+  await page.evaluate(t=>window.__gesture(195,t+20,195,t+220,{steps:10}),top);await page.waitForTimeout(500);
+  const closed=await page.evaluate(()=>!document.querySelector('dialog.crm-nav-sheet')?.open);
+  check(`Đ7. ${name}: kéo bảng Thêm xuống đủ xa thì đóng, kéo ngắn thì bảng trả về`,top>=0&&follow.seen>=top+30&&kept.open&&!kept.transform&&closed,{top,follow:follow.seen,kept,closed});
+  if(shotDir){await openMore();await page.waitForTimeout(500);await page.evaluate(t=>{const d=document.querySelector('dialog.crm-nav-sheet[open]');d.classList.add('crm-sheet-dragging');d.style.translate='0 70px';},top);
+   await page.screenshot({path:`${shotDir}/dot7-keo-bang-${name}.png`});await page.keyboard.press('Escape');await page.waitForTimeout(300);}
+  // 4) Ảnh vòng kéo tải lại đang kéo.
+  if(shotDir){await open(page,'#/orders',1200);await page.evaluate(()=>{const p=document.querySelector('.crm-pull');p.classList.add('is-on','is-armed');p.style.setProperty('--crm-pull','70px');p.style.setProperty('--crm-pull-turn','1');});
+   await page.screenshot({path:`${shotDir}/dot7-keo-tai-lai-${name}.png`});await page.evaluate(()=>{const p=document.querySelector('.crm-pull');p.classList.remove('is-on','is-armed');p.style.removeProperty('--crm-pull');});}
+ }
+ check(`Đ7. ${name}: không lỗi trang`,!errors.length,errors.slice(0,3));
+ await context.close();
+ if(name==='chromium'){
+  const desk=await browser.newContext({viewport:{width:1280,height:800},locale:'vi-VN'});
+  await desk.route('**/*',r=>r.request().url().startsWith(origin+'/')?r.continue():r.abort());
+  await desk.addInitScript(({token,user})=>{localStorage.setItem('bn-v2-session',token);localStorage.setItem('bn-v2-session-profile',JSON.stringify({session:token,user}));},{token,user});
+  const dp=await desk.newPage();await dp.goto(origin+'/index.html#/home');await dp.locator('#workspace').waitFor({state:'visible'});await dp.waitForTimeout(1800);
+  const a=await dp.evaluate(()=>({card:!!document.querySelector('.crm-app-card')?.getClientRects().length,pull:!!document.querySelector('.crm-pull')?.getClientRects().length,edge:!!document.querySelector('.crm-edge-back')?.getClientRects().length}));
+  check('Đ7. máy tính 1280px: không có thẻ "Dùng CRM như app", vòng tải lại, mũi tên vuốt',!a.card&&!a.pull&&!a.edge,a);
+  await desk.close();
+ }
+}
 const shotDir=process.env.SHOT_DIR||'';
 if(shotDir)await mkdir(shotDir,{recursive:true});
 // ─── PR tiếp theo sau #1156/#1158: mục 1 (không có Popover), 2 (số tiền 1 dòng), 5 (vùng bấm mã chứng từ), 6 (menu ⋯ khi mất mạng), 7 (đổi trang từ bảng thanh dưới).
@@ -690,6 +775,7 @@ try{
    try{await detail(browser,name);}catch(e){check(`${name}: bộ test bước 4 chạy hết, không lỗi`,false,String(e.message).split('\n')[0]);}
    try{await quoteForm(browser,name);}catch(e){check(`${name}: bộ test bước 5 chạy hết, không lỗi`,false,String(e.message).split('\n')[0]);}
    try{await khoTien(browser,name);}catch(e){check(`${name}: bộ test bước 6 chạy hết, không lỗi`,false,String(e.message).split('\n')[0]);}
+   try{await appFeel(browser,name);}catch(e){check(`${name}: bộ test bước 7 chạy hết, không lỗi`,false,String(e.message).split('\n')[0]);}
   }finally{await browser.close();}
  }
 }finally{
