@@ -19,7 +19,8 @@ jobs:
   behavior:
     name: Hành vi (Chromium + WebKit, so với main)
     runs-on: ubuntu-24.04
-    timeout-minutes: 15
+    # Chạy bộ test hai lần (main rồi nhánh), mỗi lần khoảng 7 phút; 15 phút đã sát giới hạn.
+    timeout-minutes: 20
     permissions:
       contents: write # chỉ dùng khi bấm chạy tay (workflow_dispatch) để lưu ảnh lên nhánh ui-audit/<nhánh>
     steps:
