@@ -323,6 +323,47 @@ async function quoteForm(browser,name){
   await desk.close();
  }
 }
+// ─── Bước 6: Kho (Quét mã lớn, nút quản lý vào ⋮), Tiền · Sổ quỹ (tồn quỹ lớn, Thu / Chi tiền cạnh nhau), Thêm (hàng gọn). Máy tính không đổi.
+async function khoTien(browser,name){
+ const {context,page,errors}=await session(browser,name);
+ await open(page,'#/kho',1600);
+ const k=await page.evaluate(()=>{const vis=n=>!!n&&n.getClientRects().length>0,a=document.querySelector('#view-kho .ww-scan'),b=a?.getBoundingClientRect();
+  return {scan:vis(a),href:a?.getAttribute('href'),h:b&&Math.round(b.height),title:vis(document.querySelector('#view-kho .ww-head h1')),inline:[...document.querySelectorAll('#view-kho .ww-head-actions > *')].filter(vis).map(n=>n.textContent.trim()),hscroll:document.documentElement.scrollWidth>innerWidth};});
+ check(`Đ6. ${name}: Kho có lối tắt Quét mã lớn (mở Tra tồn / Quét mã), tên trang lặp đã ẩn, không cuộn ngang`,k.scan&&k.href==='#/stock-lookup'&&k.h>=64&&!k.title&&!k.hscroll,k);
+ check(`Đ6. ${name}: nút quản lý Kho gom vào ⋮ Thao tác`,k.inline.length===1&&/Thao tác/.test(k.inline[0]),k.inline);
+ await page.click('#view-kho .ww-head-actions .mobile-action-trigger');await page.waitForTimeout(300);
+ const km=await page.evaluate(()=>[...document.querySelectorAll('#view-kho .ww-head-actions .mobile-action-list button')].filter(b=>b.getClientRects().length).map(b=>b.textContent.trim()));
+ check(`Đ6. ${name}: menu ⋮ của Kho đủ Xem hiệu suất, Phân công việc tự sinh, Việc thủ công, Cài đặt ca & thưởng`,['Xem hiệu suất','Phân công việc tự sinh','Việc thủ công','Cài đặt ca & thưởng'].every(t=>km.includes(t)),km);
+ await page.keyboard.press('Escape');await page.waitForTimeout(200);
+ if(shotDir)await page.screenshot({path:`${shotDir}/dot6-kho-${name}.png`});
+ await open(page,'#/cash',1600);
+ const c=await page.evaluate(()=>{const vis=n=>!!n&&n.getClientRects().length>0,ov=document.querySelector('#view-cash .cash-overview'),first=ov?.querySelector('.cash-stat');
+  const inc=document.querySelector('#view-cash .cash-in'),out=document.querySelector('#view-cash .cash-out'),ib=inc?.getBoundingClientRect(),ob=out?.getBoundingClientRect();
+  return {dupTabs:vis(document.querySelector('nav.thu-chi-tabs')),title:vis(document.querySelector('#view-cash .cash-title')),wide:first&&ov&&Math.abs(first.getBoundingClientRect().width-ov.getBoundingClientRect().width)<2,big:first&&parseFloat(getComputedStyle(first.querySelector('strong')).fontSize),
+   inOut:vis(inc)&&vis(out)&&Math.abs(ib.top-ob.top)<2,h:Math.min(ib?.height||0,ob?.height||0),hscroll:document.documentElement.scrollWidth>innerWidth};});
+ check(`Đ6. ${name}: Sổ quỹ bỏ tab và tên lặp, Tồn quỹ là thẻ rộng số lớn`,!c.dupTabs&&!c.title&&c.wide&&c.big>=28,c);
+ check(`Đ6. ${name}: Thu tiền và Chi tiền cạnh nhau, cao ≥ 48, không cuộn ngang`,c.inOut&&c.h>=48&&!c.hscroll,c);
+ if(shotDir)await page.screenshot({path:`${shotDir}/dot6-tien-${name}.png`});
+ await open(page,'#/home',1200);
+ await page.evaluate(()=>[...document.querySelectorAll('nav button')].find(x=>/Thêm/.test(x.textContent))?.click());await page.waitForTimeout(600);
+ const m=await page.evaluate(()=>{const items=[...document.querySelectorAll('.crm-nav-sheet .crm-frame-more > .crm-frame-more-item')].filter(n=>n.getClientRects().length);
+  return items.map(n=>({h:Math.round(n.getBoundingClientRect().height),dir:getComputedStyle(n).flexDirection,text:n.textContent.trim()}));});
+ check(`Đ6. ${name}: đầu bảng Thêm là hàng gọn (Tài khoản của tôi …), cao ≤ 64`,m.length>=1&&m[0].text==='Tài khoản của tôi'&&m.every(x=>x.dir==='row'&&x.h>=44&&x.h<=64),m);
+ if(shotDir)await page.screenshot({path:`${shotDir}/dot6-them-${name}.png`});
+ check(`Đ6. ${name}: không lỗi trang`,!errors.length,errors.slice(0,3));
+ await context.close();
+ if(name==='chromium'){
+  const desk=await browser.newContext({viewport:{width:1280,height:800},locale:'vi-VN'});
+  await desk.route('**/*',r=>r.request().url().startsWith(origin+'/')?r.continue():r.abort());
+  await desk.addInitScript(({token,user})=>{localStorage.setItem('bn-v2-session',token);localStorage.setItem('bn-v2-session-profile',JSON.stringify({session:token,user}));},{token,user});
+  const dp=await desk.newPage();await dp.goto(origin+'/index.html#/kho');await dp.locator('#workspace').waitFor({state:'visible'});await dp.waitForTimeout(1800);
+  const a=await dp.evaluate(()=>({scan:!!document.querySelector('.ww-scan')?.getClientRects().length,title:!!document.querySelector('#view-kho .ww-head h1')?.getClientRects().length,inline:[...document.querySelectorAll('#view-kho .ww-head-actions > button')].filter(n=>n.getClientRects().length).length}));
+  await dp.evaluate(h=>{location.hash=h;},'#/cash');await dp.waitForTimeout(1800);
+  const b=await dp.evaluate(()=>({title:!!document.querySelector('#view-cash .cash-title')?.getClientRects().length}));
+  check('Đ6. máy tính 1280px: Kho không có lối tắt Quét mã lớn, tên trang và nút quản lý nằm tại chỗ; Sổ quỹ vẫn có tên trang',!a.scan&&a.title&&a.inline>=4&&b.title,{...a,...b});
+  await desk.close();
+ }
+}
 const shotDir=process.env.SHOT_DIR||'';
 if(shotDir)await mkdir(shotDir,{recursive:true});
 // ─── PR tiếp theo sau #1156/#1158: mục 1 (không có Popover), 2 (số tiền 1 dòng), 5 (vùng bấm mã chứng từ), 6 (menu ⋯ khi mất mạng), 7 (đổi trang từ bảng thanh dưới).
@@ -643,6 +684,7 @@ try{
    try{await sales(browser,name);}catch(e){check(`${name}: bộ test Đợt 2 chạy hết, không lỗi`,false,String(e.message).split('\n')[0]);}
    try{await detail(browser,name);}catch(e){check(`${name}: bộ test bước 4 chạy hết, không lỗi`,false,String(e.message).split('\n')[0]);}
    try{await quoteForm(browser,name);}catch(e){check(`${name}: bộ test bước 5 chạy hết, không lỗi`,false,String(e.message).split('\n')[0]);}
+   try{await khoTien(browser,name);}catch(e){check(`${name}: bộ test bước 6 chạy hết, không lỗi`,false,String(e.message).split('\n')[0]);}
   }finally{await browser.close();}
  }
 }finally{

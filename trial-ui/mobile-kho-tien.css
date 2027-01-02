@@ -1,0 +1,30 @@
+/* Bước 6 — Kho, Tiền, Thêm trên điện thoại (≤ 850px, khung app). Máy tính không đổi. */
+.ww-scan { display: none; }
+@media screen and (max-width: 850px) {
+  /* Kho: tên trang đã ở dải tab; giữ dòng ca. Lối tắt Quét mã lớn ở đầu trang. */
+  html.crm-app-frame #view-kho .ww-head :is(.eyebrow, h1) { display: none; }
+  html.crm-app-frame #view-kho .ww-head { flex-direction: row; align-items: center; margin-bottom: 12px; }
+  html.crm-app-frame #view-kho .ww-head-actions[data-mobile-all-menu] { width: auto; margin-left: auto; }
+  html.crm-app-frame #view-kho .ww-scan { display: flex; align-items: center; gap: 14px; min-height: 84px; margin: 0 0 16px; padding: 16px; border-radius: 16px; background: var(--brand-navy, #1d2a44); color: #fff; text-decoration: none; }
+  .ww-scan-icon { flex: none; width: 52px; height: 52px; display: inline-flex; align-items: center; justify-content: center; border-radius: 12px; background: rgba(255, 255, 255, .12); }
+  .ww-scan-icon svg { width: 28px; height: 28px; }
+  .ww-scan b { display: block; font-size: 18px; font-weight: 500; line-height: 24px; }
+  .ww-scan small { display: block; font-size: 14px; line-height: 20px; color: rgba(255, 255, 255, .8); }
+
+  /* Tiền · Sổ quỹ: tên trang đã ở dải tab. Tồn quỹ là số lớn; Thu tiền / Chi tiền cạnh nhau. */
+  html.crm-app-frame #view-cash .cash-title { display: none; }
+  /* Hai chip Tất cả thu chi / Két cửa hàng lặp với dải tab Tiền của khung app. */
+  html.crm-app-frame nav.thu-chi-tabs { display: none; }
+  html.crm-app-frame #view-cash .cash-overview { display: grid; grid-template-columns: 1fr 1fr; gap: 10px; }
+  html.crm-app-frame #view-cash .cash-overview > .cash-stat:first-child { grid-column: 1 / -1; padding: 16px; }
+  html.crm-app-frame #view-cash .cash-overview > .cash-stat:first-child > strong { font-size: 30px; line-height: 38px; font-weight: 500; font-variant-numeric: tabular-nums; }
+  html.crm-app-frame #view-cash .cash-tools:has(> .cash-in) { display: flex; flex-wrap: nowrap; gap: 10px; align-items: center; }
+  html.crm-app-frame #view-cash .cash-tools > :is(.cash-in, .cash-out) { flex: 1 1 0; min-width: 0; min-height: 52px; font-size: 16px; }
+  html.crm-app-frame #view-cash .cash-tools > .cash-out:not(.cash-action-blocked) { color: var(--red, #c0262d); border-color: currentColor; }
+
+  /* Thêm: Tài khoản, Nhắc chăm sóc, Bài tập thở là hàng gọn (biểu tượng · tên · ›), không phải ô vuông lớn. */
+  .crm-nav-sheet .crm-nav-sheet-list .crm-frame-more > .crm-frame-more-item { flex-direction: row; justify-content: flex-start; align-items: center; gap: 12px; min-height: 56px; padding: 6px 12px; text-align: left; border: 0; background: transparent; }
+  .crm-nav-sheet .crm-nav-sheet-list .crm-frame-more > .crm-frame-more-item::after { content: ''; margin-left: auto; width: 8px; height: 8px; border-right: 2px solid var(--muted, #66748a); border-top: 2px solid var(--muted, #66748a); transform: rotate(45deg); flex: none; }
+  .crm-nav-sheet .crm-nav-sheet-list .crm-frame-more > .crm-frame-more-item + .crm-frame-more-item { border-top: 1px solid var(--line, #e3e8ef); border-radius: 0; }
+  .crm-nav-sheet .crm-nav-sheet-list .crm-frame-more { background: #fff; border: 1px solid var(--line, #e3e8ef); border-radius: 14px; padding: 2px 0; margin-bottom: 12px; }
+}

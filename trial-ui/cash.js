@@ -198,6 +198,8 @@ export function initCash({ root, api: request, user, toast, go, onShiftClosed = 
     );
     if(summary.canApprove)tools.append(button('Duyệt đổi / trả hàng',()=>openPosReturns({api,toast})));
     tools.append(button('Bán hàng nhanh', () => go('#/pos')));
+    // Điện thoại: nút quản lý két vào menu ⋮ khi có từ 2 nút (ô chọn két vẫn nằm tại chỗ).
+    if (1 + (summary.canManage ? 2 : 0) + (summary.canApprove ? 1 : 0) > 1) tools.setAttribute('data-mobile-all-menu', '');
     header.append(tools);
     root.append(header);
     const cards = el('div', 'cash-stats cash-overview');
@@ -238,6 +240,8 @@ export function initCash({ root, api: request, user, toast, go, onShiftClosed = 
       remit = button('+ Nộp quỹ', guarded(() => entry('out', false, '', true))),
       close = button('Kết ca', guarded(() => run(closeShift)));
     if (!summary.ownShift) for (const b of [inc, out, remit, close]) b.className += ' cash-action-blocked';
+    // Điện thoại: Thu tiền và Chi tiền nằm cạnh nhau ở đầu trang, các việc còn lại vào ⋮.
+    inc.className += ' cash-in'; out.className += ' cash-out'; out.setAttribute('data-mobile-inline', '');
     tools2.append(inc, out, remit, close);
     if (summary.canManage) {
       const a = button('Điều chỉnh két', () => summary.activeShift ? entry('in', true) : toast('Chưa có ca đang mở trên két này để điều chỉnh.', 'err'));
