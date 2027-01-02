@@ -130,6 +130,9 @@ try{
    report.flows.nav=flow;
    // Form Báo giá: số nút Lưu, bấm Lưu 2 lần nhanh.
    await open(page,'#/quotes/'+draftQuote.id);
+   // Điện thoại (bước 4): báo giá đã lưu mở ở trang xem; bấm "Sửa" ở thanh đáy để vào form như người dùng.
+   const editBtn=page.locator('.crm-doc-bar [data-doc="edit"]:visible');
+   if(await editBtn.count()){report.flows.quoteViewFirst=true;await editBtn.click();await page.waitForTimeout(400);}
    // Sửa 1 ô ghi chú (không đụng số báo giá/tiền) để có thay đổi cần lưu.
    const note=page.locator('#view-editor textarea:visible').first();
    if(await note.count()){await note.fill('Ghi chú kiểm thử '+Date.now());await note.blur();}
