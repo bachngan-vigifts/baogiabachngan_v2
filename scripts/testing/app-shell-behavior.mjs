@@ -344,6 +344,11 @@ async function khoTien(browser,name){
  check(`Đ6. ${name}: Sổ quỹ bỏ tab và tên lặp, Tồn quỹ là thẻ rộng số lớn`,!c.dupTabs&&!c.title&&c.wide&&c.big>=28,c);
  check(`Đ6. ${name}: Thu tiền và Chi tiền cạnh nhau, cao ≥ 48, không cuộn ngang`,c.inOut&&c.h>=48&&!c.hscroll,c);
  if(shotDir)await page.screenshot({path:`${shotDir}/dot6-tien-${name}.png`});
+ // Màn điện thoại rộng (500px): các nút vẫn vừa một hàng nhưng chỉ Thu tiền, Chi tiền nằm ngoài, còn lại vào ⋮.
+ await page.setViewportSize({width:500,height:900});await open(page,'#/cash',1400);
+ const w=await page.evaluate(()=>[...document.querySelectorAll('#view-cash .cash-tools:has(> .cash-in) > *')].filter(n=>n.getClientRects().length).map(n=>n.textContent.replace(/\s+/g,' ').trim()));
+ check(`Đ6. ${name}: màn 500px: hàng nút Sổ quỹ chỉ có Thu tiền, Chi tiền và ⋮ Thao tác`,w.length===3&&/Thu tiền/.test(w[0])&&/Chi tiền/.test(w[1])&&/Thao tác/.test(w[2]),w);
+ await page.setViewportSize({width:390,height:844});
  await open(page,'#/home',1200);
  await page.evaluate(()=>[...document.querySelectorAll('nav button')].find(x=>/Thêm/.test(x.textContent))?.click());await page.waitForTimeout(600);
  const m=await page.evaluate(()=>{const items=[...document.querySelectorAll('.crm-nav-sheet .crm-frame-more > .crm-frame-more-item')].filter(n=>n.getClientRects().length);

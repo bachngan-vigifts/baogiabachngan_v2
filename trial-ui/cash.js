@@ -241,7 +241,9 @@ export function initCash({ root, api: request, user, toast, go, onShiftClosed = 
       close = button('Kết ca', guarded(() => run(closeShift)));
     if (!summary.ownShift) for (const b of [inc, out, remit, close]) b.className += ' cash-action-blocked';
     // Điện thoại: Thu tiền và Chi tiền nằm cạnh nhau ở đầu trang, các việc còn lại vào ⋮.
-    inc.className += ' cash-in'; out.className += ' cash-out'; out.setAttribute('data-mobile-inline', '');
+    inc.className += ' cash-in'; out.className += ' cash-out'; inc.setAttribute('data-mobile-inline', ''); out.setAttribute('data-mobile-inline', '');
+    // Cả hàng là nhóm "một chỗ tại chỗ": chỉ Thu tiền và Chi tiền ở ngoài, các việc còn lại luôn vào ⋮ (kể cả màn điện thoại rộng).
+    tools2.setAttribute('data-mobile-one-inline', '');
     tools2.append(inc, out, remit, close);
     if (summary.canManage) {
       const a = button('Điều chỉnh két', () => summary.activeShift ? entry('in', true) : toast('Chưa có ca đang mở trên két này để điều chỉnh.', 'err'));
