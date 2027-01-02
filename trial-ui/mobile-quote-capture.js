@@ -1,4 +1,4 @@
-import {totals,discounted,after} from './quote-math.js';
+import {totals,discounted,after,lineAmount,money2} from './quote-math.js';
 const money=n=>Math.round(Number(n)||0).toLocaleString('vi-VN')+' đ';
 const num=n=>Number(n||0).toLocaleString('vi-VN');
 const date=s=>/^\d{4}-\d{2}-\d{2}$/.test(s||'')?s.split('-').reverse().join('/'):'';
@@ -6,8 +6,8 @@ const GREEN='#168454',INK='#131b28',MUTED='#6b7280',LINE='#e5e7eb';
 /** Explicit customer-facing projection. Never spread a quote/row into the exported model. */
 export function quoteCaptureModel(doc){
  const rows=(doc.rows||[]).filter(r=>Number(r.qty)>0).map(r=>({name:String(r.name||r.sku||'Sản phẩm'),sku:String(r.sku||''),unit:String(r.unit||''),qty:Number(r.qty),price:Number(r.price)||0,
-  discount:Math.max(0,((Number(r.price)||0)-discounted(r))*Number(r.qty)),discountLabel:Number(r.discount)>0?(r.discountType==='amount'?'−'+money(((Number(r.price)||0)-discounted(r))*Number(r.qty)):'−'+num(r.discount)+'%'):'',
-  unitAfterDiscount:discounted(r),printFee:doc.type==='HRC'?0:Number(r.printFee)||0,amount:after(r,doc)*Number(r.qty)}));
+  discount:Math.max(0,money2(((Number(r.price)||0)-discounted(r))*Number(r.qty))),discountLabel:Number(r.discount)>0?(r.discountType==='amount'?'−'+money(money2(((Number(r.price)||0)-discounted(r))*Number(r.qty))):'−'+num(r.discount)+'%'):'',
+  unitAfterDiscount:discounted(r),printFee:doc.type==='HRC'?0:Number(r.printFee)||0,amount:lineAmount(r,doc)}));
  if(!rows.length)throw Error('Thêm ít nhất một sản phẩm có số lượng trước khi chụp báo giá.');
  const t=totals(doc),gross=rows.reduce((s,r)=>s+(r.price+r.printFee)*r.qty,0);
  const validity=String(doc.notes||'').match(/hiệu lực[^\n.]*?(\d+)\s*ngày/i);

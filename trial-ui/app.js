@@ -150,7 +150,7 @@ import { initPayroll } from './payroll.js';
 import {openSelfRevenueTargets} from './revenue-target-requests.js';
 import { initMoneyInputs } from './money-input.js';
 import { areaChip, pickAddressArea } from './address-area.js';
-import { quoteStockSku, manualLineDescription, manualLineNote, totals, after, profit, commissionOf, discounted, normalize, netPrice, defaultCostDiscount, purchasePrice, costModeOf, parsePurchaseCost, applyPurchaseCost, syncPurchaseCost, printingInfo, customerDiscount, printingWorkshops as DEFAULT_WORKSHOPS, brandDiscountKey } from './quote-math.js';
+import { quoteStockSku, manualLineDescription, manualLineNote, totals, after, lineAmount, money2, profit, commissionOf, discounted, normalize, netPrice, defaultCostDiscount, purchasePrice, costModeOf, parsePurchaseCost, applyPurchaseCost, syncPurchaseCost, printingInfo, customerDiscount, printingWorkshops as DEFAULT_WORKSHOPS, brandDiscountKey } from './quote-math.js';
 // Ô số tiền tự có dấu chấm ngăn cách khi gõ (money-input.js); code vẫn đọc số chưa định dạng từ ô gốc.
 initMoneyInputs();
 installBusyButtons(); // nút gửi API ghi tự khoá + vòng xoay đang xử lý (busy-buttons.js)
@@ -2178,7 +2178,7 @@ function calculate() {
     const tr = $(`#line-list tr[data-i="${i}"]`); if (!tr) return;
     const unit = after(r, doc);
     const afterCell = tr.querySelector('.col-after'); if (afterCell) afterCell.textContent = fmtNum(unit) + ' đ';
-    tr.querySelector('.line-total').textContent = money(unit * Number(r.qty || 0));
+    tr.querySelector('.line-total').textContent = unitMoney(lineAmount(r, doc));
     const cost = tr.querySelector('.col-cost'); if (cost) cost.textContent = Number.isFinite(r.costPrice) ? money(r.costPrice) : '—';
   });
   if ($('#shipping-card').open) renderShippingSummary();
@@ -2847,7 +2847,7 @@ function loadPdfTools() {
     }
     // hrc-pdf.js thay globalThis.HrcPdf: giữ đọc số tiền bằng chữ của app (dùng chung cho HĐKT, Excel).
     globalThis.HrcPdf = { ...globalThis.HrcPdf, amountInWords: n => moneyWords(n) };
-    globalThis.QuoteMath = { ...(globalThis.QuoteMath || {}), totals:doc=>displayTotals(doc,totals), after, manualLineDescription };
+    globalThis.QuoteMath = { ...(globalThis.QuoteMath || {}), totals:doc=>displayTotals(doc,totals), after, lineAmount, money2, manualLineDescription };
   }).catch(error => {
     pdfReady = null;
     throw error;
@@ -2981,7 +2981,7 @@ function quickQuoteHtml(d, layout) {
         ${showDisc ? `<td class="n">${Number(r.discount) > 0 ? (r.discountType === 'amount' ? unitMoney(r.discount) : fmtNum(Number(r.discount)) + '%') : ''}</td>` : ''}
         ${showPrint ? `<td class="n">${Number(r.printFee) > 0 ? unitMoney(r.printFee) : ''}</td>` : ''}
         ${showTax ? `<td class="n">${fmtNum(Number.isFinite(r.taxRate) ? r.taxRate : d.vat)}%</td>` : ''}
-        <td class="n">${money(after(r, doc) * Number(r.qty || 0))}</td></tr>`).join('')}
+        <td class="n">${unitMoney(lineAmount(r, doc))}</td></tr>`).join('')}
         <tr class="ps-total"><td colspan="${cols - 1}" class="n">Cộng tiền hàng</td><td class="n">${money(t.subtotal)}</td></tr>
         <tr class="ps-total"><td colspan="${cols - 1}" class="n">${esc(t.label)}</td><td class="n">${money(t.tax)}</td></tr>
         <tr class="ps-total grand"><td colspan="${cols - 1}" class="n">TỔNG CỘNG</td><td class="n">${money(t.total)}</td></tr>
@@ -7164,7 +7164,7 @@ function quoteViewModel() {
   if (!editor.id || editor.loading || editor.dirty) return null;
   const doc = currentDoc(), t = displayTotals(doc, totals);
   return { id: editor.id, revision: editor.revision, approval: editor.approval?.status || 'pending', customer: field('customer').value, contact: field('contact').value, phone: field('phone').value, date: field('date').value, total: t.total, tax: t.tax,
-    rows: editor.rows.map(r => { const price = after(r, doc); return { name: r.name || '', sku: r.sku || '', qty: Number(r.qty) || 0, unit: r.unit || '', price, amount: price * (Number(r.qty) || 0) }; }) };
+    rows: editor.rows.map(r => { const price = after(r, doc); return { name: r.name || '', sku: r.sku || '', qty: Number(r.qty) || 0, unit: r.unit || '', price, amount: lineAmount(r, doc) }; }) };
 }
 const quoteView = installQuoteView({ form: qf, model: quoteViewModel });
 const orderView = installOrderView({ view: $('#view-order') });
@@ -7535,7 +7535,7 @@ async function submitQuoteForApproval(confirmed=false) {
 $('#submit-quote').addEventListener('click', submitQuoteForApproval);
 // Excel theo mẫu web cũ (excel-export.js): ảnh sản phẩm + letterhead, 2 sheet báo giá và phí vận chuyển.
 // excel-export.js (chép từ web cũ) gọi QuoteMath.totals và HrcPdf.amountInWords.
-globalThis.QuoteMath = { ...(globalThis.QuoteMath || {}), totals:doc=>displayTotals(doc,totals), after, manualLineDescription };
+globalThis.QuoteMath = { ...(globalThis.QuoteMath || {}), totals:doc=>displayTotals(doc,totals), after, lineAmount, money2, manualLineDescription };
 globalThis.HrcPdf = { ...(globalThis.HrcPdf || {}), amountInWords: n => moneyWords(n) };
 function loadCanvasImage(src, timeoutMs = 15000) {
   return new Promise(resolve => {

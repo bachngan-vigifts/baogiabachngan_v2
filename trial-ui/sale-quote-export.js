@@ -1,4 +1,4 @@
-import {after,discounted} from './quote-math.js';
+import {discounted,lineAmount,money2} from './quote-math.js';
 import {resources} from './stock-shortage-pdf.js';
 import {SALE_LAYOUT_COLUMNS,saleDesignProblem,saleProductDescription} from './sale-quote-layout.js';
 export const SALE_EXPORT_COLUMNS = [...SALE_LAYOUT_COLUMNS];
@@ -7,7 +7,7 @@ export function saleExportRows(state) {
   if (!state.rows?.length) throw Error('Chưa có sản phẩm để xuất báo giá Sale.');
   const problem=saleDesignProblem(state);if(problem)throw Error(problem);
   return state.rows.map((row,index)=>{
-    const quantity=Number(row.qty),unitPrice=discounted(row),printFee=state.type==='HRC'?0:Number(row.printFee||0),amount=after(row,state)*quantity;
+    const quantity=Number(row.qty),unitPrice=discounted(row),printFee=state.type==='HRC'?0:money2(Number(row.printFee||0)),amount=lineAmount(row,state);
     if(!Number.isFinite(quantity)||quantity<=0||!Number.isFinite(unitPrice)||unitPrice<0||!Number.isFinite(printFee)||printFee<0||!Number.isFinite(amount))throw Error(`Số lượng hoặc đơn giá dòng ${index+1} không hợp lệ.`);
     const average=typeof row.suggestedAverage==='number'&&Number.isFinite(row.suggestedAverage)&&row.suggestedAverage>=0?row.suggestedAverage:null;
     return{index:index+1,name:state.template==='sale'?saleProductDescription(row):String(row.name||''),quantity,average,unitPrice,printFee,amount};

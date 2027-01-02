@@ -169,11 +169,11 @@ globalThis.HrcPdf = (() => {
       const hrcProduct = QuoteMath.manualLineDescription(r) ?? [r.name, r.sku ? `Mã hàng: ${r.sku}` : ''].filter(Boolean).join('\n');
       const values = isB2b
         ? (showB2bDiscountColumn
-          ? [index+1,description,r.unit||'',r.qty,'',unitAmount(r.price),discount,r.printFee?unitAmount(r.printFee):'',unitAmount(after(r)),amount(after(r)*Number(r.qty))]
-          : [index+1,description,r.unit||'',r.qty,'',unitAmount(r.price),r.printFee?unitAmount(r.printFee):'',unitAmount(after(r)),amount(after(r)*Number(r.qty))])
+          ? [index+1,description,r.unit||'',r.qty,'',unitAmount(r.price),discount,r.printFee?unitAmount(r.printFee):'',unitAmount(after(r)),unitAmount(QuoteMath.lineAmount(r,state))]
+          : [index+1,description,r.unit||'',r.qty,'',unitAmount(r.price),r.printFee?unitAmount(r.printFee):'',unitAmount(after(r)),unitAmount(QuoteMath.lineAmount(r,state))])
         : hideHrcDiscountColumn
-          ? [index+1,'',hrcProduct,r.unit||'',r.qty,unitAmount(r.price),unitAmount(after(r)),amount(after(r)*Number(r.qty))]
-          : [index+1,'',hrcProduct,r.unit||'',r.qty,unitAmount(r.price),discount,unitAmount(after(r)),amount(after(r)*Number(r.qty))];
+          ? [index+1,'',hrcProduct,r.unit||'',r.qty,unitAmount(r.price),unitAmount(after(r)),unitAmount(QuoteMath.lineAmount(r,state))]
+          : [index+1,'',hrcProduct,r.unit||'',r.qty,unitAmount(r.price),discount,unitAmount(after(r)),unitAmount(QuoteMath.lineAmount(r,state))];
       const rowSize=isB2b?18:17;c.font=font(rowSize);
       const rowHeight=Math.max(isB2b?224:132,...values.map((v,i)=>lines(c,v,widths[i]-12).length*(rowSize+3)+22));
       if(rowHeight>bottom-(isB2b?162:120))throw new Error('Mô tả sản phẩm quá dài để vừa một trang PDF. Anh rút gọn mô tả rồi xuất lại.');

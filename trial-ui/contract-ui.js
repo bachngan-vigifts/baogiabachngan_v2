@@ -1,6 +1,6 @@
 import {customerProvince} from './customer-province.js';
 import {MAX_TEMPLATE_BYTES} from './contract-source-policy.js';
-import {after,printingInfo,quoteStockSku} from './quote-math.js';
+import {after,money2,printingInfo,quoteStockSku} from './quote-math.js';
 import {initContractFormatting,paragraphRuns} from './contract-format.js';
 // HĐKT theo mẫu Word của web báo giá cũ: xem trước + chỉnh sửa rồi tải.
 // Bộ tải về là 1 file .zip gồm 3 file Word: HDKT.docx (hợp đồng), TAM_UNG.docx (đề nghị tạm ứng), BBNT.docx (biên bản nghiệm thu).
@@ -117,7 +117,7 @@ export function contractProductDescriptions(lines, rows, draft = false, choices 
         const agrees = (l,r) => quoteStockSku(l) && !l.inventoryManual && label(l.unit) && label(l.name) &&
           identity(l) === identity(r) && Number(l.qty) > 0 && Number(l.qty) === Number(r.qty) &&
           ['HRC','B2B','VIGIFTS','SALE'].includes(quoteType) && Number(r.price) > 0 &&
-          Number.isFinite(l.unitPrice) && l.unitPrice === after(r,{type:quoteType});
+          Number.isFinite(l.unitPrice) && money2(l.unitPrice) === after(r,{type:quoteType});
         const automatic = new Map();
         for (const l of peers) {
           const options = candidates.filter(r => agrees(l,r));
