@@ -87,6 +87,17 @@ const draftProblem = (order: Order, check: SapoDraftCheck | undefined) =>
   !check || check.sapoOrderId !== order.sapoOrderId ? 'Chưa kiểm tra được trạng thái đơn trên Sapo. Tải lại rồi thử lại.' : check.reason;
 
 /** Gọi trong giao dịch lưu báo giá, sau khi khoá đơn. Không ném lỗi = được lưu. */
+export async function markSapoReview(tx: Tx, order: Order, by: string) {
+  const quoteNumber = keyOf(order.id);
+  const [row] = await tx.select().from(sapoOrderStatuses).where(eq(sapoOrderStatuses.quoteNumber, quoteNumber)).for('update');
+  if (row && ['requesting','updating','processing','unknown'].includes(row.status))
+    throw new AppError(409,'Cần xác minh lần cập nhật Sapo đang chờ trước khi sửa.','SAPO_QUANTITY_PENDING');
+  const state = { quoteNumber, status:'review', sapoOrderId:order.sapoOrderId, sapoOrderCode:order.sapoOrderCode,
+    message:'CRM đã thay đổi. Kiểm tra sản phẩm, số lượng, giá và VAT trên Sapo.',
+    payloadJson:JSON.stringify({kind:'manual-review',by,orderId:order.id}), updatedAt:nowIso() };
+  await tx.insert(sapoOrderStatuses).values(state).onConflictDoUpdate({target:sapoOrderStatuses.quoteNumber,set:state});
+}
+
 export async function assertSapoQuantityEdit(tx: Tx, env: StaffEnv | undefined, order: Order, role: string, prior: readonly OrderLineDraft[], next: readonly OrderLineDraft[], vatChanged: boolean, draft: SapoDraftCheck | undefined) {
   const deny = (message: string) => { throw new AppError(409, message, 'QUOTE_SAPO_LINKED'); };
   if (!env || !target(env)) deny('Đơn đã liên kết Sapo. Chưa hỗ trợ đồng bộ thay đổi sản phẩm, số lượng, giá, chiết khấu hoặc VAT từ báo giá.');
@@ -95,6 +106,7 @@ export async function assertSapoQuantityEdit(tx: Tx, env: StaffEnv | undefined, 
   const reason = await problem(tx, order, next);
   if (reason) deny(`${reason} Không tự sửa được số lượng trên Sapo.`);
   const [row] = await tx.select().from(sapoOrderStatuses).where(eq(sapoOrderStatuses.quoteNumber, keyOf(order.id))).for('update');
+  if (row?.status==='review') deny('Đơn đang cần đối soát thủ công với Sapo.');
   if (row && waiting(row)) deny('Sapo đang cập nhật lần sửa số lượng trước. Chờ xong rồi sửa tiếp.');
   const blocked = draftProblem(order, draft);
   if (blocked) deny(`${blocked} Báo giá chưa được lưu.`);
@@ -122,7 +134,8 @@ export async function queueSapoQuantity(tx: Tx, quoteId: string, by: string, pri
   if (!quantitiesChanged(prior, next)) return;
   const [order] = await tx.select().from(salesOrders).where(eq(salesOrders.quoteId, quoteId)).limit(1);
   if (!order || !(order.sapoOrderId || order.sapoOrderCode || order.sapoPushedAt)) return;
-  await queue(tx, order, by);
+  const [current] = await tx.select().from(sapoOrderStatuses).where(eq(sapoOrderStatuses.quoteNumber,keyOf(order.id))).limit(1);
+  if (current?.status !== 'review') await queue(tx, order, by);
 }
 
 /** Chỉ đổi trạng thái nếu vẫn là yêu cầu đó và bên nhận chưa kịp claim / báo kết quả. */
@@ -163,6 +176,7 @@ export async function dispatchSapoQuantityOfQuote(env: StaffEnv, quoteId: string
 /** Trạng thái cho giao diện; null = đơn chưa từng sửa số lượng qua Sapo. */
 export async function sapoQuantityState(env: StaffEnv, orderId: string) {
   const [row] = await env.db.select().from(sapoOrderStatuses).where(eq(sapoOrderStatuses.quoteNumber, keyOf(orderId))).limit(1);
+  if (row?.status==='review') return {status:'review',updatedAt:row.updatedAt,canRetry:false,message:row.message || ''};
   if (!row || !metaOf(row)) return null;
   const busy = waiting(row), done = row.status === 'updated';
   return { status: done ? 'updated' : busy ? 'updating' : 'failed', updatedAt: row.updatedAt, canRetry: !done && !busy && !!target(env),

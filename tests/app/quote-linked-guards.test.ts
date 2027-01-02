@@ -10,10 +10,10 @@ async function fixture(qty:number) {
   const f=await setupWarehouseOps(), d=await makeCrm(f,'hold-check',qty);
   const id=d.order.id, path='/quotes/'+d.order.quoteId;
   const read=async()=>(await f.call(path,f.mgr)).data;
-  const save=async(edit:(data:any)=>void, manager=true)=>{
+  const save=async(edit:(data:any)=>void, manager=true, manualSapoReview=false)=>{
     const {revision,data}=await read();
     edit(data);
-    return f.call(path,f.mgr,'PUT',{revision,data,...(manager?{linkedOrderId:id}:{})});
+    return f.call(path,f.mgr,'PUT',{revision,data,manualSapoReview,...(manager?{linkedOrderId:id}:{})});
   };
   const holds=()=>f.db.select().from(orderStockHolds).where(eq(orderStockHolds.orderId,id));
   const effective=async()=>(await cappedOrderHolds(f.db,['00123'],'pos-wh')).reduce((sum,h)=>sum+h.qty,0);
@@ -89,4 +89,21 @@ test('Approved Sale keeps its existing inventory lock even for a VAT-only edit',
   assert.equal(result.data.code,'SALE_LINE_AMEND');
   assert.equal((await f.call(path,f.mgr)).data.revision,doc.revision);
   assert.deepEqual(await f.db.select().from(orderStockHolds),before);
+});
+
+test('Manager confirms a CRM amendment without sending it to Sapo; invoices remain locked',async()=>{
+  const {f,id,save}=await fixture(1);
+  await f.db.update(salesOrders).set({sapoOrderId:'fixture',sapoOrderCode:'TEST'}).where(eq(salesOrders.id,id));
+  const edit=(data:any)=>{data.rows[0].price=1500;data.rows[0].qty=2;};
+  assert.equal((await save(edit,false,true)).status,409);
+  const result=await save(edit,true,true);
+  assert.equal(result.status,200,JSON.stringify(result.data.error));
+  assert.equal(result.data.sapoQuantity.status,'review');
+  const lines=()=>f.db.select().from(salesOrderLines).where(eq(salesOrderLines.orderId,id));
+  const before=await lines();
+  assert.equal(before[0]!.qty,2);
+  assert.equal(before[0]!.listUnitPrice,1500);
+  await f.db.update(salesOrders).set({invoiceStatus:'issued',invoiceNo:'TEST'}).where(eq(salesOrders.id,id));
+  assert.equal((await save(data=>data.rows[0].price=2000,true,true)).status,409);
+  assert.deepEqual(await lines(),before);
 });

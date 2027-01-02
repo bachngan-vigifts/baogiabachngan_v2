@@ -44,7 +44,7 @@ type QuoteRow = typeof quotations.$inferSelect;
 export const quoteSaveHooks: {
   /** PUT only. Acquire cross-module locks before the quote, then recheck under its row lock. */
   prepareUpdate?: (tx: Tx, quoteId: string) => Promise<(() => Promise<void>) | undefined>;
-  beforeSave: ((tx: Tx, old: QuoteRow, viewer: { id: string; role: string }, incoming?: ReturnType<typeof cleanQuotation>, deliveryConfirmation?: unknown, sourceRowIds?: readonly unknown[], linkedOrderId?: unknown, env?: StaffEnv, linkedCheck?: unknown) => Promise<void | {keepBuyer: boolean}>)[]; afterSave: ((tx: Tx, saved: QuoteRow, viewer: { id: string; role: string }, previous?: QuoteRow, deliveryConfirmation?: unknown) => Promise<void>)[];
+  beforeSave: ((tx: Tx, old: QuoteRow, viewer: { id: string; role: string }, incoming?: ReturnType<typeof cleanQuotation>, deliveryConfirmation?: unknown, sourceRowIds?: readonly unknown[], linkedOrderId?: unknown, env?: StaffEnv, linkedCheck?: unknown, manualSapoReview?: boolean) => Promise<void | {keepBuyer: boolean}>)[]; afterSave: ((tx: Tx, saved: QuoteRow, viewer: { id: string; role: string }, previous?: QuoteRow, deliveryConfirmation?: unknown) => Promise<void>)[];
   /** Sau khi tạo / lưu báo giá xong (ngoài giao dịch): vd. tasks tạo ngay việc "Duyệt báo giá" + thông báo, không đợi ai mở trang Công việc. */
   afterCommit: ((env: StaffEnv) => Promise<void>)[];
   /** PUT, trước giao dịch: hỏi hệ thống ngoài (đơn Sapo còn nháp không) khi chưa khoá dòng nào. Kết quả đưa vào `beforeSave`. */
@@ -346,7 +346,7 @@ export function registerQuoteRoutes(router: Router<StaffEnv>, options: { remembe
       const sourceRowIds = (body.data as {rows:{id?:unknown}[]}).rows.map(row=>row.id);
       let keepBuyer = false;
       for (const h of quoteSaveHooks.beforeSave) {
-        const result = await h(tx, old, viewer, data, body.deliveryConfirmation, sourceRowIds, body.linkedOrderId, c.env, linkedCheck);
+        const result = await h(tx, old, viewer, data, body.deliveryConfirmation, sourceRowIds, body.linkedOrderId, c.env, linkedCheck, body.manualSapoReview === true);
         if (result?.keepBuyer) keepBuyer = true;
       }
       if (data.quoteNo !== old.quoteNo) data.quoteNo = await assignQuoteNo(tx, data.quoteNo, old.id);
