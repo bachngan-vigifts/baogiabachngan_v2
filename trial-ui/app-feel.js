@@ -44,16 +44,21 @@ export function installAppFeel({ doc = document, refresh, busy = () => false } =
   const scroller = () => doc.querySelector('#workspace > .main');
   const shown = n => !!n && !n.hidden && n.getClientRects().length > 0;
 
-  // Vòng chỉ báo "kéo để tải lại" (dưới header) và mũi tên "quay lại" (mép trái).
-  const pull = doc.createElement('div');
-  pull.className = 'crm-pull'; pull.setAttribute('aria-hidden', 'true');
-  pull.innerHTML = '<svg viewBox="0 0 24 24"><path d="M20 12a8 8 0 1 1-2.34-5.66"/><path d="M20 4v5h-5"/></svg>';
-  const pullNote = doc.createElement('div');
-  pullNote.className = 'sr-only'; pullNote.setAttribute('role', 'status');
-  const edge = doc.createElement('div');
-  edge.className = 'crm-edge-back'; edge.setAttribute('aria-hidden', 'true');
-  edge.innerHTML = '<svg viewBox="0 0 24 24"><path d="m15 5-7 7 7 7"/></svg>';
-  doc.body.append(pull, pullNote, edge);
+  // Vòng chỉ báo "kéo để tải lại" (dưới header) và mũi tên "quay lại" (mép trái): chỉ tạo ở lần chạm đầu trên điện thoại,
+  // để máy tính không thêm phần tử nào vào trang.
+  let pull = null, pullNote = null, edge = null;
+  function ensureUi() {
+    if (pull) return;
+    pull = doc.createElement('div');
+    pull.className = 'crm-pull'; pull.setAttribute('aria-hidden', 'true');
+    pull.innerHTML = '<svg viewBox="0 0 24 24"><path d="M20 12a8 8 0 1 1-2.34-5.66"/><path d="M20 4v5h-5"/></svg>';
+    pullNote = doc.createElement('div');
+    pullNote.className = 'sr-only'; pullNote.setAttribute('role', 'status');
+    edge = doc.createElement('div');
+    edge.className = 'crm-edge-back'; edge.setAttribute('aria-hidden', 'true');
+    edge.innerHTML = '<svg viewBox="0 0 24 24"><path d="m15 5-7 7 7 7"/></svg>';
+    doc.body.append(pull, pullNote, edge);
+  }
 
   let g = null; // cử chỉ đang chạy
   let loading = false;
@@ -84,6 +89,7 @@ export function installAppFeel({ doc = document, refresh, busy = () => false } =
     if (!on() || e.touches.length !== 1 || typing(e.target)) return;
     const t = e.touches[0];
     g = startSheet(t, e) || startBack(t) || startPull(t, e);
+    if (g) ensureUi();
   }, {passive: true, capture: true});
 
   doc.addEventListener('touchmove', e => {
@@ -122,9 +128,10 @@ export function installAppFeel({ doc = document, refresh, busy = () => false } =
   }, {passive: false, capture: true});
 
   function reset() {
+    g = null;
+    if (!pull) return;
     pull.classList.remove('is-on', 'is-armed'); pull.style.removeProperty('--crm-pull');
     edge.classList.remove('is-on', 'is-armed'); edge.style.removeProperty('--crm-edge');
-    g = null;
   }
 
   function closeSheet(sheet) {

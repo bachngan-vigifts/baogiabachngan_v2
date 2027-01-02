@@ -384,7 +384,7 @@ async function appFeel(browser,name){
  const {context,page,errors}=await session(browser,name);
  await open(page,'#/home',1400);
  const h=await page.evaluate(()=>{const f=document.querySelector('#view-home > .home-functions'),c=document.querySelector('#view-home > .crm-app-card');
-  return {functions:!!f&&f.getClientRects().length>0,card:!!c&&c.getClientRects().length>0,after:c?.previousElementSibling===f,text:c?.textContent.replace(/\s+/g,' ').trim(),push:Notification.permission};});
+  return {functions:!!f&&f.getClientRects().length>0,card:!!c&&c.getClientRects().length>0,after:c?.previousElementSibling===f,text:c?.textContent.replace(/\s+/g,' ').trim(),push:typeof Notification==='undefined'?'none':Notification.permission};});
  check(`Đ7. ${name}: Trang chủ giữ Nhóm chức năng, thẻ "Dùng CRM như app" nằm ngay dưới`,h.functions&&h.card&&h.after&&/Dùng CRM như app/.test(h.text)&&/màn hình chính|MH chính/.test(h.text),h);
  if(shotDir)await page.screenshot({path:`${shotDir}/dot7-trang-chu-${name}.png`});
  await page.click('#view-home .crm-app-card [data-app-card-close]');await page.waitForTimeout(300);
