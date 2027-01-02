@@ -43,7 +43,6 @@
   .crm-doc-line > span { flex: none; font-size: 15px; font-variant-numeric: tabular-nums; }
   .crm-doc-empty { margin: 0; padding: 14px 0; font-size: 14px; color: var(--muted, #66748a); }
 }
-@media print { .crm-doc-view, .crm-doc-bar { display: none !important; } }
 
 /* Chi tiết đơn hàng / HĐKT trên điện thoại: thẻ tóm tắt ở đầu, thanh nút ở đáy (In, Thu tiền, việc chính). */
 @media screen and (max-width: 850px) {
