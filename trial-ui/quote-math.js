@@ -15,18 +15,28 @@ var num = (v) => Number(v || 0);
 var printingWorkshops = ["X\u01B0\u1EDFng in Ti\u1EBFn ph\xE1t", "Th\u01B0\u01A1ng B\xE9 Ba", "Tr\u1ECDng T\xEDn", "X\u01B0\u1EDFng in H\u1EA1nh Nguy\xEAn (Anh Li\xEAm)", "Minh Long"];
 var normalize = (value) => String(value || "").normalize("NFD").replace(/[\u0300-\u036f]/g, "").toLowerCase().trim().replace(/\s+/g, " ");
 var rate = (r, s) => Number.isFinite(r.taxRate) ? r.taxRate : Number(s.vat || 0);
-var discounted = (r) => Math.max(0, Number(r.price || 0) - (r.discountType === "amount" ? Number(r.discount || 0) : Number(r.price || 0) * Number(r.discount || 0) / 100));
-var after = (r, s) => discounted(r) + (s.type !== "HRC" ? Number(r.printFee || 0) : 0);
+var money2 = (value) => {
+  const v = Number(value);
+  if (!Number.isFinite(v)) return v;
+  if (Math.abs(v) < 5e-3) return 0;
+  const rounded = Number(Math.round(Number(Math.abs(v) + "e2")) + "e-2");
+  return v < 0 ? -rounded : rounded;
+};
+var discounted = (r) => money2(Math.max(0, Number(r.price || 0) - (r.discountType === "amount" ? Number(r.discount || 0) : Number(r.price || 0) * Number(r.discount || 0) / 100)));
+var after = (r, s) => money2(discounted(r) + (s.type !== "HRC" ? money2(Number(r.printFee || 0)) : 0));
+var lineAmount = (r, s) => money2(after(r, s) * Number(r.qty || 0));
 function totals(s) {
   let subtotal = 0, tax = 0;
   const rates = /* @__PURE__ */ new Set();
   for (const r of s.rows) {
-    const line = after(r, s) * Number(r.qty || 0), vat = rate(r, s);
+    const line = lineAmount(r, s), vat = rate(r, s);
     subtotal += line;
     tax += line * vat / 100;
     rates.add(vat);
   }
-  return { subtotal, tax, total: subtotal + tax, label: rates.size > 1 ? "Thu\u1EBF VAT theo s\u1EA3n ph\u1EA9m" : `Thu\u1EBF VAT ${rates.size ? [...rates][0] : s.vat || 0}%` };
+  subtotal = money2(subtotal);
+  tax = money2(tax);
+  return { subtotal, tax, total: money2(subtotal + tax), label: rates.size > 1 ? "Thu\u1EBF VAT theo s\u1EA3n ph\u1EA9m" : `Thu\u1EBF VAT ${rates.size ? [...rates][0] : s.vat || 0}%` };
 }
 function requiresPrinting(row) {
   const description = normalize(row.printDescription || "").trim();
@@ -54,7 +64,7 @@ function profit(s, shippingFee = null) {
   const gross = revenue - cost - commission - shippingCost - printingCost;
   return { revenue, cost, commission, shippingCost, printingCost, gross, margin: revenue ? gross / revenue * 100 : 0 };
 }
-var netPrice = (raw, tax, included) => included ? raw / (1 + tax / 100) : raw;
+var netPrice = (raw, tax, included) => included ? money2(raw / (1 + tax / 100)) : raw;
 function defaultCostDiscount(product) {
   const text = normalize([product?.brand, product?.name, product?.sku, product?.pattern].filter(Boolean).join(" "));
   if (!text) return null;
@@ -137,8 +147,10 @@ export {
   defaultCostDiscount,
   defaultCostPrice,
   discounted,
+  lineAmount,
   manualLineDescription,
   manualLineNote,
+  money2,
   netPrice,
   normalize,
   parsePurchaseCost,

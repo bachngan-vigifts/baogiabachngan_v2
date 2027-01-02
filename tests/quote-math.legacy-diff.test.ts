@@ -34,24 +34,38 @@ const doc = () => ({
   ...(R() < 0.5 ? { printing: { totalCost: pick([0, 60000, -1, undefined, 'x']) } } : {}),
 });
 
-test('đối chiếu bản cũ ↔ bản mới trên 5.000 báo giá ngẫu nhiên (kết quả phải giống hệt từng bit)', () => {
+const refAfter = (r: any, d: any) => M.money2(M.money2(L.discounted(r)) + (d.type !== 'HRC' ? M.money2(Number(r.printFee || 0)) : 0));
+function refTotals(d: any) {
+  const old = L.totals(d);
+  let subtotal = 0, tax = 0;
+  for (const r of d.rows) { const line = M.money2(refAfter(r, d) * Number(r.qty || 0)); subtotal += line; tax += line * L.rate(r, d) / 100; }
+  subtotal = M.money2(subtotal); tax = M.money2(tax);
+  return { subtotal, tax, total: M.money2(subtotal + tax), label: old.label };
+}
+test('đối chiếu bản cũ ↔ bản mới trên 5.000 báo giá ngẫu nhiên (bản cũ + làm tròn 2 số lẻ đơn giá, thành tiền)', () => {
   for (let i = 0; i < 5000; i++) {
     const d: any = doc(), fee = pick([null, 0, 25000, -4, NaN, 30000]);
-    assert.deepStrictEqual(M.totals(d), L.totals(d), `totals #${i} ${JSON.stringify(d)}`);
+    // 01/2027: đơn giá và thành tiền làm tròn 2 số lẻ (,xx) để báo giá, đơn, HĐKT, Sapo không lệch phần lẻ.
+    // Bản mới = bản cũ làm tròn đúng các bước đó; mọi phần khác vẫn giống hệt từng bit.
+    const ref = refTotals(d);
+    assert.deepStrictEqual(M.totals(d), ref, `totals #${i} ${JSON.stringify(d)}`);
     // `commission` (CK cho khách) là mục mới, web cũ không có; báo giá ngẫu nhiên không có CK nên luôn 0.
-    const { commission, ...mine } = M.profit(d, fee as any);
+    const { commission, revenue, gross, margin, ...mine } = M.profit(d, fee as any);
+    const { revenue: oldRevenue, gross: oldGross, margin: _m, ...old } = L.profit(d, fee);
     assert.equal(commission, 0);
-    assert.deepStrictEqual(mine, L.profit(d, fee), `profit #${i} ${JSON.stringify(d)}`);
+    assert.deepStrictEqual(mine, old, `profit #${i} ${JSON.stringify(d)}`);
+    assert.deepStrictEqual(revenue, ref.subtotal, `revenue #${i}`);
+    assert.deepStrictEqual(gross, revenue - (oldRevenue - oldGross), `gross #${i}`);
     assert.deepStrictEqual(M.printingInfo(d), L.printingInfo(d), `printingInfo #${i}`);
     for (const r of d.rows) {
-      assert.deepStrictEqual(M.after(r, d), L.after(r, d), `after #${i}`);
-      assert.deepStrictEqual(M.discounted(r), L.discounted(r), `discounted #${i}`);
+      assert.deepStrictEqual(M.after(r, d), refAfter(r, d), `after #${i}`);
+      assert.deepStrictEqual(M.discounted(r), M.money2(L.discounted(r)), `discounted #${i}`);
       assert.deepStrictEqual(M.rate(r, d), L.rate(r, d), `rate #${i}`);
       assert.deepStrictEqual(M.defaultCostDiscount(r), L.defaultCostDiscount(r), `defaultCostDiscount #${i}`);
       assert.deepStrictEqual(M.defaultCostPrice(r, r.price), L.defaultCostPrice(r, r.price), `defaultCostPrice #${i}`);
       assert.deepStrictEqual(M.purchasePrice(r.price, r.discount), L.purchasePrice(r.price, r.discount), `purchasePrice #${i}`);
       const included = R() < 0.5;
-      assert.deepStrictEqual(M.netPrice(r.price as number, r.taxRate as number, included), L.netPrice(r.price, r.taxRate, included), `netPrice #${i}`);
+      assert.deepStrictEqual(M.netPrice(r.price as number, r.taxRate as number, included), included ? M.money2(L.netPrice(r.price, r.taxRate, included)) : L.netPrice(r.price, r.taxRate, included), `netPrice #${i}`);
     }
   }
 });

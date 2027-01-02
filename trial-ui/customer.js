@@ -4,7 +4,7 @@ import { mountTurnstile } from './turnstile.js';
 import { apiFetch, writeFailureMessage, UNKNOWN_OUTCOME, readApiJson, invalidResponseError } from './api-transport.js';
 // Bách Ngân · Trang khách hàng: xem/tạo báo giá, đặt hàng, theo dõi đơn. Không có tồn kho, giá nhập.
 // Tính tiền dùng đúng hàm của máy chủ (quote-math.js sinh từ src/modules/quotes/domain/quote-math.ts).
-import { totals, after } from './quote-math.js';
+import { totals, after, lineAmount } from './quote-math.js';
 import { installBusyButtons, withBusy } from './busy-buttons.js';
 import { searchProducts as searchCatalog } from './product-search.js';
 import { setupNotifications } from './notify.js';
@@ -20,6 +20,8 @@ const $$ = (s, root = document) => [...root.querySelectorAll(s)];
 const esc = v => String(v ?? '').normalize('NFC').replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
 const vnd = new Intl.NumberFormat('vi-VN', { style: 'currency', currency: 'VND', maximumFractionDigits: 0 });
 const money = v => vnd.format(Math.round(Number(v) || 0));
+// Đơn giá và thành tiền dòng có 2 số lẻ (,xx) đúng như báo giá lưu; tổng vẫn làm tròn đồng.
+const unitMoney = v => new Intl.NumberFormat('vi-VN', { style: 'currency', currency: 'VND', minimumFractionDigits: 2, maximumFractionDigits: 2 }).format(Number(v) || 0);
 const fmtNum = v => Number(v || 0).toLocaleString('vi-VN', { maximumFractionDigits: 3 });
 const fmtDate = iso => iso ? String(iso).slice(0, 10).split('-').reverse().join('/') : '';
 const FROM = 'àáạảãâầấậẩẫăằắặẳẵèéẹẻẽêềếệểễìíịỉĩòóọỏõôồốộổỗơờớợởỡùúụủũưừứựửữỳýỵỷỹđ', TO = 'aaaaaaaaaaaaaaaaaeeeeeeeeeeeiiiiiooooooooooooooooouuuuuuuuuuuyyyyyd';
@@ -192,7 +194,7 @@ $('#p-quotes').addEventListener('click', async e => {
     $('#pq-title').textContent = q.quoteNo;
     $('#pq-body').innerHTML = `<p>${q.approvalStatus === 'approved' ? '<span class="pill ok">Đã xác nhận</span>' : '<span class="pill warn">Chờ nhân viên xác nhận</span>'} · Ngày ${fmtDate(d.date)}${d.deliveryDate ? ' · Giao dự kiến ' + fmtDate(d.deliveryDate) : ''}</p>
       <div class="table-wrap"><table class="data-table"><thead><tr><th>Sản phẩm</th><th class="right">SL</th><th class="right">Đơn giá</th><th class="right">Giá sau CK</th><th class="right">Thành tiền</th></tr></thead><tbody>
-      ${d.rows.map(r => { const u = after(r, d); return `<tr><td>${esc(r.name)}<small>${esc([r.sku, r.unit].filter(Boolean).join(' · '))}</small></td><td class="right">${fmtNum(r.qty)}</td><td class="right num">${money(r.price)}</td><td class="right num">${money(u)}${Number(r.discount) > 0 ? `<small>CK ${r.discountType === 'amount' ? money(r.discount) : fmtNum(r.discount) + '%'}</small>` : ''}</td><td class="right num">${money(u * Number(r.qty || 0))}</td></tr>`; }).join('')}
+      ${d.rows.map(r => { const u = after(r, d); return `<tr><td>${esc(r.name)}<small>${esc([r.sku, r.unit].filter(Boolean).join(' · '))}</small></td><td class="right">${fmtNum(r.qty)}</td><td class="right num">${money(r.price)}</td><td class="right num">${unitMoney(u)}${Number(r.discount) > 0 ? `<small>CK ${r.discountType === 'amount' ? money(r.discount) : fmtNum(r.discount) + '%'}</small>` : ''}</td><td class="right num">${unitMoney(lineAmount(r, d))}</td></tr>`; }).join('')}
       </tbody></table></div>
       <dl class="totals"><div><dt>Tạm tính</dt><dd>${money(t.subtotal)}</dd></div><div><dt>${esc(t.label)}</dt><dd>${money(t.tax)}</dd></div><div class="grand"><dt>Tổng thanh toán</dt><dd>${money(t.total)}</dd></div></dl>
       ${d.notes ? `<h3>Ghi chú</h3><p class="pre">${esc(d.notes)}</p>` : ''}

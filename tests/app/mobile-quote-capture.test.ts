@@ -61,7 +61,7 @@ test('chụp báo giá không cần lưu/duyệt, không ghi API; tải file v�
 test('ảnh gọn: đơn giá sau CK, bỏ CK tổng và luôn đủ thành tiền/VAT/thanh toán',async()=>{
  const {quoteCaptureModel,quoteCapturePages}=await load();
  const doc={type:'HRC',quoteNo:'BG-2026-0142',customer:'Nguyễn Thị Hương',vat:8,rows:[{name:'Bình giữ nhiệt Minh Long 500ml',sku:'031106000',qty:2,price:185000,discount:10},{name:'Bộ quà tặng VIGIFTS Premium',sku:'VG-PREM-01',qty:1,price:450000},{name:'Khăn lụa cao cấp',sku:'KH-LUA-03',qty:3,price:95000,discountType:'amount',discount:50000/3}]};
- const model=quoteCaptureModel(doc);assert.equal(model.rows[0].unitAfterDiscount,166500);assert.equal(Math.round(model.rows[2].unitAfterDiscount),78333);assert.equal(Math.round(model.subtotal),1018000);assert.equal(model.tax,81440);assert.equal(model.total,1099440);
+ const model=quoteCaptureModel(doc);assert.equal(model.rows[0].unitAfterDiscount,166500);assert.equal(Math.round(model.rows[2].unitAfterDiscount),78333);assert.equal(Math.round(model.subtotal),1018000);assert.equal(Math.round(model.tax),81440);assert.equal(Math.round(model.total),1099440);
  for(const width of [296,366,390]){
   const pages=quoteCapturePages(model,width,(s:string,size:number)=>s.length*size*.5),ops=pages.flatMap((p:any)=>p.ops),texts=ops.filter((o:any)=>o.kind==='text').map((o:any)=>o.text);
   for(const label of ['Tổng thành tiền','Tiền VAT','Tổng thanh toán'])assert.equal(texts.filter((s:string)=>s===label).length,1);

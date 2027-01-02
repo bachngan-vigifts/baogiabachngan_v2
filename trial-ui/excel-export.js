@@ -10,7 +10,7 @@ globalThis.QuoteExcel=(()=>{
  });
  const cleanFile=value=>String(value||'Bao-gia').replace(/[\\/:*?"<>|]+/g,'-').replace(/\s+/g,' ').trim();
  const date=value=>String(value||'').split('-').reverse().join('/');
- const money='#,##0 "đ"',number='#,##0.###';
+ const money='#,##0 "đ"',unitFmt='#,##0.00 "đ"',number='#,##0.###';
  const thin={style:'thin',color:{argb:BORDER}},border={top:thin,left:thin,bottom:thin,right:thin};
  const center={horizontal:'center',vertical:'middle',wrapText:true},left={horizontal:'left',vertical:'top',wrapText:true},right={horizontal:'right',vertical:'middle'};
  const font=(bold=false,size=10,color='000000',italic=false)=>({name:'Arial',size,bold,color:{argb:color},italic});
@@ -86,14 +86,15 @@ globalThis.QuoteExcel=(()=>{
   const first=headerRow+1,hiddenTaxColumn=headers.length+1;sheet.getColumn(hiddenTaxColumn).hidden=true;
   state.rows.forEach((item,index)=>{
    const r=first+index,row=sheet.getRow(r),desc=description(item,state),discount=Number(item.discount)||0,price=Number(item.price)||0,qty=Number(item.qty)||0,printFee=Number(item.printFee)||0;
-   const discountedPrice=item.discountType==='amount'?Math.max(0,price-discount):Math.max(0,price*(1-discount/100)),afterPrice=discountedPrice+printFee,lineTotal=qty*afterPrice;
+   // Đơn giá và thành tiền làm tròn 2 số lẻ như báo giá (QuoteMath), công thức Excel ROUND(…,2) cho khớp.
+   const discountedPrice=QuoteMath.money2(item.discountType==='amount'?Math.max(0,price-discount):Math.max(0,price*(1-discount/100))),afterPrice=QuoteMath.money2(discountedPrice+printFee),lineTotal=QuoteMath.lineAmount(item,state);
    const lines=desc.split('\n').reduce((sum,line)=>sum+Math.max(1,Math.ceil(line.length/(b2b?42:44))),0);row.height=Math.max(b2b?62:58,lines*14+8);
    if(b2b){
-    row.values=[index+1,desc,item.unit||'',qty,'',price,discount,item.discountType==='amount'?{formula:`MAX(0,F${r}-G${r})`,result:discountedPrice}:{formula:`MAX(0,F${r}*(1-G${r}))`,result:discountedPrice},printFee,{formula:`H${r}+I${r}`,result:afterPrice},{formula:`D${r}*J${r}`,result:lineTotal},taxRate(item,state)];
-    row.getCell(6).numFmt=money;row.getCell(7).numFmt=item.discountType==='amount'?money:'0.##%';if(item.discountType!=='amount')row.getCell(7).value=discount/100;[8,9,10,11].forEach(c=>row.getCell(c).numFmt=money);
+    row.values=[index+1,desc,item.unit||'',qty,'',price,discount,item.discountType==='amount'?{formula:`ROUND(MAX(0,F${r}-G${r}),2)`,result:discountedPrice}:{formula:`ROUND(MAX(0,F${r}*(1-G${r})),2)`,result:discountedPrice},printFee,{formula:`ROUND(H${r}+I${r},2)`,result:afterPrice},{formula:`ROUND(D${r}*J${r},2)`,result:lineTotal},taxRate(item,state)];
+    row.getCell(6).numFmt=unitFmt;row.getCell(7).numFmt=item.discountType==='amount'?unitFmt:'0.##%';if(item.discountType!=='amount')row.getCell(7).value=discount/100;[8,9,10,11].forEach(c=>row.getCell(c).numFmt=unitFmt);
     if(addCellImage(workbook,sheet,images[index],5,r))row.getCell(5).value='';
    }else{
-    row.values=[index+1,item.sku||'',desc,item.unit||'',qty,price,item.discountType==='amount'?{formula:`MAX(0,F${r}-${discount})`,result:discountedPrice}:{formula:`MAX(0,F${r}*(1-${discount/100}))`,result:discountedPrice},{formula:`E${r}*G${r}`,result:qty*discountedPrice},'',taxRate(item,state)];[6,7,8].forEach(c=>row.getCell(c).numFmt=money);
+    row.values=[index+1,item.sku||'',desc,item.unit||'',qty,price,item.discountType==='amount'?{formula:`ROUND(MAX(0,F${r}-${discount}),2)`,result:discountedPrice}:{formula:`ROUND(MAX(0,F${r}*(1-${discount/100})),2)`,result:discountedPrice},{formula:`ROUND(E${r}*G${r},2)`,result:lineTotal},'',taxRate(item,state)];[6,7,8].forEach(c=>row.getCell(c).numFmt=unitFmt);
     if(addCellImage(workbook,sheet,images[index],9,r))row.getCell(9).value='';
    }
    styleTableRow(row,headers.length);row.getCell(b2b?2:3).alignment=left;row.getCell(hiddenTaxColumn).numFmt='0.00%';

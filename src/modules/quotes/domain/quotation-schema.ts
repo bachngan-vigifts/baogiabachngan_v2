@@ -1,5 +1,5 @@
 import { AppError } from '../../../core/errors.ts';
-import { purchasePrice } from './quote-math.ts';
+import { money2, purchasePrice } from './quote-math.ts';
 import { assertSaleTemplate } from './sale-template.ts';
 
 /*
@@ -153,6 +153,9 @@ export function cleanQuotation(input: unknown, opts: CleanOptions = {}): Obj {
       clean.image = ''; // Signed URLs are response-only and must never be persisted.
     }
     for (const key of ['qty', 'price', 'discount', 'printFee', 'perCarton', 'cartonWeight', 'cartonLength', 'cartonWidth', 'cartonHeight']) clean[key] = number(row[key] ?? 0, key === 'discount' ? (row.discountType === 'amount' ? Number(row.price || 0) : 100) : 1e12);
+    // Giá lưu đúng 2 số lẻ như hiển thị (vd giá quy từ giá đã gồm VAT), để báo giá, đơn, HĐKT, Sapo tính cùng một số.
+    clean.price = money2(clean.price); clean.printFee = money2(clean.printFee ?? 0);
+    if (row.discountType === 'amount') clean.discount = Math.min(money2(clean.discount), clean.price);
     if (row.purchaseDiscount !== undefined && row.purchaseDiscount !== null) clean.purchaseDiscount = number(row.purchaseDiscount, 100);
     if (row.supplierInfo !== undefined) clean.supplierInfo = text(row.supplierInfo, 2000);
     if (row.costPrice !== undefined) clean.costPrice = number(row.costPrice, 1e12);

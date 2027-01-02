@@ -61,25 +61,44 @@ export const normalize = (value: unknown): string =>
 export const rate = (r: QuoteRow, s: Pick<QuoteDoc, 'vat'>): number =>
   Number.isFinite(r.taxRate) ? (r.taxRate as number) : Number(s.vat || 0);
 
-/** Đơn giá sau chiết khấu (chưa gồm phí in). */
-export const discounted = (r: QuoteRow): number =>
-  Math.max(0, Number(r.price || 0) - (r.discountType === 'amount' ? Number(r.discount || 0) : Number(r.price || 0) * Number(r.discount || 0) / 100));
+/**
+ * Tiền trên báo giá / đơn / HĐKT: đơn giá và thành tiền luôn làm tròn 2 số lẻ (,xx) đúng như hiển thị, để mọi nơi
+ * (CRM, HĐKT, Sapo) nhân lại từ cùng một con số và không lệch phần lẻ. Làm tròn theo số thập phân (không theo nhị phân):
+ * 1.005 → 1.01. Trống → 0; NaN/Infinity giữ nguyên.
+ */
+export const money2 = (value: unknown): number => {
+  const v = Number(value);
+  // Không tự "chữa" số hỏng: NaN/Infinity đi tiếp để bước kiểm tra dữ liệu chặn lại (như bản cũ).
+  if (!Number.isFinite(v)) return v;
+  if (Math.abs(v) < 0.005) return 0;
+  const rounded = Number(Math.round(Number(Math.abs(v) + 'e2')) + 'e-2');
+  return v < 0 ? -rounded : rounded;
+};
 
-/** Đơn giá sau CK; B2B và VIGIFTS cộng thêm phí in, HRC thì không. */
+/** Đơn giá sau chiết khấu (chưa gồm phí in), làm tròn 2 số lẻ. */
+export const discounted = (r: QuoteRow): number =>
+  money2(Math.max(0, Number(r.price || 0) - (r.discountType === 'amount' ? Number(r.discount || 0) : Number(r.price || 0) * Number(r.discount || 0) / 100)));
+
+/** Đơn giá sau CK; B2B và VIGIFTS cộng thêm phí in, HRC thì không. Làm tròn 2 số lẻ. */
 export const after = (r: QuoteRow, s: Pick<QuoteDoc, 'type'>): number =>
-  discounted(r) + (s.type !== 'HRC' ? Number(r.printFee || 0) : 0);
+  money2(discounted(r) + (s.type !== 'HRC' ? money2(Number(r.printFee || 0)) : 0));
+
+/** Thành tiền một dòng (chưa VAT) = đơn giá sau CK × SL, làm tròn 2 số lẻ. */
+export const lineAmount = (r: QuoteRow, s: Pick<QuoteDoc, 'type'>): number =>
+  money2(after(r, s) * Number(r.qty || 0));
 
 export interface Totals { subtotal: number; tax: number; total: number; label: string }
 export function totals(s: QuoteDoc): Totals {
   let subtotal = 0, tax = 0;
   const rates = new Set<number>();
   for (const r of s.rows) {
-    const line = after(r, s) * Number(r.qty || 0), vat = rate(r, s);
+    const line = lineAmount(r, s), vat = rate(r, s);
     subtotal += line;
     tax += line * vat / 100;
     rates.add(vat);
   }
-  return { subtotal, tax, total: subtotal + tax, label: rates.size > 1 ? 'Thuế VAT theo sản phẩm' : `Thuế VAT ${rates.size ? [...rates][0] : s.vat || 0}%` };
+  subtotal = money2(subtotal); tax = money2(tax);
+  return { subtotal, tax, total: money2(subtotal + tax), label: rates.size > 1 ? 'Thuế VAT theo sản phẩm' : `Thuế VAT ${rates.size ? [...rates][0] : s.vat || 0}%` };
 }
 
 export function requiresPrinting(row:QuoteRow):boolean {
@@ -118,7 +137,7 @@ export function profit(s: QuoteDoc, shippingFee: number | null = null): Profit {
 }
 
 /** Giá chưa thuế từ giá đã/chưa gồm thuế. */
-export const netPrice = (raw: number, tax: number, included: boolean): number => included ? raw / (1 + tax / 100) : raw;
+export const netPrice = (raw: number, tax: number, included: boolean): number => included ? money2(raw / (1 + tax / 100)) : raw;
 
 /** % CK mua vào theo thương hiệu/dòng sản phẩm; Hoàng Cung và Đài Các 27%. */
 export function defaultCostDiscount(product?: Pick<QuoteRow, 'brand' | 'name' | 'sku' | 'pattern'> | null): number | null {
