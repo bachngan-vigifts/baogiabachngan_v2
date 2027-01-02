@@ -2,7 +2,7 @@ import assert from 'node:assert/strict';
 import test from 'node:test';
 import {readFileSync} from 'node:fs';
 import {runInNewContext} from 'node:vm';
-import {after,totals,manualLineDescription} from '../../src/modules/quotes/domain/quote-math.ts';
+import {after,totals,manualLineDescription,lineAmount,money2} from '../../src/modules/quotes/domain/quote-math.ts';
 // @ts-ignore browser module
 import {canvasDocument} from '../../trial-ui/quote-print-preview.js';
 // @ts-ignore browser module
@@ -66,7 +66,7 @@ test('formatting keeps only known differences from the approved look',()=>{
 });
 
 const root=new URL('../../trial-ui/',import.meta.url);
-const c:any={Uint8Array,ArrayBuffer,TextEncoder,TextDecoder,setTimeout,clearTimeout,Buffer,Intl,QuoteMath:{after,totals,manualLineDescription}};
+const c:any={Uint8Array,ArrayBuffer,TextEncoder,TextDecoder,setTimeout,clearTimeout,Buffer,Intl,QuoteMath:{after,totals,lineAmount,money2,manualLineDescription}};
 for(const file of ['pdf-lib.min.js','fontkit.umd.min.js','quote-seller-identity.js','hrc-pdf.js','editable-pdf.js'])runInNewContext(readFileSync(new URL(file,root),'utf8'),c);
 const bytes=['TimesNewRoman.ttf','TimesNewRomanBold.ttf'].map(f=>new Uint8Array(readFileSync(new URL('fonts/'+f,root))));
 const PNG='data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mNk+A8AAQUBAScY42YAAAAASUVORK5CYII=';

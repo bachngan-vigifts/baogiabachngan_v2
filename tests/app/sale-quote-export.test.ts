@@ -5,7 +5,7 @@ import {tmpdir} from 'node:os';
 import {join} from 'node:path';
 import {getDocument} from 'pdfjs-dist/legacy/build/pdf.mjs';
 import {runInNewContext} from 'node:vm';
-import {after,totals,discounted,manualLineDescription} from '../../src/modules/quotes/domain/quote-math.ts';
+import {after,totals,discounted,lineAmount,money2,manualLineDescription} from '../../src/modules/quotes/domain/quote-math.ts';
 // @ts-ignore browser exports
 import {saleExportRows,buildSalePdf,buildSaleWorkbook,SALE_EXPORT_COLUMNS} from '../../trial-ui/sale-quote-export.js';
 // @ts-ignore browser module
@@ -16,7 +16,7 @@ const images=Array.from({length:3},()=>({dataUrl:PNG,width:1,height:1}));
 const root=new URL('../../trial-ui/',import.meta.url);
 const c:any={Uint8Array,ArrayBuffer,TextEncoder,TextDecoder,setTimeout,clearTimeout,Buffer};
 for(const file of ['pdf-lib.min.js','fontkit.umd.min.js','quote-seller-identity.js','exceljs.min.js','hrc-pdf.js','editable-pdf.js'])runInNewContext(readFileSync(new URL(file,root),'utf8'),c);
-Object.assign(c,{after,discounted,SALE_LAYOUT_COLUMNS,saleDesignProblem,saleProductDescription,QuoteMath:{after,totals,manualLineDescription}});runInNewContext(readFileSync(new URL('sale-quote-export.js',root),'utf8').replace(/^import .*;\n/gm,'').replaceAll('export ','')+';globalThis.buildPdf=buildSalePdf;globalThis.buildWorkbook=buildSaleWorkbook;',c);
+Object.assign(c,{after,discounted,lineAmount,money2,SALE_LAYOUT_COLUMNS,saleDesignProblem,saleProductDescription,QuoteMath:{after,totals,lineAmount,money2,manualLineDescription}});runInNewContext(readFileSync(new URL('sale-quote-export.js',root),'utf8').replace(/^import .*;\n/gm,'').replaceAll('export ','')+';globalThis.buildPdf=buildSalePdf;globalThis.buildWorkbook=buildSaleWorkbook;',c);
 const assets={PDFLib:c.PDFLib,fontkit:c.fontkit,fonts:['TimesNewRoman.ttf','TimesNewRomanBold.ttf'].map(f=>new Uint8Array(readFileSync(new URL('fonts/'+f,root))))};
 const rows=[{name:'Bình gốm tiếng Việt',qty:100,price:280556,discount:45,discountType:'percent',printFee:8000,suggestedAverage:150000,image:'https://example.invalid/image.png',sku:'SECRET_SKU',unit:'SECRET_UNIT',costPrice:321,commission:{value:123}},
  {name:'Túi giấy',qty:2.5,price:20000,discount:1000,discountType:'amount',printFee:500,taxRate:10,manualDescription:'SECRET_DESCRIPTION'},
@@ -125,7 +125,7 @@ test('new PDF entry points use canonical legal identity, preserve saved data, an
  }
 });
 
-test('PDF displays two decimals, raw Sale unit precision still drives subtotal',async()=>{
+test('PDF displays two decimals; sub-cent Sale price is rounded to ,xx before amounts and subtotal',async()=>{
  for(const type of ['HRC','B2B','VIGIFTS','sale']){
   const doc={...state(type==='sale'?'B2B':type),...(type==='sale'?{template:'sale'}:{}),rows:[{designImage:true,...rows[0],name:'Demo',qty:400,price:53350,discount:25,printFee:0,suggestedAverage:53350}]};
   const render=async()=> (await pdfText(await (type==='sale'?c.buildPdf(doc,assets,{images:[images[0]],banner}):
@@ -135,8 +135,9 @@ test('PDF displays two decimals, raw Sale unit precision still drives subtotal',
   if(type==='sale'){
    doc.rows[0]!.price=53350.004;
    const before=JSON.stringify(doc),fractional=await render();
-   assert.equal(totals(doc as never).subtotal.toFixed(2),'16005001.20');
-   for(const expected of ['40.012,50đ','16.005.001','trước khi làm tròn'])assert.ok(fractional.includes(expected),fractional);
+   assert.equal(totals(doc as never).subtotal.toFixed(2),'16005000.00');
+   for(const expected of ['40.012,50đ','16.005.000,00'])assert.ok(fractional.includes(expected),fractional);
+   assert.ok(!fractional.includes('trước khi làm tròn'),fractional);
    assert.equal(JSON.stringify(doc),before);
   }
  }
