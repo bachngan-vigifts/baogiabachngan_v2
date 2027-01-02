@@ -3598,7 +3598,7 @@ export function initPos({ api, root, toast, user, confirmBox, go, onCloseShift, 
       bank = field('Mã ngân hàng VietQR', 'text', existing?.bankCode || ''),
       account = field('Số tài khoản', 'text', existing?.bankAccount || ''),
       holder = field('Tên chủ tài khoản', 'text', existing?.bankAccountName || ''),
-      tax = field('Thuế suất VAT (%)', 'number', existing?.taxRate ?? 8);
+      tax = field('Thuế suất VAT (%)', 'number', existing?.taxRate ?? 10);
     const policies = st.options.policies || [],
       vatDefault = policies.find((p) => /vat/i.test(p.name))?.id || '',
       baseDefault = policies.find((p) => !/vat/i.test(p.name) && /bán lẻ|ban le/i.test(p.name))?.id || '';

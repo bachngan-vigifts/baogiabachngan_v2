@@ -819,7 +819,7 @@ quoteSaveHooks.beforeSave.push(async (tx, old, member, incoming, deliveryConfirm
             from8===(choice===10 && oldLine.row.taxRate!=null);
         });
         if (!valid || (!switchVat && (previous.vatChoice!==choice || (previous.vat??8)!==incoming.vat)))
-          throw new AppError(409,'Chọn VAT 8% hoặc 10% cho dòng được áp dụng. Giữ nguyên thuế suất riêng.','QUOTE_VAT_LINKED');
+          throw new AppError(409,'Chỉ đổi VAT 10% cho dòng được áp dụng. Giữ nguyên thuế suất riêng.','QUOTE_VAT_LINKED');
       } else {
         const switched = strict
           ? (!amountsOnly && (keys(prior)!==keys(next) || after.total!==before.total || after.subtotal!==before.subtotal)) ||

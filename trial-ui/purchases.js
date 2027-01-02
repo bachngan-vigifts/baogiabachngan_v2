@@ -692,7 +692,7 @@ export function initPurchases({ api: request, root, toast, confirmBox, money, go
     sup.value = o.suppliers.find(x => /minh\s*long/i.test(x.name))?.id || '';
     let lastAddr = ''; try { lastAddr = localStorage.getItem('bn-import-address') || ''; } catch { /* bỏ qua */ }
     const addr = input('text', lastAddr, { maxLength: 120, required: true, placeholder: 'Áp cho mọi đơn trong file, sửa từng đơn sau nếu cần' });
-    const vat = el('select'); for (const r of [8, 10, 0]) vat.append(Object.assign(el('option', '', r + '%'), { value: String(r) }));
+    const vat = el('select'); for (const r of [10, 8, 0]) vat.append(Object.assign(el('option', '', r + '%'), { value: String(r) }));
     const file = input('file'); file.accept = '.xlsx,.xls';
     const g = el('div', 'form-grid two'); g.append(field('Nhà cung cấp *', sup), field('VAT', vat), field('Địa chỉ giao hàng *', addr, 'span-2'), field('File Excel tổng đơn', file, 'span-2'));
     const help = el('p', 'muted small', 'Đọc các cột: Đơn hàng (số đơn NCC) · Ngày giao gốc · Mã hàng · Tên hàng · Sl đặt · ĐG Bán · Chiết khấu · SL giao. Các dòng cùng số đơn gom thành một đơn mua, tạo sẵn "đã duyệt + NCC đã xác nhận". Số đã giao ghi thành phiếu nhận (không cần nhập Sapo). Số đơn đã có trên hệ thống sẽ bỏ qua.');
@@ -1221,7 +1221,7 @@ export function initPurchases({ api: request, root, toast, confirmBox, money, go
         const valid = n => Number.isFinite(n) && n > 0;
         const policy = valid(value(retail)) ? retail : valid(value(retailVat)) ? retailVat : null;
         const raw = value(policy), disc = supplierDiscount(prod || l);
-        const tax = prod?.taxable ? (Number.isFinite(prod.taxIn) ? prod.taxIn : Number.isFinite(prod.taxOut) ? prod.taxOut : 8) : 0;
+        const tax = prod?.taxable ? (Number.isFinite(prod.taxIn) ? prod.taxIn : Number.isFinite(prod.taxOut) ? prod.taxOut : 10) : 0;
         if (policy) {
           const included = /VAT/i.test(policy.name) || prod.taxBasis === 'Giá đã bao gồm thuế';
           if (included && (!Number.isFinite(prod.taxOut) || prod.taxOut < 0 || prod.taxOut > 100)) {

@@ -761,7 +761,7 @@ export function registerPosRoutes(router: Router<StaffEnv>) {
         warehouseId = posText(b.warehouseId),
         policy = posText(b.pricePolicyId),
         second = posText(b.secondPricePolicyId),
-        taxRate = Number(b.taxRate ?? 8);
+        taxRate = Number(b.taxRate ?? 10);
       if (
         !name ||
         !warehouseId ||

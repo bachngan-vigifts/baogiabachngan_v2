@@ -11,11 +11,10 @@ import { auditLogs } from '../../src/core/db/schema.ts';
 
 const prices = { retail: 100000, 'retail-vat': 110000 };
 
-test('thuế sản phẩm mới mặc định 8%, nhận 10%; giữ luồng Manager / nhân viên chờ duyệt', async () => {
+test('thuế sản phẩm mới mặc định 10%; giữ luồng Manager / nhân viên chờ duyệt', async () => {
   const f = await setup();
   for (const [sku, taxRate, actor, status] of [
     ['VAT-DEFAULT', undefined, f.mgr, 'approved'],
-    ['VAT-EIGHT', 8, f.mgr, 'approved'],
     ['VAT-TEN', 10, f.mgr, 'approved'],
     ['VAT-PENDING', 10, f.emp, 'pending'],
   ] as const) {
@@ -28,7 +27,7 @@ test('thuế sản phẩm mới mặc định 8%, nhận 10%; giữ luồng Mana
     assert.equal(result.status, 201, JSON.stringify(result.data));
     assert.equal(result.data.approvalStatus, status);
     const p = (await f.call('/products/' + sku, f.mgr)).data.product;
-    assert.equal(p.taxOut, taxRate ?? 8);
+    assert.equal(p.taxOut, taxRate ?? 10);
     assert.equal(p.taxable, true);
     assert.equal(p.taxIn, null, 'không tự đặt thuế đầu vào');
     assert.deepEqual(
@@ -51,7 +50,7 @@ test('thuế sản phẩm mới mặc định 8%, nhận 10%; giữ luồng Mana
   );
 });
 
-test('VAT chỉ nhận số 8 hoặc 10; dữ liệu lỗi, tài khoản ngoài, sản phẩm thiếu không ghi sản phẩm / giá', async () => {
+test('VAT chỉ nhận số 10; dữ liệu lỗi, tài khoản ngoài, sản phẩm thiếu không ghi sản phẩm / giá', async () => {
   const f = await setup(),
     original = (await f.call('/products/00123', f.mgr)).data.product;
   const update = {
@@ -70,6 +69,7 @@ test('VAT chỉ nhận số 8 hoặc 10; dữ liệu lỗi, tài khoản ngoài,
     0,
     -1,
     5,
+    8,
     9,
     11,
     8.5,
@@ -176,7 +176,7 @@ test('cập nhật VAT lưu vào thuế đầu ra và audit; giữ thuế đầu
   assert.deepEqual(await f.db.select().from(productStock), stocks);
   assert.deepEqual(await f.db.select().from(productPrices), oldPrices);
   assert.equal(
-    (await f.call('/products/00123', f.mgr, 'PUT', { ...body, taxRate: 8 }))
+    (await f.call('/products/00123', f.mgr, 'PUT', { ...body, taxRate: 10 }))
       .status,
     409,
   );

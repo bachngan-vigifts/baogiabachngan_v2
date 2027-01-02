@@ -42,8 +42,8 @@ function cleanProduct(body: Record<string, unknown>, existingSku?: string) {
   }
   const tax: Partial<Pick<typeof products.$inferInsert, 'taxOut' | 'taxable'>> = {};
   if (existingSku === undefined || Object.hasOwn(body, 'taxRate')) {
-    const rate = body.taxRate === undefined ? 8 : body.taxRate;
-    if (rate !== 8 && rate !== 10) throw new AppError(400, 'Thuế sản phẩm phải là 8% hoặc 10%.');
+    const rate = body.taxRate === undefined ? 10 : body.taxRate;
+    if (rate !== 10) throw new AppError(400, 'Thuế sản phẩm phải là 10%. Mức 8% đã tắt, tải lại trang rồi thử lại.');
     tax.taxOut = rate; tax.taxable = true;
   }
   const classification: Partial<Pick<typeof products.$inferInsert, 'category' | 'collection'>> = {};

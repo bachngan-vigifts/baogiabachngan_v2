@@ -19,6 +19,7 @@ async function plan(db:Db|Tx,input:z.infer<typeof payload>,lock=false){
  const policies=await db.select().from(pricePolicies).orderBy(asc(pricePolicies.id));
  const ids=new Set(policies.map(p=>p.id));
  for(const r of input.rows){
+  if(r.tax.taxOut===8)throw new AppError(400,`SKU ${r.sku}: VAT 8% đã tắt. Nhập thuế đầu ra 10.`);
   if(!Object.keys(r.prices).length&&!Object.keys(r.tax).length)throw new AppError(400,`SKU ${r.sku}: chưa có giá hoặc thuế cần cập nhật.`);
   if(Object.keys(r.prices).some(id=>!ids.has(id)))throw new AppError(400,'Bảng giá đã thay đổi. Tải lại file mẫu.');
  }

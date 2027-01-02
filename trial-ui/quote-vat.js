@@ -11,11 +11,15 @@ export function setRowVat(row,vat){
     else delete row.vatFrom8;
   }
 }
-export function vatHint(rows,deliveryDate) {
-  const dates=rows.map(r=>r.deliveryDate||r.delivery_date||deliveryDate);
-  const years=new Set(dates.map(d=>!d?'':d>='2027-01-01'?'10':d>='2025-07-01'?'8':''));
-  if(years.size===1 && !years.has('')) return 'Dự kiến '+[...years][0]+'% theo ngày giao cho hàng thuộc diện giảm. Kiểm tra khi lập hoá đơn.';
-  return 'Kiểm tra ngày giao từng dòng. Hàng thuộc diện giảm áp dụng 8% đến 31/12/2026, 10% từ 01/01/2027.';
+// Mức 8% đã tắt từ 01/01/2027. Báo giá cũ giữ nguyên 8% cho đến khi người dùng bấm 10%.
+export function vatHint(rows,vat) {
+  const old=rows.filter(r=>(r.taxRate??vat)===8).length;
+  return old ? 'Còn '+old+' dòng VAT 8% của báo giá cũ. Bấm 10% để đổi.' : '';
+}
+/** Bản sao là báo giá mới nên dùng VAT 10%; thuế suất riêng (0%, 5%…) giữ nguyên. */
+export function newQuoteVat(data) {
+  const {vatChoice,...doc}=data;
+  return {...doc,vat:doc.vat==null||doc.vat===8?10:doc.vat,rows:doc.rows.map(({vatFrom8,...r})=>r.taxRate===8?{...r,taxRate:10}:r)};
 }
 
 // The order rounds net and gross only at the end. Keep raw prices for calculations.

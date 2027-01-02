@@ -3,8 +3,9 @@ import assert from 'node:assert/strict';
 import { createServer } from 'node:http';
 import { readFile, mkdir } from 'node:fs/promises';
 import { fileURLToPath } from 'node:url';
+import { eq } from 'drizzle-orm';
 import { setup } from '../../tests/helpers/pos-fixture.ts';
-import { productStock } from '../../src/modules/catalog/schema.ts';
+import { products, productStock } from '../../src/modules/catalog/schema.ts';
 
 const { chromium } = await import(
   process.env.PLAYWRIGHT_MODULE || 'playwright'
@@ -114,13 +115,11 @@ try {
     });
     await dialog.waitFor();
     const tax = dialog.getByLabel('Thuế sản phẩm (VAT)');
-    assert.equal(await tax.inputValue(), '8');
+    assert.equal(await tax.inputValue(), '10');
     assert.deepEqual(await tax.locator('option').allTextContents(), [
-      '8%',
       '10%',
     ]);
-    if (width === 1024) await tax.selectOption('10');
-    const rate = width === 1024 ? 10 : 8;
+    const rate = 10;
     await dialog.locator('[name="sku"]').fill(sku);
     await dialog.locator('[name="name"]').fill('Sản phẩm thuế ' + width);
     await dialog.locator('[name="unit"]').fill('cái');
@@ -136,6 +135,8 @@ try {
     assert.equal(p.taxOut, rate);
     assert.equal(p.taxable, true);
     const prices = p.prices;
+    // Mã cũ còn 8%: biểu mẫu giữ nguyên cho đến khi chọn 10%.
+    await f.db.update(products).set({ taxOut: 8 }).where(eq(products.sku, sku));
 
     await page.goto(origin + '/#/products/' + sku);
     await page.locator('[data-pd-edit]').click();
@@ -146,9 +147,9 @@ try {
     await dialog.waitFor();
     assert.equal(
       await dialog.getByLabel('Thuế sản phẩm (VAT)').inputValue(),
-      String(rate),
+      '',
     );
-    const nextRate = rate === 8 ? 10 : 8;
+    const nextRate = 10;
     await dialog
       .getByLabel('Thuế sản phẩm (VAT)')
       .selectOption(String(nextRate));
@@ -219,7 +220,7 @@ try {
     console.log(
       JSON.stringify({
         width,
-        default8: true,
+        default10: true,
         createAndUpdateTax: true,
         reopenSavedTax: true,
         pricesPreserved: true,

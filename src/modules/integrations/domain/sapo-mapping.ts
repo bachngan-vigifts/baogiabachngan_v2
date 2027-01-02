@@ -92,6 +92,8 @@ function imageOf(p: Record<string, any>, v: Record<string, any>): string {
   return SAPO_IMAGE.test(url) ? url : '';
 }
 const clampTax = (v: unknown) => { const n = num(v); return n !== null && n >= 0 && n <= 100 ? n : null; };
+/** Sapo còn lưu thuế đầu ra 8% cũ: mức này đã tắt từ 01/01/2027, đồng bộ không được ghi lại 8%. */
+const saleTax = (v: unknown) => { const n = clampTax(v); return n === 8 ? 10 : n; };
 
 /** Một sản phẩm Sapo (kèm biến thể) → các biến thể có SKU. Biến thể/sản phẩm ngừng bán vẫn trả về với `active: false` để ẩn. */
 export function mapSapoProduct(raw: unknown, locationNames: Map<string, string> = new Map()): { variants: SapoVariant[]; skipped: number } {
@@ -126,7 +128,7 @@ export function mapSapoProduct(raw: unknown, locationNames: Map<string, string> 
       imageUrl: imageOf(p, v),
       taxBasis: v.tax_included === true ? 'Giá đã bao gồm thuế' : null,
       taxable: typeof v.taxable === 'boolean' ? v.taxable : null,
-      taxIn: clampTax(v.input_vat_rate), taxOut: clampTax(v.output_vat_rate),
+      taxIn: clampTax(v.input_vat_rate), taxOut: saleTax(v.output_vat_rate),
       prices, retail: retail !== null && retail >= 0 ? retail : null, stock,
     });
   }
