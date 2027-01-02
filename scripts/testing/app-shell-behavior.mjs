@@ -264,6 +264,65 @@ async function detail(browser,name){
   await desk.close();
  }
 }
+// ─── Bước 5: form báo giá trên điện thoại: dòng hàng gọn + nút − / +, tấm sửa ở đáy, thẻ khách hàng. Máy tính không đổi.
+async function quoteForm(browser,name){
+ const {context,page,errors}=await session(browser,name);
+ // Báo giá mới (mở trước khi sửa báo giá khác, để không dính bản nháp chưa lưu).
+ await open(page,'#/quotes/new',1400);
+ await page.evaluate(()=>document.activeElement?.blur());await page.waitForTimeout(200);
+ const fresh=await page.evaluate(()=>({btn:!!document.querySelector('.crm-qf-custbtn')?.getClientRects().length,fields:!!document.querySelector('#quote-form [name="customer"]')?.getClientRects().length,hscroll:document.documentElement.scrollWidth>innerWidth}));
+ check(`Đ5. ${name}: báo giá mới chưa có khách: hiện đủ ô nhập khách, không cuộn ngang`,!fresh.btn&&fresh.fields&&!fresh.hscroll,fresh);
+ await open(page,'#/quotes/'+q.id,1600);
+ // Trang xem (bước 4) không còn mũi tên quay lại lặp ở đầu trang.
+ const back=await page.evaluate(()=>!!document.querySelector('#quote-form > .editor-head > a.back')?.getClientRects().length);
+ check(`Đ5. ${name}: trang xem báo giá không có mũi tên quay lại lặp ở đầu trang`,!back,back);
+ await page.click('.crm-doc-bar [data-doc="edit"]');await page.waitForTimeout(500);
+ await page.evaluate(()=>document.activeElement?.blur());await page.waitForTimeout(200);
+ const rowState=()=>page.evaluate(()=>{
+  const vis=n=>!!n&&n.getClientRects().length>0,rows=[...document.querySelectorAll('#line-list > tr[data-i]')];
+  return {qf:document.documentElement.classList.contains('crm-qf'),rows:rows.map(tr=>({compact:tr.classList.contains('crm-line-compact'),open:tr.classList.contains('crm-line-open'),
+   shown:[...tr.children].filter(vis).map(td=>td.className),qty:tr.querySelector('[data-k="qty"]').value,amount:tr.querySelector('.crm-line-amount')?.textContent||'',
+   step:Math.min(...[...tr.querySelectorAll('.crm-step')].filter(vis).map(b=>b.getBoundingClientRect().height))})),
+   total:document.querySelector('#sum-total')?.textContent||'',dirty:vis(document.querySelector('#editor-dirty')),hscroll:document.documentElement.scrollWidth>innerWidth};
+ });
+ let r=await rowState();
+ check(`Đ5. ${name}: mỗi dòng hàng là một thẻ gọn (chỉ thẻ tóm tắt), nút − / + cao ≥ 44, không cuộn ngang`,r.qf&&r.rows.length===2&&r.rows.every(x=>x.compact&&x.shown.length===1&&x.shown[0]==='crm-line-sum'&&x.step>=44)&&!r.hscroll,r);
+ await page.click('#line-list > tr[data-i="0"] [data-step="1"]');await page.waitForTimeout(300);
+ r=await rowState();
+ check(`Đ5. ${name}: bấm + tăng đúng ô Số lượng, tính lại thành tiền và tổng (3 × 185.000; tổng 691.200 gồm VAT)`,r.rows[0].qty==='3'&&/555\.000/.test(r.rows[0].amount)&&/691\.200/.test(r.total)&&r.dirty,r);
+ await page.click('#line-list > tr[data-i="0"] [data-step="-1"]');await page.waitForTimeout(300);
+ r=await rowState();
+ check(`Đ5. ${name}: bấm − về lại 2, tổng về 491.400`,r.rows[0].qty==='2'&&/491\.400/.test(r.total),{qty:r.rows[0].qty,total:r.total});
+ const minusAtOne=await page.evaluate(()=>document.querySelector('#line-list > tr[data-i="1"] [data-step="-1"]').disabled);
+ check(`Đ5. ${name}: số lượng 1 thì nút − khoá (xoá dòng nằm trong tấm sửa)`,minusAtOne,minusAtOne);
+ await page.click('#line-list > tr[data-i="0"] .crm-line-main');await page.waitForTimeout(400);
+ const sheet=await page.evaluate(()=>{const tr=document.querySelector('#line-list > tr.crm-line-open'),b=tr?.getBoundingClientRect(),bd=document.querySelector('#line-list > tr.crm-line-backdrop');
+  const vis=n=>!!n&&n.getClientRects().length>0;
+  return {open:!!tr,bottom:b&&Math.round(innerHeight-b.bottom),fixed:tr&&getComputedStyle(tr).position,backdrop:vis(bd),fields:['qty','price','discount'].filter(k=>vis(tr?.querySelector(`[data-k="${k}"]`))),del:vis(tr?.querySelector('[data-del]')),done:vis(tr?.querySelector('[data-line-done]'))};});
+ check(`Đ5. ${name}: bấm thẻ mở tấm sửa ở đáy có Số lượng, Đơn giá, CK, nút Xoá dòng và Xong, nền mờ phía sau`,sheet.open&&sheet.bottom===0&&sheet.fixed==='fixed'&&sheet.backdrop&&sheet.fields.length===3&&sheet.del&&sheet.done,sheet);
+ if(shotDir)await page.screenshot({path:`${shotDir}/dot5-tam-sua-${name}.png`});
+ await page.fill('#line-list > tr.crm-line-open [data-k="price"]','200000');await page.waitForTimeout(200);
+ await page.click('#line-list > tr.crm-line-open [data-line-done]');await page.waitForTimeout(400);
+ r=await rowState();
+ check(`Đ5. ${name}: sửa đơn giá trong tấm rồi bấm Xong: dòng gọn lại, thành tiền 400.000, tổng 523.800`,r.rows[0].compact&&!r.rows[0].open&&/400\.000/.test(r.rows[0].amount)&&/523\.800/.test(r.total),r);
+ const cust=await page.evaluate(()=>{const b=document.querySelector('.crm-qf-custbtn');return {shown:!!b?.getClientRects().length,text:b?.textContent.replace(/\s+/g,' ').trim(),fields:!!document.querySelector('#quote-form [name="contact"]')?.getClientRects().length};});
+ check(`Đ5. ${name}: khách đã chọn gọn thành một thẻ (tên, người liên hệ · điện thoại)`,cust.shown&&!cust.fields&&/PHƯỚC ĐỨC|PHƯ/.test(cust.text)&&/Anh Minh · 0903123218/.test(cust.text),cust);
+ if(shotDir){await page.evaluate(()=>{document.querySelector('.crm-qf-custbtn').scrollIntoView({block:'start'});document.querySelector('#workspace > .main')?.scrollBy(0,-90);});await page.waitForTimeout(300);await page.screenshot({path:`${shotDir}/dot5-form-${name}.png`});}
+ await page.click('.crm-qf-custbtn');await page.waitForTimeout(300);
+ const custOpen=await page.evaluate(()=>({fields:!!document.querySelector('#quote-form [name="contact"]')?.getClientRects().length,focus:document.activeElement?.name}));
+ check(`Đ5. ${name}: bấm thẻ khách mở lại đủ ô, con trỏ ở ô tên khách`,custOpen.fields&&custOpen.focus==='customer',custOpen);
+ check(`Đ5. ${name}: không lỗi trang`,!errors.length,errors.slice(0,3));
+ await context.close();
+ if(name==='chromium'){
+  const desk=await browser.newContext({viewport:{width:1280,height:800},locale:'vi-VN'});
+  await desk.route('**/*',r=>r.request().url().startsWith(origin+'/')?r.continue():r.abort());
+  await desk.addInitScript(({token,user})=>{localStorage.setItem('bn-v2-session',token);localStorage.setItem('bn-v2-session-profile',JSON.stringify({session:token,user}));},{token,user});
+  const dp=await desk.newPage();await dp.goto(origin+'/index.html#/quotes/'+q.id);await dp.locator('#workspace').waitFor({state:'visible'});await dp.waitForTimeout(1800);
+  const d=await dp.evaluate(()=>({extra:[...document.querySelectorAll('.crm-line-sum,.crm-line-backdrop,.crm-qf-custbtn')].filter(n=>n.getClientRects().length).length,cells:[...document.querySelectorAll('#line-list > tr[data-i="0"] > td')].filter(n=>n.getClientRects().length).length,qf:document.documentElement.classList.contains('crm-qf')}));
+  check('Đ5. máy tính 1280px: bảng dòng hàng và ô khách như cũ, không có thẻ gọn / tấm sửa',d.extra===0&&d.cells>=6&&!d.qf,d);
+  await desk.close();
+ }
+}
 const shotDir=process.env.SHOT_DIR||'';
 if(shotDir)await mkdir(shotDir,{recursive:true});
 // ─── PR tiếp theo sau #1156/#1158: mục 1 (không có Popover), 2 (số tiền 1 dòng), 5 (vùng bấm mã chứng từ), 6 (menu ⋯ khi mất mạng), 7 (đổi trang từ bảng thanh dưới).
@@ -583,6 +642,7 @@ try{
    try{await appFrame(browser,name);}catch(e){check(`${name}: bộ test khung app chạy hết, không lỗi`,false,String(e.message).split('\n')[0]);}
    try{await sales(browser,name);}catch(e){check(`${name}: bộ test Đợt 2 chạy hết, không lỗi`,false,String(e.message).split('\n')[0]);}
    try{await detail(browser,name);}catch(e){check(`${name}: bộ test bước 4 chạy hết, không lỗi`,false,String(e.message).split('\n')[0]);}
+   try{await quoteForm(browser,name);}catch(e){check(`${name}: bộ test bước 5 chạy hết, không lỗi`,false,String(e.message).split('\n')[0]);}
   }finally{await browser.close();}
  }
 }finally{
