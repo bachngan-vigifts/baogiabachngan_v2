@@ -221,10 +221,10 @@ async function readTemplate(path, expected, source) {
   }
   throw Error('File mẫu không khớp phiên bản của hồ sơ. Liên hệ Manager.');
 }
-async function templatesFor(quote, snapshot, sources = {}) {
+async function templatesFor(quote, snapshot, sources = {}, type) {
   const brand = quote.quote_type === 'VIGIFTS' ? 'VG' : 'BN';
   if (snapshot && snapshot.brand !== brand) throw Error('File mẫu không khớp phiên bản của hồ sơ. Liên hệ Manager.');
-  return Promise.all(globalThis.ContractDocument.templatesFor(quote).map(async t => {
+  return Promise.all(globalThis.ContractDocument.templatesFor(quote).filter(t=>!type || t.file===type || (type==='BBNT' && t.file==='HDKT')).map(async t => {
     const source = sources[t.file];
     const ref = snapshot?.sources?.[t.file];
     if (ref && (!source || source.sourceHash !== ref.sourceHash || source.revision !== ref.revision)) {
@@ -265,14 +265,14 @@ function readContractForm(form, details) {
  */
 export async function openContractDocs({ detail, api, toast, onSaved, signing=false }) {
   const k = detail.contract; if (!k) return;
-  const canEdit = !signing && k.canEdit === true && k.status === 'draft' && !k.signedDate && !k.data?.packageIssue, canEditFinancial = k.canEditFinancial === true;
+  if (signing) return openSigning({detail,api,toast,onSaved});
+  const canEdit = k.canEdit === true && k.status === 'draft' && !k.signedDate && !k.data?.packageIssue, canEditFinancial = k.canEditFinancial === true;
   const conflict=planConflict(k);
   const dateLabel=value=>validContractDate(value)?dmy(value):'Không hợp lệ';
   const dlg = document.createElement('dialog'); dlg.className = 'modal xwide contract-docs';
   dlg.innerHTML = `<div class="modal-head"><div><span class="eyebrow">HĐKT ${esc(k.contractNo)}</span><h2>${canEdit ? 'Xem, chỉnh sửa và tải hồ sơ HĐKT' : 'Xem và tải hồ sơ HĐKT'}</h2></div><button type="button" class="icon-btn" data-x aria-label="Đóng">×</button></div>
     <div class="modal-body cd-body">
       <aside class="cd-form">
-        ${signing ? '<button type="button" class="btn primary" data-confirm-sign>Xác nhận đã ký và lưu đối chiếu</button>' : ''}
         ${canEditFinancial && k.status==='signed' ? `<fieldset data-collection>
           <legend>Điều chỉnh lịch thu</legend>
           <p class="small">Chỉ cập nhật công nợ. Hồ sơ Word đã ký giữ nguyên.</p>
@@ -314,8 +314,8 @@ export async function openContractDocs({ detail, api, toast, onSaved, signing=fa
   const sourceBrand=k.legalEntity==='VG'?'VG':'BN';
   async function loadMaster(){const meta=await api('/contract-template-sources/'+sourceBrand+'/'+current);const legacy=current==='HDKT'&&!meta.source?await api('/contract-templates/'+sourceBrand):{edits:[],locked:[]};return {...meta,edits:legacy.edits,locked:legacy.locked,legacy};}
   let current = 'HDKT', dirty = false, quoteRows = null, quoteRowsPromise = null, renderSeq = 0;
-  let loadedRevision;
-  const ensureQuoteRows = () => quoteRowsPromise ||= (!k.data?.signedSource && detail.order.quoteId ? api('/quotes/' + encodeURIComponent(detail.order.quoteId)).catch(e=>{quoteRowsPromise=null;throw Error('Chưa tải được báo giá nguồn để xác định điều khoản có in/không in. '+e.message);}) : Promise.resolve(null)).then(result => { const fresh = result?.data?.rows || []; loadedRevision=result?.revision;
+
+  const ensureQuoteRows = () => quoteRowsPromise ||= (!k.data?.signedSource && detail.order.quoteId ? contractRows(api, detail.order.quoteId).catch(e=>{quoteRowsPromise=null;throw Error('Chưa tải được báo giá nguồn để xác định điều khoản có in/không in. '+e.message);}) : Promise.resolve(null)).then(result => { const fresh = result?.data?.rows || [];
     if (quoteRows && choices.size && JSON.stringify(quoteRows) !== JSON.stringify(fresh))
       throw Error('Báo giá nguồn đã thay đổi. Mở lại hồ sơ để đối chiếu ghi chú.');
     if (!choices.size) quoteRows = fresh; });
@@ -352,7 +352,7 @@ export async function openContractDocs({ detail, api, toast, onSaved, signing=fa
     el.addEventListener('change', changed);
   }
   for (const selector of ['[data-save]', '[data-refresh]', '[data-rebuild]', '[data-format-toggle]']) $d(selector).hidden = !canEdit;
-  if(signing) $d('[data-refresh]').hidden=false;
+
   const markDirty = () => { if(templateMode)templateDirty=true;else dirty=true; $d('[data-dirty]').textContent = 'Có thay đổi chưa lưu'; };
   const close = () => { if(busy)return; if ((dirty||templateDirty) && !confirm('Đóng mà không lưu các chỉnh sửa?')) return; disposeFormat?.(); dlg.close(); dlg.remove(); };
   dlg.querySelectorAll('[data-x]').forEach(b => b.addEventListener('click', close)); dlg.addEventListener('cancel', e => { e.preventDefault(); close(); });
@@ -446,7 +446,7 @@ export async function openContractDocs({ detail, api, toast, onSaved, signing=fa
       return {base,edits:inlineMaster()?await templateEdits(base,master.edits):[],locked:master.locked};
     }
     await ensureQuoteRows();
-    const selectedDetails=currentDetails(),q=quote(),templates=await templatesFor(q,k.data?.templateSnapshot,await contractSources());
+    const selectedDetails=currentDetails(),q=quote(),templates=await templatesFor(q,k.data?.templateSnapshot,await contractSources(),type);
     const hdkt=templates.find(t=>t.file==='HDKT'),t=templates.find(t=>t.file===type);
     const contractBytes=type==='BBNT'?await globalThis.ContractDocument.build({quote:q,contractNumber:k.contractNo,details:selectedDetails,templateBytes:hdkt.templateBytes}):undefined;
     const prepared=await globalThis.ContractDocument.prepareDocument({quote:q,contractNumber:k.contractNo,details:selectedDetails,templateBytes:t.templateBytes,documentType:type,contractBytes,allowPaymentEdit:canEditFinancial});
@@ -478,22 +478,6 @@ export async function openContractDocs({ detail, api, toast, onSaved, signing=fa
         revision:k.revision,confirmPlannedDate:true,plannedSigningDate:date,returnDetail:true
       });
       disposeFormat?.();dlg.close();dlg.remove();toast('Đã xác nhận ngày dự kiến ký.');onSaved?.(result.detail);
-    });
-  });
-  $d('[data-confirm-sign]')?.addEventListener('click',e=>{
-    if(templateMode || templateDirty || dirty || !previewReady)
-      return toast('Lưu chỉnh sửa và cập nhật bản xem sau khi đối chiếu trước khi ký.','err');
-    action(e.currentTarget,'Đang xác nhận…',async()=>{
-      if(!Number.isSafeInteger(loadedRevision) || loadedRevision!==k.quoteRevision)
-        throw Error('Mở lại hồ sơ để kiểm tra phiên bản báo giá.');
-      quote();
-      const signedDate=todayIso();
-      if(!confirm('Xác nhận HĐKT '+k.contractNo+' đã ký ngày '+dmy(signedDate)+' và khóa các dòng đã đối chiếu?'))return;
-      const sourceChoices=detail.lines.filter(line=>resolved.has(line)).map(line=>({lineId:line.id,index:quoteRows.indexOf(resolved.get(line))}));
-      const result=await api('/contracts/'+encodeURIComponent(k.id),'PUT',{
-        status:'signed',signedDate,revision:k.revision,quoteRevision:loadedRevision,sourceChoices,returnDetail:true
-      });
-      disposeFormat?.();dlg.close();dlg.remove();onSaved?.(result.detail);
     });
   });
   $d('[data-issued]')?.addEventListener('click',e=>{
@@ -528,8 +512,7 @@ export async function openContractDocs({ detail, api, toast, onSaved, signing=fa
     if(busy)return;const seq = ++renderSeq;previewReady=false;disposeFormat?.();disposeFormat=null;lockUi(true);status('Đang dựng bản xem từ file Word…');$d('[data-template]').textContent=templateMode?'Quay lại hồ sơ':'Mẫu '+docLabel()+' gốc';$d('[data-current]').textContent=templateMode?'Mẫu '+docLabel()+' · '+(k.legalEntity==='VG'?'Vigifts':'Bách Ngân')+' · Áp dụng cho HĐKT tạo mới':'Đang xem: '+DOCS.find(([type])=>type===current)[1];
     const empty=$d('.cd-frame').contentDocument;empty.open();empty.write('<!doctype html><html><body></body></html>');empty.close();
     try {
-      await Promise.all([loadBuilder(), loadPreview()]);
-      await ensureQuoteRows();
+      await Promise.all([loadBuilder(), loadPreview(), ensureQuoteRows(), templateMode ? null : contractSources()]);
       const type=current,{base,edits:normalized,locked}=await prepareDoc(type),prepared=await globalThis.ContractWordEdit.prepare(base,normalized);
       if (seq !== renderSeq) return;
       if(templateMode)master.edits=normalized;else edits[type]=normalized;
@@ -675,4 +658,71 @@ export async function openContractDocs({ detail, api, toast, onSaved, signing=fa
     saveBlob(pack.bytes,`${pack.folder}.zip`,'application/zip');
   }));
   render();
+}
+
+function contractRows(api,id) {
+  return api('/quotes/'+encodeURIComponent(id)+'?view=contract-lines');
+}
+
+// Signing only needs the original row order, descriptions and optimistic revisions.
+async function openSigning({detail,api,toast,onSaved}) {
+  const k=detail.contract, date=todayIso(), choices=new Map(), resolved=new Map();
+  const dlg=document.createElement('dialog');
+  dlg.className='modal contract-sign';
+  dlg.innerHTML=`<div class="modal-head"><h2>Đánh dấu đã ký</h2><button type="button" class="icon-btn" data-x aria-label="Đóng">×</button></div>
+    <div class="modal-body"><strong>${esc(k.contractNo)}</strong><p>${esc(detail.order.customerName)} · Ngày ký ${dmy(date)}</p>
+    <div data-notes></div><p role="status">Đang đối chiếu báo giá…</p><div data-summary></div></div>
+    <div class="modal-foot"><button class="btn secondary" data-x>Hủy</button><button class="btn primary" data-confirm-sign disabled>Xác nhận đã ký</button></div>`;
+  const find=q=>dlg.querySelector(q), sign=find('[data-confirm-sign]'), status=find('[role=status]');
+  let saving=false;
+  dlg.oncancel=e=>{if(saving)e.preventDefault();};
+  dlg.onclose=()=>dlg.remove();
+  for(const b of dlg.querySelectorAll('[data-x]')) b.onclick=()=>{if(!saving)dlg.close();};
+  document.body.append(dlg);dlg.showModal();
+  try {
+    const result=await contractRows(api,detail.order.quoteId);
+    if(!dlg.open)return;
+    if(!Number.isSafeInteger(result.revision)||result.revision!==k.quoteRevision)throw Error('Báo giá đã thay đổi. Tải lại HĐKT trước khi ký.');
+    const rows=result.data.rows;
+    function check(){
+      sign.disabled=true;resolved.clear();
+      const summary=find('[data-summary]');summary.replaceChildren();
+      try {
+        const q=legacyQuote(detail,rows,{},null,choices,true,resolved);
+        for(const item of q.items){
+          const p=document.createElement('p');
+          p.textContent=[item.name+' × '+item.quantity,item.description,item.bundle_contents,item.print_description,item.packaging_description].filter(Boolean).join(' · ');
+          summary.append(p);
+        }
+        status.textContent='Kiểm tra các dòng hàng trước khi xác nhận. Sau khi ký, hồ sơ sẽ bị khóa.';
+        sign.disabled=false;
+      } catch(e){
+        status.textContent=e.message;
+        if(!e.noteConflict)return;
+        status.textContent='Chọn đúng ghi chú cho từng dòng. Mỗi dòng báo giá chỉ được chọn một lần.';
+        const {peers,candidates,notes}=e.noteConflict;
+        for(const line of peers){
+          const n=detail.lines.indexOf(line);
+          if(find('[data-line="'+n+'"]'))continue;
+          const label=document.createElement('label'), select=document.createElement('select');
+          label.textContent='Dòng '+(n+1)+' · '+line.name+' × '+line.qty+' · '+line.unitPrice+' đ';
+          select.dataset.line=n;select.add(new Option('Chọn dòng báo giá…',''));
+          candidates.forEach((r,i)=>select.add(new Option(['BG #'+(rows.indexOf(r)+1),r.name,'SL '+r.qty,r.price,...Object.values(notes(r))].filter(Boolean).join(' · '),String(i))));
+          select.onchange=()=>{if(select.value==='')choices.delete(line);else choices.set(line,candidates[Number(select.value)]);check();};
+          label.append(select);find('[data-notes]').append(label);
+        }
+      }
+    }
+    check();
+    sign.onclick=async()=>{
+      if(saving||sign.disabled)return;
+      saving=true;sign.disabled=true;find('[data-notes]').inert=true;
+      status.textContent='Đang ghi nhận ngày ký…';
+      try {
+        const sourceChoices=detail.lines.filter(line=>resolved.has(line)).map(line=>({lineId:line.id,index:rows.indexOf(resolved.get(line))}));
+        const saved=await api('/contracts/'+encodeURIComponent(k.id),'PUT',{status:'signed',signedDate:date,revision:k.revision,quoteRevision:result.revision,sourceChoices,returnDetail:true});
+        dlg.close();toast('Đã đánh dấu HĐKT đã ký.');onSaved?.(saved.detail);
+      }catch(e){status.textContent=e.message;saving=false;}
+    };
+  }catch(e){status.textContent=e.message;}
 }
