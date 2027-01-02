@@ -383,6 +383,9 @@ const TOUCH=()=>{window.__gesture=async(x0,y0,x1,y1,{steps=8,mid=null}={})=>{
 async function appFeel(browser,name){
  const {context,page,errors}=await session(browser,name);
  await open(page,'#/home',1400);
+ // iPhone mở bằng Safari thường: dải nhắc sẵn có (.push-hint) hiện trước; đóng dải thì thẻ mới hiện, để không nhắc hai lần cùng lúc.
+ const iosBar=await page.evaluate(()=>!!document.querySelector('.push-hint'));
+ if(iosBar){const dup=await page.evaluate(()=>!!document.querySelector('#view-home .crm-app-card'));check(`Đ7. ${name}: khi dải nhắc iPhone đang hiện thì chưa hiện thẻ (không nhắc hai lần)`,!dup,dup);await page.click('.push-hint button');await page.waitForTimeout(400);}
  const h=await page.evaluate(()=>{const f=document.querySelector('#view-home > .home-functions'),c=document.querySelector('#view-home > .crm-app-card');
   return {functions:!!f&&f.getClientRects().length>0,card:!!c&&c.getClientRects().length>0,after:c?.previousElementSibling===f,text:c?.textContent.replace(/\s+/g,' ').trim(),push:typeof Notification==='undefined'?'none':Notification.permission};});
  check(`Đ7. ${name}: Trang chủ giữ Nhóm chức năng, thẻ "Dùng CRM như app" nằm ngay dưới`,h.functions&&h.card&&h.after&&/Dùng CRM như app/.test(h.text)&&/màn hình chính|MH chính/.test(h.text),h);
