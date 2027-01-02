@@ -1,5 +1,6 @@
 import {test} from 'node:test';
 import assert from 'node:assert/strict';
+import {readFileSync} from 'node:fs';
 import {eq} from 'drizzle-orm';
 import {paymentSchedules,customerPayments,salesContracts} from '../../src/modules/sales/schema.ts';
 import {setup} from '../helpers/pos-fixture.ts';
@@ -8,12 +9,16 @@ import {profit,totals} from '../../src/modules/quotes/domain/quote-math.ts';
 import {orderLinesFromQuote,orderTotals} from '../../src/modules/sales/domain/sales.ts';
 
 const tools=()=>import(new URL('../../trial-ui/quote-vat.js',import.meta.url).href);
-test('VAT dự kiến theo ngày giao, không hạ dòng 10% cố định, làm tròn ở tổng',async()=>{
- const {setRowVat,followsVat,vatHint,displayTotals}=await tools();
- assert.match(vatHint([{}],'2026-12-31'),/Dự kiến 8%/);
- assert.match(vatHint([{deliveryDate:'2027-01-01'}],'2026-12-31'),/Dự kiến 10%/);
- assert.match(vatHint([{}, {deliveryDate:'2027-01-01'}],'2026-12-31'),/từng dòng/);
- assert.match(vatHint([{}],''),/từng dòng/);
+test('VAT 8% đã tắt: nhắc dòng cũ, bản sao dùng 10%, không hạ dòng 10% cố định, làm tròn ở tổng',async()=>{
+ const {setRowVat,followsVat,vatHint,newQuoteVat,displayTotals}=await tools();
+ assert.match(vatHint([{taxRate:8},{},{taxRate:10}],8),/Còn 2 dòng VAT 8%/);
+ assert.equal(vatHint([{taxRate:10},{}],10),'');
+ const old={vat:8,vatChoice:8,rows:[{taxRate:8},{taxRate:0},{taxRate:5},{taxRate:10,vatFrom8:true},{}]};
+ assert.deepEqual(newQuoteVat(old),{vat:10,rows:[{taxRate:10},{taxRate:0},{taxRate:5},{taxRate:10},{}]});
+ assert.equal(old.rows[0]!.taxRate,8,'không sửa báo giá gốc');
+ assert.equal(newQuoteVat({vat:0,rows:[]}).vat,0);
+ const html=readFileSync(new URL('../../trial-ui/index.html',import.meta.url),'utf8');
+ assert.deepEqual([...html.matchAll(/data-quote-vat="(\d+)"/g)].map(m=>m[1]),['10']);
  for(const vat of [0,5]) assert.equal(followsVat({},vat),false);
  const rows=[8,0,5,10,undefined].map(taxRate=>({name:'Ly',qty:1,price:100000,taxRate}));
  for(const r of rows)setRowVat(r,10);

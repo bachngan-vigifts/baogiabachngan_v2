@@ -123,7 +123,7 @@ test('đồng bộ sản phẩm: webhook Sapo tạo/cập nhật giá theo bản
   assert.deepEqual(r.data, { received: 2, created: 1, updated: 1, hidden: 0, skipped: 1, unknownPolicies: ['Giá nhập'], unknownWarehouses: ['Chi nhánh lạ'] });
   const [p] = await db.select().from(products).where(eq(products.sku, 'LHC4125'));
   assert.equal(p!.name, 'Bình giữ nhiệt Xanh (LHC4125)'); assert.equal(p!.brand, 'Lock&Lock', 'Sapo để trống thì giữ thương hiệu');
-  assert.equal(p!.perCarton, 24, 'giữ quy cách thùng nhập tay'); assert.equal(p!.pattern, 'Xanh'); assert.equal(p!.taxOut, 8);
+  assert.equal(p!.perCarton, 24, 'giữ quy cách thùng nhập tay'); assert.equal(p!.pattern, 'Xanh'); assert.equal(p!.taxOut, 10, 'Sapo còn 8% vẫn lưu 10%');
   assert.equal(p!.imageUrl, 'https://sapo.dktcdn.net/100/a.jpg'); assert.equal(p!.sapoProductId, '555');
   const prices = Object.fromEntries((await db.select().from(productPrices).where(eq(productPrices.sku, 'LHC4125'))).map(x => [x.policyId, x.price]));
   assert.deepEqual(prices, { le: 190000, si: 150000 });

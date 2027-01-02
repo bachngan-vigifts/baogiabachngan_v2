@@ -1,4 +1,4 @@
-import {followsVat,setRowVat,vatHint,displayTotals,vatGroups} from './quote-vat.js';
+import {followsVat,setRowVat,vatHint,newQuoteVat,displayTotals,vatGroups} from './quote-vat.js';
 /* #1121 · Đồng bộ URL tra nhanh, báo giá và giao diện di động. */
 import {editTemplate,readTemplate,labelCss} from './quote-print-editor.js';
 import {createQuotePreview} from './quote-print-preview.js';
@@ -1549,7 +1549,7 @@ const blankRow = () => ({ id: uid(), name: '', sku: '', unit: '', qty: 1, price:
 function newQuoteData(extra = {}) {
   const choice = extra.type || 'B2B', type = choice === 'SALE' ? 'B2B' : choice, date = extra.date || todayIso();
   const paymentTerms = extra.paymentTerms || defaultPaymentTerms(type);
-  return { type, quoteNo: nextQuoteNo(choice, date), date, vat: 8, customer: '', owner: state.user?.name || '', ownerPhone: state.user?.phone || '', notes: quoteSellerNotes(withPaymentNotes(QUOTE_NOTES[type] || QUOTE_NOTES.HRC, paymentTerms, 0, moneyWords),type), notesVersion: 2, paymentTerms, ...(!Object.hasOwn(extra, "notes") ? {defaultBankSource:type === "VIGIFTS" ? "VG" : "BN"} : {}), ...extra, type, ...(choice === 'SALE' ? {template: 'sale'} : {}), rows: extra.rows || [] };
+  return { type, quoteNo: nextQuoteNo(choice, date), date, vat: 10, customer: '', owner: state.user?.name || '', ownerPhone: state.user?.phone || '', notes: quoteSellerNotes(withPaymentNotes(QUOTE_NOTES[type] || QUOTE_NOTES.HRC, paymentTerms, 0, moneyWords),type), notesVersion: 2, paymentTerms, ...(!Object.hasOwn(extra, "notes") ? {defaultBankSource:type === "VIGIFTS" ? "VG" : "BN"} : {}), ...extra, type, ...(choice === 'SALE' ? {template: 'sale'} : {}), rows: extra.rows || [] };
 }
 
 let editorLoadSequence = 0;
@@ -2105,7 +2105,7 @@ function vatLock(){
 }
 function renderQuoteVat(){
   const vat=parseNum(field('vat').value), rows=editor.rows.filter(r=>followsVat(r,vat));
-  const lock=vatLock(), fixed=editor.rows.length-rows.length;
+  const lock=vatLock(), fixed=editor.rows.filter(r=>!rows.includes(r)&&r.taxRate!==10).length;
   const warning=$('#vat-payment-warning'), terms=editor.base?.paymentTerms;
   const breakdown=$('#vat-breakdown');
   breakdown.hidden=!editor.base?.vatChoice;
@@ -2127,11 +2127,10 @@ function renderQuoteVat(){
   }
   for(const b of $$('[data-quote-vat]')){
     const rate=Number(b.dataset.quoteVat);
-    b.disabled=!!lock||!rows.length;
-    b.setAttribute('aria-pressed',String(rows.length>0 && rows.every(r=>(r.taxRate??vat)===rate)));
+    b.disabled=!!lock||!editor.rows.length;
+    b.setAttribute('aria-pressed',String(rows.every(r=>(r.taxRate??vat)===rate) && editor.rows.some(r=>(r.taxRate??vat)===rate)));
   }
-  $('#quote-vat-hint').textContent=lock||(!rows.length ? (fixed?'Các dòng có thuế suất riêng, giữ nguyên VAT.':'Thêm sản phẩm để chọn VAT.') :
-    (fixed?'Giữ nguyên '+fixed+' dòng có thuế suất riêng. ':'')+vatHint(rows,field('deliveryDate').value));
+  $('#quote-vat-hint').textContent=lock||(fixed?'Giữ nguyên '+fixed+' dòng có thuế suất riêng. ':'')+vatHint(rows,vat);
 }
 $('#vat-check-terms').addEventListener('click',()=>{if(!vatLock())$('#edit-terms').click();});
 $('#quote-vat-options').addEventListener('click',e=>{
@@ -2139,7 +2138,7 @@ $('#quote-vat-options').addEventListener('click',e=>{
   if(!button || button.disabled || vatLock())return;
   const rate=Number(button.dataset.quoteVat), vat=parseNum(field('vat').value);
   const rows=editor.rows.filter(r=>followsVat(r,vat));
-  if(![8,10].includes(rate)||!rows.some(r=>(r.taxRate??vat)!==rate))return;
+  if(rate!==10||!rows.some(r=>(r.taxRate??vat)!==rate))return;
   if(linkedManagerOrder()){
     if(!window.confirm('Đổi VAT sang '+rate+'% cho các dòng áp dụng? Khi lưu, CRM sẽ cập nhật cả đơn hàng / HĐKT và các kỳ thu liên quan.'))return;
   } else if(editor.approval?.status==='approved' && !window.confirm('Đổi VAT dự kiến sang '+rate+'% trên báo giá đã duyệt? Khi lưu sẽ tạo phiên bản mới. '+(isManager()?'Manager giữ trạng thái duyệt nếu đủ điều kiện.':'Bạn phải gửi duyệt lại.')))return;
@@ -2814,7 +2813,7 @@ function cloneData(data) {
   const copy = structuredClone(data);
   if(copy.template==='sale')for(const row of copy.rows)if(row.designImageKey&&!row.designImageKey.startsWith('quote-designs/'+state.user.id+'/')&&!isManager()){delete row.designImageKey;row.image='';row.designImage=false;}
   delete copy.contractDocument; delete copy.careStatus; delete copy.careDueDate; delete copy.careClosedAt;
-  return { ...copy, quoteNo: nextQuoteNo(copy.template === 'sale' ? 'SALE' : copy.type, todayIso()), date: todayIso(), rows: copy.rows.map(r => ({ ...r, id: uid() })) };
+  return { ...newQuoteVat(copy), quoteNo: nextQuoteNo(copy.template === 'sale' ? 'SALE' : copy.type, todayIso()), date: todayIso(), rows: newQuoteVat(copy).rows.map(r => ({ ...r, id: uid() })) };
 }
 $('#duplicate-quote').addEventListener('click', async () => {
   if (editor.dirty && !await confirmBox('Báo giá hiện tại có thay đổi chưa lưu. Bản sao sẽ gồm cả các thay đổi này, còn báo giá gốc không được lưu.', { ok: 'Tiếp tục' })) return;

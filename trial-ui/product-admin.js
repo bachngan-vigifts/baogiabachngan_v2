@@ -1,5 +1,5 @@
 // Thêm sản phẩm trên web + duyệt (trang Sản phẩm).
-//  - Nút ＋ xanh mở hộp "Thêm sản phẩm": SKU, tên, thương hiệu, ĐVT, mẫu, VAT 8%/10%, link ảnh, giá theo từng bảng giá.
+//  - Nút ＋ xanh mở hộp "Thêm sản phẩm": SKU, tên, thương hiệu, ĐVT, mẫu, VAT 10%, link ảnh, giá theo từng bảng giá.
 //  - Manager thêm → có hiệu lực ngay. Nhân viên thêm → "Chờ duyệt", chưa hiện khi lập báo giá.
 //  - Khung "Sản phẩm chờ duyệt" ở đầu trang: Manager bấm Duyệt / Từ chối; người tạo xoá được sản phẩm mình gửi.
 
@@ -51,7 +51,7 @@ export function initProductAdmin(deps) {
 
   function openForm(product = null) {
     const editing = !!product;
-    const initialTax = editing ? product.taxable && [8, 10].includes(product.taxOut) ? String(product.taxOut) : '' : '8';
+    const initialTax = editing ? product.taxable && product.taxOut === 10 ? '10' : '' : '10';
     const legacyTaxLabel = !product?.taxable ? 'Không áp dụng thuế (giữ nguyên)' : Number.isFinite(product.taxOut) ? `${product.taxOut}% (giữ nguyên)` : 'Chưa có thuế (giữ nguyên)';
     const policies = editing && deps.canSeePrices && !deps.canSeePrices() ? [] : deps.policies();
     const priceKind = p => p.name.normalize('NFD').replace(/[\u0300-\u036f]/g, '').toLowerCase().replace(/[^a-z0-9]/g, '');
@@ -73,7 +73,7 @@ export function initProductAdmin(deps) {
         <label>Danh mục<input name="category" maxlength="200" placeholder="VD: Ly, bộ trà, bình giữ nhiệt…"></label>
         <label>Bộ sưu tập<input name="collection" maxlength="200"></label>
         <label>Hoa văn<input name="pattern" maxlength="200"></label>
-        <label class="span-2">Thuế sản phẩm (VAT)<select name="taxRate">${editing && !initialTax ? `<option value="" selected disabled>${esc(legacyTaxLabel)}</option>` : ''}<option value="8">8%</option><option value="10">10%</option></select></label>
+        <label class="span-2">Thuế sản phẩm (VAT)<select name="taxRate">${editing && !initialTax ? `<option value="" selected disabled>${esc(legacyTaxLabel)}</option>` : ''}<option value="10">10%</option></select></label>
         </fieldset><fieldset class="product-editor-image form-grid"><legend>Ảnh sản phẩm</legend>
         <label>Link ảnh (https://…)<input name="imageUrl" type="url" maxlength="2000" placeholder="Không bắt buộc"></label>
         <div class="product-image-picker">
@@ -151,7 +151,7 @@ export function initProductAdmin(deps) {
         if (!f.namedItem('unit').value) f.namedItem('unit').value = 'cái';
         const [retail, retailVat] = requiredPrices;
         if (p.price && retail && retailVat) {
-          const rate = Number(f.namedItem('taxRate').value) || 8;
+          const rate = Number(f.namedItem('taxRate').value) || 10;
           setPriceValue(f.namedItem('price:' + retailVat.id), p.price);
           setPriceValue(f.namedItem('price:' + retail.id), Math.round(p.price / (1 + rate / 100)));
           notes.unshift(`Giá web ${money(p.price)} điền vào ${retailVat.name}; ${retail.name} = giá web ÷ (1 + VAT ${rate}%). Kiểm tra lại giá bán của công ty.`);
@@ -211,7 +211,7 @@ export function initProductAdmin(deps) {
       if(isManager()){body.barcode=v('barcode');if(body.barcode.length>100||body.barcode&&!/^[\x21-\x7e]+$/.test(body.barcode)){err.textContent='Mã vạch tối đa 100 ký tự, không có khoảng trắng hoặc ký tự có dấu.';f.namedItem('barcode').focus();return;}}
       if (!editing || v('taxRate') !== initialTax) {
         const rate = Number(v('taxRate'));
-        if (rate !== 8 && rate !== 10) { err.textContent = 'Chọn thuế sản phẩm 8% hoặc 10%.'; return; }
+        if (rate !== 10) { err.textContent = 'Chọn thuế sản phẩm 10%.'; return; }
         body.taxRate = rate;
       }
       if(editing)for(const key of ['perCarton','cartonLength','cartonWidth','cartonHeight','cartonWeight']){

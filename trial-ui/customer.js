@@ -247,7 +247,7 @@ async function loadCatalog() {
     fillBrands(); fillInfo(); renderCart(); if ($('#p-picker').open) renderProducts();
   } catch (e) { $('#p-search-status').textContent = e.message; }
 }
-const unitPrice = p => after({ price: p.price, discount: p.discount, discountType: 'percent' }, { type: 'B2B', vat: 8 });
+const unitPrice = p => after({ price: p.price, discount: p.discount, discountType: 'percent' }, { type: 'B2B', vat: 10 });
 const vatText = p => p.taxable ? (Number.isFinite(p.taxOut) ? `VAT ${fmtNum(p.taxOut)}%` : 'Chưa có thuế đầu ra') : 'Không áp dụng thuế';
 function fillInfo() {
   const c = st.me.customer;
@@ -332,7 +332,7 @@ function renderCart() {
     <td class="col-total right num line-total" data-label="Thành tiền"><b>${money(p.customerPrice * qty)}</b></td>
     <td class="line-actions"><button type="button" class="icon-btn danger" data-remove aria-label="Bỏ ${esc(p.name)}">×</button></td></tr>`).join('')
     : `<tr class="line-empty"><td colspan="10"><button type="button" class="add-first" data-add-first>＋ Thêm sản phẩm</button></td></tr>`;
-  const t = totals({ type: 'B2B', vat: 8, rows: rows.map(r => r.row) });
+  const t = totals({ type: 'B2B', vat: 10, rows: rows.map(r => r.row) });
   $('#p-subtotal').textContent = money(t.subtotal); $('#p-tax-label').textContent = t.label; $('#p-tax').textContent = money(t.tax); $('#p-total').textContent = money(t.total);
 }
 $('#p-cart').addEventListener('change', e => {

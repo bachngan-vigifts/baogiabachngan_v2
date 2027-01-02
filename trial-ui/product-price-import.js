@@ -21,7 +21,7 @@ export function parsePrices(rows,policies){
     const field=taxColumns[index-policies.length-1][0],v=normalizeHeader(value);
     if(field==='taxable'){if(!['co','khong','true','false','1','0'].includes(v))throw Error(`Dòng ${i+1}: Chịu thuế nhập Có hoặc Không.`);r.tax[field]=['co','true','1'].includes(v);}
     else if(field==='taxBasis'){if(!['giadabaogomthue','giachuabaogomthue'].includes(v))throw Error(`Dòng ${i+1}: Chính sách thuế nhập Giá đã bao gồm thuế hoặc Giá chưa bao gồm thuế.`);r.tax[field]=v==='giadabaogomthue'?'Giá đã bao gồm thuế':'Giá chưa bao gồm thuế';}
-    else {const n=fileNumber(value,i+1,headers[index]);if(n<0||n>100)throw Error(`Dòng ${i+1}: thuế phải từ 0 đến 100.`);r.tax[field]=n;}
+    else {const n=fileNumber(value,i+1,headers[index]);if(n<0||n>100)throw Error(`Dòng ${i+1}: thuế phải từ 0 đến 100.`);if(field==='taxOut'&&n===8)throw Error(`Dòng ${i+1}: VAT 8% đã tắt. Nhập thuế đầu ra 10.`);r.tax[field]=n;}
    }
   }
   if(Object.keys(r.prices).length||Object.keys(r.tax).length)output.push(r);
@@ -39,7 +39,7 @@ export async function openPriceImport({api,esc,onChanged,templateOnly=false}){
   x.utils.book_append_sheet(book,x.utils.aoa_to_sheet([
    ['Hướng dẫn'],['SKU: định dạng Văn bản/Text để giữ số 0 đầu mã. Chỉ mã đang hoạt động, đã duyệt.'],
    ['Ô trống giữ nguyên; 0 cập nhật về 0. Giá không âm, nhập số tiền; không dùng công thức.'],
-   ['Chịu thuế: Có hoặc Không. Thuế đầu vào/đầu ra: nhập 8 cho 8%, không nhập dạng phần trăm Excel.'],
+   ['Chịu thuế: Có hoặc Không. Thuế đầu vào/đầu ra: nhập 10 cho 10%. Thuế đầu ra 8% đã tắt, không nhập dạng phần trăm Excel.'],
    ['Chính sách thuế: Giá đã bao gồm thuế hoặc Giá chưa bao gồm thuế.'],
    ['Không tự quy đổi giá khi đổi chính sách thuế. Các bảng giá là độc lập.'],
    ['Tối đa 1.000 SKU/lượt. Không có SKU nào ngoài file bị thay đổi.'],
@@ -59,7 +59,7 @@ export async function openPriceImport({api,esc,onChanged,templateOnly=false}){
    const file=e.target.files[0];if(!file)return;if(file.size>10_000_000)throw Error('File tối đa 10 MB.');
    const x=await excel(),book=x.read(await file.arrayBuffer(),{type:'array',cellStyles:true,sheetRows:1003}),ws=book.Sheets[book.SheetNames[0]];
    if(!ws||x.utils.decode_range(ws['!fullref']||ws['!ref']||'A1').e.r>1001)throw Error('Trang đầu vượt quá 1.000 SKU.');
-   for(const [key,cell]of Object.entries(ws))if(!key.startsWith('!')&&(cell.f||cell.z?.includes('%')))throw Error('Không dùng công thức hoặc ô định dạng phần trăm. Nhập giá trị số, ví dụ 8 cho thuế 8%.');
+   for(const [key,cell]of Object.entries(ws))if(!key.startsWith('!')&&(cell.f||cell.z?.includes('%')))throw Error('Không dùng công thức hoặc ô định dạng phần trăm. Nhập giá trị số, ví dụ 10 cho thuế 10%.');
    if(book.Workbook?.Sheets?.[0]?.Hidden || ws['!cols']?.some(c=>c?.hidden))throw Error('Trang đầu hoặc cột đang bị ẩn. Hiện dữ liệu trước khi nhập.');
    if(ws['!rows']?.some(r=>r?.hidden))throw Error('File có dòng ẩn. Hiện các dòng để kiểm tra trước khi nhập.');
    input={filename:file.name,rows:parsePrices(x.utils.sheet_to_json(ws,{header:1,raw:true,defval:null}),policies)};

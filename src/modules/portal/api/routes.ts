@@ -149,7 +149,7 @@ export function registerPortalRoutes(router: Router<StaffEnv>) {
       await tx.execute(sql`select pg_advisory_xact_lock(hashtext('staff_quotations.quote_no'))`);
       const used = (await tx.select({ n: quotations.quoteNo }).from(quotations).where(or(...quoteNumberPatterns(quoteHeadFor('B2B', today)).map(pattern => sql`${quotations.quoteNo} LIKE ${pattern}`)))).map(r => r.n);
       const data = cleanQuotation({
-        type: 'B2B', quoteNo: nextQuoteNo('B2B_BG', ymd, used), date: today, vat: 8, ...(deliveryDate ? { deliveryDate } : {}),
+        type: 'B2B', quoteNo: nextQuoteNo('B2B_BG', ymd, used), date: today, vat: 10, ...(deliveryDate ? { deliveryDate } : {}),
         customer: customer.name, customerId: customer.id, contact: customer.contact, phone: customer.phone, email: customer.email,
         customerTaxCode: customer.taxCode, customerAddress: customer.address, customerCode: customer.customerCode,
         owner: owner?.name ?? '', ownerPhone: owner?.phone ?? '',

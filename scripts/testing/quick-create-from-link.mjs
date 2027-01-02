@@ -57,7 +57,7 @@ try {
     assert.equal(await dialog.locator('[name="brand"]').inputValue(), 'Shop');
     assert.equal(await dialog.locator('[name="unit"]').inputValue(), 'cái');
     assert.equal(await dialog.locator('[name="price:retail-vat"]').inputValue(), '450000');
-    assert.equal(await dialog.locator('[name="price:retail"]').inputValue(), String(Math.round(450000 / 1.08)));
+    assert.equal(await dialog.locator('[name="price:retail"]').inputValue(), String(Math.round(450000 / 1.1)));
     assert.match(await dialog.locator('[data-link-status]').textContent(), /Giá web/);
     await noOverflow(page);
     await page.screenshot({ path: `${shots}/product-${width}.png` });
