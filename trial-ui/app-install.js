@@ -95,3 +95,22 @@ export function installAppCard(doc = document) {
   schedule();
   return true;
 }
+
+/**
+ * Bước 7b (cách A): cài tệp nền push-sw.js cho mọi máy (trước đây chỉ máy đã bật thông báo), để mất mạng vẫn mở được CRM
+ * từ bản vỏ app đã lưu. Tệp nền luôn lấy bản mới từ mạng trước, không lưu dữ liệu API. Cài sau khi trang tải xong để không chậm lúc mở.
+ */
+export function registerShellWorker(win = window) {
+  const sw = win.navigator?.serviceWorker;
+  if (!sw || !win.isSecureContext) return false;
+  const go = () => {
+    sw.register('push-sw.js').then(() => sw.ready).then(reg => {
+      // Báo tệp nền các file vỏ app trang này đã tải, để lần mở khi mất mạng có đủ bản lưu.
+      const origin = win.location.origin;
+      const files = (win.performance?.getEntriesByType?.('resource') || []).map(e => e.name).filter(u => u.startsWith(origin + '/'));
+      reg.active?.postMessage({type: 'bn-shell-warm', urls: [win.location.href.split('#')[0], ...new Set(files)]});
+    }).catch(() => { /* trình duyệt chặn: chạy như trước */ });
+  };
+  if (win.document.readyState === 'complete') go(); else win.addEventListener('load', go, {once: true});
+  return true;
+}
