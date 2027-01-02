@@ -117,6 +117,7 @@ import { hydrateSnapshot, matchRanges, searchProducts as searchCatalog } from '.
 import { defaultPaymentTerms, withPaymentNotes } from './quote-payment.js';
 import { setupNotifications } from './notify.js';
 import { setupDataRefresh } from './auto-refresh.js';
+import { installAppFeel } from './app-feel.js';
 import { printSheet, resetPrintSheet, clearQuotePrint } from './print-page.js';
 import { createPager } from './pager.js';
 import { showAudit } from './audit-ui.js';
@@ -4786,6 +4787,8 @@ var dataRefresh = setupDataRefresh({
   // Không tự hỏi định kỳ / khi quay lại tab: `pulse` (GET /pulse mỗi 30 giây) gọi tick() khi máy chủ báo có thay đổi.
   schedule: () => 0, cancel: () => {}, wakeOnFocus: false,
 });
+// Điện thoại: kéo xuống đầu danh sách để tải lại (đúng hàm làm mới của trang), vuốt mép trái quay lại, kéo bảng trượt để đóng (app-feel.js).
+installAppFeel({ refresh: () => refreshData(), busy: () => saving || (!$('#view-editor').hidden && editor.dirty) || (location.hash.startsWith('#/pos') && !!posUi?.dirty()) });
 var homeNotifications = createNotificationFeed({api,identity:()=>JSON.stringify([token,state.user?.role,state.user?.positionId,state.user?.perms,state.user?.approver])});
 var notifier = setupNotifications({
   api:homeNotifications.read, root: $('#staff-bell'),
