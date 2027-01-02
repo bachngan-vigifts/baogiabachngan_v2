@@ -100,7 +100,7 @@ import { parsePhotos, photoUrls, savePhotos, WH_PHOTO_MAX, WH_PHOTO_MAX_CHARS } 
 import { DEFAULT_SAPO_BASE } from '../../integrations/api/sapo-client.ts';
 import { assertSapoClawReady, sapoPreview, sapoPushRequired, sendOrderToClaw, sendSapoCancellationToClaw, wantsSapoPush, SALE_NO_SAPO, type SapoPushOutcome } from './sapo-push.ts';
 import { recordOrderPushResult } from './sapo-push-tracking.ts';
-import { assertSapoQuantityEdit, checkSapoDraft, claimSapoQuantity, dispatchSapoQuantityOfQuote, finishSapoQuantity, queueSapoQuantity, quantitiesChanged, retrySapoQuantity, sapoQuantityState, type SapoDraftCheck } from './sapo-quantity.ts';
+import { markSapoReview, assertSapoQuantityEdit, checkSapoDraft, claimSapoQuantity, dispatchSapoQuantityOfQuote, finishSapoQuantity, queueSapoQuantity, quantitiesChanged, retrySapoQuantity, sapoQuantityState, type SapoDraftCheck } from './sapo-quantity.ts';
 import type { AnyDb } from '../../../core/db/client.ts';
 import { amendmentLines, amendmentSchedules, vatLineKey, bindLinkedVatRows } from '../domain/amendments.ts';
 import { CONTRACT_STATUSES, DELIVERY_STATUSES, LEGAL_ENTITIES, ORDER_STATUSES, PAYMENT_METHODS, TRANSFER_SEPAY_ONLY } from '../domain/statuses.ts';
@@ -749,7 +749,7 @@ quoteSaveHooks.prepareUpdate = async (tx,quoteId) => {
       throw new AppError(409,'Báo giá vừa sinh đơn hàng / HĐKT. Tải lại trước khi sửa.','QUOTE_LINK_CHANGED');
   };
 };
-quoteSaveHooks.beforeSave.push(async (tx, old, member, incoming, deliveryConfirmation, sourceRowIds, linkedOrderId, env, linkedCheck) => {
+quoteSaveHooks.beforeSave.push(async (tx, old, member, incoming, deliveryConfirmation, sourceRowIds, linkedOrderId, env, linkedCheck, manualSapoReview) => {
   const order = await linkedOrder(tx, old.id);
   if (linkedOrderId !== undefined && (!order || linkedOrderId !== order.id || member.role !== 'manager'))
     throw new AppError(409,'Kiểm tra lại quyền Manager và tải lại đơn hàng / HĐKT liên kết.','QUOTE_LINK_CHANGED');
@@ -768,11 +768,18 @@ quoteSaveHooks.beforeSave.push(async (tx, old, member, incoming, deliveryConfirm
       const drift = order && (keys(snapshot)!==keys(prior) || before.tax!==order.tax ||
         before.subtotal!==order.subtotal || before.total!==order.total);
       if (order && (order.sapoOrderId || order.sapoOrderCode || order.sapoPushedAt)) {
+        if (order.invoiceStatus==='issued' || order.invoiceNo?.trim() || order.invoiceIssuedAt)
+          throw new AppError(409,'Đơn đã xuất hoá đơn. Giữ nguyên báo giá và chứng từ liên kết.','INVOICE_ISSUED');
         const financial = (lines:typeof prior)=>lines.map(l=>JSON.stringify([
           vatLineKey(l),l.listUnitPrice,l.discountType,l.discountValue
         ])).sort().join('\n');
-        if (financial(prior)!==financial(next) || (previous.vat??8)!==incoming.vat)
-          await assertSapoQuantityEdit(tx,env,order,member.role,prior,next,(previous.vat??8)!==incoming.vat,linkedCheck as SapoDraftCheck | undefined);
+        if (financial(prior)!==financial(next) || (previous.vat??8)!==incoming.vat) {
+          if (manualSapoReview && member.role==='manager' && linkedOrderId===order.id) {
+            if (order.channel!=='crm' || order.status==='cancelled' || order.invoiceStatus!=='none')
+              throw new AppError(409,'Chỉ sửa đơn CRM còn hiệu lực và chưa yêu cầu hoá đơn.','ORDER_LOCKED');
+            await markSapoReview(tx,order,member.id);
+          } else await assertSapoQuantityEdit(tx,env,order,member.role,prior,next,(previous.vat??8)!==incoming.vat,linkedCheck as SapoDraftCheck | undefined);
+        }
       }
       const rates = new Set(prior.map(l=>l.taxRate));
       const strict = rates.size!==1 || previous.vatChoice!=null || !order || order.invoiceStatus!=='none';
@@ -1173,7 +1180,7 @@ export function registerSalesRoutes(router: Router<StaffEnv>, options: { purchas
         canEditSapoChoice:choiceOpen(order) && editable,
         canIssueInvoice: canIssueInvoice(viewer(c)), canCreateSapo: !order.lineInventory && !order.sapoOrderId && order.stockMode !== 'untracked' && (canSalesCreateSapo(viewer(c), order) || editable), canEdit: editable, canCancel:cancellable,
         // Đơn Sapo đã đẩy (mã đang giữ chỗ "pending:…" khi đang đẩy thì chưa tính).
-        sapoQuantity: order.sapoOrderId ? await sapoQuantityState(c.env, order.id) : null,
+        sapoQuantity: (order.sapoOrderId || order.sapoOrderCode || order.sapoPushedAt) ? await sapoQuantityState(c.env, order.id) : null,
         sapoOrderCode: order.sapoOrderId ? order.sapoOrderCode : null,
         sapoOrderUrl: order.sapoOrderId ? `${(c.env.sapoAdminBase || DEFAULT_SAPO_BASE).replace(/\/+$/, '')}/orders/${encodeURIComponent(order.sapoOrderId)}` : '' }, lines:displayedLines, contract: contract[0] ? { ...contract[0], representativeContacts, canManageTemplates: viewer(c).role === 'manager', canChangeDocumentVersion: editable && viewer(c).role==='manager' && contract[0].status==='draft' && !contract[0].signedDate && !JSON.parse(contract[0].data).packageIssue,
           canEditFinancial: editable && viewer(c).role==='manager' && (contract[0].status==='signed' || (contract[0].status==='draft' && !contract[0].signedDate && !JSON.parse(contract[0].data).packageIssue)),
