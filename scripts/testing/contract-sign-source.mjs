@@ -42,25 +42,22 @@ try{for(const width of [1440,390])for(const brand of ['BN','VG'])for(const auto 
   await openDocs(true);
  },{brand,auto});
  const ready=()=>page.waitForFunction(()=>document.querySelector('.contract-docs')?.getAttribute('aria-busy')==='false');
- await ready();
+ await page.waitForSelector('.contract-sign');
+ assert.equal(await page.locator('.cd-frame').count(),0);
  const selects=page.locator('[data-notes] select');
- const frame=page.frameLocator('.cd-frame');
- if(auto){
-  assert.equal(await selects.count(),0);
-  assert.match(await frame.locator('body').innerText(),/Logo 2[\s\S]*Logo 1/);
- } else {
- assert.equal(await selects.count(),2);
- await frame.getByRole('button',{name:'Chọn dòng báo giá'}).click();
- assert.ok(await selects.first().evaluate(s=>s===document.activeElement));
- await page.locator('[data-confirm-sign]').click();
- for(const sel of [selects.first(),selects.last()])await sel.selectOption('0');
- await page.locator('[data-refresh]').click();await ready();
- await page.locator('[data-confirm-sign]').click();
- assert.equal(await page.evaluate(()=>writes.length),0);
- await selects.first().selectOption('1');
- await frame.getByRole('button',{name:'Cập nhật bản xem'}).click();await ready();
+ const sign=page.locator('[data-confirm-sign]');
+ if(!auto){
+   await selects.first().waitFor();
+   assert.equal(await selects.count(),2);
+   assert.ok(await sign.isDisabled());
+   for(const sel of [selects.first(),selects.last()])await sel.selectOption('0');
+   assert.ok(await sign.isDisabled());
+   await selects.first().selectOption('1');
  }
- page.once('dialog',d=>d.accept());await page.locator('[data-confirm-sign]').click();
+ await page.waitForSelector('[data-confirm-sign]:enabled');
+ assert.match(await page.locator('[data-summary]').innerText(),/Logo 2[\s\S]*Logo 1/);
+ assert.equal(await page.evaluate(()=>writes.length),0);
+ await sign.click();
  await page.waitForFunction(()=>writes.length===1);
  const [body]=await page.evaluate(()=>writes);
  assert.equal(body.revision,1);assert.equal(body.quoteRevision,7);
