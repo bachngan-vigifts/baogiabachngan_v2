@@ -25,6 +25,8 @@ export function actionKind(node){
 export function singlePrimaryGroup(parent){
  if(!parent?.closest||parent.closest('dialog,.mobile-action-list'))return null;
  if(parent.matches('[data-mobile-one-inline]'))return {primary:'[data-mobile-inline]'};
+ // Chi tiết đơn trên điện thoại: việc hay làm ở thanh đáy, mọi nút đầu trang (kể cả Huỷ đơn) vào menu ⋮.
+ if(parent.matches('[data-mobile-all-menu]'))return {primary:null};
  if(parent.closest('#view-editor')&&parent.matches('.quote-actions'))return {primary:null};
  if(parent.closest('.page-head')&&!parent.closest('td,.row-actions,.toolbar,.chips'))return {primary:'.btn-add,[data-mobile-primary],.btn.primary'};
  return null;

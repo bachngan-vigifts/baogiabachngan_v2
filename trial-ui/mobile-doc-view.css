@@ -1,0 +1,68 @@
+/* Bước 4 — trang xem báo giá chỉ đọc trên điện thoại (≤ 850px, khung app). Máy tính không đổi. */
+.crm-doc-view, .crm-doc-bar { display: none; }
+@media screen and (max-width: 850px) {
+  /* Đang xem: ẩn form (các bước, thẻ nhập, thanh lưu), giữ đầu trang (tên, nhãn, nút ⋯) và báo xung đột. */
+  html.crm-doc-viewing #quote-form > :not(.editor-head):not(.crm-doc-view):not(.crm-doc-bar):not(#conflict-banner):not(dialog) { display: none !important; }
+  /* Tên báo giá đã ở thanh trên (có nút quay lại): đầu trang chỉ còn nút ⋮ Thao tác, nằm phải. */
+  html.crm-doc-viewing #quote-form > .editor-head > a.back,
+  html.crm-doc-viewing #quote-form > .editor-head .editor-title { display: none !important; }
+  html.crm-doc-viewing #quote-form > .editor-head { display: flex !important; justify-content: flex-end; align-items: center; min-height: 0; padding: 0 !important; margin: 0 0 8px !important; background: none !important; border: 0 !important; box-shadow: none !important; }
+  html.crm-doc-viewing .crm-doc-view:not([hidden]) { display: block; padding-bottom: calc(96px + env(safe-area-inset-bottom)); }
+  html.crm-doc-viewing .crm-doc-bar:not([hidden]), html.crm-order-viewing .crm-order-bar:not([hidden]) {
+    display: flex; gap: 10px; align-items: center; position: fixed; left: 0; right: 0; bottom: 0; z-index: 40;
+    padding: 12px 16px calc(12px + env(safe-area-inset-bottom)); background: #fff; border-top: 1px solid var(--line, #e3e8ef);
+  }
+  .crm-doc-bar > [hidden] { display: none !important; }
+  .crm-doc-icon { flex: 0 0 52px; height: 52px; display: flex; align-items: center; justify-content: center; border: 1px solid var(--line, #e3e8ef); border-radius: 14px; background: #fff; color: var(--ink, #17243c); }
+  .crm-doc-icon svg { fill: none; stroke: currentColor; stroke-width: 1.8; stroke-linecap: round; stroke-linejoin: round; }
+  .crm-doc-btn { flex: 1 1 0; min-width: 0; min-height: 52px; padding: 0 12px; border-radius: 14px; border: 1.5px solid #0064cc; background: #fff; color: #0064cc; font: inherit; font-size: 16px; font-weight: 500; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+  .crm-doc-btn.primary { flex-grow: 1.4; background: #0064cc; color: #fff; }
+  .crm-doc-btn:disabled { opacity: .55; }
+  .crm-doc-card, .crm-doc-list { background: #fff; border: 1px solid var(--line, #e3e8ef); border-radius: 16px; }
+  .crm-doc-card { padding: 16px; margin-top: 4px; }
+  .crm-doc-top { display: flex; align-items: center; justify-content: space-between; gap: 10px; }
+  .crm-doc-pill { font-size: 13px; line-height: 18px; padding: 4px 10px; border-radius: 999px; background: var(--blue-50, #eaf1fb); color: var(--blue, #2459a9); }
+  .crm-doc-pill.ok { background: var(--green-50, #e9f7f1); color: var(--green, #12805c); }
+  .crm-doc-pill.wait { background: var(--amber-50, #fff6e5); color: var(--amber, #a86400); }
+  .crm-doc-meta { font-size: 14px; color: var(--muted, #66748a); }
+  .crm-doc-customer { margin: 12px 0 4px; font-size: 19px; line-height: 26px; font-weight: 500; overflow-wrap: anywhere; }
+  .crm-doc-total { margin: 0; font-size: 30px; line-height: 38px; font-weight: 500; font-variant-numeric: tabular-nums; }
+  .crm-doc-sub { margin: 2px 0 0; font-size: 14px; color: var(--muted, #66748a); }
+  .crm-doc-sec { margin: 18px 4px 8px; font-size: 15px; font-weight: 500; color: var(--muted, #66748a); }
+  .crm-doc-list { padding: 0 16px; }
+  .crm-doc-kv, .crm-doc-line { display: flex; align-items: center; justify-content: space-between; gap: 12px; min-height: 56px; padding: 8px 0; }
+  .crm-doc-kv + .crm-doc-kv, .crm-doc-line + .crm-doc-line { border-top: 1px solid var(--line, #e3e8ef); }
+  .crm-doc-kv > span { color: var(--muted, #66748a); font-size: 15px; flex: none; }
+  .crm-doc-kv > b { font-weight: 400; font-size: 15px; text-align: right; overflow-wrap: anywhere; }
+  .crm-doc-call { display: inline-flex; align-items: center; gap: 8px; min-height: 44px; padding: 0 14px; border-radius: 999px; background: var(--green-50, #e9f7f1); color: var(--green, #12805c); font-size: 15px; text-decoration: none; }
+  .crm-doc-call svg { fill: none; stroke: currentColor; stroke-width: 1.8; stroke-linecap: round; stroke-linejoin: round; }
+  .crm-doc-line { align-items: flex-start; }
+  .crm-doc-line > div { min-width: 0; display: grid; gap: 2px; }
+  .crm-doc-line b { font-weight: 400; font-size: 15px; line-height: 21px; overflow-wrap: anywhere; }
+  .crm-doc-line small { font-size: 13px; color: var(--muted, #66748a); }
+  .crm-doc-line > span { flex: none; font-size: 15px; font-variant-numeric: tabular-nums; }
+  .crm-doc-empty { margin: 0; padding: 14px 0; font-size: 14px; color: var(--muted, #66748a); }
+}
+@media print { .crm-doc-view, .crm-doc-bar { display: none !important; } }
+
+/* Chi tiết đơn hàng / HĐKT trên điện thoại: thẻ tóm tắt ở đầu, thanh nút ở đáy (In, Thu tiền, việc chính). */
+@media screen and (max-width: 850px) {
+  html.crm-order-viewing #view-order > .crm-order-summary:not([hidden]) { display: block; margin: 4px 0 12px; }
+  html.crm-order-viewing #view-order { padding-bottom: calc(96px + env(safe-area-inset-bottom)); }
+  /* Thẻ tóm tắt đã có trạng thái: bỏ nhãn trạng thái lặp ở đầu trang. */
+  html.crm-order-viewing #view-order > .editor-head > .editor-title { display: none !important; }
+  html.crm-order-viewing #view-order > .editor-head { display: flex !important; justify-content: flex-end; align-items: center; min-height: 0; padding: 0 !important; margin: 0 0 8px !important; background: none !important; border: 0 !important; box-shadow: none !important; }
+  .crm-doc-paid { height: 8px; margin: 14px 0 8px; border-radius: 999px; background: var(--line, #e3e8ef); overflow: hidden; }
+  .crm-doc-paid > i { display: block; height: 100%; border-radius: inherit; background: var(--green, #12805c); }
+  .crm-doc-paid-row { display: flex; justify-content: space-between; gap: 12px; font-size: 14px; color: var(--muted, #66748a); }
+  .crm-doc-paid-row b { font-weight: 500; color: var(--ink, #17243c); font-variant-numeric: tabular-nums; }
+  .crm-doc-paid-row .due b { color: var(--amber, #a86400); }
+}
+@media screen and (max-width: 850px) {
+  html.crm-order-viewing #view-order > .editor-head > #order-actions,
+  html.crm-doc-viewing #quote-form > .editor-head > .editor-actions { flex: none; width: auto !important; margin: 0 0 0 auto !important; }
+}
+@media screen and (max-width: 850px) {
+  /* Nút trong form báo giá có cỡ chung 44px: thanh đáy giữ 52px cho dễ bấm. */
+  html:is(.crm-doc-viewing, .crm-order-viewing) .crm-doc-bar :is(.crm-doc-btn, .crm-doc-icon) { height: 52px !important; min-height: 52px !important; }
+}

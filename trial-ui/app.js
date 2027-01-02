@@ -10,6 +10,7 @@ import {orderOpenHref} from './pos-saved-order.js';
 import {webInvoiceLine} from './web-order-invoice-line.js';
 import {contractsQuery,bindContractExport} from './contract-list-export.js';
 import {paidAttr} from './mobile-sales.js';
+import {installQuoteView,installOrderView} from './mobile-doc-view.js';
 import {openPriceImport} from './product-price-import.js';
 import { initSapoBrowserConnect } from './sapo-browser-connect.js';
 import {openSaleAdminHandoff} from './sale-admin-handoff.js';
@@ -5235,6 +5236,7 @@ async function openOrder(id, confirmed = null, previewTrip = '') {
     <div class="grand"><dt>${r.balance<0?"Khách trả dư":"Còn phải thu"}</dt><dd>${money(Math.abs(r.balance))}</dd></div>${r.overdue ? `<div><dt class="danger-text">Quá hạn</dt><dd class="danger-text">${money(r.overdue)}</dd></div>` : ''}</dl>
     <ul class="plain-list">${allocatePayments(d.effectiveSchedules || d.schedules, r.paid).map(s => `<li class="${s.left <= 0 ? 'installment-paid' : ''}"><span>${esc(s.note || s.kind)}<small>${installmentStatus(s)}</small></span><b>${money(s.amount)}</b><small>${s.left <= 0 ? 'Đã hoàn tất' : s.dueDate ? 'Hạn ' + fmtDate(s.dueDate) : 'Hạn: sau khi giao xong'}</small></li>`).join('')}</ul>`;
   mountOrderPaymentQr({host:$('#order-debt'),order:o,balance:r.balance,held:d.cashHeld||0,allowed:!isWarehouse(),api,toast});
+  orderView.render({ id: o.id, ids: [o.id, d.contract?.id].filter(Boolean), status: ORDER_STATUS[stKey]?.[0] || o.status, tone: ORDER_STATUS[stKey]?.[1] || '', source: o.quoteNo ? 'Từ ' + o.quoteNo : '', customer: o.customerName, total: o.total, paid: r.paid, balance: r.balance, date: o.orderDate });
   renderOrderLineDetails({ head: $('#order-lines-head'), body: $('#order-lines'), details: $('#order-line-details'), order: o, lines: d.lines,returnSummary:d.returnSummary });
   const k = d.contract;
   // Đơn hàng và HĐKT là 2 luồng: đơn không có HĐKT (khách có HĐ nguyên tắc) hiện ô "Đơn hàng" thay cho ô HĐKT.
@@ -7140,7 +7142,17 @@ const quoteEditUi=bindQuoteEditRequests({button:$('#request-quote-edit'),api,
  getContext:()=>({id:editor.id,revision:editor.revision,approved:editor.approval?.status==='approved',manager:isManager(),canRequest:state.user?.role==='employee'&&editor.approval?.canEdit!==false,editRequest:editor.approval?.editRequest}),
  reload:async id=>{if(location.hash.split('?')[0]==='#/quotes/'+id)await openEditor(id);},
 });
+// Điện thoại (bước 4): báo giá đã lưu mở ở trang xem chỉ đọc; dữ liệu lấy từ báo giá form vừa tải, không gọi thêm API.
+function quoteViewModel() {
+  if (!editor.id || editor.loading || editor.dirty) return null;
+  const doc = currentDoc(), t = displayTotals(doc, totals);
+  return { id: editor.id, revision: editor.revision, approval: editor.approval?.status || 'pending', customer: field('customer').value, contact: field('contact').value, phone: field('phone').value, date: field('date').value, total: t.total, tax: t.tax,
+    rows: editor.rows.map(r => { const price = after(r, doc); return { name: r.name || '', sku: r.sku || '', qty: Number(r.qty) || 0, unit: r.unit || '', price, amount: price * (Number(r.qty) || 0) }; }) };
+}
+const quoteView = installQuoteView({ form: qf, model: quoteViewModel });
+const orderView = installOrderView({ view: $('#view-order') });
 function updateQuoteActions() {
+  qf.dispatchEvent?.(new Event('crm-quote-actions')); // trang xem báo giá trên điện thoại vẽ lại theo nút mới
   const saved = !!editor.id, approved = editor.approval?.status === 'approved', mgr = isManager(), block = approvalBlock();
   const readOnly = saved && editor.approval?.canEdit === false; // xem được, không sửa được (máy chủ cũng chặn)
   const locked = (saved && approved && !mgr && !editor.approval?.editRequest?.canEditApproved) || readOnly;

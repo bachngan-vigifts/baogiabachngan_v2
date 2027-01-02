@@ -206,6 +206,64 @@ async function sales(browser,name){
   await desk.close();
  }
 }
+// ─── Bước 4: báo giá / đơn mở ở trang xem chỉ đọc, thanh nút ở đáy; "Sửa" mới hiện form. Máy tính không đổi.
+async function detail(browser,name){
+ const {context,page,errors}=await session(browser,name);
+ const state=()=>page.evaluate(()=>{
+  const vis=n=>!!n&&n.getClientRects().length>0,bar=document.querySelector('.crm-doc-bar:not(.crm-order-bar)');
+  const btns=bar?[...bar.querySelectorAll('button')].filter(vis):[];const bb=bar?.getBoundingClientRect();
+  return {viewing:document.documentElement.classList.contains('crm-doc-viewing'),view:vis(document.querySelector('.crm-doc-view')),
+   panels:[...document.querySelectorAll('#quote-form .quote-mobile-panel,#quote-form .quote-mobile-steps')].filter(vis).length,
+   bar:btns.map(b=>b.textContent.trim()||b.getAttribute('aria-label')),minH:Math.min(...btns.map(b=>b.getBoundingClientRect().height)),
+   barBottom:bb?Math.round(innerHeight-bb.bottom):null,total:document.querySelector('.crm-doc-total')?.textContent||'',hscroll:document.documentElement.scrollWidth>innerWidth};
+ });
+ await open(page,'#/quotes/'+q.id,1600);
+ let r=await state();
+ check(`Đ4. ${name}: mở báo giá là trang xem, form (các bước, thẻ nhập) ẩn`,r.viewing&&r.view&&r.panels===0,r);
+ check(`Đ4. ${name}: trang xem có tổng tiền gồm VAT`,/491\.400/.test(r.total),r.total);
+ check(`Đ4. ${name}: thanh đáy có In, Sửa và nút chính, cao ≥ 48, sát đáy, không cuộn ngang`,r.bar.length===3&&r.bar.includes('Sửa')&&r.minH>=48&&r.barBottom===0&&!r.hscroll,r);
+ if(shotDir)await page.screenshot({path:`${shotDir}/dot4-bao-gia-${name}.png`});
+ await page.click('.crm-doc-bar [data-doc="edit"]');await page.waitForTimeout(400);
+ r=await state();
+ check(`Đ4. ${name}: bấm Sửa thì hiện form cũ, ẩn trang xem`,!r.viewing&&!r.view&&r.panels>0,r);
+ await open(page,'#/quotes',900);await open(page,'#/quotes/'+q.id,1400);
+ r=await state();
+ check(`Đ4. ${name}: mở lại báo giá thì về trang xem`,r.viewing&&r.view,r);
+ await open(page,'#/quotes/new',1200);
+ r=await state();
+ check(`Đ4. ${name}: báo giá mới vẫn mở form, không có trang xem`,!r.viewing&&!r.view,r);
+ await open(page,'#/orders/'+order.id,1800);
+ const o=await page.evaluate(()=>{
+  const vis=n=>!!n&&n.getClientRects().length>0,bar=document.querySelector('.crm-order-bar');
+  const btns=bar?[...bar.querySelectorAll('button')].filter(vis):[];
+  return {viewing:document.documentElement.classList.contains('crm-order-viewing'),summary:vis(document.querySelector('.crm-order-summary')),
+   inline:[...document.querySelectorAll('#order-actions > *')].filter(vis).map(b=>b.textContent.trim()),bar:btns.map(b=>b.textContent.trim()||b.getAttribute('aria-label')),
+   minH:Math.min(...btns.map(b=>b.getBoundingClientRect().height)),hscroll:document.documentElement.scrollWidth>innerWidth};
+ });
+ check(`Đ4. ${name}: chi tiết đơn có thẻ tóm tắt và thanh đáy (In, Thu tiền), cao ≥ 48`,o.viewing&&o.summary&&o.bar.includes('Thu tiền')&&o.minH>=48&&!o.hscroll,o);
+ check(`Đ4. ${name}: đầu trang đơn chỉ còn nút ⋮ Thao tác`,o.inline.length===1&&/Thao tác/.test(o.inline[0]),o.inline);
+ if(shotDir)await page.screenshot({path:`${shotDir}/dot4-don-hang-${name}.png`});
+ await page.click('#order-actions .mobile-action-trigger');await page.waitForTimeout(300);
+ const menu=await page.evaluate(()=>[...document.querySelectorAll('#order-actions .mobile-action-list button')].filter(b=>b.getClientRects().length).map(b=>b.textContent.trim()));
+ check(`Đ4. ${name}: menu ⋮ của đơn vẫn có đủ In / Tải, Huỷ đơn, Lịch sử`,['In / Tải đơn hàng','Huỷ đơn','Lịch sử'].every(t=>menu.includes(t)),menu);
+ await page.click('#order-actions .mobile-action-heading .icon-btn');await page.waitForTimeout(300);
+ await page.click('.crm-order-bar [data-doc="pay"]');await page.waitForTimeout(700);
+ const dlg=await page.evaluate(()=>[...document.querySelectorAll('dialog[open]')].map(d=>d.textContent.replace(/\s+/g,' ').trim().slice(0,40)));
+ check(`Đ4. ${name}: nút Thu tiền ở đáy mở đúng hộp thu tiền của đơn`,dlg.some(t=>/Thu tiền/.test(t)),dlg);
+ check(`Đ4. ${name}: không lỗi trang`,!errors.length,errors.slice(0,3));
+ await context.close();
+ if(name==='chromium'){
+  const desk=await browser.newContext({viewport:{width:1280,height:800},locale:'vi-VN'});
+  await desk.route('**/*',r=>r.request().url().startsWith(origin+'/')?r.continue():r.abort());
+  await desk.addInitScript(({token,user})=>{localStorage.setItem('bn-v2-session',token);localStorage.setItem('bn-v2-session-profile',JSON.stringify({session:token,user}));},{token,user});
+  const dp=await desk.newPage();await dp.goto(origin+'/index.html#/quotes/'+q.id);await dp.locator('#workspace').waitFor({state:'visible'});await dp.waitForTimeout(1500);
+  const a=await dp.evaluate(()=>[...document.querySelectorAll('.crm-doc-view,.crm-doc-bar,.crm-order-summary')].filter(n=>n.getClientRects().length).length);
+  await dp.evaluate(h=>{location.hash=h;},'#/orders/'+order.id);await dp.waitForTimeout(1800);
+  const b=await dp.evaluate(()=>({extra:[...document.querySelectorAll('.crm-doc-view,.crm-doc-bar,.crm-order-summary,.mobile-action-trigger')].filter(n=>n.getClientRects().length).length,inline:[...document.querySelectorAll('#order-actions > button')].filter(n=>n.getClientRects().length).length}));
+  check('Đ4. máy tính 1280px: báo giá và đơn không có trang xem, thanh đáy, thẻ tóm tắt; nút đầu trang đơn vẫn nằm tại chỗ',a===0&&b.extra===0&&b.inline>=3,{a,...b});
+  await desk.close();
+ }
+}
 const shotDir=process.env.SHOT_DIR||'';
 if(shotDir)await mkdir(shotDir,{recursive:true});
 // ─── PR tiếp theo sau #1156/#1158: mục 1 (không có Popover), 2 (số tiền 1 dòng), 5 (vùng bấm mã chứng từ), 6 (menu ⋯ khi mất mạng), 7 (đổi trang từ bảng thanh dưới).
@@ -524,6 +582,7 @@ try{
    try{await followup(browser,name);}catch(e){check(`${name}: bộ test mục 1–7 chạy hết, không lỗi`,false,String(e.message).split('\n')[0]);}
    try{await appFrame(browser,name);}catch(e){check(`${name}: bộ test khung app chạy hết, không lỗi`,false,String(e.message).split('\n')[0]);}
    try{await sales(browser,name);}catch(e){check(`${name}: bộ test Đợt 2 chạy hết, không lỗi`,false,String(e.message).split('\n')[0]);}
+   try{await detail(browser,name);}catch(e){check(`${name}: bộ test bước 4 chạy hết, không lỗi`,false,String(e.message).split('\n')[0]);}
   }finally{await browser.close();}
  }
 }finally{
