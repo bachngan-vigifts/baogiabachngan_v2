@@ -1,8 +1,9 @@
 /** Trạng thái sửa số lượng trên đơn Sapo đã liên kết. Máy chủ quyết định trạng thái và quyền gửi lại. */
-const LABEL = { updating: ['Đang cập nhật Sapo', 'warn'], updated: ['Sapo đã khớp số lượng', 'ok'], failed: ['Sapo chưa khớp số lượng', 'danger'] };
+const LABEL = { review: ['Cần đối soát Sapo', 'warn'], updating: ['Đang cập nhật Sapo', 'warn'], updated: ['Sapo đã khớp số lượng', 'ok'], failed: ['Sapo chưa khớp số lượng', 'danger'] };
 
 /** Câu báo sau khi lưu báo giá; null = lần lưu này không đụng tới Sapo. */
 export function sapoQuantityToast(state) {
+  if (state?.status==='review') return {text:'Đã lưu trên CRM. Cần đối soát với Sapo. '+state.message,type:'err'};
   if (!state || state.status === 'updated') return null;
   return state.status === 'updating' ? { text: 'Đang cập nhật số lượng trên Sapo. Xem kết quả ở đơn hàng.' } : { text: 'CRM đã lưu, nhưng Sapo chưa đổi: ' + state.message, type: 'err' };
 }
