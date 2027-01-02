@@ -1,0 +1,51 @@
+/* Bước 5 — form báo giá trên điện thoại (≤ 850px, khung app). Máy tính không đổi. */
+.crm-line-sum, .crm-line-done, .crm-line-backdrop, .crm-qf-custbtn { display: none; }
+@media screen and (max-width: 850px) {
+  /* Dòng hàng gọn: chỉ còn thẻ tóm tắt (tên, đơn giá, thành tiền, − / +). */
+  html.crm-qf #view-editor #quote-form #line-list tr > td.crm-line-sum { display: grid !important; grid-column: 1 / -1; grid-template-columns: minmax(0, 1fr) auto; align-items: end; gap: 6px 12px; }
+  html.crm-qf #view-editor #quote-form #line-list tr.crm-line-compact > td:not(.crm-line-sum) { display: none !important; }
+  html.crm-qf #view-editor #quote-form #line-list tr:not(.crm-line-compact):not(.crm-line-open) > td.crm-line-sum { display: none !important; }
+  html.crm-qf #view-editor #quote-form #line-list tr.crm-line-compact { grid-template-columns: minmax(0, 1fr) !important; padding: 14px 16px !important; }
+  .crm-line-main { grid-column: 1 / -1; display: grid; grid-template-columns: minmax(0, 1fr); gap: 2px; padding: 0; border: 0; background: none; text-align: left; font: inherit; color: inherit; min-height: 44px; }
+  .crm-line-main > b { font-weight: 500; font-size: 16px; line-height: 22px; overflow-wrap: anywhere; display: -webkit-box; -webkit-line-clamp: 2; -webkit-box-orient: vertical; overflow: hidden; }
+  .crm-line-main > small { font-size: 14px; color: var(--muted, #66748a); }
+  .crm-line-amount { margin-top: 8px; font-size: 18px; font-weight: 500; font-variant-numeric: tabular-nums; }
+  .crm-line-main { grid-row: 1 / span 2; }
+  .crm-line-step { grid-column: 2; grid-row: 2; display: inline-flex; align-items: center; gap: 6px; }
+  .crm-line-sum:has(.crm-line-step) { grid-template-rows: auto auto; }
+  .crm-step { width: 44px; height: 44px; display: inline-flex; align-items: center; justify-content: center; border: 1px solid var(--line, #e3e8ef); border-radius: 12px; background: #fff; color: var(--ink, #17243c); padding: 0; }
+  .crm-step svg { fill: none; stroke: currentColor; stroke-width: 2; stroke-linecap: round; }
+  .crm-step:disabled { opacity: .4; }
+  .crm-line-step > output { min-width: 32px; text-align: center; font-size: 16px; font-variant-numeric: tabular-nums; }
+
+  /* Tấm sửa ở đáy: chính các ô của dòng (số lượng, đơn giá, CK, ĐVT, xoá dòng). */
+  html.crm-qf #view-editor #quote-form #line-list tr.crm-line-open {
+    position: fixed !important; left: 0; right: 0; bottom: 0; z-index: 61; margin: 0 !important;
+    max-height: 82vh; overflow-y: auto; overscroll-behavior: contain;
+    padding: 20px 16px calc(16px + env(safe-area-inset-bottom)) !important; border-radius: 20px 20px 0 0 !important; border: 0 !important;
+    box-shadow: 0 -8px 32px rgba(23, 36, 60, .18);
+  }
+  html.crm-qf #view-editor #quote-form #line-list tr.crm-line-open > td.crm-line-sum .crm-line-step,
+  html.crm-qf #view-editor #quote-form #line-list tr.crm-line-open > td.crm-line-sum .crm-line-amount,
+  html.crm-qf #view-editor #quote-form #line-list tr.crm-line-open > td.crm-line-sum small { display: none; }
+  html.crm-qf #view-editor #quote-form #line-list tr.crm-line-open > td.crm-line-sum .crm-line-main { pointer-events: none; }
+  html.crm-qf #view-editor #quote-form #line-list tr.crm-line-open > td.crm-line-sum .crm-line-main > b { font-size: 18px; -webkit-line-clamp: 3; }
+  html.crm-qf #view-editor #quote-form #line-list tr.crm-line-open > td.crm-line-done { display: block !important; grid-column: 1 / -1; margin-top: 8px; }
+  .crm-line-done .btn { width: 100%; min-height: 52px; font-size: 16px; }
+  html.crm-qf #view-editor #quote-form #line-list tr.crm-line-backdrop:not([hidden]) { display: block !important; position: fixed !important; inset: 0; z-index: 60; margin: 0 !important; padding: 0 !important; border: 0 !important; border-radius: 0 !important; background: rgba(23, 36, 60, .38) !important; }
+  html.crm-qf #view-editor #quote-form #line-list tr.crm-line-backdrop[hidden] { display: none !important; }
+  /* Thanh Lưu ở đáy nằm dưới tấm sửa khi tấm đang mở. */
+  html.crm-line-sheet-open #quote-form .mobile-savebar { visibility: hidden; }
+
+  /* Khách hàng đã chọn: một thẻ, bấm để đổi (mở lại đủ ô). */
+  html.crm-qf #quote-form .card.crm-qf-collapsed > .form-grid { display: none !important; }
+  html.crm-qf #quote-form .crm-qf-custbtn:not([hidden]) { display: flex; align-items: center; gap: 12px; width: 100%; min-height: 64px; padding: 4px 0 0; border: 0; background: none; text-align: left; font: inherit; color: inherit; }
+  .crm-qf-avatar { flex: none; width: 48px; height: 48px; border-radius: 50%; display: inline-flex; align-items: center; justify-content: center; background: var(--blue-50, #eaf1fb); color: var(--blue, #2459a9); font-size: 17px; font-weight: 500; }
+  .crm-qf-cust { flex: 1 1 auto; min-width: 0; display: grid; gap: 2px; }
+  .crm-qf-cust > b { font-weight: 500; font-size: 16px; line-height: 22px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+  .crm-qf-cust > small { font-size: 14px; color: var(--muted, #66748a); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+  .crm-qf-custbtn > svg { flex: none; fill: none; stroke: var(--muted, #66748a); stroke-width: 2; stroke-linecap: round; stroke-linejoin: round; }
+
+  /* Trang xem báo giá (bước 4): nút quay lại đã có ở thanh trên, bỏ mũi tên lặp ở đầu trang. */
+  html.crm-doc-viewing.crm-app-frame #view-editor #quote-form > .editor-head > a.btn.back { display: none !important; }
+}

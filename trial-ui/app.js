@@ -11,6 +11,7 @@ import {webInvoiceLine} from './web-order-invoice-line.js';
 import {contractsQuery,bindContractExport} from './contract-list-export.js';
 import {paidAttr} from './mobile-sales.js';
 import {installQuoteView,installOrderView} from './mobile-doc-view.js';
+import {installQuoteForm} from './mobile-quote-form.js';
 import {openPriceImport} from './product-price-import.js';
 import { initSapoBrowserConnect } from './sapo-browser-connect.js';
 import {openSaleAdminHandoff} from './sale-admin-handoff.js';
@@ -7151,6 +7152,7 @@ function quoteViewModel() {
 }
 const quoteView = installQuoteView({ form: qf, model: quoteViewModel });
 const orderView = installOrderView({ view: $('#view-order') });
+installQuoteForm({ form: qf, parse: parseNum, format: v => fmtNum(v, NUM_FIELDS.qty) });
 function updateQuoteActions() {
   qf.dispatchEvent?.(new Event('crm-quote-actions')); // trang xem báo giá trên điện thoại vẽ lại theo nút mới
   const saved = !!editor.id, approved = editor.approval?.status === 'approved', mgr = isManager(), block = approvalBlock();
